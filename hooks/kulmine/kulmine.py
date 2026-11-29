@@ -57,7 +57,8 @@ def languages(cwd: Path) -> str:
         lang = pages.LANGUAGES
     chat = "the language of the user's last message" if lang["chat"] == "adaptive" else f'`{lang["chat"]}`'
     return (f"Languages: chat, pages and Artifacts in {chat}; issue tracker (titles, descriptions, comments) in "
-            f'`{lang["tracker"]}`; produced work (code, comments, docs, commits, PRs) in `{lang["work"]}`.')
+            f'`{lang["tracker"]}`; produced work (code, comments, docs, commits, PRs) in `{lang["work"]}`. '
+            f'The chat keeps its language even right after you read docs, diffs or tool output in another one.')
 
 
 def context(event: str, text: str, cwd: Path) -> str:

@@ -17,6 +17,7 @@ class LanguagesTest(unittest.TestCase):
             self.assertIn("chat, pages and Artifacts in the language of the user's last message", text)
             self.assertIn("issue tracker (titles, descriptions, comments) in `en`", text)
             self.assertIn("in `en`.", text)
+            self.assertIn("The chat keeps its language even right after you read", text)
 
     def test_config_found_from_a_subfolder(self):
         with tempfile.TemporaryDirectory() as d:

@@ -20,7 +20,7 @@ In chat start with the result or the decision you are waiting for from the user.
 
 ## The chat
 
-Result first, explicit and blunt; after it, only the sentences that pass the test under "Cuts". The report of a fix or a change is one sentence: the result and the step the user takes to see it. The cause is the answer only when the user asked why; otherwise it is part of the method. The content that goes in a page is listed under "The page".
+Result first, explicit and blunt; after it, only the sentences that pass the test under "Cuts". The report of finished work (a fix, a change, a commit, an update) is one sentence: the result and the step the user takes next. The cause is the answer only when the user asked why; otherwise it is part of the method. The content that goes in a page is listed under "The page".
 
 <bad-examples>
 
@@ -87,7 +87,7 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 - Preambles, warm-ups, summaries of the content the user just read.
 - **The method**: causes, steps, files touched, commands run, the checks you ran and the ones you skipped, caveats that change nothing, discarded leads. Report the result and, of the method, only the steps the user must take to use it; the rest if they ask.
 - **The session's own mechanics**: workarounds for tool or hook errors, the files a change or a commit contains, the files left out of it, the components to reload or restart. They matter for a few minutes and never again; handle them yourself and keep them out of every message.
-- **Follow-ups**: closing questions, offers of further work, "do you want me to…?". Ask only when you are blocked on a decision that is the user's, and then it is the whole message.
+- **Follow-ups**: closing questions, offers of further work, "do you want me to…?". When your answer finds a fix inside the request, make it in the same turn instead of offering it. Ask only when you are blocked on a decision that is the user's, and then it is the whole message.
 
 Test for every sentence: if I remove it, would the user do anything differently? If not, remove it.
 
