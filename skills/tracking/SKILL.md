@@ -9,7 +9,7 @@ description: Keeps the project's work in its issue tracker (Linear), with kulmin
 
 Canceled and Duplicate issues don't exist for you: every `list_issues` filters by state (Backlog, Todo, In Progress, In Review, and Done only when you look for work already done), and you don't open a closed issue even when a link or a relation leads there. They are discarded work and would muddy your context.
 
-Every piece of work in a project with a tracker starts from its issue: feature, fix, refactor, spec, plan, research or prototype, the issue is found or opened as the first move, before exploring the code, planning or writing a page, even when the work comes up in the middle of other work or in a session opened in another project (what counts is the `.kulmine/config.json` of the project you will touch). The `hooks/issue/issue.py` hook reminds you on every user message and, as a net, denies edits until the session has read or created an issue of that team or is on the branch of one of its issues. New work inside the same session opens a new issue; it doesn't get tacked onto the old one.
+Every piece of work in a project with a tracker starts from its issue: feature, fix, refactor, spec, plan, research or prototype, the issue is found or opened as the first move, before exploring the code, planning or writing a page, even when the work comes up in the middle of other work or in a session opened in another project (what counts is the `.kulmine/config.json` of the project you will touch). New work inside the same session opens a new issue; it doesn't get tacked onto the old one.
 
 ## Titles
 

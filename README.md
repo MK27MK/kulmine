@@ -17,7 +17,7 @@
 
 kulmine puts you on the summit: you hold the vision, Claude Code does the climbing.
 
-It gets you there through the method of Thariq ([@trq212](https://x.com/trq212)), from the Claude Code team: *thin prompts, thick artifacts + context, thin skills*. The agent answers in one sentence and puts everything else on an interactive HTML page. It also drops the habits that drag you back down into the details: agreeing with you, asking you useless stuff, grading its own work.
+It gets you there through the method of Thariq ([@trq212](https://x.com/trq212)), from the Claude Code team: *thin prompts, thick artifacts + context, thin skills*. The agent answers in short, well-formatted chat replies and puts everything long or interactive on an HTML page. It also drops the habits that drag you back down into the details: agreeing with you, asking you useless stuff, grading its own work.
 
 - [Using Claude Code: the unreasonable effectiveness of HTML](https://claude.dev/blog/using-claude-code-the-unreasonable-effectiveness-of-html/)
 - [The examples](https://thariqs.github.io/html-effectiveness/)
@@ -30,7 +30,7 @@ You describe what you want, and `teaching` answers the way a pricing consultant 
 
 The agent's questions arrive as a page from `interview-me`, and your answers become the spec. Three ways to lay out the tiers? `prototyping` draws all three and you click the one you want.
 
-While it builds, the chat stays quiet: one sentence with the result and a link to a page with the rest, filed in its Linear issue by `tracking` (or in `.kulmine/pages/` if you don't use a tracker). Hooks hold it to that. A reply longer than one sentence goes back to be rewritten, and the session can't edit the Claude Code configuration before reading the docs or start work that has no issue.
+While it builds, the chat stays short: the result and a link to a page with the rest, filed in its Linear issue by `tracking` (or in `.kulmine/pages/` if you don't use a tracker). A hook stops the session from editing the Claude Code configuration before it has read the docs.
 
 For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 

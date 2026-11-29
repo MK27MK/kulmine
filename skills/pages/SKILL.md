@@ -1,6 +1,6 @@
 ---
 name: pages
-description: Builds and publishes a kulmine HTML page, the format in which the agent answers the user for everything that doesn't fit in one sentence. Use it for every page (plans, specs, explanations, comparisons, reviews, research, reports, questions) and when a page must collect the user's choices and bring them back to the agent.
+description: Builds and publishes a kulmine HTML page, the format in which the agent answers the user for everything long or interactive that doesn't fit in a chat reply. Use it for every page (plans, specs, explanations, comparisons, reviews, research, reports, questions) and when a page must collect the user's choices and bring them back to the agent.
 ---
 
 # Pages
