@@ -9,16 +9,22 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# A error types table like the one in common-ai-errors.md: only the code that opens a row names an error type.
+# A file like common-ai-errors.md: only a `###` heading names an error type.
 MISTAKES = """# Common AI errors
 
-Each row is an error type; `BEH.JUD` named in the text is not.
+Each `###` heading is an error type; Grades its own work named in the text is not.
 
-| Code | The habit | What a correction sounds like |
-|---|---|---|
-| `INFO.SRC` | Acts from memory instead of the source | "did you read it?", close to `INFO.RED` |
-| `BEH.REP` | Long replies | "too long" |
-| `BEH.ASK` | Asks in the form that costs the user most | "too many questions" |
+## Handling information
+
+### Acts from memory
+
+The user says "did you read it?", close to Repeats itself.
+
+## Talking to the user
+
+### Too long to read
+
+### Asks too much
 """
 TURNS = [
     {"id": "t1", "project": "/work/shop", "session": "aaaaaaaa-1", "time": "2026-01-01T09:00:00.000Z",
@@ -46,47 +52,47 @@ class Count(unittest.TestCase):
             capture_output=True, text=True)
 
     def test_the_table_counts_corrections_and_sessions_per_error_type(self) -> None:
-        done = self.count({"id": "t1", "type": "BEH.REP", "words": "too many fields, only name and email",
+        done = self.count({"id": "t1", "type": "Too long to read", "words": "too many fields, only name and email",
                            "quote": "too many fields, only name and email", "did": "The form had five fields."},
-                          {"id": "t2", "type": "BEH.REP", "words": "tldr?", "quote": "too long, give me the short version"})
+                          {"id": "t2", "type": "Too long to read", "words": "tldr?", "quote": "too long, give me the short version"})
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
         self.assertEqual(lines[0], "# Corrections, 2026-01-01T09:00:00.000Z to 2026-01-03T11:00:00.000Z")
         self.assertIn("3 user turns in 2 sessions; 2 corrections.", lines)
-        self.assertIn("| BEH.REP | 2 | 2 |", lines)
-        self.assertIn('- BEH.REP — `aaaaaaaa`, shop: "too many fields, only name and email". The form had five fields.', lines)
-        self.assertIn('- BEH.REP — `bbbbbbbb`, shop: "too long, give me the short version".', lines)
+        self.assertIn("| Too long to read | 2 | 2 |", lines)
+        self.assertIn('- Too long to read — `aaaaaaaa`, shop: "too many fields, only name and email". The form had five fields.', lines)
+        self.assertIn('- Too long to read — `bbbbbbbb`, shop: "too long, give me the short version".', lines)
 
-    def test_the_error_types_are_the_rows_of_the_mistakes_file_in_its_order_then_other(self) -> None:
+    def test_the_error_types_are_the_type_headings_of_the_mistakes_file_in_its_order_then_other(self) -> None:
         done = self.count()
         self.assertEqual(done.returncode, 0, done.stderr)
         rows = [line.split(" | ")[0][2:] for line in done.stdout.splitlines() if line.endswith("| 0 | 0 |")]
-        self.assertEqual(rows, ["INFO.SRC", "BEH.REP", "BEH.ASK", "other"])
+        self.assertEqual(rows, ["Acts from memory", "Too long to read", "Asks too much", "other"])
         self.assertIn("3 user turns in 2 sessions; 0 corrections.", done.stdout)
 
-    def test_a_code_outside_a_row_start_is_not_a_error_type(self) -> None:
-        done = self.count({"id": "t1", "words": "too many fields", "type": "INFO.RED", "quote": "too many fields"},
-                          {"id": "t2", "words": "tldr?", "type": "BEH.JUD", "quote": "tldr?"})
+    def test_a_name_outside_a_type_heading_is_not_an_error_type(self) -> None:
+        done = self.count({"id": "t1", "words": "too many fields", "type": "Repeats itself", "quote": "too many fields"},
+                          {"id": "t2", "words": "tldr?", "type": "Grades its own work", "quote": "tldr?"})
         self.assertEqual(done.returncode, 1)
-        self.assertIn("label 1: 'INFO.RED' is not an error type", done.stderr)
-        self.assertIn("label 2: 'BEH.JUD' is not an error type", done.stderr)
+        self.assertIn("label 1: 'Repeats itself' is not an error type", done.stderr)
+        self.assertIn("label 2: 'Grades its own work' is not an error type", done.stderr)
 
     def test_wrong_labels_are_named_and_nothing_is_printed(self) -> None:
-        done = self.count({"id": "t1", "words": "too many fields", "type": "Reply form", "quote": "too many fields"},
+        done = self.count({"id": "t1", "words": "too many fields", "type": "Handling information", "quote": "too many fields"},
                           {"id": "t2", "words": "tldr?", "type": "other", "quote": "  "},
                           {"id": "t9", "words": "x", "type": "other", "quote": "x"},
                           {"id": "t3", "words": "yes", "type": "other", "quote": "yes"},
-                          {"id": "t3", "words": "yes", "type": "BEH.REP", "quote": "yes"})
+                          {"id": "t3", "words": "yes", "type": "Too long to read", "quote": "yes"})
         self.assertEqual(done.returncode, 1)
         self.assertEqual(done.stdout, "")
-        self.assertIn("label 1: 'Reply form' is not an error type", done.stderr)
+        self.assertIn("label 1: 'Handling information' is not an error type", done.stderr)
         self.assertIn("label 2: the quote is empty", done.stderr)
         self.assertIn("label 3: no turn has the id 't9'", done.stderr)
         self.assertIn("label 5: turn t3 is labelled twice", done.stderr)
         self.assertNotIn("label 4", done.stderr)
 
     def test_words_not_in_the_turn_are_refused(self) -> None:
-        done = self.count({"id": "t1", "type": "BEH.REP", "words": "the agent never ran the tests",
+        done = self.count({"id": "t1", "type": "Too long to read", "words": "the agent never ran the tests",
                            "quote": "the agent never ran the tests"})
         self.assertEqual(done.returncode, 1)
         self.assertEqual(done.stdout, "")
@@ -98,12 +104,12 @@ class Count(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("is 25 words, over 20", done.stderr)
 
-    def test_a_mistakes_file_without_error_type_rows_is_refused(self) -> None:
-        (self.folder / "mistakes.md").write_text("- **BEH.REP.001** (2026-01-01): too long.\n")
-        done = self.count({"id": "t2", "words": "tldr?", "type": "BEH.REP", "quote": "tldr?"})
+    def test_a_mistakes_file_without_type_headings_is_refused(self) -> None:
+        (self.folder / "mistakes.md").write_text("## Too long to read\n\nToo long.\n")
+        done = self.count({"id": "t2", "words": "tldr?", "type": "Too long to read", "quote": "tldr?"})
         self.assertEqual(done.returncode, 1)
         self.assertEqual(done.stdout, "")
-        self.assertIn("has no error type rows", done.stderr)
+        self.assertIn("has no error types", done.stderr)
 
 
 if __name__ == "__main__":

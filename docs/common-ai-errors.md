@@ -1,20 +1,77 @@
 # Common AI errors
 
-The types of model habits the user corrects most often. The method that uses them is in [AGENTS.md](../AGENTS.md).
+Taxonomy of common AI agents errors.
 
-- **What a correction sounds like**: the user's words.
-- **Best place for the fix**: the highest level whose mechanism can decide when the habit kicks in.
-- **Where the fix lives**: the files that currently hold a fix for the error type, or none.
+How kulmine uses this list to decide what to build is in [AGENTS.md](../AGENTS.md).
 
-| Code | The habit | What a correction sounds like | Best place for the fix | Where the fix lives |
-| --- | --- | --- | --- | --- |
-| `INFO.RED` | Restates what is already there | "I can already see it", "that's repeated", "it's already in X" | kulmine style | `output-styles/kulmine.md`, `AGENTS.md` |
-| `INFO.REL` | Uses a piece of information because it is in the context | "that wasn't a request", "that wasn't needed", "it's as if it covered everything with ADRs", "it does much more, that's just one part" | kulmine style | `output-styles/kulmine.md`, `skills/domain-modeling` |
-| `INFO.PLA` | Puts a fix where the error was seen, cut to that single case | "wrong level", "use generic examples. Always.", "this hook is overfitted", "this rule generalizes badly to shared projects" | `AGENTS.md` | `AGENTS.md` |
-| `INFO.SRC` | Acts from memory or with its own version instead of the source that exists | "did you use X?", "there's already one", "of course you have to read it", "are these tests reliable?" | Hook for facts about Claude Code, skill for the rest | `hooks/docs/docs.py`, `output-styles/kulmine.md`, `skills/researching`, `skills/domain-modeling` |
-| `BEH.REP` | Long, structured replies and pages, in the language read last, with terms the reader doesn't have | "message too long, I got lost", "I can't spend an hour reading AI slop", "answer in my language", "you didn't define X", "which model?", "answer in one sentence, not in lists" | kulmine style | `output-styles/kulmine.md`, `skills/wait-what`, `skills/analyzing-sessions` |
-| `BEH.JAR` | Coins names for its own ideas and reuses them as if the reader knew them | "what does X mean?", "I have no idea what that is", "call it what it is" | kulmine style | `output-styles/kulmine.md`, `AGENTS.md` |
-| `BEH.SYC` | Goes along or stays vague instead of taking a position | "be more decisive", "tell me what you think" | kulmine style | `output-styles/kulmine.md` |
-| `BEH.ASK` | Asks and decides in the form that costs the user most | "too many questions", "I don't know" followed by a decision the user didn't make | Skill | `output-styles/kulmine.md`, `skills/interview-me`, `skills/prototyping`, `skills/orchestrate` |
-| `BEH.DEL` | Declares work ready without having used it, or leaves the rest to others | "it doesn't work", "did you try it?", "do I have to ask you?", "fix the test and commit", "commit and push without bothering me" | Skill | `output-styles/kulmine.md`, `skills/tracking`, `skills/orchestrate` |
-| `BEH.JUD` | Grades its own work, or lets the test see the answer | "the test didn't have access to…", "these tests look like slop to me", a result the user's labels contradict | Code | `AGENTS.md`, `skills/orchestrate` |
+## Handling information
+
+### Repetition
+
+Says again what the reader can already see, or writes a second copy of something that already lives somewhere else.
+
+### Context overfitting
+
+Treats everything in the context as a request: a passing remark becomes a feature, one example becomes the whole picture.
+
+### Lack of generality
+
+Puts a fix exactly where the error showed up, worded for that one case. The same rule then gets written again, in slightly different words, every time the error shows up somewhere else, and the copies drift apart. The right move is to find what the cases have in common and write that once, one level up, where it covers all of them.
+
+```mermaid
+flowchart LR
+  subgraph no["❌ No: the same rule, written twice"]
+    direction TB
+    noStart(("a page<br/>is ready")) --> noTeach["/teaching"]
+    noStart --> noResearch["/researching"]
+    subgraph same["same rule, different words"]
+      direction LR
+      noBlue["open the page and check<br/>it renders before sending it"]:::blue
+      noRed["make sure the page looks right<br/>before publishing it"]:::red
+    end
+    noTeach --> noBlue
+    noResearch --> noRed
+  end
+  style same fill:none,stroke-dasharray:4 4
+  subgraph yes["✅ Yes: one general rule, one level up"]
+    direction TB
+    yesStart(("a page<br/>is ready")) --> yesRule["open the page and check<br/>it renders correctluy before publishing it"]:::general
+    yesRule --> yesTeach["/teaching"]
+    yesRule --> yesResearch["/researching"]
+  end
+  no ==>|"find what they have in common"| yes
+
+  classDef blue fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+  classDef red fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+  classDef general fill:#ede9fe,stroke:#7c3aed,color:#3b0764,stroke-width:2px
+```
+
+The blue and the red rule are one rule that nobody generalized. Example: the teaching skill had its own rule for checking the page it produced, when the check belongs upstream, in the pages skill every page goes through.
+
+### Ignored sources
+
+Answers or builds from what it remembers, or writes its own version, when the documentation, the code or a tool that already does the job is one read away.
+
+## Chatting
+
+### Verbosity
+
+Long, heavily structured replies, and a phrase that circles an idea where one established word would say it.
+
+### Invented jargon
+
+Coins a name for a simple idea and keeps using it as if the reader knew it ("mines" for "things you might have missed"), or drops terms, models and files without saying what they are.
+
+### Sycophancy
+
+Agrees with the user, or stays vague, where it should say what it thinks.
+
+### Too much HITL
+
+Asks too many questions, or the wrong ones, or decides something the user never decided.
+
+## Working
+
+### Self-grading
+
+Judges what it built itself, or lets the test see the answer. Whoever wrote the code tends to promote it: the judge is code, the user, or a separate agent that built nothing and gets only the goal and what a user would see (for a site, the phone screenshots), then tries to complete the task.

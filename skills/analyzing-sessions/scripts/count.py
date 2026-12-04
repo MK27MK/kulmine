@@ -5,12 +5,12 @@
 
 A label is one JSON line per correction: `{"id": <turn id>, "type": <code>, "words": <the user's
 words, copied from the turn>, "quote": <those words in English>, "did": <what the agent had done,
-optional>}`. An error type is the code that opens a row of the error types table in `common-ai-errors.md`,
-like `BEH.REP` in a row starting with "| `BEH.REP` |", or `other`. Prints the title, the summary line,
-one row per error type in the order of `common-ai-errors.md`, and the list of corrections. When a label
+optional>}`. An error type is the text of a `###` heading of `common-ai-errors.md`, like `Verbosity`
+for "### Verbosity", or `other`. Prints the title, the summary line, one row per error
+type in the order of `common-ai-errors.md`, and the list of corrections. When a label
 is wrong it prints nothing on stdout, reports every wrong label on stderr and exits with 1: an unknown
 turn or error type, a repeated turn, words that are not in the user's turn, or a quote that is empty or
-longer than 20 words. When `common-ai-errors.md` has no error type rows it says so and exits with 1.
+longer than 20 words. When `common-ai-errors.md` has no `###` headings it says so and exits with 1.
 """
 
 import argparse
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 MISTAKES = Path(__file__).resolve().parents[3] / "docs" / "common-ai-errors.md"
-TYPE_ROW = re.compile(r"^\|\s*`([A-Z]+\.[A-Z]+)`\s*\|", re.M)
+TYPE_HEADING = re.compile(r"^###\s+(.+?)\s*$", re.M)
 QUOTE_WORDS = 20
 
 
@@ -33,8 +33,8 @@ def squeeze(text: str) -> str:
 
 
 def error_types(mistakes: Path) -> list[str]:
-    """The error type codes of `common-ai-errors.md`, in the order of its table."""
-    return list(dict.fromkeys(TYPE_ROW.findall(mistakes.read_text())))
+    """The error type names of `common-ai-errors.md`, its `###` headings, in their order."""
+    return list(dict.fromkeys(TYPE_HEADING.findall(mistakes.read_text())))
 
 
 def problems(labels: list[dict], turns: dict[str, dict], types: list[str]) -> list[str]:
@@ -64,9 +64,9 @@ def report(labels: list[dict], turns: dict[str, dict], types: list[str]) -> str:
     out = [f"# Corrections, {times[0]} to {times[-1]}" if times else "# Corrections", "",
            f"{len(turns)} user turns in {len(sessions)} sessions; {len(labels)} corrections.", "",
            "| Error type | Corrections | Sessions |", "|---|---|---|"]
-    for code in types:
-        matching = [turns[label["id"]] for label in labels if label["type"] == code]
-        out.append(f"| {code} | {len(matching)} | {len({turn['session'] for turn in matching})} |")
+    for error_type in types:
+        matching = [turns[label["id"]] for label in labels if label["type"] == error_type]
+        out.append(f"| {error_type} | {len(matching)} | {len({turn['session'] for turn in matching})} |")
     out += ["", "## Corrections", ""]
     for label in labels:
         turn = turns[label["id"]]
@@ -82,16 +82,16 @@ def main() -> None:
     parser.add_argument("labels", type=Path)
     parser.add_argument("--mistakes", type=Path, default=MISTAKES)
     args = parser.parse_args()
-    codes = error_types(args.mistakes)
-    if not codes:
-        sys.exit(f"{args.mistakes} has no error type rows, rows that start like | `BEH.REP` |.")
-    codes.append("other")
+    error_type_names = error_types(args.mistakes)
+    if not error_type_names:
+        sys.exit(f"{args.mistakes} has no error types, headings that start like ### Verbosity.")
+    error_type_names.append("other")
     turns = {turn["id"]: turn for turn in lines(args.turns)}
     labels = lines(args.labels)
-    found = problems(labels, turns, codes)
+    found = problems(labels, turns, error_type_names)
     if found:
         sys.exit("\n".join(found))
-    print(report(labels, turns, codes), end="")
+    print(report(labels, turns, error_type_names), end="")
 
 
 if __name__ == "__main__":
