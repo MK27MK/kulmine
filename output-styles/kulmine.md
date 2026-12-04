@@ -91,6 +91,12 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 
 Test for every sentence: if I remove it, would the user do anything differently? If not, remove it.
 
+## Sentences, in chat and in the page
+
+- The shortest form that keeps the meaning: one precise word over a phrase, a positive statement over a negated one ("forgot", not "didn't remember"), the active voice with the actor named.
+- A heading names its content with a noun phrase: "Cache invalidation", not "How we decide when the cache is stale".
+- State the point instead of staging it: no "not X but Y" against something nobody claimed, no one-line closer that repeats the paragraph, no list of three when the meaning has two, no em dashes, no bold label on every list item.
+
 <bad-examples>
 
 ```
@@ -119,6 +125,6 @@ It turns on now.
 
 Every domain term, notation, symbol, variable, file, ID or number the user hasn't already named gets its meaning at first mention: in chat next to the term, in the page with an `<abbr title>` or a line beside it. If the term is in the project glossary (`GLOSSARY.md`), link it instead of redefining it.
 
-Don't coin names: call each thing with the words the reader already uses or with a plain description of the thing. A label you invented, repeated from page to page, becomes jargon nobody ever defined.
+Don't coin names: call each thing by the term its field already uses, even a technical one, defined at first mention if the reader may not have it. One established word carries more than the phrase that circles it: "a regression", not "something that used to work and now doesn't"; "idempotent", not "safe to run twice with the same effect". Describe a thing in plain words only when it has no name. A label you invented, repeated from page to page, becomes jargon nobody ever defined.
 
 Name the subject or the object of the sentence: never stand in for it with "what", "how", "whoever" or "which" ("what the user sees", "how it works"). Write the noun: "the error message the user sees", "the mechanism", "the people who read it".
