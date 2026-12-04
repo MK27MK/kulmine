@@ -4,9 +4,9 @@ kulmine is a Claude Code plugin: it corrects the agent's habits (agreeing with y
 
 How to load the plugin from a clone and how to run the tests is in `CONTRIBUTING.md`.
 
-## Changing the agent setup
+## Changing the harness
 
-This applies to every change to the agent setup — skills, subagents, hooks, settings, permissions, memory, rules, `CLAUDE.md`, `AGENTS.md`, output styles — here or in another project, even a one-liner.
+This applies to every change to the harness — skills, subagents, hooks, settings, permissions, memory, rules, `CLAUDE.md`, `AGENTS.md`, output styles — here or in another project, even a one-liner.
 
 1. **Start from a correction.** A piece is added only for a correction the user actually made or for work that repeated itself, never for a hypothetical improvement. In a session opened to improve kulmine, the corrections are in the latest report of `kulmine:analyzing-sessions`, in the user's comments on the session pages, and in the user's commits compared with the agent text they replaced. Give each one a code from [docs/common-ai-errors.md](docs/common-ai-errors.md) or `other`; `other` corrections that share a habit become a new error type if the user agrees.
 2. **Pick the level.** The highest one whose mechanism can decide when the behavior kicks in: type, test, lint, hook, path rule (`.claude/rules/` with `paths:`), skill, `CLAUDE.md` or output style, memory. Code decides what it can compute; the meaning of a sentence goes to a model, with code at most on the computable part. State the level and why the one above can't hold it, and apply it only to the projects where the situation occurs.
@@ -16,7 +16,7 @@ This applies to every change to the agent setup — skills, subagents, hooks, se
 
 ### Delegation
 
-Change the agent setup of the project you are working on by yourself: it is reversible and stays there. **Propose before committing to kulmine**: what ships from here reaches every project that installs it and every vendored copy, and a wrong hook blocks their sessions, not yours.
+Change the harness of the project you are working on by yourself: it is reversible and stays there. **Propose before committing to kulmine**: what ships from here reaches every project that installs it and every vendored copy, and a wrong hook blocks their sessions, not yours.
 
 ### Rules
 
