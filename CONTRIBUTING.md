@@ -21,6 +21,10 @@ python3 -I -m unittest discover -s hooks/docs
 ```
 
 ```bash
+python3 -I -m unittest discover -s hooks/chat
+```
+
+```bash
 python3 -I -m unittest discover -s hooks/vendor
 ```
 
