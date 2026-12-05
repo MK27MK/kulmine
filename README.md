@@ -32,7 +32,7 @@ The agent's questions arrive as a page from `interview-me`, and your answers bec
 
 While it builds, the chat stays short: the result and a link to a page with the rest, filed in its Linear issue by `tracking` (or in `.kulmine/pages/` if you don't use a tracker). Hooks hold it to that: a reply too long for the turn goes back to be rewritten, and the session can't edit the Claude Code configuration before reading the docs.
 
-For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
+For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `writing-fix` (the repo's text rewritten to the writing rules) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 
 ## Installation
 
