@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The languages `kulmine.py` puts in the context. Run with `python3 -I -m unittest discover -s hooks/kulmine`."""
+"""The languages and rules `kulmine.py` puts in the context. Run with `python3 -I -m unittest discover -s hooks/kulmine`."""
 
 import sys
 import tempfile
@@ -34,6 +34,21 @@ class LanguagesTest(unittest.TestCase):
             (Path(d) / ".kulmine").mkdir()
             (Path(d) / ".kulmine/config.json").write_text("{")
             self.assertIn("in `en`", kulmine.languages(Path(d)))
+
+
+class RulesTest(unittest.TestCase):
+    def test_session_start_carries_every_rule_file(self):
+        text = kulmine.context("SessionStart", "", Path("."))
+        for rule in kulmine.RULES.glob("*.md"):
+            self.assertIn(rule.read_text(encoding="utf-8").strip(), text)
+
+    def test_subagent_start_carries_style_and_rules(self):
+        text = kulmine.context("SubagentStart", "style body", Path("."))
+        self.assertTrue(text.startswith("style body"))
+        self.assertIn(kulmine.rules(), text)
+
+    def test_user_prompt_submit_leaves_the_rules_out(self):
+        self.assertNotIn(kulmine.rules(), kulmine.context("UserPromptSubmit", "# kulmine\n\nCore.", Path(".")))
 
 
 if __name__ == "__main__":
