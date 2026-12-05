@@ -1,9 +1,20 @@
 {
-  "description": "kulmine: forces the kulmine output style, puts it in every subagent and repeats its core rule on every user message; sends back for rewriting a final chat message that is too long: past 300 characters or with a list when it reports a change the user asked for, past 1,500 characters otherwise; blocks edits to Claude Code configuration until the session has read Claude Code's documentation; in chat hides the text written between tool calls, and the replies sent back by the Stop hook, leaving only the final reply visible.",
+  "description": "kulmine: forces the kulmine output style, puts it and the writing and coding rules in every subagent and the rules in the main session and repeats its core rule on every user message; sends back for rewriting a final chat message that is too long: past 300 characters or with a list when it reports a change the user asked for, past 1,500 characters otherwise; blocks edits to Claude Code configuration until the session has read Claude Code's documentation; in chat hides the text written between tool calls, and the replies sent back by the Stop hook, leaving only the final reply visible.",
   "modules": [
     "./chat/hide.tsx"
   ],
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/kulmine/kulmine.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SubagentStart": [
       {
         "hooks": [

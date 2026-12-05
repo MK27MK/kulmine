@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Keep the kulmine style in the agent's context for the whole session.
+"""Keep the kulmine style and rules in the agent's context for the whole session.
 
-The text is the output style `output-styles/kulmine.md`, which the plugin forces on the main session and which stays
-in the system prompt even after compaction. This script carries it where the output style does not reach, chosen by
+The style is the output style `output-styles/kulmine.md`, which the plugin forces on the main session and which stays
+in the system prompt even after compaction. The rules are the files in `rules/`, which govern every text and every
+line of code the agent writes, chat or not. This script carries both where the output style does not reach, chosen by
 `hook_event_name`:
 
-- `SubagentStart`: injects the whole style into every subagent, which has a system prompt of its own.
+- `SessionStart`: injects the rules into the main session, at start and again after a compaction.
+- `SubagentStart`: injects the whole style and the rules into every subagent, which has a system prompt of its own.
 - `UserPromptSubmit`: on every user message injects the core rule, the style's first paragraph, so the rules stay close
   to the reply they govern and the core rule cannot drift from the text.
 
@@ -22,9 +24,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 TEXT = ROOT / "output-styles" / "kulmine.md"
+RULES = ROOT / "rules"
 sys.path.insert(0, str(ROOT / "skills" / "pages" / "scripts"))
 import pages  # noqa: E402
-EVENTS = {"SubagentStart", "UserPromptSubmit"}
+EVENTS = {"SessionStart", "SubagentStart", "UserPromptSubmit"}
 
 
 def body(text: str) -> str:
@@ -61,10 +64,17 @@ def languages(cwd: Path) -> str:
             f'The chat keeps its language even right after you read docs, diffs or tool output in another one.')
 
 
+def rules() -> str:
+    """Every file in `rules/`, in name order."""
+    return "\n\n".join(rule.read_text(encoding="utf-8").strip() for rule in sorted(RULES.glob("*.md")))
+
+
 def context(event: str, text: str, cwd: Path) -> str:
     if event == "UserPromptSubmit":
         return "kulmine style active. " + core_rule(text) + "\n\n" + languages(cwd)
-    return text.strip() + "\n\n" + languages(cwd)
+    if event == "SessionStart":
+        return rules()
+    return text.strip() + "\n\n" + rules() + "\n\n" + languages(cwd)
 
 
 def main() -> None:
