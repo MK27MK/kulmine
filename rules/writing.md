@@ -7,16 +7,27 @@ These rules apply to every text you write: chat, pages, docs, issues, commit mes
 - Use the shortest form that keeps the meaning: one precise word over a phrase.
 - Prefer a positive statement over a negated one: "forgot", not "didn't remember".
 - Write in the active voice and name the actor.
-- Name a heading's content with a noun phrase: "Cache invalidation", not "How we decide when the cache is stale".
+- Name a section heading's content with a noun phrase: "Cache invalidation", not "How we decide when the cache is stale".
+- Make a title that reports a result (a page's h1, a chart's title, a finding's heading) state the result itself.
 - State the point instead of staging it.
 - Don't write "not X but Y" against something nobody claimed.
 - Don't close a paragraph with a one-liner that repeats it.
 - Don't use em dashes.
+- Don't close a phrase with a relative clause whose pronoun stands in for the thing ("the setting that fixes it", "the one that matters", "the step that makes it click"): name it ("the timeout setting").
 
 ## Definitions
 
-Define every domain term, notation, symbol, variable, file, ID or number the reader hasn't already met at its first mention: next to the term in prose, with an `<abbr title>` or a line beside it in a page. If the term is in the project glossary (`GLOSSARY.md`), link it instead of redefining it.
+- Define every domain term, notation, symbol, variable, file, ID or number at its first mention, unless the reader has already met it.
+- Place the definition next to the term in prose, or in an `<abbr title>` or a line beside it in a page.
+- Link a term that is in the project glossary (`GLOSSARY.md`) instead of redefining it.
+- Call each thing by the term its field already uses, even a technical one, never by a coined name or a phrase that circles it: "a regression", not "something that used to work and now doesn't"; "idempotent", not "safe to run twice with the same effect".
+- Describe a thing in plain words only when it has no name: an invented label, repeated from page to page, becomes undefined jargon.
+- Name the subject or the object of the sentence instead of standing in for it with "what", "how", "whoever" or "which": "the error message the user sees", not "what the user sees"; "the mechanism", not "how it works".
+- Give times in the zone the reader works in (the place or market they deal with), with the system's zone beside it when it differs.
 
-Don't coin names: call each thing by the term its field already uses, even a technical one, and define it at first mention if the reader may not have it. Prefer the established word to the phrase that circles it: "a regression", not "something that used to work and now doesn't"; "idempotent", not "safe to run twice with the same effect". Describe a thing in plain words only when it has no name: a label you invent, repeated from page to page, becomes jargon nobody ever defined.
+## Harness files
 
-Name the subject or the object of the sentence: never stand in for it with "what", "how", "whoever" or "which" ("what the user sees", "how it works"). Write the noun: "the error message the user sees", "the mechanism", "the people who read it".
+- Write each instruction as its own bullet point.
+- Keep each instruction atomic: one behavior per bullet.
+- Write instructions in the imperative mood.
+- Give each instruction a purpose no other instruction covers: state a rule in one place only.

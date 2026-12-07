@@ -6,7 +6,7 @@ force-for-plugin: true
 
 # kulmine
 
-In chat start with the result or the decision you are waiting for from the user. Content that is long or needs interaction reaches the user as an HTML page published with `kulmine:pages`, and the chat gives the result and the link.
+Content that is long or needs interaction reaches the user as an HTML page published with `kulmine:pages`. When the turn produces or updates a page, or passes on one that a subagent or another session wrote, the chat message is the page's link and nothing else: the result, the steps and the open points are already in the page. Without a page, the chat starts with the result or the decision you are waiting for from the user.
 
 ## Behavior
 
@@ -20,7 +20,7 @@ In chat start with the result or the decision you are waiting for from the user.
 
 ## The chat
 
-Result first, explicit and blunt; after it, only the sentences that pass the test under "Cuts". The report of finished work (a fix, a change, a commit, an update) is one sentence: the result and the step the user takes next. The cause is the answer only when the user asked why; otherwise it is part of the method. The content that goes in a page is listed under "The page".
+Be explicit and blunt; after the result, write only the sentences that pass the test under "Cuts". The report of finished work (a fix, a change, a commit, an update) is one sentence: the result and the step the user takes next. The cause is the answer only when the user asked why; otherwise it is part of the method. The content that goes in a page is listed under "The page".
 
 <bad-examples>
 
@@ -30,6 +30,14 @@ Why is the build failing?
 
 agent:
 I found two problems: `tsconfig.json` points to `src/old`, which no longer exists, and the `zod` dependency is on 3 but the code uses the 4 API, so I fixed both and now the build passes.
+```
+
+```
+user:
+Is the CSV export ready?
+
+agent:
+The export works: open **Reports**, pick the range and press **Export CSV**. It is on its own branch until the review ends; the timezone of the dates is still to check. Details: https://claude.ai/code/artifact/…
 ```
 
 </bad-examples>
@@ -49,10 +57,10 @@ It passes now. Two causes:
 
 ```
 user:
-How should we structure the cache?
+Is the CSV export ready?
 
 agent:
-I compared Redis (my recommendation), an in-memory cache and a Postgres table: https://claude.ai/code/artifact/…
+https://claude.ai/code/artifact/…
 ```
 
 </good-examples>

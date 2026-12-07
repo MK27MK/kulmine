@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from chat import MAX_ANSWER_CHARS, MAX_REPORT_CHARS, is_question, problems, read_turn  # noqa: E402
+from chat import MAX_ANSWER_CHARS, MAX_REPORT_CHARS, is_question, problems, read_turn, words_beside_page_link  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "chat.py"
 
@@ -84,6 +84,28 @@ class Problems(unittest.TestCase):
         self.assertTrue(problems(f"```\n{code}\n```", is_report=False))
 
 
+PAGE = "https://claude.ai/code/artifact/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0"
+RELAYED_REPORT = (
+    "The export works: open **Reports**, pick the range and press **Export CSV**.\n\n"
+    "- It is on its own branch until the review ends.\n"
+    f"- The timezone of the dates is still to check.\n\nDetails: {PAGE}"
+)
+
+
+class PageLink(unittest.TestCase):
+    def test_bare_link_passes(self):
+        for message in (PAGE, f"{PAGE}\n", f"[Report]({PAGE})", f"<{PAGE}>", f"{PAGE}/v3",
+                        "https://claude.ai/artifact/QKN4x"):
+            self.assertEqual(words_beside_page_link(message), "", message)
+
+    def test_text_beside_the_link_is_found(self):
+        self.assertTrue(words_beside_page_link(f"It works now: {PAGE}"))
+        self.assertTrue(words_beside_page_link(RELAYED_REPORT))
+
+    def test_message_without_page_is_not_a_page_turn(self):
+        self.assertIsNone(words_beside_page_link("Done: https://example.com/v17"))
+
+
 class Question(unittest.TestCase):
     def test_question_mark_in_typed_words(self):
         self.assertTrue(is_question("why does it fail?"))
@@ -149,6 +171,37 @@ class Hook(unittest.TestCase):
             assistant(text(LONG_REPORT)),
         ])
         self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": LONG_REPORT}))
+
+    def test_relayed_page_with_summary_is_blocked(self):
+        path = write_transcript([
+            user("is the export ready"),
+            assistant(tool("Read", file_path="notes.md")),
+            tool_result(),
+            assistant(text(RELAYED_REPORT)),
+        ])
+        decision = run_hook({"transcript_path": path, "last_assistant_message": RELAYED_REPORT})
+        assert decision is not None
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("link and nothing else", decision["reason"])
+
+    def test_published_page_with_short_sentence_is_blocked(self):
+        message = f"Plan ready: {PAGE}"
+        path = write_transcript([
+            user("write the migration plan"),
+            assistant(tool("Artifact", action="publish", file_path="plan.html")),
+            tool_result(),
+            assistant(text(message)),
+        ])
+        self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": message}))
+
+    def test_bare_page_link_passes(self):
+        path = write_transcript([
+            user("write the migration plan"),
+            assistant(tool("Artifact", action="publish", file_path="plan.html")),
+            tool_result(),
+            assistant(text(PAGE)),
+        ])
+        self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
 
     def test_no_second_block(self):
         event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}

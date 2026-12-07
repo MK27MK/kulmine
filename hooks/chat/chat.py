@@ -3,6 +3,9 @@
 
 `Stop`: reads the agent's last message and the turn it closes from the transcript, then picks a limit:
 
+- **Page**: the message links a published page (an Artifact URL), whether this turn wrote it or a subagent or another
+  session did. The message is the link alone: any other word repeats or anticipates the page.
+
 - **Report of finished work**: the user's prompt asks nothing (no `?`) and the turn changed something (an edit, a
   write, a published page, a commit, a write through an MCP tool, a shell command that writes). The reply is the
   result and the next step: no lists, headings or tables, at most `MAX_REPORT_CHARS` characters of prose.
@@ -27,6 +30,8 @@ FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 URL = re.compile(r"https?://\S+")
+PAGE_LINK = re.compile(r"https?://claude\.ai/(?:code/)?(?:public/)?artifacts?/[\w-]+\S*")
+MARKDOWN_PAGE_LINK = re.compile(r"\[[^\]]*\]\(\s*" + PAGE_LINK.pattern + r"\s*\)")
 LIST = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+\S")
 HEADING = re.compile(r"^\s*#{1,6}\s")
 TABLE = re.compile(r"^\s*\|.*\|\s*$")
@@ -40,19 +45,25 @@ WRITE_SHELL = re.compile(
     r"|>>?\s*(?!/dev/null)[\w./~$\"']"
 )
 
+PAGE_REASON = (
+    "kulmine: your last chat message links a page and also has text of its own ({words}). When the turn produces, "
+    "updates or passes on a page, the chat message is the page's link and nothing else: the result, the steps and the "
+    "open points are in the page. If something in the text is missing from the page, add it to the page and "
+    "republish to the same link. Then rewrite the message as the bare link, do not apologize and do not repeat the "
+    "old text."
+)
 REPORT_REASON = (
     "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
     "work, and it {problem}. Rewrite it as one plain sentence of at most {limit} characters, with no list, heading or "
     "table: the result and the step the user takes next (\"Done.\" is enough when there is none). Leave out the "
     "method, how it works, ranges, caveats and what you did not test. If the user really needs the details, put them "
-    "in a page with `kulmine:pages` and give the link. Write in the language of the user's last message, do not "
-    "apologize and do not repeat the old text."
+    "in a page with `kulmine:pages` and write only its link instead. Write in the language of the user's last "
+    "message, do not apologize and do not repeat the old text."
 )
 ANSWER_REASON = (
     "kulmine: your last chat message {problem}. Move the content into a page with `kulmine:pages` (or the fitting "
-    "skill: interview-me, teaching, prototyping, researching), publish it and leave in chat the result or the "
-    "decision you are waiting for, with the link. Write in the language of the user's last message, do not apologize "
-    "and do not repeat the old text."
+    "skill: interview-me, teaching, prototyping, researching), publish it and leave in chat only its link. Write in "
+    "the language of the user's last message, do not apologize and do not repeat the old text."
 )
 
 
@@ -63,6 +74,14 @@ def prose_of(text: str) -> str:
     prose = INLINE_CODE.sub("C", "\n".join(lines))
     prose = MARKDOWN_LINK.sub(r"\1", prose)
     return URL.sub("L", prose)
+
+
+def words_beside_page_link(text: str) -> str | None:
+    """The message's text other than its page links, or None when it links no page."""
+    if not PAGE_LINK.search(text):
+        return None
+    without_links = PAGE_LINK.sub(" ", MARKDOWN_PAGE_LINK.sub(" ", text))
+    return re.sub(r"\s+", " ", without_links).strip(" \t\n:.-–—→()[]<>*_")
 
 
 def problems(text: str, is_report: bool) -> list[str]:
@@ -156,6 +175,12 @@ def main() -> None:
     message = event.get("last_assistant_message")
     if not isinstance(message, str):
         message = final_text
+    words = words_beside_page_link(message)
+    if words:
+        excerpt = words if len(words) <= 80 else words[:77] + "..."
+        reason = PAGE_REASON.format(words=f'"{excerpt}"')
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        return
     is_report = has_written and not is_question(prompt)
     found = problems(message, is_report)
     if found:

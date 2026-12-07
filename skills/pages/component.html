@@ -25,6 +25,8 @@
 .k-qnum { font-size: 12px; color: var(--k-muted); }
 .k-q { font-size: clamp(19px, 2.6vw, 23px); line-height: 1.25; margin: 0; text-wrap: balance; }
 .k-why { margin: 0; color: var(--k-muted); max-width: 70ch; }
+.k-viz { grid-column: 2; }
+.k-viz svg, .k-qviz svg { max-width: 100%; height: auto; }
 .k-opts { display: flex; flex-direction: column; gap: 8px; }
 .k-opt { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 2px 10px; text-align: left; width: 100%; background: var(--k-bg); border: 1px solid var(--k-line); border-radius: 9px; padding: 12px 14px; font: inherit; color: var(--k-ink); cursor: pointer; }
 .k-opt:hover { border-color: var(--k-accent); }
@@ -192,10 +194,12 @@
       var on = q.multi ? ((a && a.list) || []) : (a && !a.custom ? [a.text] : []);
       var h = '<div class="k-card"><div class="k-qhead">' + (ar.label ? '<span class="k-badge"' + (ar.color ? ' style="--k-c:' + ar.color + '"' : "") + '>' + esc(ar.label) + '</span>' : "") +
         '<span class="k-qnum">Question ' + (current + 1) + ' of ' + Q.length + (q.multi ? " · multiple choice" : "") + '</span></div>' +
-        '<h2 class="k-q">' + esc(q.q) + '</h2>' + (q.why ? '<p class="k-why">' + esc(q.why) + '</p>' : "") + '<div class="k-opts">';
+        '<h2 class="k-q">' + esc(q.q) + '</h2>' + (q.why ? '<p class="k-why">' + esc(q.why) + '</p>' : "") +
+        // viz is markup the page's author writes, never data: it is not escaped.
+        (q.viz ? '<div class="k-qviz">' + q.viz + '</div>' : "") + '<div class="k-opts">';
       q.opts.forEach(function (o, i) {
         var p = on.indexOf(o.t) !== -1;
-        h += '<button type="button" class="k-opt' + (p ? " k-on" : "") + (o.rec ? " k-rec" : "") + '" data-o="' + i + '" aria-pressed="' + p + '"><span class="k-key">' + (i + 1) + '</span><span class="k-ot">' + esc(o.t) + '</span>' + (o.d ? '<span class="k-od">' + esc(o.d) + '</span>' : "") + '</button>';
+        h += '<button type="button" class="k-opt' + (p ? " k-on" : "") + (o.rec ? " k-rec" : "") + '" data-o="' + i + '" aria-pressed="' + p + '"><span class="k-key">' + (i + 1) + '</span><span class="k-ot">' + esc(o.t) + '</span>' + (o.d ? '<span class="k-od">' + esc(o.d) + '</span>' : "") + (o.viz ? '<span class="k-viz">' + o.viz + '</span>' : "") + '</button>';
       });
       h += '</div><div class="k-field"><label for="k-o-' + q.id + '">' + (q.multi ? "Anything to add (optional)" : "Other: write your own answer") + '</label><input type="text" id="k-o-' + q.id + '" value="' + esc(a && a.custom ? a.text : (a && a.extra) || "") + '"></div>' +
         '<div class="k-field"><label for="k-n-' + q.id + '">Note (optional)</label><textarea id="k-n-' + q.id + '" rows="2">' + esc((a && a.note) || "") + '</textarea></div>' +
