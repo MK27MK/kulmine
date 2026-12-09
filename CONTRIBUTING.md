@@ -28,6 +28,10 @@ python3 -I -m unittest discover -s hooks/chat
 python3 -I -m unittest discover -s hooks/vendor
 ```
 
+```bash
+python3 -I -m unittest discover -s hooks/verify
+```
+
 In `skills/analyzing-sessions/scripts`, `skills/domain-modeling/scripts` and `skills/pages/scripts`:
 
 ```bash

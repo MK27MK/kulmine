@@ -32,6 +32,8 @@ The agent's questions arrive as a page from `interview-me`, and your answers bec
 
 While it builds, the chat stays short: the result, or only the link when there is a page, filed in its Linear issue by `tracking` (or in `.kulmine/pages/` if you don't use a tracker). Hooks hold it to that: a reply too long for the turn, or with text beside a page link, goes back to be rewritten, and the session can't edit the Claude Code configuration before reading the docs.
 
+What reaches you has been used by someone other than its author. A turn that changed the code can't end until `kulmine:verifier`, an agent that gets your request and the project's `.claude/skills/verify/SKILL.md` but never the diff, has started the app, gone through the flows and passed the current code; its defects go back to the author for up to three rounds, then to you, at the top of the page. A project without a verify skill gets one recorded with `/verify` the first time.
+
 For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `writing-fix` (the repo's text rewritten to the writing rules) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 
 ## Installation
@@ -62,7 +64,7 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `language` has three parts: `tracker` for issues (default English), `work` for what gets committed, code, docs, commits and PRs (default English), `chat` for the chat, pages and Artifacts (default `adaptive`, the language of the user's last message). Each takes a language code; the old single string still works and sets `tracker` and `work`. With `tracker`, work pages live in the issues; without it, they stay in `.kulmine/pages/`.
 
-Set `KULMINE_STYLE=off` in the environment to silence the style hooks.
+Set `KULMINE_STYLE=off` in the environment to silence the style hooks, `KULMINE_VERIFY=off` to skip the verifier.
 
 ## Cloud sessions
 
