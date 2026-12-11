@@ -15,6 +15,11 @@ document.querySelectorAll('svg').forEach((svg, i) => {
   });
 });
 if (document.documentElement.scrollWidth > innerWidth) issues.push('page scrolls sideways');
+document.querySelectorAll('.katex-error').forEach(e => issues.push(`LaTeX error: ${e.title || e.textContent.slice(0, 40)}`));
+document.querySelectorAll('.katex-mathml mtext').forEach(e => e.textContent.startsWith('\\') && issues.push(`LaTeX unknown command: ${e.textContent}`));
+const textNodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+for (let node; (node = textNodes.nextNode());)
+  if (!node.parentElement.closest('script, style, pre, code, textarea, .katex') && /\\[([a-zA-Z]|\$\$/.test(node.textContent)) issues.push(`LaTeX not rendered: "${node.textContent.trim().slice(0, 40)}"`);
 const sectionsByNumber = {};
 document.querySelectorAll('main > *').forEach((section, i) => new Set(section.innerText.match(/\d[\d.,]*\d/g)).forEach(n => !/^(19|20)\d\d$/.test(n) && n.replace(/\D/g, '').length > 2 && (sectionsByNumber[n] ??= new Set()).add(i)));
 Object.entries(sectionsByNumber).forEach(([n, sections]) => sections.size > 1 && issues.push(`${n} appears in ${sections.size} sections`));
