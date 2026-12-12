@@ -202,16 +202,17 @@ class Start(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             (root / "GLOSSARY.md").write_text(SOURCE)
             (root / "docs").mkdir()
-            env = {**os.environ, "GLOSSARY_HOME": str(root / ".home")}
+            env = {**os.environ, "KULMINE_REVIEW_HOME": str(root / ".home")}
             run = lambda: subprocess.run([sys.executable, "-I", str(HERE / "glossary.py"), "--root", str(root / "docs")],
                                          env=env, capture_output=True, text=True, check=True, timeout=20).stdout
             first, second = run(), run()
             self.assertTrue(first.startswith(f"Glossary of {root.name}: http://127.0.0.1:"), first)
             self.assertEqual(first, second)
             url = first.split(": ", 1)[1].strip()
+            self.assertTrue(url.endswith("/glossary"), url)
             with urllib.request.urlopen(url) as response:
                 self.assertIn("<title>Glossary</title>", response.read().decode())
-            with urllib.request.urlopen(url + "api/ping") as response:
+            with urllib.request.urlopen(url.removesuffix("glossary") + "api/ping") as response:
                 os.kill(json.load(response)["pid"], 15)
 
 

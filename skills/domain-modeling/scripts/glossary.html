@@ -169,6 +169,7 @@ form.edit .error:empty { display: none; }
 <body>
 <main>
   <header class="top">
+    <a class="btn" id="to-review" href="/" hidden>&larr; Context review</a>
     <h1>Glossary</h1>
     <button class="ibtn" id="theme" type="button"></button>
     <button class="btn primary" id="add" type="button" data-tip="Add a term to GLOSSARY.md" data-keys="N"></button>
@@ -746,6 +747,7 @@ document.addEventListener("keydown", e => {
 });
 
 load().catch(err => notice("Could not load the glossary: " + err.message));
+document.getElementById("to-review").hidden = location.pathname !== "/glossary";
 </script>
 </body>
 </html>

@@ -34,6 +34,8 @@ While it builds, the chat stays short: the result, or only the link when there i
 
 What reaches you has been used by someone other than its author. A turn that changed the code can't end until `kulmine:verifier`, an agent that gets your request and the project's `.claude/skills/verify/SKILL.md` but never the diff, has started the app, gone through the flows and passed the current code; its defects go back to the author for up to three rounds, then to you, at the top of the page. A project without a verify skill gets one recorded with `/verify` the first time.
 
+What the agent starts from is checked too. Docs, decisions, harness files and glossary terms that no person approved are proposals: the agent hears which ones at session start and again when it reads them, and its first edit after reading them waits for a pre-task verification of that context against the code. You approve each section, compare it with the text you approved before, or leave a comment for the agent on the review page (`kulmine review`, or `context-review`).
+
 For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `writing-fix` (the repo's text rewritten to the writing rules) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 
 ## Installation

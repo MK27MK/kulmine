@@ -32,13 +32,17 @@ python3 -I -m unittest discover -s hooks/vendor
 python3 -I -m unittest discover -s hooks/verify
 ```
 
-In `skills/analyzing-sessions/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
+```bash
+python3 -I -m unittest discover -s hooks/context
+```
+
+In `skills/analyzing-sessions/scripts`, `skills/context-review/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
 
 ```bash
 python3 -I -m unittest discover -p 'test_*.py'
 ```
 
-The glossary tests open a port on `127.0.0.1`, which the Claude Code sandbox blocks unless `sandbox.network.allowLocalBinding` is true.
+The review and glossary tests open a port on `127.0.0.1`, which the Claude Code sandbox blocks unless `sandbox.network.allowLocalBinding` is true.
 
 ## Projects that vendor kulmine
 

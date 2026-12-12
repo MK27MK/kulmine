@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context review</title>
+<style>
+/* The glossary page's look, for a whole project: files on the left, a file's sections on the right; a section to review carries a bar on its left. */
+:root {
+  --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
+  --del-fg: #b42318; --del-bg: #fde8e7; --ins-fg: #067647; --ins-bg: #e3f6ea;
+  --serif: "Times New Roman", Times, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
+  --del-fg: #ff8a80; --del-bg: #3a1614; --ins-fg: #6fdc9a; --ins-bg: #0f2e1c; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
+  --del-fg: #ff8a80; --del-bg: #3a1614; --ins-fg: #6fdc9a; --ins-bg: #0f2e1c; color-scheme: dark }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 120px; }
+header.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 12px; }
+h1 { font: 400 40px/1.1 var(--serif); margin: 0; letter-spacing: -.01em; }
+.where { color: var(--muted); font-size: 13px; }
+.bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.searchbox { position: relative; flex: 1 1 220px; }
+.searchbox .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search { width: 100%; height: 36px; padding: 0 12px 0 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 16px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: transparent; padding: 0 12px; height: 34px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.n { font-variant-numeric: tabular-nums; opacity: .75; margin-left: 4px; }
+.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); border-radius: 8px;
+  height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; text-decoration: none; color: inherit; }
+.btn:hover { border-color: var(--faint); }
+.btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.btn:disabled { opacity: .45; cursor: default; }
+.ibtn { position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent;
+  border-radius: 8px; background: transparent; color: var(--muted); }
+.ibtn:hover:not(:disabled) { color: var(--fg); background: var(--soft); }
+.ibtn:disabled { opacity: .35; cursor: default; }
+.tip { position: fixed; z-index: 20; max-width: 280px; padding: 5px 9px; border-radius: 6px; background: var(--fg); color: var(--bg);
+  font-size: 12.5px; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tip.on { opacity: 1; }
+kbd { font: 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .7; margin-left: 4px; }
+
+.layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; margin-top: 16px; align-items: start; }
+@media (max-width: 860px) { .layout { grid-template-columns: minmax(0, 1fr); } .files { position: static !important; max-height: none !important; } }
+.files { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.group h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 4px; font-weight: 600; }
+.file { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 8px;
+  border-radius: 7px; min-height: 36px; }
+.file:hover { background: var(--soft); }
+.file[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+.file .name { flex: 1; overflow-wrap: anywhere; font-size: 14px; line-height: 1.3; }
+.file .name small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.file .count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.file .count b { color: var(--fg); font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--fg); }
+.dot.done { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
+
+.filehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 12px; }
+.filehead h2 { font: 400 28px/1.15 var(--serif); margin: 0; overflow-wrap: anywhere; margin-right: auto; }
+.empty { color: var(--muted); padding: 32px 0; text-align: center; }
+.notice { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13.5px; }
+.notice:empty { display: none; }
+.sections { display: flex; flex-direction: column; gap: 10px; }
+article { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 12px 18px; }
+article.review::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; background: var(--fg); border-radius: 10px 0 0 10px; }
+article .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+article h3 { font: 400 21px/1.25 var(--serif); margin: 0; overflow-wrap: anywhere; }
+article .trail { color: var(--muted); font-size: 12.5px; flex-basis: 100%; order: -1; }
+.badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.review .badge { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.actions { margin-left: auto; display: flex; gap: 2px; }
+.text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13.5px/1.55 var(--mono); max-height: 22em; overflow: auto; }
+.diff { margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--faint); border-radius: 8px; font: 13px/1.55 var(--mono); overflow-x: auto; }
+.diff .label { font: 11.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
+.diff div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff del { display: block; color: var(--del-fg); background: var(--del-bg); text-decoration: none; }
+.diff ins { display: block; color: var(--ins-fg); background: var(--ins-bg); text-decoration: none; }
+.thread { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.comment { font-size: 14px; padding: 7px 10px; border-radius: 8px; background: var(--soft); }
+.comment.resolved { opacity: .6; }
+.comment .who { font-size: 12px; color: var(--muted); margin-right: 6px; }
+.comment button { border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; padding: 0 0 0 8px; }
+form.say { display: grid; gap: 6px; margin-top: 10px; }
+form.say textarea { width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 16px; resize: vertical; }
+form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px;
+  border-radius: 8px; font-size: 13.5px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.toast.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .tip, .toast { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><h1>Context review</h1><span class="where" id="where"></span></header>
+  <div class="bar">
+    <label class="searchbox"><svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input class="search" id="search" type="search" placeholder="Search sections" aria-label="Search sections"></label>
+    <div class="seg" role="group" aria-label="Show">
+      <button type="button" id="show-review" aria-pressed="true">To review<span class="n" id="n-review"></span></button>
+      <button type="button" id="show-all" aria-pressed="false">All<span class="n" id="n-all"></span></button>
+    </div>
+    <button type="button" class="ibtn" id="undo" aria-label="Undo" data-tip="Undo" data-key="⌘Z" disabled><svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button type="button" class="ibtn" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled><svg class="icon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+  </div>
+  <div class="layout">
+    <nav class="files" id="files" aria-label="Files"></nav>
+    <main id="view"><p class="empty">Loading…</p></main>
+  </div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+{
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const icons = {
+  check: '<svg class="icon" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
+  back: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+  comment: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>',
+};
+const state = { files: [], file: null, sections: [], version: "", only: true, query: "", undo: [], redo: [] };
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-Review": "1" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status });
+  return data;
+}
+function toast(text) { const t = $("#toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("on"), 1800); }
+const pending = f => f.new + f.changed;
+const groupOf = p => /(^|\/)(AGENTS|CLAUDE|CLAUDE\.local)\.md$|(^|\/)\.claude\/|(^|\/)(rules|skills|agents|output-styles)\//.test(p) ? "Harness files"
+  : p === "GLOSSARY.md" ? "Glossary" : /(^|\/)(decisions|adr)\//i.test(p) ? "Decisions" : "Docs";
+
+function drawFiles() {
+  const groups = {};
+  for (const f of state.files) (groups[groupOf(f.path)] ??= []).push(f);
+  const order = ["Glossary", "Harness files", "Decisions", "Docs"];
+  const total = state.files.reduce((n, f) => n + pending(f), 0);
+  $("#where").textContent = `${state.project} · ${total} to review in ${state.files.filter(f => pending(f)).length} of ${state.files.length} files`;
+  $("#files").innerHTML = order.filter(g => groups[g]).map(g => `<div class="group"><h2>${g}</h2>${groups[g].map(f => {
+    const n = pending(f);
+    return `<button type="button" class="file" data-path="${esc(f.path)}" aria-current="${f.path === state.file}"><span class="dot${n ? "" : " done"}"></span>` +
+      `<span class="name">${f.path.includes("/") ? `<small>${esc(f.path.slice(0, f.path.lastIndexOf("/") + 1))}</small>` : ""}${esc(f.path.slice(f.path.lastIndexOf("/") + 1))}</span><span class="count">${n ? `<b>${n}</b> to review` : "approved"}${f.comments ? ` · ${f.comments} open` : ""}</span></button>`;
+  }).join("")}</div>`).join("") || '<p class="empty">No markdown files in this repository.</p>';
+}
+
+function lines(a, b) {
+  // Line diff by longest common subsequence: approved text a, current text b.
+  const x = a.split("\n"), y = b.split("\n"), m = x.length, n = y.length;
+  const L = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < m || j < n) {
+    if (i < m && j < n && x[i] === y[j]) { out.push(`<div>${esc(x[i]) || " "}</div>`); i++; j++; }
+    else if (i < m && (j === n || L[i + 1][j] >= L[i][j + 1])) out.push(`<del>${esc(x[i++]) || " "}</del>`);
+    else out.push(`<ins>${esc(y[j++]) || " "}</ins>`);
+  }
+  return out.join("");
+}
+
+function visible() {
+  const q = state.query.toLowerCase();
+  return state.sections.filter(s => (!state.only || s.status !== "approved") && (!q || (s.key + "\n" + s.text).toLowerCase().includes(q)));
+}
+
+function drawView() {
+  const view = $("#view");
+  if (!state.file) { view.innerHTML = '<p class="empty">Pick a file on the left.</p>'; return; }
+  const open = state.sections.filter(s => s.status !== "approved");
+  $("#n-review").textContent = open.length; $("#n-all").textContent = state.sections.length;
+  const shown = visible();
+  view.innerHTML = `<div class="filehead"><h2>${esc(state.file)}</h2>` +
+    (open.length ? `<button type="button" class="btn primary" id="approve-file">${icons.check}Approve all ${open.length}</button>` : "") + `</div>` +
+    `<p class="notice" id="notice"></p><div class="sections">` +
+    (shown.length ? shown.map(section).join("") : `<p class="empty">${state.only ? "Every section of this file is approved." : "No section matches."}</p>`) + `</div>`;
+}
+
+// The heading line is already the card's title.
+const body = s => s.key === "(top of the file)" ? s.text : s.text.split("\n").slice(1).join("\n").replace(/^\n+/, "") || "(no text under this heading)";
+
+function section(s) {
+  const parts = s.key.split(" › "), review = s.status !== "approved";
+  const badge = s.status === "new" ? "To review" : s.status === "changed" ? "Changed" : "Approved";
+  return `<article class="${review ? "review" : ""}" data-key="${esc(s.key)}"><div class="row">` +
+    (parts.length > 1 ? `<span class="trail">${esc(parts.slice(0, -1).join(" › "))}</span>` : "") +
+    `<h3>${esc(s.heading)}</h3><span class="badge">${badge}</span><span class="where">line ${s.line}</span><span class="actions">` +
+    (review ? `<button type="button" class="ibtn" data-act="approve" aria-label="Approve" data-tip="Approve">${icons.check}</button>`
+            : `<button type="button" class="ibtn" data-act="unapprove" aria-label="Back to review" data-tip="Back to review">${icons.back}</button>`) +
+    `<button type="button" class="ibtn" data-act="say" aria-label="Comment" data-tip="Comment for the agent">${icons.comment}</button></span></div>` +
+    (s.status === "changed" ? `<div class="diff"><div class="label">Since you approved it</div>${lines(s.approved, s.text)}</div>` : `<div class="text">${esc(body(s))}</div>`) +
+    (s.comments.length ? `<div class="thread">${s.comments.map(c => `<div class="comment${c.resolved ? " resolved" : ""}"><span class="who">${c.by === "agent" ? "Agent" : "You"}</span>${esc(c.text)}` +
+      `<button type="button" data-act="resolve" data-id="${esc(c.id)}">${c.resolved ? "Reopen" : "Resolve"}</button></div>`).join("")}</div>` : "") + `</article>`;
+}
+
+async function loadFiles() { const d = await api("/api/review/files"); state.project = d.project; state.files = d.files; state.version = d.version; drawFiles(); }
+async function loadFile(path) {
+  if (path === "GLOSSARY.md") { location.href = "/glossary"; return; }
+  state.file = path; history.replaceState(null, "", "#" + encodeURIComponent(path));
+  const d = await api("/api/review/file?path=" + encodeURIComponent(path));
+  state.sections = d.sections; drawFiles(); drawView();
+}
+async function after(d) { state.sections = d.sections; state.version = d.version; drawView(); await loadFiles(); }
+
+async function approve(key, yes, record = true) {
+  const s = state.sections.find(x => x.key === key);
+  if (!s) return;
+  try {
+    await after(await api("/api/review/approve", { path: state.file, key, text: s.text, approved: yes }));
+    if (record) { state.undo.push({ path: state.file, keys: [key], yes }); state.redo = []; }
+    toast(yes ? "Approved " + s.heading : s.heading + " is back to review"); tools();
+  } catch (e) { $("#notice").textContent = e.status === 409 ? "This section changed on disk: the page reloaded it, check it again." : e.message; await loadFile(state.file); }
+}
+async function approveAll() {
+  const open = state.sections.filter(s => s.status !== "approved"), sent = Object.fromEntries(open.map(s => [s.key, s.text]));
+  try {
+    await after(await api("/api/review/approve-file", { path: state.file, sections: sent }));
+    state.undo.push({ path: state.file, keys: open.map(s => s.key), yes: true, previous: Object.fromEntries(open.map(s => [s.key, s.status])) }); state.redo = [];
+    toast(`Approved ${open.length} sections`); tools();
+  } catch (e) { $("#notice").textContent = e.status === 409 ? "A section changed on disk: the page reloaded the file, check it again." : e.message; await loadFile(state.file); }
+}
+async function replay(entry, yes) {
+  if (entry.path !== state.file) await loadFile(entry.path);
+  for (const key of entry.keys) {
+    const s = state.sections.find(x => x.key === key);
+    if (s) await after(await api("/api/review/approve", { path: entry.path, key, text: s.text, approved: yes }));
+  }
+}
+async function undo() { const e = state.undo.pop(); if (!e) return; try { await replay(e, !e.yes); state.redo.push(e); toast("Undone"); } catch (err) { toast(err.message); } tools(); }
+async function redo() { const e = state.redo.pop(); if (!e) return; try { await replay(e, e.yes); state.undo.push(e); toast("Redone"); } catch (err) { toast(err.message); } tools(); }
+function tools() { $("#undo").disabled = !state.undo.length; $("#redo").disabled = !state.redo.length; }
+
+$("#files").addEventListener("click", e => { const b = e.target.closest(".file"); if (b) loadFile(b.dataset.path); });
+$("#view").addEventListener("click", async e => {
+  if (e.target.closest("#approve-file")) return approveAll();
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  const key = b.closest("article")?.dataset.key;
+  if (b.dataset.act === "approve") return approve(key, true);
+  if (b.dataset.act === "unapprove") return approve(key, false);
+  if (b.dataset.act === "resolve") {
+    const c = state.sections.flatMap(s => s.comments).find(x => x.id === b.dataset.id);
+    return after(await api("/api/review/resolve", { path: state.file, id: c.id, resolved: !c.resolved }));
+  }
+  if (b.dataset.act === "say") {
+    const art = b.closest("article"); if ($("form.say", art)) return $("form.say textarea", art).focus();
+    art.insertAdjacentHTML("beforeend", '<form class="say"><textarea aria-label="Comment for the agent" placeholder="What is wrong or missing here? The agent reads it next session."></textarea>' +
+      '<div class="buttons"><button type="button" class="btn" data-act="cancel">Cancel</button><button class="btn primary">Comment</button></div></form>');
+    $("form.say textarea", art).focus();
+  }
+  if (b.dataset.act === "cancel") b.closest("form").remove();
+});
+$("#view").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.target, key = form.closest("article").dataset.key, text = $("textarea", form).value.trim();
+  if (!text) return;
+  try { await after(await api("/api/review/comment", { path: state.file, key, text })); toast("Comment added"); } catch (err) { $("#notice").textContent = err.message; }
+});
+$("#search").addEventListener("input", e => { state.query = e.target.value; drawView(); });
+for (const [id, only] of [["#show-review", true], ["#show-all", false]]) $(id).addEventListener("click", () => {
+  state.only = only; $("#show-review").setAttribute("aria-pressed", only); $("#show-all").setAttribute("aria-pressed", !only); drawView(); });
+$("#undo").addEventListener("click", undo); $("#redo").addEventListener("click", redo);
+document.addEventListener("keydown", e => {
+  if (e.target.closest?.("input, textarea")) return;
+  const mod = e.metaKey || e.ctrlKey;
+  if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+  else if (e.key === "/") { e.preventDefault(); $("#search").focus(); }
+});
+document.addEventListener("pointerover", e => {
+  const b = e.target.closest("[data-tip]"), tip = $("#tip");
+  if (!b) { tip.classList.remove("on"); return; }
+  tip.innerHTML = esc(b.dataset.tip) + (b.dataset.key ? `<kbd>${esc(b.dataset.key)}</kbd>` : "");
+  const r = b.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(innerWidth - 290, r.left)) + "px"; tip.style.top = (r.bottom + 6) + "px"; tip.classList.add("on");
+});
+setInterval(async () => {
+  try { const { version } = await api("/api/review/version"); if (version !== state.version) { await loadFiles(); if (state.file) await loadFile(state.file); } } catch {}
+}, 3000);
+(async () => {
+  try {
+    await loadFiles();
+    const wanted = decodeURIComponent(location.hash.slice(1));
+    const first = state.files.find(f => f.path === wanted) || state.files.find(f => pending(f) && f.path !== "GLOSSARY.md") || state.files.find(f => f.path !== "GLOSSARY.md");
+    if (first) await loadFile(first.path); else drawView();
+  } catch (e) { $("#view").innerHTML = `<p class="empty">The page lost its server: run <code>kulmine review</code> again.</p>`; }
+})();
+}
+</script>
+</body>
+</html>

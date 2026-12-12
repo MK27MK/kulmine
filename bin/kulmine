@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """kulmine's terminal commands, to run in any project that uses kulmine.
 
+  kulmine review [open] [--no-open]     starts the review page of the git repository you are in, where you approve,
+                                        compare and comment on each section of its markdown files; same server
+                                        and options as the glossary page, which it holds at /glossary
+  kulmine review comments               prints the comments you left on sections that are still open
+  kulmine review reply ID TEXT          replies to comment ID under it, as the agent, and resolves it
+
   kulmine glossary [open] [--no-open]   starts the glossary page of the git repository you are in, as a background
                                         server that stops after 30 minutes idle; prints its address and, if output
                                         is a terminal, opens it in the browser (--no-open: only print the address).
@@ -12,7 +18,7 @@
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for a personal API key and writes the project's MCP server
 
-Every glossary command accepts --root DIR for another repository. `kulmine glossary --help` gives the details.
+Every review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
 
 from __future__ import annotations
@@ -22,7 +28,8 @@ import sys
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
-COMMANDS = {"glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
+COMMANDS = {"review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
+            "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "tracking" / "scripts" / "linear.py"}
 
 
