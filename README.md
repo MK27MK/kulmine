@@ -34,6 +34,8 @@ While it builds, the chat stays short: the result, or only the link when there i
 
 What reaches you has been used by someone other than its author. A turn that changed the code can't end until `kulmine:verifier`, an agent that gets your request and the project's `.claude/skills/verify/SKILL.md` but never the diff, has started the app, gone through the flows and passed the current code; its defects go back to the author for up to three rounds, then to you, at the top of the page. A project without a verify skill gets one recorded with `/verify` the first time.
 
+What the agent starts from is checked too. Its first edit of a session waits for a pre-task verification of everything that already exists for the task: the code it changes or calls and the docs, decisions, issue and glossary terms about it. The agent fixes what the task builds on before starting and files the rest, so the work doesn't rest on sand. Context no person approved counts as a proposal: the agent hears which sections at session start and again when it reads them. You approve each section, compare it with the text you approved before, or leave a comment for the agent on the review page (`kulmine review`, or `context-review`).
+
 For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `writing-fix` (the repo's text rewritten to the writing rules) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 
 ## Installation
@@ -62,7 +64,7 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 {"language": {"tracker": "en", "work": "en", "chat": "adaptive"}, "tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"}}
 ```
 
-`language` has three parts: `tracker` for issues (default English), `work` for what gets committed, code, docs, commits and PRs (default English), `chat` for the chat, pages and Artifacts (default `adaptive`, the language of the user's last message). Each takes a language code; the old single string still works and sets `tracker` and `work`. With `tracker`, work pages live in the issues; without it, they stay in `.kulmine/pages/`. Run `kulmine linear` in the project to connect it to its own Linear workspace: it asks once per workspace for a personal API key and fills in `workspace`, so projects in different workspaces never share a Linear sign-in.
+`language` has three parts: `tracker` for issues (default English), `work` for what gets committed, code, docs, commits and PRs (default English), `chat` for the chat, pages and Artifacts (default `adaptive`, the language of the user's last message). Each takes a language code; the old single string still works and sets `tracker` and `work`. With `tracker`, work pages live in the issues; without it, they stay in `.kulmine/pages/`. Run `kulmine linear` in the project to connect it to its own Linear workspace: it asks once per workspace for a personal API key and fills in `workspace`, so projects in different workspaces never share a Linear sign-in. With `kulmine linear --agent` the agent gets its own Linear user (an OAuth app) instead of acting as you, and an issue it wrote that no person has edited counts as unreviewed context.
 
 Set `KULMINE_STYLE=off` in the environment to silence the style hooks, `KULMINE_VERIFY=off` to skip the verifier.
 

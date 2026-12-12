@@ -4,15 +4,15 @@ one, commented on.
 
 `glossary.py [open] [--root DIR] [--no-open]` starts a server for the git repository around DIR (the current
 directory by default) in the background, or finds the one already running, and prints its address. The page writes
-edits straight into `GLOSSARY.md` at the repository root, and keeps approvals and comments in `.glossary.json` next to
-it.
+edits straight into `GLOSSARY.md` at the repository root, and keeps approvals and comments under `glossary` in
+`.kulmine/approvals.json`, the project's review state (`skills/context-review/scripts/approvals.py`).
 
 An approval holds the exact text the user approved, so a term the agent changes afterwards shows as changed, with the
 approved text beside it, until the user approves it again.
 
 `glossary.py comments` prints the user's open comments as JSON lines; `glossary.py reply ID TEXT` answers one as the
-agent and resolves it. Running servers are recorded under `$GLOSSARY_HOME`, by default
-`${XDG_STATE_HOME:-~/.local/state}/glossary`. Standard library only, Python 3.9 or later.
+agent and resolves it. The page is served by the project's review page (`skills/context-review/scripts/review.py`),
+at its `/glossary` address. Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -23,24 +23,19 @@ import http.server
 import json
 import os
 import re
-import socket
-import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "context-review" / "scripts"))
+import approvals  # noqa: E402
+
 PAGE = HERE / "glossary.html"
 GLOSSARY = "GLOSSARY.md"
-STATE = Path(".glossary.json")
-SERVERS = Path(os.environ.get("GLOSSARY_HOME")
-               or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "glossary") / "servers"
-IDLE_SECONDS = 30 * 60
 
 TERM = re.compile(r"^\*\*(?P<name>[^*\n]+?)\*\*:[ \t]*(?P<rest>.*)$")
 AVOID = re.compile(r"^_Avoid_:[ \t]*(?P<rest>.*)$")
@@ -184,7 +179,7 @@ class Project:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.path = root / GLOSSARY
-        self.state_path = root / STATE
+        self.store = approvals.Store(root)
         self.lock = threading.Lock()
 
     def read(self) -> list:
@@ -196,27 +191,21 @@ class Project:
         atomic(self.path, serialize(items))
 
     def state(self) -> dict:
-        try:
-            state = json.loads(self.state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            state = {}
-        state.setdefault("approved", {})
-        state.setdefault("comments", [])
-        return state
+        return self.store.read()["glossary"]
 
     def save_state(self, state: dict) -> None:
-        self.state_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic(self.state_path, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+        with approvals.Store.lock:
+            whole = self.store.read()
+            whole["glossary"] = state
+            self.store.write(whole)
 
     def version(self) -> str:
-        parts = []
-        for path in (self.path, self.state_path):
-            try:
-                stat = path.stat()
-                parts.append(f"{stat.st_mtime_ns}:{stat.st_size}")
-            except OSError:
-                parts.append("-")
-        return "/".join(parts)
+        try:
+            stat = self.path.stat()
+            own = f"{stat.st_mtime_ns}:{stat.st_size}"
+        except OSError:
+            own = "-"
+        return own + "/" + self.store.version()
 
     def snapshot(self) -> dict:
         items, state = self.read(), self.state()
@@ -340,15 +329,7 @@ class Project:
         return answer
 
 
-def atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    with os.fdopen(handle, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
-    umask = os.umask(0)
-    os.umask(umask)
-    os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o666 & ~umask)
-    os.replace(tmp, path)
+atomic = approvals.atomic
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -411,102 +392,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.json(200, self.project.snapshot())
 
 
-def record(root: Path) -> Path:
-    return SERVERS / (hashlib.sha256(str(root).encode()).hexdigest()[:16] + ".json")
-
-
-def running(root: Path) -> str | None:
-    try:
-        url = json.loads(record(root).read_text())["url"]
-        with urllib.request.urlopen(url + "api/ping", timeout=2) as response:
-            if json.load(response)["root"] == str(root):
-                return url
-    except Exception:
-        pass
-    return None
-
-
-def serve(root: Path, port: int) -> None:
-    Handler.project = Project(root)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
-    SERVERS.mkdir(parents=True, exist_ok=True)
-    record(root).write_text(json.dumps({"url": url, "pid": os.getpid(), "root": str(root)}))
-    print(url, flush=True)
-    # The parent reads stderr only until the address arrives; later output would go to a closed pipe.
-    quiet = os.open(os.devnull, os.O_WRONLY)
-    os.dup2(quiet, 1)
-    os.dup2(quiet, 2)
-
-    def watch() -> None:
-        while time.time() - Handler.last_seen[0] < IDLE_SECONDS:
-            time.sleep(30)
-        server.shutdown()
-
-    threading.Thread(target=watch, daemon=True).start()
-    try:
-        server.serve_forever()
-    finally:
-        record(root).unlink(missing_ok=True)
-
-
-def git_root(start: Path) -> Path:
-    try:
-        out = subprocess.run(["git", "-C", str(start), "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, check=True).stdout.strip()
-        return Path(out).resolve()
-    except (OSError, subprocess.CalledProcessError):
-        return start.resolve()
-
-
-def again(root: Path) -> str:
-    """The command that opens this glossary."""
-    return f"python3 {Path(__file__).resolve()} open --root {root}"
-
-
-def failed(reason: str) -> int:
-    # A skill's `!` command that exits non-zero aborts the skill, so the agent would never read the reason; a person
-    # at a terminal gets a failing exit code instead.
-    print(f"Could not start the glossary server: {reason}")
-    return 1 if sys.stdout.isatty() else 0
-
-
-def start(root: Path, open_browser: bool) -> int:
-    url = running(root)
-    if url is None:
-        try:
-            probe = socket.socket()
-            probe.bind(("127.0.0.1", 0))
-            probe.close()
-        except OSError as error:
-            if os.environ.get("CLAUDECODE"):
-                return failed(f"binding a local port failed ({error}). Claude Code's sandbox blocks this unless "
-                              "sandbox.network.allowLocalBinding is true; run this command outside the sandbox: "
-                              f"{again(root)}")
-            return failed(f"this machine refused a port on 127.0.0.1 ({error}); a firewall or a security tool may "
-                          "block local servers")
-        child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_serve", "--root", str(root)],
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                 start_new_session=True, text=True)
-        url = (child.stdout.readline() if child.stdout else "").strip()
-        if not url:
-            reason = (child.stderr.read() if child.stderr else "").strip().splitlines()
-            return failed(f"the server exited before giving an address ({reason[-1] if reason else 'no output'}); "
-                          f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail")
-        if child.stderr:
-            child.stderr.close()
-    print(f"Glossary of {root.name}: {url}")
-    if open_browser:
-        import webbrowser
-        webbrowser.open(url)
-    return 0
-
-
 def main(argv: list[str]) -> int:
-    if argv[:1] == ["_serve"]:
-        serve(git_root(Path(argv[argv.index("--root") + 1]) if "--root" in argv else Path.cwd()),
-              int(argv[argv.index("--port") + 1]) if "--port" in argv else 0)
-        return 0
     if not argv or argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
         argv = ["open", *argv]
     parser = argparse.ArgumentParser(prog="glossary.py", description=(__doc__ or "").split("\n\n")[0])
@@ -515,9 +401,9 @@ def main(argv: list[str]) -> int:
                        help="a folder of the repository whose glossary to use (default: the current directory)")
     commands = parser.add_subparsers(dest="command", metavar="{open,comments,reply}")
     opening = commands.add_parser("open", parents=[where], help="start or find the page's server and open it (default)",
-                                  description="Start the glossary page's server for the repository in the background, "
-                                  "or find the one already running, print its address and open it in the browser. "
-                                  "The server stops after 30 minutes unused.")
+                                  description="Start the review page's server for the repository in the background, "
+                                  "or find the one already running, print the glossary page's address and open it in "
+                                  "the browser. The server stops after 30 minutes unused.")
     opening.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
     commands.add_parser("comments", parents=[where], help="print the open comments the user left on the page",
                         description="Print the user's open comments on the page, one JSON line each, with the id "
@@ -527,7 +413,7 @@ def main(argv: list[str]) -> int:
     replying.add_argument("id", help="the comment's id, as comments prints it")
     replying.add_argument("text", help="the answer")
     options = parser.parse_args(argv)
-    root = git_root(options.root)
+    root = approvals.git_root(options.root)
     if options.command == "comments":
         project = Project(root)
         state = project.state()
@@ -542,7 +428,8 @@ def main(argv: list[str]) -> int:
             print(error, file=sys.stderr)
             return 1
         return 0
-    return start(root, open_browser=not options.no_open and sys.stdout.isatty())
+    import review  # the server; imported here because it imports this module
+    return review.start(root, page="glossary", open_browser=not options.no_open and sys.stdout.isatty())
 
 
 if __name__ == "__main__":

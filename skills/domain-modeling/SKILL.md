@@ -58,7 +58,7 @@ When a term is resolved, update `GLOSSARY.md` right there. Don't batch these up:
 
 ## The glossary page
 
-`scripts/glossary.py` serves the root `GLOSSARY.md` as a local page where the user edits, comments on and approves terms. Approvals and comments live in `.glossary.json` beside it. The page reads only the root `GLOSSARY.md`, not the per-context ones a `GLOSSARY-MAP.md` points to.
+`scripts/glossary.py` serves the root `GLOSSARY.md` as a local page where the user edits, comments on and approves terms, inside the project's review page (`kulmine:context-review`). Approvals and comments live under `glossary` in `.kulmine/approvals.json`. The page reads only the root `GLOSSARY.md`, not the per-context ones a `GLOSSARY-MAP.md` points to.
 
 Open comments the user left on the page, one JSON line each:
 
@@ -66,4 +66,4 @@ Open comments the user left on the page, one JSON line each:
 
 - **Open.** When the user asks to see or review the glossary, run `python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" open --no-open --root <repo>` and give the user the address it prints. If binding a local port fails, run it outside the sandbox.
 - **Reply.** Treat each open comment as the user's correction of that term: change the term, or answer without changing it. Then post the answer, which resolves the comment: `python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" reply <id> "<what changed, or the answer>" --root <repo>`.
-- **Never approve a term yourself**, and leave `.glossary.json` to the page: an approval is the user's sign-off on the exact wording. A term you add or change shows as To review until they approve it.
+- A term you add or change shows as To review until the user approves it.
