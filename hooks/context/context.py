@@ -12,8 +12,8 @@ unreviewed context is a proposal lives in `rules/context.md`; this hook supplies
 - `PostToolUse` on a Linear `get_issue`: when the agent acts in Linear as its own user (`kulmine linear --agent`),
   whether that user wrote the issue with no person's edit since (`skills/tracking/scripts/linear.py`).
 - `PreToolUse` on `Edit|Write|MultiEdit|NotebookEdit`: once per session, the first edit in the repository is denied
-  with the pre-task verification: check everything that already exists for the task (the code it changes or calls,
-  that code's tests, the context about it) and fix what the task builds on before starting it. The unreviewed
+  with the pre-task verification: check everything that already exists for the task (the code it changes or calls
+  and the context about it) and fix what the task builds on before starting it. The unreviewed
   context the session has read is listed. Edits outside the repository and under `.kulmine/` (page working copies)
   are not held.
 
@@ -52,8 +52,6 @@ VERIFY = (
     "doesn't build on wrong code or wrong claims:\n"
     "- The code the task changes or calls: check that it does what its names, docstrings and callers say, and look "
     "for bugs, misleading names, duplication and dead code. Don't copy its conventions where they are wrong.\n"
-    "- The tests of that code: run them, and check they test the behavior the code claims; a missing or wrong test is "
-    "a finding.\n"
     "- The context about the task (docs, decisions, the issue, glossary terms): check each claim against the code and "
     "the primary sources it describes.{unreviewed}\n\n"
     "Fix the findings the task builds on first, kept apart from the task's own change: fixed context stays "
