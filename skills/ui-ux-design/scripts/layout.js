@@ -1,4 +1,4 @@
-// Spacing and alignment findings for the visible elements under a selector (globalThis.uiRoot, default body).
+// Spacing, alignment, type and contrast findings for the visible elements under a selector (globalThis.uiRoot, default body).
 // Returns [] when clean, and defines uiLayout(selector) to run it again. Mark a deliberate exception with
 // data-ui-ignore="<rule> ..." on the element or an ancestor.
 globalThis.uiLayout = (selector = 'body') => {
@@ -218,12 +218,69 @@ const sizes = [...new Set(inks.map(ink => style(ink.el).fontSize))].sort((a, b) 
 if (sizes.length > 6) report('type', null, `${sizes.length} font sizes (${sizes.join(', ')}): keep 5 or fewer`);
 for (const ink of inks) if (px(style(ink.el).fontSize) < 12) report('type', ink.el, `${label(ink.el)} is ${style(ink.el).fontSize}`);
 
-// hit: interactive targets under 24 px without a larger pseudo-element.
-for (const el of elements.filter(el => el.matches('button, a[href], input, select, [role=button], [role=option], [role=tab], [tabindex]:not([tabindex="-1"])'))) {
+// hit: interactive targets under 40 px with a pointer (44 px on touch) without a hit area drawn by a pseudo-element
+// (at least 24 px, the size it may shrink to between neighbours).
+const minHit = matchMedia('(pointer: coarse)').matches ? 44 : 40;
+const controls = elements.filter(el => el.matches('button, a[href], input, select, textarea, summary, [role=button], [role=option], [role=tab], [role=switch], [role=checkbox], [tabindex]:not([tabindex="-1"])'));
+for (const el of controls) {
   const r = rectOf(el);
-  if ((r.width >= 24 && r.height >= 24) || (el.matches('a') && style(el).display === 'inline')) continue;
-  const enlarged = ['::before', '::after'].some(pseudo => { const s = getComputedStyle(el, pseudo); return s.content !== 'none' && s.position === 'absolute' && px(s.width) >= 24 && px(s.height) >= 24; });
-  if (!enlarged) report('hit', el, `${label(el)} is ${round(r.width)}×${round(r.height)}px: give it a 24px or larger hit area`);
+  if ((r.width >= minHit && r.height >= minHit) || (el.matches('a') && style(el).display === 'inline') || el.matches('textarea, input:not([type=checkbox], [type=radio], [type=range])')) continue;
+  const pseudoSize = Math.max(0, ...['::before', '::after'].map(pseudo => { const s = getComputedStyle(el, pseudo); return s.content !== 'none' && s.position === 'absolute' ? Math.min(px(s.width), px(s.height)) : 0; }));
+  if (pseudoSize < 24) report('hit', el, `${label(el)} is ${round(r.width)}×${round(r.height)}px: give it a ${minHit}px hit area with a centered pseudo-element`);
+}
+
+// contrast: text under 4.5:1 (3:1 from 24 px, or 18.7 px bold) against the background behind it.
+const canvasContext = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+const rgbaOf = color => { canvasContext.clearRect(0, 0, 1, 1); canvasContext.fillStyle = '#000'; canvasContext.fillStyle = color; canvasContext.fillRect(0, 0, 1, 1); const [r, g, b, a] = canvasContext.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
+const blend = (top, bottom) => top.slice(0, 3).map((channel, i) => channel * top[3] + bottom[i] * (1 - top[3])).concat(1);
+// The background behind an element: its own and its ancestors' fills blended down to the page; null under an image or gradient.
+const backgroundBehind = el => {
+  const layers = [];
+  for (let node = el; node; node = node.parentElement) {
+    const s = style(node);
+    if (s.backgroundImage !== 'none') return null;
+    const fill = rgbaOf(s.backgroundColor);
+    if (fill[3] > 0) { layers.push(fill); if (fill[3] >= 1) break; }
+  }
+  return layers.reduceRight((below, layer) => blend(layer, below), [255, 255, 255, 1]);
+};
+const luminance = ([r, g, b]) => { const [R, G, B] = [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+const contrastOf = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+for (const el of new Set(inks.map(ink => ink.el))) {
+  const s = style(el);
+  if (el.closest(':disabled, [aria-disabled=true], [inert]') || parseFloat(s.opacity) < 1) continue;
+  const background = backgroundBehind(el);
+  if (!background) continue;
+  const isLarge = px(s.fontSize) >= 24 || (px(s.fontSize) >= 18.66 && parseInt(s.fontWeight) >= 700);
+  const ratio = contrastOf(blend(rgbaOf(s.color), background), background), minimum = isLarge ? 3 : 4.5;
+  if (ratio < minimum) report('contrast', el, `${label(el)} has contrast ${round(ratio)}:1: make it ${minimum}:1 or more`);
+}
+
+// focus: a style sheet rule that removes the focus outline without drawing another ring.
+const visitFocus = rules => {
+  for (const rule of rules) {
+    if (rule.cssRules) visitFocus(rule.cssRules);
+    if (!rule.style || !/:focus/.test(rule.selectorText ?? '')) continue;
+    const removesOutline = rule.style.outlineStyle === 'none' || /^0(px)?$/.test(rule.style.outlineWidth);
+    const drawsRing = /\d/.test(rule.style.boxShadow) || Boolean(rule.style.borderColor);
+    // Report on the first element the rule selects, so data-ui-ignore="focus" on it or an ancestor can mark a deliberate case.
+    let el = null;
+    try { el = root.querySelector(rule.selectorText.replace(/:focus(-visible|-within)?/g, '')); } catch { /* a selector left invalid without its pseudo-class */ }
+    if (removesOutline && !drawsRing) report('focus', el, `${rule.selectorText} removes the focus outline: keep a visible ring in a neutral color`);
+  }
+};
+for (const sheet of document.styleSheets) { try { visitFocus(sheet.cssRules); } catch { /* a cross-origin sheet (web fonts) can't be read */ } }
+
+// text: headings without text-wrap balance, body text over 75 characters a line, and tracking off its size.
+for (const el of new Set(inks.map(ink => ink.el))) {
+  const s = style(el), size = px(s.fontSize), tracking = s.letterSpacing === 'normal' ? 0 : px(s.letterSpacing) / size, text = el.innerText.trim();
+  const wrap = s.textWrapStyle ?? s.textWrap ?? '';
+  if (el.matches('h1, h2, h3, h4') && !/balance/.test(wrap)) report('text', el, `${label(el)} wraps without text-wrap: balance`);
+  const lineHeight = px(s.lineHeight) || size * 1.2, lines = Math.round(rectOf(el).height / lineHeight);
+  if (el.matches('p, li, dd, blockquote') && lines >= 3 && text.length / lines > 75) report('text', el, `${label(el)} runs about ${Math.round(text.length / lines)} characters a line: keep 45-75`);
+  if (s.textTransform === 'uppercase' && text.length > 1 && tracking < 0.07) report('text', el, `${label(el)} is uppercase with ${round(tracking * 100) / 100}em tracking: use 0.08em`);
+  else if (size >= 48 && Math.abs(tracking + 0.022) > 0.006) report('text', el, `${label(el)} is ${round(size)}px with ${round(tracking * 1000) / 1000}em tracking: use -0.022em`);
+  else if (size >= 28 && size < 48 && Math.abs(tracking + 0.01) > 0.006) report('text', el, `${label(el)} is ${round(size)}px with ${round(tracking * 1000) / 1000}em tracking: use -0.01em`);
 }
 
 // clip: content cut by overflow hidden without an ellipsis.
