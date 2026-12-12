@@ -3,12 +3,15 @@
 
 import json
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import linear
+import linear_headers
 
 
 def project(folder: str, tracker: dict | None, mcp: dict | None = None, settings: dict | None = None) -> Path:
@@ -30,7 +33,8 @@ class ConnectTest(unittest.TestCase):
             root = project(d, {"kind": "linear", "team": "ENG"},
                            mcp={"mcpServers": {"linear-old": old, "github": {"url": "https://example.com"}}},
                            settings={"hooks": {}, "enabledMcpjsonServers": ["linear-old", "github"]})
-            self.assertEqual(linear.connect(root, "acme"), ["linear-old"])
+            with mock.patch.object(linear, "stored_keys", return_value={"acme": "lin_api_a"}):
+                self.assertEqual(linear.connect(root, "acme"), ["linear-old"])
             servers = json.loads((root / ".mcp.json").read_text())["mcpServers"]
             self.assertEqual(set(servers), {"github", "linear-acme"})
             self.assertIn("'acme'", servers["linear-acme"]["headersHelper"])
@@ -40,9 +44,18 @@ class ConnectTest(unittest.TestCase):
             config = json.loads((root / ".kulmine/config.json").read_text())
             self.assertEqual(config["tracker"], {"kind": "linear", "team": "ENG", "workspace": "acme"})
             self.assertEqual(config["language"], "it")
-            linear.connect(root, "acme")
+            with mock.patch.object(linear, "stored_keys", return_value={"acme": "lin_api_a"}):
+                linear.connect(root, "acme")
             self.assertEqual(json.loads((root / ".claude/settings.json").read_text())["enabledMcpjsonServers"],
                              ["github", "linear-acme"])
+
+    def test_an_agent_workspace_gets_the_helper_that_renews_its_token(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = project(d, {"kind": "linear", "team": "ENG"})
+            with mock.patch.object(linear, "stored_keys", return_value={"acme": {"client_id": "c"}}):
+                linear.connect(root, "acme")
+            helper = json.loads((root / ".mcp.json").read_text())["mcpServers"]["linear-acme"]["headersHelper"]
+            self.assertEqual(helper, linear.AGENT_HELPER.format(workspace="acme"))
 
     def test_helper_prints_the_header_of_its_own_workspace(self):
         with tempfile.TemporaryDirectory() as home:
@@ -56,6 +69,53 @@ class ConnectTest(unittest.TestCase):
                                      env={"HOME": home, "PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"})
             self.assertNotEqual(missing.returncode, 0)
             self.assertEqual(missing.stdout, "")
+
+
+class HeadersTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patcher = mock.patch.object(linear_headers, "KEYS", Path(folder.name) / "linear.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_personal_key_and_a_fresh_app_token(self):
+        later = int(time.time()) + 10 * 24 * 3600
+        linear_headers.write_keys({"me": "lin_api_a", "bot": {"client_id": "c", "client_secret": "s",
+                                                             "access_token": "lin_oauth_t", "expires_at": later}})
+        self.assertEqual(linear_headers.authorization("me"), "Bearer lin_api_a")
+        self.assertEqual(linear_headers.authorization("bot"), "Bearer lin_oauth_t")
+        self.assertTrue(linear_headers.is_agent("bot"))
+        self.assertFalse(linear_headers.is_agent("me"))
+        with self.assertRaises(LookupError):
+            linear_headers.authorization("none")
+
+    def test_an_app_token_close_to_its_expiry_is_renewed_and_stored(self):
+        linear_headers.write_keys({"bot": {"client_id": "c", "client_secret": "s", "access_token": "old",
+                                           "expires_at": int(time.time()) + 60}})
+        renewed = {"access_token": "new", "expires_at": int(time.time()) + 30 * 24 * 3600}
+        with mock.patch.object(linear_headers, "request_token", return_value=renewed) as request:
+            self.assertEqual(linear_headers.authorization("bot"), "Bearer new")
+        request.assert_called_once_with("c", "s")
+        self.assertEqual(linear_headers.read_keys()["bot"]["access_token"], "new")
+        self.assertEqual(oct(linear_headers.KEYS.stat().st_mode & 0o777), "0o600")
+
+
+class AuthorshipTest(unittest.TestCase):
+    def test_an_issue_the_app_wrote_is_a_proposal_until_a_person_edits_its_description(self):
+        by_app = {"creator": None, "botActor": {"type": "oauthClient"}, "history": {"nodes": []}}
+        self.assertTrue(linear.written_by_agent(by_app))
+        self.assertTrue(linear.written_by_agent({"creator": {"app": True}, "history": {"nodes": [
+            {"updatedDescription": True, "descriptionUpdatedBy": [{"app": True}]}]}}))
+        self.assertFalse(linear.written_by_agent({**by_app, "history": {"nodes": [
+            {"updatedDescription": True, "descriptionUpdatedBy": [{"app": False}]}]}}))
+        self.assertFalse(linear.written_by_agent({**by_app, "history": {"nodes": [
+            {"updatedDescription": True, "descriptionUpdatedBy": None, "actor": {"app": False}}]}}))
+        self.assertFalse(linear.written_by_agent({"creator": {"app": False}, "botActor": None}))
+
+    def test_no_answer_when_the_agent_acts_as_the_person(self):
+        with mock.patch.object(linear_headers, "is_agent", return_value=False):
+            self.assertIsNone(linear.proposal("acme", "ENG-1"))
 
 
 class CheckTest(unittest.TestCase):
