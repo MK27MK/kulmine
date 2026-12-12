@@ -5,7 +5,7 @@ description: Keeps the project's work in its issue tracker (Linear), with kulmin
 
 # Tracking
 
-`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`). If `tracker` is `null` this skill does nothing: pages stay in `.kulmine/pages/` and go into git. Otherwise the tracker is `tracker.kind` (currently only `linear`, with its MCP tools) and the team is `tracker.team`. If the session's Linear tools look at another workspace, connecting the project's one is in `linear-configuration.md`.
+`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`). If `tracker` is `null` this skill does nothing: pages stay in `.kulmine/pages/` and go into git. Otherwise the tracker is `tracker.kind` (currently only `linear`) and the team is `tracker.team`. The session start says which Linear tools reach the project's workspace; if it says the project is not connected, follow `linear-configuration.md`.
 
 Canceled and Duplicate issues don't exist for you: every `list_issues` filters by state (Backlog, Todo, In Progress, In Review, and Done only when you look for work already done), and you don't open a closed issue even when a link or a relation leads there. They are discarded work and would muddy your context.
 

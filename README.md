@@ -59,10 +59,10 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 `.kulmine/config.json` in the project, all optional:
 
 ```json
-{"language": {"tracker": "en", "work": "en", "chat": "adaptive"}, "tracker": {"kind": "linear", "team": "ENG"}}
+{"language": {"tracker": "en", "work": "en", "chat": "adaptive"}, "tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"}}
 ```
 
-`language` has three parts: `tracker` for issues (default English), `work` for what gets committed, code, docs, commits and PRs (default English), `chat` for the chat, pages and Artifacts (default `adaptive`, the language of the user's last message). Each takes a language code; the old single string still works and sets `tracker` and `work`. With `tracker`, work pages live in the issues; without it, they stay in `.kulmine/pages/`.
+`language` has three parts: `tracker` for issues (default English), `work` for what gets committed, code, docs, commits and PRs (default English), `chat` for the chat, pages and Artifacts (default `adaptive`, the language of the user's last message). Each takes a language code; the old single string still works and sets `tracker` and `work`. With `tracker`, work pages live in the issues; without it, they stay in `.kulmine/pages/`. Run `kulmine linear` in the project to connect it to its own Linear workspace: it asks once per workspace for a personal API key and fills in `workspace`, so projects in different workspaces never share a Linear sign-in.
 
 Set `KULMINE_STYLE=off` in the environment to silence the style hooks, `KULMINE_VERIFY=off` to skip the verifier.
 

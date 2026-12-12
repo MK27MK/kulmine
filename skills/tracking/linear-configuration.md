@@ -1,23 +1,17 @@
-# Connecting a Linear workspace
+# Connecting a project's Linear workspace
 
-The claude.ai Linear connector is tied to a single workspace: `whoami` says which. A project that keeps its work in another workspace needs its own MCP server, and the existing one doesn't need disconnecting.
+The claude.ai Linear connector, and any OAuth sign-in to `https://mcp.linear.app/mcp`, hold one workspace for every project. kulmine gives each project its own MCP server, `linear-<workspace>`, authenticated with a personal API key of that workspace. Projects in different workspaces stay independent, and their worktrees and clones get the server too.
 
-1. **Add the server to the project.** From the project's folder:
+1. **Ask the user to run, in a terminal in the project's folder:**
 
    ```bash
-   claude mcp add --transport http --scope local linear-<workspace> https://mcp.linear.app/mcp
+   kulmine linear
    ```
 
-   `--scope local` writes it to `~/.claude.json` under that project: it applies only there and stays out of git. If the server must apply to every clone, commit instead a `.mcp.json` in the project with the same URL under `mcpServers`. In a session with the sandbox on, writing `~/.claude.json` is denied: run the command outside the sandbox or in a terminal.
+   The first time for a workspace it asks for a personal API key (Linear → Settings → Account → Security & access → Personal API keys), checks that it reaches the team in `.kulmine/config.json`, and keeps it in `~/.config/kulmine/linear.json`. It then writes `tracker.workspace` into the config, the server into `.mcp.json` (replacing any other Linear server there) and its approval into `.claude/settings.json`. The key never enters a committed file: the server reads it through `headersHelper`. Creating the key and pasting it are the user's steps, never yours.
 
-2. **Authenticate it.** The server starts as `Needs authentication`. Run `claude` in the project's folder, open `/mcp`, pick `linear-<workspace>` and press Authenticate, signing in to the right workspace in the browser. `claude mcp list` must then say `✔ Connected`.
+2. **Commit** `.mcp.json`, `.claude/settings.json` and `.kulmine/config.json`.
 
-3. **Restart.** The `mcp__linear-<workspace>__*` tools exist only in sessions started afterwards: the running one keeps seeing the old connector. With several Linear servers in a session, the tracker's tools are those of the project's server, not those of the claude.ai connector.
+3. **Restart.** The `mcp__linear-<workspace>__*` tools exist only in sessions started afterwards.
 
-4. **Declare the tracker.** In the project's `.kulmine/config.json`:
-
-   ```json
-   {"tracker": {"kind": "linear", "team": "<KEY>"}}
-   ```
-
-   `list_teams` on the new server gives the team's key; `list_issue_statuses` and `list_issue_labels` say which states and type labels `kulmine:tracking` will use.
+Every session then says, at its start, which tools reach the project's workspace, or that `kulmine linear` is still to run.

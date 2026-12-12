@@ -32,7 +32,7 @@ python3 -I -m unittest discover -s hooks/vendor
 python3 -I -m unittest discover -s hooks/verify
 ```
 
-In `skills/analyzing-sessions/scripts`, `skills/domain-modeling/scripts` and `skills/pages/scripts`:
+In `skills/analyzing-sessions/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
 
 ```bash
 python3 -I -m unittest discover -p 'test_*.py'

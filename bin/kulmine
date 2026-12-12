@@ -9,6 +9,9 @@
                                         each, with the id that reply accepts
   kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
+  kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
+                                        workspace for a personal API key and writes the project's MCP server
+
 Every glossary command accepts --root DIR for another repository. `kulmine glossary --help` gives the details.
 """
 
@@ -19,7 +22,8 @@ import sys
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
-COMMANDS = {"glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py"}
+COMMANDS = {"glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
+            "linear": PLUGIN / "skills" / "tracking" / "scripts" / "linear.py"}
 
 
 def main(argv: list[str]) -> int:

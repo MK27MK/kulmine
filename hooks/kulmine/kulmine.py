@@ -11,6 +11,9 @@ line of code the agent writes, chat or not. This script carries both where the o
 - `UserPromptSubmit`: on every user message injects the core rule, the style's first paragraph, so the rules stay close
   to the reply they govern and the core rule cannot drift from the text.
 
+`SessionStart` and `SubagentStart` also say which Linear tools reach the project's own workspace, or that the user
+must connect it with `kulmine linear` (`skills/tracking/scripts/linear.py`).
+
 Both events also carry the project's three languages (`language` in `.kulmine/config.json`, read by `pages.py`), so
 the agent writes issues, committed work and chat each in its own.
 
@@ -26,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 TEXT = ROOT / "output-styles" / "kulmine.md"
 RULES = ROOT / "rules"
 sys.path.insert(0, str(ROOT / "skills" / "pages" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "tracking" / "scripts"))
+import linear  # noqa: E402
 import pages  # noqa: E402
 EVENTS = {"SessionStart", "SubagentStart", "UserPromptSubmit"}
 
@@ -72,9 +77,10 @@ def rules() -> str:
 def context(event: str, text: str, cwd: Path) -> str:
     if event == "UserPromptSubmit":
         return "kulmine style active. " + core_rule(text) + "\n\n" + languages(cwd)
+    tracker = linear.status(project(cwd))
     if event == "SessionStart":
-        return rules()
-    return text.strip() + "\n\n" + rules() + "\n\n" + languages(cwd)
+        return "\n\n".join(filter(None, [rules(), tracker]))
+    return "\n\n".join(filter(None, [text.strip(), rules(), languages(cwd), tracker]))
 
 
 def main() -> None:
