@@ -162,6 +162,7 @@ class Hook(unittest.TestCase):
         assert decision is not None
         self.assertEqual(decision["decision"], "block")
         self.assertIn("report of finished work", decision["reason"])
+        self.assertIn("Keep a contradiction you found between the code and a doc", decision["reason"])
 
     def test_same_text_answering_a_question_passes(self):
         path = write_transcript([

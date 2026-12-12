@@ -55,7 +55,9 @@ PAGE_REASON = (
 REPORT_REASON = (
     "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
     "work, and it {problem}. Rewrite it as one plain sentence of at most {limit} characters, with no list, heading or "
-    "table: the result and the step the user takes next (\"Done.\" is enough when there is none). Leave out the "
+    "table: the result and the step the user takes next (\"Done.\" is enough when there is none). Keep a "
+    "contradiction you found between the code and a doc, issue or glossary term, naming that file or term: the user "
+    "has to fix it. Leave out the "
     "method, how it works, ranges, caveats and what you did not test. If the user really needs the details, put them "
     "in a page with `kulmine:pages` and write only its link instead. Write in the language of the user's last "
     "message, do not apologize and do not repeat the old text."
