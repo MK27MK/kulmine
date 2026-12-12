@@ -15,7 +15,7 @@ The eye misses 1-3 px errors and motion that runs on every keystroke; the script
 ## System
 
 - Take spacing, radius, type sizes, durations and curves from the project's tokens when it has them; otherwise define them as CSS variables at the top of the file, before the first component.
-- Space on a 4 px scale (4, 8, 12, 16, 20, 24, 32, 40, 48, 64); use 1-2 px only for hairlines and for the optical corrections below.
+- Space on a 4 px scale (4, 8, 12, 16, 20, 24, 32, 40, 48, 64); use smaller steps only for hairlines (1-2 px) and for the optical corrections below.
 - Use at most 5 type sizes and one family of radii.
 - Name every duration and curve as a variable and use only those.
 
@@ -27,10 +27,10 @@ The eye misses 1-3 px errors and motion that runs on every keystroke; the script
 - Align an icon button to the content edge by its glyph, not by its hit area.
 - Center text by its ink: the space above the capitals equals the space below the baseline. In a control set `line-height: 1` and size it with padding or height, because line height and font ascent add space you can't see.
 - Center an icon on the cap height of the text beside it, not on the line box.
-- Give the icon side of a button with an icon and a label 2-3 px less padding, and move a play triangle 2 px toward its point; mark each with `data-ui-ignore="grid"`, because equal numbers look unequal there.
+- Give the icon side of a button with an icon and a label 2-3 px less padding, and move a play triangle 2 px toward its point; mark each with `data-ui-ignore="grid inset"`, because equal numbers look unequal there.
 - Fix an asymmetric icon in its SVG, not with padding.
 - Nest corners concentrically: inner radius = outer radius - inset.
-- Treat two edges or values 1-3 px apart as a bug: make them equal, or make the difference deliberate (8 px or more).
+- Treat two edges or values 1-3 px apart as a bug: make them equal, make the difference deliberate (8 px or more), or make it one of the optical corrections above.
 - Give a surface one depth cue: a border, a shadow or a step in fill, not several.
 - Make every target at least 40×40 px with a pointer and 44×44 px on touch, enlarging a small visual with a centered pseudo-element (`width: max(100%, 44px)`), never the visual itself.
 - Shrink two hit areas that would overlap equally, never below 24 px.
@@ -41,24 +41,24 @@ The eye misses 1-3 px errors and motion that runs on every keystroke; the script
 
 - Animate nothing triggered from the keyboard or by typing (an arrow-key highlight, a list resizing as you type, a tab switch): the new state shows on the next frame.
 - Keep hover and press feedback at 100-150 ms, on the pointer rule only, so the same highlight stays instant from the keys.
-- Keep durations in range: tooltip and dropdown 150-250 ms, modal, drawer and toast 200-300 ms, a move across the screen 300-400 ms.
+- Keep durations in range: tooltip 125 ms, dropdown 150-250 ms, modal, drawer and toast 200-300 ms, a move across the screen 300-400 ms.
 - Run an exit 20-30 % shorter than its entrance, as a fade with at most a small move back toward its origin.
 - Send an element whose arrival is the point (a drawer, a sheet, a swiped card) out the way it came, all the way past its edge, instead of fading it: a drawer 280 ms in and 200 ms out.
 - Enter with ease-out `cubic-bezier(0.32, 0.72, 0, 1)`, exit with ease-in `cubic-bezier(0.55, 0, 1, 0.45)`, and move what is already on screen with ease-in-out `cubic-bezier(0.77, 0, 0.175, 1)`.
 - Never use the bare `ease-out` or `ease-in-out` keywords on motion that moves or scales.
 - Use `linear` only where the motion is time itself (a spinner, a countdown).
 - Use springs without bounce for interface motion; bounce only an object that is thrown, dropped or caught.
-- Enter from `scale(0.95)` and `opacity: 0`, scaling from the trigger; never from `scale(0)`.
+- Enter from `scale(0.95)`-`scale(0.97)` and `opacity: 0`, scaling from the trigger; never from `scale(0)`.
 - Animate only `transform` and `opacity`, plus `grid-template-rows` for an expander. A container whose size follows its content resizes instantly.
 - Open an expander with the rows of a one-cell grid, `grid-template-rows: 0fr` to `1fr`, ease-in-out, 250 ms open and 190 ms closed, with its content `inert` while closed.
 - Use transitions, not keyframes, for any state that can be toggled, so a reversal turns around from where it is.
 - Move the content of a moving container with it, in one piece: no stagger inside a modal or a drawer.
-- Stagger only content that arrives on its own: copies of one element 30-50 ms apart and only the first 6, distinct pieces of a section (heading, copy, actions) 80-100 ms apart.
+- Stagger copies of one element 30-50 ms apart and only the first 6, and distinct pieces of a section (heading, copy, actions) 80-100 ms apart.
 - Lead with one motion at a time, and give paired parts (a modal and its backdrop) one duration and one curve.
 - Replace an element in place (a label becoming a spinner, a copy icon becoming a check) by animating the old and the new one at once, stacked in one grid cell.
 - Swap icons from `scale(0.3)` to 1 with opacity and a blur from 3 px to 0, on a spring without bounce of 0.35 s.
-- Delay and animate only the first tooltip of a group (125 ms in, 90 ms out, from `scale(0.97)`); while one is open, show its neighbour at once, with no delay and no animation.
-- Disable an action's trigger on the frame it is pressed.
+- Delay and animate only the first tooltip of a group; while one is open, show its neighbour at once, with no delay and no animation.
+- Disable the trigger of an action that waits for the server (a submit, a payment) on the frame it is pressed.
 - Show a pending spinner only after 300 ms and keep it at least 500 ms once shown.
 - Stack an async button's label, spinner and check in one grid cell, so its width never changes, and announce the result in an `aria-live` region.
 - Shake a field rejected on submit (`translateX` 0, -10, 10, -6, 6, -3, 0 px over 360 ms), focus it and show the message beside it; never on blur.
@@ -104,6 +104,6 @@ The eye misses 1-3 px errors and motion that runs on every keystroke; the script
 3. Run `scripts/motion.js` once per load, then `uiMotion.lint()`, `await uiMotion.pair(open, close)` and `await uiMotion.record(trigger)` around every interaction: each key the interface handles, typing, hover, each state change. Fix every finding.
 4. Run the hover test on each scroll position: take a screenshot, then `uiMotion.watch({ root: <the component>, frameWidth: <its coordinate-frame width> })` returns the path; hover every point of it in order with the `computer` tool, in batches, waiting the seconds a point carries, then `uiMotion.stop()`; fix every flicker, jitter, shift, look (one element with two hover states) and stray (a hover state the pointer gives it from outside, such as from the gap between cells) it returns. Add points only for a hover the path misses, such as one bound in JavaScript.
 5. For each entrance and exit run `await uiMotion.freeze(trigger, ms)` at 0, 25, 50 and 100 % of its duration, screenshot each frame, then `uiMotion.release()`; look for clipped content, a wrong state flashing and two things leading at once.
-6. For every draggable object run `uiMotion.watchDrag(<the object>)`, drag it with the `computer` tool fast, back and forth and past its bounds, then `uiMotion.stopDrag()`; fix every drift it returns.
-7. Zoom (`computer` zoom) at 2x into every container's corners and every row of controls, for what the scripts can't measure: an icon's optical weight, a crowded corner, a stray line.
+6. For every draggable object run `uiMotion.watchDrag(<the object>)`, drag it with the `computer` tool's `left_click_drag` in each direction it moves and past its bounds, then `uiMotion.stopDrag()`; fix every drift it returns.
+7. Zoom (`computer` zoom) at 2x into every container's corners and every row of controls, for what the scripts can't measure: an icon's optical weight, a crowded corner, a stray line, the contrast of text over an image or a gradient.
 8. Name the weakest thing on screen in one sentence; if fixing it changes how the interface feels, fix it and go back to step 2.

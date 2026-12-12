@@ -7,8 +7,8 @@
 //   uiMotion.watch({ frameWidth })          starts the hover test; returns the path [x, y, element, rest s] to hover, in the
 //                                           screenshot frame of width frameWidth
 //   uiMotion.stop()                         flicker, jitter, shifts and inconsistent hover looks along the path
-//   uiMotion.watchDrag(el)                  starts the drag test on a draggable element; drag it with the computer tool
-//                                           (left_click_drag jumps in one move: the fastest drag there is)
+//   uiMotion.watchDrag(el)                  starts the drag test on a draggable element; drag it with the computer tool's
+//                                           left_click_drag (about two pointer moves: the fastest drag there is)
 //   uiMotion.stopDrag()                     how far the element fell behind the point where it was grabbed
 // A trigger is a function that changes the state (dispatches a key, clicks, sets a class). Motion driven by
 // requestAnimationFrame in your own code is invisible here: only CSS transitions, CSS animations and WAAPI.
@@ -17,6 +17,11 @@ const layoutProperty = /^(width|height|min-|max-|top|left|right|bottom|inset|mar
 // An expander animates grid-template-rows on purpose; it still moves what follows it.
 const isForbiddenLayout = property => layoutProperty.test(property) && property !== 'grid-template-rows';
 const movesOrScales = property => /^(all|transform|translate|scale|rotate)$/.test(property);
+// var() in a transition resolves against the root's custom properties, then its fallback; one scoped to a component stays as written.
+const resolveVariables = text => text.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (written, name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback?.trim() || written);
+const easingKeywords = /^(ease|ease-in|ease-out|ease-in-out|linear|step-start|step-end)$/;
+// A transition part without a property name (it starts with a time or a curve) transitions every property.
+const isEveryProperty = part => { const first = part.trim().split(/\s+/)[0] ?? ''; return first === 'all' || /^[\d.]/.test(first) || easingKeywords.test(first) || /^(cubic-bezier|steps|linear)\(/.test(first); };
 const round = n => Math.round(n);
 const label = el => {
   if (!el) return '?';
@@ -29,18 +34,37 @@ const timingOf = animation => { const t = animation.effect.getComputedTiming(); 
 const propertyOf = animation => animation.transitionProperty ?? (animation.animationName ? `@keyframes ${animation.animationName}` : [...new Set(animation.effect.getKeyframes().flatMap(k => Object.keys(k)).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))].join(','));
 const describe = animation => { const t = timingOf(animation); return `${label(animation.effect.target)}${animation.effect.pseudoElement ?? ''} ${propertyOf(animation)} ${round(t.duration)}ms${t.delay ? ` +${round(t.delay)}ms` : ''} ${t.easing}`; };
 
+// Looping animations: the selectors of rules that loop forever, plus the running animations that do.
+const loopingSelectors = () => {
+  const selectors = [];
+  const visit = rules => { for (const rule of rules) {
+    if (rule.media && /prefers-reduced-motion/.test(rule.media.mediaText)) continue;
+    if (rule.cssRules) visit(rule.cssRules);
+    if (rule.style && (rule.style.animationIterationCount === 'infinite' || /\binfinite\b/.test(rule.style.getPropertyValue('animation')))) selectors.push(rule.selectorText);
+  } };
+  for (const sheet of document.styleSheets) { try { visit(sheet.cssRules); } catch {} }
+  return selectors;
+};
+let hasLoop = false, stopsLoop = () => false;
+
 function lint() {
   const findings = [];
+  const loops = loopingSelectors(), loopingElements = document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations === Infinity).map(animation => animation.effect.target);
+  hasLoop = loops.length > 0 || loopingElements.length > 0;
+  stopsLoop = selector => /spin|load|progress|busy/i.test(selector) || (() => { try { return [...document.querySelectorAll(selector)].some(el => loopingElements.includes(el) || loops.some(loop => { try { return el.matches(loop); } catch { return false; } })); } catch { return false; } })();
   let hasMotion = false, hasReducedMotion = false;
   const visit = rules => {
     for (const rule of rules) {
-      if (rule.media && /prefers-reduced-motion:\s*reduce/.test(rule.media.mediaText)) {
+      if (rule.media && /prefers-reduced-motion(?!\s*:\s*no-preference)/.test(rule.media.mediaText)) {
         hasReducedMotion = true;
-        // A blanket rule that stops every animation also freezes spinners and progress bars.
+        // A rule that stops every animation, or a looping one, also freezes spinners and progress bars.
         for (const inner of rule.cssRules) {
           const duration = inner.style?.animationDuration ?? '', seconds = duration.endsWith('ms') ? parseFloat(duration) / 1000 : parseFloat(duration);
-          const stopsAnimations = inner.style && (inner.style.animationName === 'none' || seconds < 0.05);
-          if (stopsAnimations && /(^|[\s,>])\*/.test(inner.selectorText ?? '') && !/:not\(/.test(inner.selectorText)) findings.push(`reduced-spinner: ${inner.selectorText} stops every animation under reduced motion: keep spinners and progress bars moving`);
+          const stopsAnimations = inner.style && (inner.style.animationName === 'none' || /^none\b/.test(inner.style.getPropertyValue('animation').trim()) || seconds < 0.05);
+          // A selector with :not() carves out its exceptions (Chrome writes *:not(.spinner) as :not(.spinner)).
+          if (!stopsAnimations || /:not\(/.test(inner.selectorText ?? '')) continue;
+          const isBlanket = /(^|[\s,>])\*/.test(inner.selectorText ?? '');
+          if ((isBlanket && hasLoop) || (!isBlanket && stopsLoop(inner.selectorText))) findings.push(`reduced-spinner: ${inner.selectorText} stops ${isBlanket ? 'every animation' : 'a looping animation'} under reduced motion: keep spinners and progress bars moving`);
         }
       }
       if (rule instanceof CSSKeyframesRule) {
@@ -49,13 +73,13 @@ function lint() {
       }
       if (rule.style) {
         const selector = rule.selectorText ?? '';
-        const transition = rule.style.getPropertyValue('transition') || '';
+        const transition = resolveVariables(rule.style.getPropertyValue('transition') || '');
         const properties = (rule.style.transitionProperty || '').split(',').map(p => p.trim()).filter(Boolean);
         const durationTexts = rule.style.transitionDuration ? rule.style.transitionDuration.split(',') : transition.split(',').map(part => part.match(/(^|\s)(\d*\.?\d+m?s)\b/)?.[2]);
         const durations = durationTexts.filter(Boolean).map(d => d.trim()).map(d => d.endsWith('ms') ? parseFloat(d) : parseFloat(d) * 1000);
         if (transition || properties.length) {
           hasMotion = true;
-          const isAll = properties.includes('all') || (transition && !properties.length && !/[a-z-]+\s+[\d.]/.test(transition.replace(/var\([^)]*\)/g, '')));
+          const isAll = properties.includes('all') || (!properties.length && transition.split(/,(?![^(]*\))/).some(isEveryProperty));
           if (isAll) findings.push(`all: ${selector} transitions every property: name each one`);
           for (const property of properties) if (isForbiddenLayout(property)) findings.push(`layout: ${selector} transitions ${property}: animate transform or opacity`);
           for (const property of properties.length ? [] : transition.split(',')) { const name = property.trim().split(/\s+/)[0]; if (isForbiddenLayout(name)) findings.push(`layout: ${selector} transitions ${name}: animate transform or opacity`); }
@@ -63,7 +87,7 @@ function lint() {
           const curves = (rule.style.transitionTimingFunction || '').split(/,(?![^(]*\))/).map(curve => curve.trim()).filter(Boolean);
           const curvedProperties = properties.length ? properties : transition.split(/,(?![^(]*\))/).map(part => part.trim().split(/\s+/)[0]);
           curvedProperties.forEach((property, i) => {
-            const curve = curves.length ? curves[i % curves.length] : (transition.split(/,(?![^(]*\))/)[i] ?? '').replace(/var\([^)]*\)/g, '').match(/\b(ease-in-out|ease-out|ease-in|ease|linear)\b(?!-)/)?.[1];
+            const curve = curves.length ? curves[i % curves.length] : (transition.split(/,(?![^(]*\))/)[i] ?? '').replace(/var\([^)]*\)/g, '').match(/\b(ease-in-out|ease-out|ease-in|ease|linear)\b(?![-(])/)?.[1];
             if (!movesOrScales(property) || !curve) return;
             if (/^(ease-out|ease-in-out)$/.test(curve)) findings.push(`curve: ${selector} moves ${property} with the bare ${curve} keyword: use the named cubic-bezier`);
             if (curve === 'linear') findings.push(`curve: ${selector} moves ${property} linearly: linear is only for motion that is time itself`);
@@ -285,9 +309,20 @@ let dragging = null;
 function watchDrag(el) {
   stopDrag();
   const samples = [];
-  let grab = null;
-  const onDown = event => { if (!el.contains(event.target)) return; const r = el.getBoundingClientRect(); grab = { x: event.clientX - r.left, y: event.clientY - r.top, left: r.left, top: r.top }; samples.push({ x: 0, y: 0, left: r.left, top: r.top }); };
-  const onMove = event => { if (!grab) return; const { clientX, clientY } = event; requestAnimationFrame(() => { const r = el.getBoundingClientRect(); samples.push({ x: clientX - r.left - grab.x, y: clientY - r.top - grab.y, left: r.left, top: r.top }); }); };
+  let grab = null, hasMoved = false;
+  // Read the element after the page has drawn the frame: after every requestAnimationFrame callback of that frame,
+  // so a drag written on the next frame counts as keeping up. A timer stands in when the pane gets no frames.
+  const afterFrame = read => { let isDone = false; const run = () => { if (!isDone) { isDone = true; setTimeout(read, 0); } }; requestAnimationFrame(run); setTimeout(run, 100); };
+  const onDown = event => {
+    if (!el.contains(event.target)) return;
+    const r = el.getBoundingClientRect(), { clientX, clientY } = event;
+    grab = { x: clientX - r.left, y: clientY - r.top };
+    hasMoved = false;
+    samples.push({ x: 0, y: 0, left: r.left, top: r.top });
+    // An object that jumps under the pointer on press (a slider thumb) is grabbed where it lands.
+    afterFrame(() => { if (grab && !hasMoved) { const landed = el.getBoundingClientRect(); grab = { x: clientX - landed.left, y: clientY - landed.top }; } });
+  };
+  const onMove = event => { if (!grab) return; hasMoved = true; const { clientX, clientY } = event, offset = grab; afterFrame(() => { const r = el.getBoundingClientRect(); samples.push({ x: clientX - r.left - offset.x, y: clientY - r.top - offset.y, left: r.left, top: r.top }); }); };
   const onUp = () => { grab = null; };
   addEventListener('pointerdown', onDown, true); addEventListener('pointermove', onMove, true); addEventListener('pointerup', onUp, true);
   dragging = { el, samples, remove: () => { removeEventListener('pointerdown', onDown, true); removeEventListener('pointermove', onMove, true); removeEventListener('pointerup', onUp, true); } };
