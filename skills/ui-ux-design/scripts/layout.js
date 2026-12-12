@@ -214,7 +214,8 @@ for (const el of surfaces) {
 }
 
 // type: too many sizes, or text too small to read.
-const sizes = [...new Set(inks.map(ink => style(ink.el).fontSize))].sort((a, b) => px(a) - px(b));
+// Text under data-ui-ignore="type" (a shared component with its own scale) stays out of the count.
+const sizes = [...new Set(inks.filter(ink => !ignores(ink.el, 'type')).map(ink => style(ink.el).fontSize))].sort((a, b) => px(a) - px(b));
 if (sizes.length > 5) report('type', null, `${sizes.length} font sizes (${sizes.join(', ')}): keep 5 or fewer`);
 for (const ink of inks) if (px(style(ink.el).fontSize) < 12) report('type', ink.el, `${label(ink.el)} is ${style(ink.el).fontSize}`);
 
