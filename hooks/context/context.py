@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tell the agent which context no person has approved, and have it verify that context before its first edit.
+"""Tell the agent which context no person has approved, and hold its first edit for the pre-task verification.
 
 Context and its review status come from `skills/context-review/scripts/approvals.py`: the sections of the project's
 markdown files and the terms of its glossary, each approved by a person on the review page or not. The rule that
@@ -11,9 +11,11 @@ unreviewed context is a proposal lives in `rules/context.md`; this hook supplies
   and a note in the session state that the agent has read them.
 - `PostToolUse` on a Linear `get_issue`: when the agent acts in Linear as its own user (`kulmine linear --agent`),
   whether that user wrote the issue with no person's edit since (`skills/tracking/scripts/linear.py`).
-- `PreToolUse` on `Edit|Write|MultiEdit|NotebookEdit`: once per session, the first edit after reading unreviewed
-  context is denied with the pre-task verification: check that context against the code and the sources before
-  building on it. Edits outside the repository and under `.kulmine/` (page working copies) are not held.
+- `PreToolUse` on `Edit|Write|MultiEdit|NotebookEdit`: once per session, the first edit in the repository is denied
+  with the pre-task verification: check everything that already exists for the task (the code it changes or calls,
+  that code's tests, the context about it) and fix what the task builds on before starting it. The unreviewed
+  context the session has read is listed. Edits outside the repository and under `.kulmine/` (page working copies)
+  are not held.
 
 Context read through Bash or Grep is not seen. State lives in `$CLAUDE_PLUGIN_DATA/context/`, one file per session.
 Silent with `KULMINE_CONTEXT=off`.
@@ -46,13 +48,20 @@ READ = "kulmine context review: in `{path}`, a person has not approved the curre
 ISSUE = ("kulmine context review: your own Linear user wrote {issue} and no person has edited its description "
          "since, so no person has approved it.")
 VERIFY = (
-    "kulmine pre-task verification: before your first edit, check the context you read in this session that no "
-    "person has approved:\n{listing}\n\nFor each section your task relies on, check its claims against the code and "
-    "the primary sources it describes. Fix the wrong ones in place: they stay unreviewed until the user approves "
-    "them. Open an issue in the project's tracker for each wrong section the task does not need, or list them for "
-    "the user when there is no tracker. Tell the user about every contradiction with approved context. Then retry "
-    "this edit: this check runs once per session."
+    "kulmine pre-task verification: before your first edit, verify what already exists for this task, so the task "
+    "doesn't build on wrong code or wrong claims:\n"
+    "- The code the task changes or calls: check that it does what its names, docstrings and callers say, and look "
+    "for bugs, misleading names, duplication and dead code. Don't copy its conventions where they are wrong.\n"
+    "- The tests of that code: run them, and check they test the behavior the code claims; a missing or wrong test is "
+    "a finding.\n"
+    "- The context about the task (docs, decisions, the issue, glossary terms): check each claim against the code and "
+    "the primary sources it describes.{unreviewed}\n\n"
+    "Fix the findings the task builds on first, kept apart from the task's own change: fixed context stays "
+    "unreviewed until the user approves it. Open an issue in the project's tracker for each finding outside the "
+    "task, or list them for the user when there is no tracker. Report every finding to the user, and every "
+    "contradiction with approved context. Then retry this edit: this check runs once per session."
 )
+UNREVIEWED = " No person has approved this context you read:\n{listing}"
 
 
 def state_path(session: str) -> Path:
@@ -104,14 +113,15 @@ def after_read(store: approvals.Store, path: str, state: dict) -> str | None:
 
 
 def before_edit(root: Path, file_path: str, state: dict) -> str | None:
-    if state.get("verified") or not state.get("read"):
+    if state.get("verified"):
         return None
     target = approvals.relative(root, file_path) if file_path else None
     if target is None or target.split("/", 1)[0] == ".kulmine":
         return None
     state["verified"] = True
-    listing = "\n".join(f"- `{path}`: {', '.join(labels)}" for path, labels in state["read"].items())
-    return VERIFY.format(listing=listing)
+    read = state.get("read") or {}
+    listing = "\n".join(f"  - `{path}`: {', '.join(labels)}" for path, labels in read.items())
+    return VERIFY.format(unreviewed=UNREVIEWED.format(listing=listing) if read else "")
 
 
 def output(event: str, key: str, text: str) -> None:

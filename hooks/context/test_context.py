@@ -44,15 +44,22 @@ class Hook(unittest.TestCase):
         text = self.read("AGENTS.md")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("«Agents › Rules» (never approved)", text)
 
-    def test_the_first_edit_after_reading_unreviewed_context_is_held_once(self) -> None:
-        self.assertIsNone(self.edit("src/app.py"))
-        self.read("AGENTS.md")
+    def test_the_first_edit_in_the_repository_is_held_once(self) -> None:
         self.assertIsNone(self.edit(".kulmine/pages/plan/x.html"))
+        self.assertIsNone(self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                                         "tool_input": {"file_path": str(Path(self.data) / "notes.md")}}))
         held = self.edit("src/app.py")["hookSpecificOutput"]
         self.assertEqual(held["permissionDecision"], "deny")
         self.assertIn("pre-task verification", held["permissionDecisionReason"])
-        self.assertIn("«Agents › Rules» (never approved)", held["permissionDecisionReason"])
+        self.assertIn("The code the task changes or calls", held["permissionDecisionReason"])
+        self.assertNotIn("No person has approved", held["permissionDecisionReason"])
         self.assertIsNone(self.edit("src/app.py"))
+
+    def test_the_verification_lists_the_unreviewed_context_read(self) -> None:
+        self.read("AGENTS.md")
+        reason = self.edit("src/app.py")["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("No person has approved", reason)
+        self.assertIn("«Agents › Rules» (never approved)", reason)
 
     def test_approved_context_is_not_marked(self) -> None:
         sys.path.insert(0, str(HERE.parents[1] / "skills" / "context-review" / "scripts"))

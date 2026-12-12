@@ -74,4 +74,4 @@ Asks too many questions, or the wrong ones, or decides something the user never 
 
 ### Self-grading
 
-Judges what it built itself, lets the test see the answer, or treats what an earlier agent wrote (a doc, a decision, a glossary term, an issue) as settled when no person has approved it. Whoever wrote the code tends to promote it: the judge is code, the user, or a separate agent that built nothing and gets only the goal and what a user would see (for a site, the phone screenshots), then tries to complete the task.
+Judges what it built itself, lets the test see the answer, or treats what an earlier agent wrote (code, a doc, a decision, a glossary term, an issue) as settled and builds on it unchecked. Whoever wrote the code tends to promote it: the judge is code, the user, or a separate agent that built nothing and gets only the goal and what a user would see (for a site, the phone screenshots), then tries to complete the task.
