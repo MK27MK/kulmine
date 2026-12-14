@@ -31,35 +31,9 @@ class Hook(unittest.TestCase):
         return self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Read",
                               "tool_input": {"file_path": str(self.root / path)}})
 
-    def edit(self, path: str) -> dict | None:
-        return self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Edit",
-                              "tool_input": {"file_path": str(self.root / path)}})
-
-    def test_session_start_counts_unreviewed_sections(self) -> None:
-        text = self.run_hook({"hook_event_name": "SessionStart", "source": "startup"})["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("2 of 2 sections", text)
-        self.assertIn("`AGENTS.md` 2", text)
-
     def test_reading_unreviewed_context_marks_it(self) -> None:
         text = self.read("AGENTS.md")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("«Agents › Rules» (never approved)", text)
-
-    def test_the_first_edit_in_the_repository_is_held_once(self) -> None:
-        self.assertIsNone(self.edit(".kulmine/pages/plan/x.html"))
-        self.assertIsNone(self.run_hook({"hook_event_name": "PreToolUse", "tool_name": "Write",
-                                         "tool_input": {"file_path": str(Path(self.data) / "notes.md")}}))
-        held = self.edit("src/app.py")["hookSpecificOutput"]
-        self.assertEqual(held["permissionDecision"], "deny")
-        self.assertIn("pre-task verification", held["permissionDecisionReason"])
-        self.assertIn("The code the task changes or calls", held["permissionDecisionReason"])
-        self.assertNotIn("No person has approved", held["permissionDecisionReason"])
-        self.assertIsNone(self.edit("src/app.py"))
-
-    def test_the_verification_lists_the_unreviewed_context_read(self) -> None:
-        self.read("AGENTS.md")
-        reason = self.edit("src/app.py")["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertIn("No person has approved", reason)
-        self.assertIn("«Agents › Rules» (never approved)", reason)
 
     def test_approved_context_is_not_marked(self) -> None:
         sys.path.insert(0, str(HERE.parents[1] / "skills" / "context-review" / "scripts"))
@@ -67,7 +41,6 @@ class Hook(unittest.TestCase):
         store = approvals.Store(self.root)
         store.approve_file({"path": "AGENTS.md", "sections": {s["key"]: s["text"] for s in store.file_status("AGENTS.md")}})
         self.assertIsNone(self.read("AGENTS.md"))
-        self.assertIn("every section", self.run_hook({"hook_event_name": "SessionStart"})["hookSpecificOutput"]["additionalContext"])
 
     def test_an_issue_is_marked_only_when_linear_says_the_agent_wrote_it(self) -> None:
         # Without credentials for the workspace, linear.proposal answers None: nothing is said.

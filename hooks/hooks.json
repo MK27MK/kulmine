@@ -1,5 +1,5 @@
 {
-  "description": "kulmine: forces the kulmine output style; puts it and the rules in every subagent and the rules in the main session, with the project's Linear tools; repeats its core rule on every user message; sends back for rewriting a final chat message that links a page and adds text of its own, or that is too long: past 300 characters or with a list when it reports a change the user asked for, past 1,500 characters otherwise; keeps a turn that changed code from ending until the kulmine:verifier agent, which uses the app and never sees the diff, has passed the current code, for at most three failed rounds; holds the first edit of a session once for a pre-task verification of the code and context the task builds on, naming the unapproved sections of the project's markdown files and glossary; blocks edits to Claude Code configuration until the session has read Claude Code's documentation; in chat hides the text written between tool calls and the Stop hook's replies.",
+  "description": "kulmine: forces the kulmine output style; puts it and the rules in every subagent and the rules in the main session, with the project's Linear tools; repeats its core rule on every user message; sends back for rewriting a final chat message that links a page and adds text of its own, or that is too long: past 300 characters or with a list when it reports a change the user asked for, past 1,500 characters otherwise; keeps a turn that changed code from ending until the kulmine:verifier agent, which uses the app and never sees the diff, has passed the current code, for at most three failed rounds; names the unapproved sections of the project's markdown files and glossary when the agent reads them; blocks edits to Claude Code configuration until the session has read Claude Code's documentation; in chat hides the text written between tool calls and the Stop hook's replies.",
   "modules": [
     "./chat/hide.tsx"
   ],
@@ -20,15 +20,6 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/verify/verify.py\"",
             "timeout": 30
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context/context.py\"",
-            "timeout": 10
           }
         ]
       }
@@ -93,16 +84,6 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/docs/docs.py\"",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context/context.py\"",
-            "timeout": 10
           }
         ]
       }
