@@ -34,6 +34,10 @@ class Invalid(Exception):
     pass
 
 
+class Changed(Invalid):
+    pass
+
+
 def read_config() -> dict:
     try:
         return json.loads(CONFIG.read_text(encoding="utf-8"))
@@ -140,6 +144,71 @@ def save_role(vault: Path, name: str, role_folders: list[str], old_slug: str = "
 
 def delete_role(vault: Path, role_slug: str) -> None:
     (vault / ROLES / f"{slug(role_slug)}.json").unlink(missing_ok=True)
+
+
+UNSAFE_IN_NAMES = re.compile(r'[\\/:*?"<>|#^\[\]]')
+
+
+def note_index(vault: Path) -> dict[str, list[str]]:
+    """Every note of the vault outside the hidden folders, by its lowercased name without `.md`."""
+    notes_by_name: dict[str, list[str]] = {}
+    for parent, children, files in os.walk(vault):
+        children[:] = [child for child in children if not child.startswith(".")]
+        for file in files:
+            if file.endswith(".md"):
+                note = str((Path(parent) / file).relative_to(vault))
+                notes_by_name.setdefault(file[:-3].casefold(), []).append(note)
+    return notes_by_name
+
+
+def breadcrumb(vault: Path, note: str) -> list[str]:
+    return [vault.name, *Path(note).with_suffix("").parts]
+
+
+def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
+    """For each term `{name, aliases, folder}`, the vault's note named like it or one of its aliases, or else the path
+    a new note would get in `folder`. A new note is only proposed: `save_note` creates it."""
+    notes_by_name = note_index(vault)
+    found = []
+    for term in terms:
+        name = str(term.get("name") or "").strip()
+        folder = str(term.get("folder") or "").strip("/")
+        if folder and not inside(vault, vault / folder):
+            folder = ""
+        matches = [note for candidate in [name, *(term.get("aliases") or [])]
+                   for note in notes_by_name.get(str(candidate).strip().casefold(), [])]
+        # A note inside the term's folder wins over a namesake elsewhere in the vault.
+        matches.sort(key=lambda note: (not note.startswith(folder + "/") if folder else False, len(note)))
+        if matches:
+            note = matches[0]
+            content = (vault / note).read_text(encoding="utf-8", errors="replace")
+            found.append({"name": name, "path": note, "exists": True, "content": content,
+                          "url": obsidian_url(vault, note), "breadcrumb": breadcrumb(vault, note)})
+        else:
+            note = str(Path(folder) / (UNSAFE_IN_NAMES.sub(" ", name).strip() + ".md"))
+            found.append({"name": name, "path": note, "exists": False, "content": None,
+                          "url": None, "breadcrumb": breadcrumb(vault, note)})
+    return found
+
+
+def inside(vault: Path, path: Path) -> bool:
+    resolved = path.resolve()
+    return resolved.is_relative_to(vault.resolve()) and not is_hidden(resolved.relative_to(vault.resolve()))
+
+
+def save_note(vault: Path, note: str, content: str, base: str | None) -> dict:
+    """Write a note of the vault. `base` is the content the editor started from, None for a new note: when the file
+    no longer matches it, someone changed the note meanwhile and nothing is written."""
+    target = vault / note
+    if target.suffix != ".md" or not note or not inside(vault, target):
+        raise Invalid(f"{note} is not a note of the vault")
+    current = target.read_text(encoding="utf-8", errors="replace") if target.exists() else None
+    if current != base:
+        raise Changed("the note changed in the vault since this page loaded it; reload the page")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    return {"path": note, "exists": True, "content": content, "url": obsidian_url(vault, note),
+            "breadcrumb": breadcrumb(vault, note)}
 
 
 def snapshot() -> dict:

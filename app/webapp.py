@@ -2,7 +2,7 @@
 """Serve kulmine's web app for a project: the home page with the project's pages, the context review at `/review`,
 the glossary at `/glossary` and the Obsidian vault at `/vault`.
 
-`webapp.py [open] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
+`webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
 under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`, and stop after 30 minutes
 unused. Standard library only, Python 3.9 or later.
@@ -69,8 +69,8 @@ class Handler(review.Handler):
             return self.send(200, SCREENS[path].read_bytes(), "text/html")
         if path == "/favicon.ico":
             return self.send(204, b"", "image/x-icon")
-        if path == "/nav.js":
-            return self.send(200, (HERE / "nav.js").read_bytes(), "text/javascript")
+        if path in ("/nav.js", "/terms.js"):
+            return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/javascript")
         if path == "/api/pages":
             return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
         if path.startswith("/pages/"):
@@ -94,18 +94,29 @@ class Handler(review.Handler):
             return self.send(403, b"forbidden", "text/plain")
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            if self.path == "/api/vault/terms" and vault.connected() is None:
+                # No vault is a normal state: the page keeps the agent's proposals and says how to save them.
+                return self.json(200, {"vault": None, "terms": []})
             if self.path == "/api/vault/connect":
                 vault.connect(body.get("path") or "")
             else:
                 connected = vault.connected()
                 if connected is None:
                     raise vault.Invalid("no vault connected")
+                if self.path == "/api/vault/terms":
+                    return self.json(200, {"vault": str(connected),
+                                           "terms": vault.term_notes(connected, body.get("terms") or [])})
+                if self.path == "/api/vault/note":
+                    return self.json(200, vault.save_note(connected, body.get("path") or "", str(body.get("content") or ""),
+                                                          body.get("base")))
                 if self.path == "/api/vault/role":
                     vault.save_role(connected, body.get("name") or "", body.get("folders") or [], body.get("old") or "")
                 elif self.path == "/api/vault/role-delete":
                     vault.delete_role(connected, body.get("slug") or "")
                 else:
                     return self.send(404, b"not found", "text/plain")
+        except vault.Changed as error:
+            return self.json(409, {"error": str(error)})
         except (vault.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, vault.snapshot())
@@ -194,7 +205,7 @@ def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
                           f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail")
         if child.stderr:
             child.stderr.close()
-    print(f"{SCREEN_NAMES[screen]} of {root.name}: {url}{screen}")
+    print(f"{SCREEN_NAMES.get(screen, 'Page')} of {root.name}: {url}{screen}")
     if open_browser:
         import webbrowser
         webbrowser.open(url + screen)
@@ -209,13 +220,21 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["open"]:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("screen", nargs="?", default="", choices=["", "review", "glossary", "vault"],
-                        help="the screen to open (default: the home page)")
+    parser.add_argument("screen", nargs="?", default="",
+                        help="the screen to open: review, glossary, vault, or the file of a page in .kulmine/pages "
+                             "(default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
     options = parser.parse_args(argv)
-    return start(approvals.git_root(options.root), options.screen,
+    root = approvals.git_root(options.root)
+    screen = options.screen
+    if screen not in SCREEN_NAMES:
+        page = Path(screen).resolve()
+        if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
+            parser.error(f"{screen} is neither review, glossary, vault nor a page in {root / PAGES}")
+        screen = "pages/" + urllib.parse.quote(str(page.relative_to(root / PAGES)))
+    return start(root, screen,
                  open_browser=not options.no_open and sys.stdout.isatty())
 
 
