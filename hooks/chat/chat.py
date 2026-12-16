@@ -4,7 +4,8 @@
 `Stop`: reads the agent's last message and the turn it closes from the transcript, then picks a limit:
 
 - **Page**: the message links a published page (an Artifact URL), whether this turn wrote it or a subagent or another
-  session did. The message is the link alone: any other word repeats or anticipates the page.
+  session did. The message is the link and one sentence with the result: no lists, headings or tables, at most
+  `MAX_PAGE_CHARS` characters of prose. A bare link is sent back too: the user learns the result without opening it.
 
 - **Report of finished work**: the user's prompt asks nothing (no `?`) and the turn changed something (an edit, a
   write, a published page, a commit, a write through an MCP tool, a shell command that writes). The reply is the
@@ -22,6 +23,7 @@ import os
 import re
 import sys
 
+MAX_PAGE_CHARS = 200
 MAX_REPORT_CHARS = 300
 MAX_ANSWER_CHARS = 1500
 MAX_CODE_LINES = 12
@@ -46,11 +48,11 @@ WRITE_SHELL = re.compile(
 )
 
 PAGE_REASON = (
-    "kulmine: your last chat message links a page and also has text of its own ({words}). When the turn produces, "
-    "updates or passes on a page, the chat message is the page's link and nothing else: the result, the steps and the "
-    "open points are in the page. If something in the text is missing from the page, add it to the page and "
-    "republish to the same link. Then rewrite the message as the bare link, do not apologize and do not repeat the "
-    "old text."
+    "kulmine: your last chat message links a page and {problem}. When the turn produces, updates or passes on a page, "
+    "the chat message is one sentence with the result, at most {limit} characters, and the page's link: the steps "
+    "and the open points are in the page. If something in the text is missing from the page, add it to the page and "
+    "republish it. Then rewrite the message, in the language of the user's last message; do not apologize and do "
+    "not repeat the old text."
 )
 REPORT_REASON = (
     "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
@@ -84,6 +86,21 @@ def words_beside_page_link(text: str) -> str | None:
         return None
     without_links = PAGE_LINK.sub(" ", MARKDOWN_PAGE_LINK.sub(" ", text))
     return re.sub(r"\s+", " ", without_links).strip(" \t\n:.-–—→()[]<>*_")
+
+
+def page_problems(text: str, words: str) -> list[str]:
+    """What breaks the page message form: the link plus one sentence with the result."""
+    if not words:
+        return ["has no sentence with the result"]
+    prose = prose_of(text)
+    found = []
+    lines = prose.splitlines()
+    if any(LIST.match(line) or HEADING.match(line) or TABLE.match(line) for line in lines):
+        found.append("contains a list, a heading or a table")
+    n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
+    if n_of_chars > MAX_PAGE_CHARS:
+        found.append(f"is {n_of_chars} characters long, over the limit of {MAX_PAGE_CHARS}")
+    return found
 
 
 def problems(text: str, is_report: bool) -> list[str]:
@@ -178,10 +195,11 @@ def main() -> None:
     if not isinstance(message, str):
         message = final_text
     words = words_beside_page_link(message)
-    if words:
-        excerpt = words if len(words) <= 80 else words[:77] + "..."
-        reason = PAGE_REASON.format(words=f'"{excerpt}"')
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+    if words is not None:
+        found = page_problems(message, words)
+        if found:
+            reason = PAGE_REASON.format(problem=", ".join(found), limit=MAX_PAGE_CHARS)
+            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return
     is_report = has_written and not is_question(prompt)
     found = problems(message, is_report)

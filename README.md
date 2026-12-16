@@ -30,7 +30,7 @@ You describe what you want, and `teaching` answers the way a pricing consultant 
 
 The agent's questions arrive as a page from `interview-me`, and your answers become the spec. Three ways to lay out the tiers? `prototyping` draws all three and you click the one you want.
 
-While it builds, the chat stays short: the result, or only the link when there is a page, filed in its Linear issue by `tracking` (or in `.kulmine/pages/` if you don't use a tracker). Hooks hold it to that: a reply too long for the turn, or with text beside a page link, goes back to be rewritten, and the session can't edit the Claude Code configuration before reading the docs.
+While it builds, the chat stays short: the result, followed by the link when there is a page, filed in its Linear issue by `tracking` (or in `.kulmine/pages/` if you don't use a tracker). Hooks hold it to that: a reply too long for the turn, or a page link without its result in one sentence, goes back to be rewritten, and the session can't edit the Claude Code configuration before reading the docs.
 
 What reaches you has been used by someone other than its author. A turn that changed the code can't end until `kulmine:verifier`, an agent that gets your request and the project's `.claude/skills/verify/SKILL.md` but never the diff, has started the app, gone through the flows and passed the current code; its defects go back to the author for up to three rounds, then to you, at the top of the page. A project without a verify skill gets one recorded with `/verify` the first time.
 

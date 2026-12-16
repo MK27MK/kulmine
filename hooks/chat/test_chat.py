@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from chat import MAX_ANSWER_CHARS, MAX_REPORT_CHARS, is_question, problems, read_turn, words_beside_page_link  # noqa: E402
+from chat import (MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS, is_question, page_problems, problems,
+                  read_turn, words_beside_page_link)  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "chat.py"
 
@@ -105,6 +106,14 @@ class PageLink(unittest.TestCase):
     def test_message_without_page_is_not_a_page_turn(self):
         self.assertIsNone(words_beside_page_link("Done: https://example.com/v17"))
 
+    def test_page_message_form(self):
+        self.assertEqual(page_problems(PAGE, ""), ["has no sentence with the result"])
+        sentence = f"The export works and waits for review: {PAGE}"
+        self.assertEqual(page_problems(sentence, words_beside_page_link(sentence)), [])
+        self.assertTrue(page_problems(RELAYED_REPORT, words_beside_page_link(RELAYED_REPORT)))
+        long_sentence = "word " * MAX_PAGE_CHARS + PAGE
+        self.assertTrue(page_problems(long_sentence, words_beside_page_link(long_sentence)))
+
 
 class Question(unittest.TestCase):
     def test_question_mark_in_typed_words(self):
@@ -183,26 +192,26 @@ class Hook(unittest.TestCase):
         decision = run_hook({"transcript_path": path, "last_assistant_message": RELAYED_REPORT})
         assert decision is not None
         self.assertEqual(decision["decision"], "block")
-        self.assertIn("link and nothing else", decision["reason"])
+        self.assertIn("one sentence with the result", decision["reason"])
 
-    def test_published_page_with_short_sentence_is_blocked(self):
-        message = f"Plan ready: {PAGE}"
+    def test_published_page_with_short_sentence_passes(self):
+        message = f"The migration plan moves the database in three steps: {PAGE}"
         path = write_transcript([
             user("write the migration plan"),
             assistant(tool("Artifact", action="publish", file_path="plan.html")),
             tool_result(),
             assistant(text(message)),
         ])
-        self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": message}))
+        self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": message}))
 
-    def test_bare_page_link_passes(self):
+    def test_bare_page_link_is_blocked(self):
         path = write_transcript([
             user("write the migration plan"),
             assistant(tool("Artifact", action="publish", file_path="plan.html")),
             tool_result(),
             assistant(text(PAGE)),
         ])
-        self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
+        self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
 
     def test_no_second_block(self):
         event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}

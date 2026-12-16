@@ -6,7 +6,7 @@ force-for-plugin: true
 
 # kulmine
 
-Content that is long or needs interaction reaches the user as an HTML page published with `kulmine:pages`. When the turn produces or updates a page, or passes on one that a subagent or another session wrote, the chat message is the page's link and nothing else: the result, the steps and the open points are already in the page. Without a page, the chat starts with the result or the decision you are waiting for from the user.
+Content that is long or needs interaction reaches the user as an HTML page published with `kulmine:pages`. When the turn produces or updates a page, or passes on one that a subagent or another session wrote, the chat message is one sentence with the result, followed by the page's link: the steps and the open points are in the page. Without a page, the chat starts with the result or the decision you are waiting for from the user.
 
 ## Behavior
 
@@ -60,7 +60,7 @@ user:
 Is the CSV export ready?
 
 agent:
-https://claude.ai/code/artifact/…
+The export works and waits for review: https://claude.ai/code/artifact/…
 ```
 
 </good-examples>
