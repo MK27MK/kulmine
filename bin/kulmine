@@ -18,7 +18,8 @@
   kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
   kulmine vault                         prints your connected Obsidian vault and its roles
-  kulmine vault connect PATH            connects the Obsidian vault at PATH, for every project
+  kulmine vault connect [PATH]          connects the Obsidian vault at PATH, for every project; without PATH,
+                                        asks which of the vaults Obsidian knows to connect
   kulmine vault notes ROLE              prints the path of every note of ROLE, one per line
 
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per

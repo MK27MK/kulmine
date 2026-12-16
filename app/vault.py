@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Connect the user's Obsidian vault to kulmine and keep its roles.
 
-`vault.py` prints the connected vault and its roles as JSON; `vault.py connect PATH` connects the vault at PATH;
-`vault.py notes ROLE` prints the path of every note of a role, one per line.
+`vault.py` prints the connected vault and its roles as JSON; `vault.py connect [PATH]` connects the vault at PATH, or
+asks which of the vaults Obsidian knows to connect; `vault.py notes ROLE` prints the path of every note of a role, one
+per line.
 
 The vault is the user's, not a project's: its path is kept in `$KULMINE_CONFIG_HOME/config.json`, by default
 `${XDG_CONFIG_HOME:-~/.config}/kulmine/config.json`. Connecting creates `.kulmine/roles/` inside the vault; each role
@@ -23,6 +24,10 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
 ROLES = Path(".kulmine") / "roles"
+# Obsidian's own list of the vaults it has opened, on macOS, Linux and Windows.
+OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
+                    Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
+                    Path(os.environ.get("APPDATA") or Path.home()) / "obsidian" / "obsidian.json"]
 
 
 class Invalid(Exception):
@@ -39,6 +44,18 @@ def read_config() -> dict:
 def connected() -> Path | None:
     vault_path = read_config().get("vault")
     return Path(vault_path) if vault_path and Path(vault_path).is_dir() else None
+
+
+def obsidian_vaults() -> list[str]:
+    """The vaults Obsidian has opened on this computer, the most recently opened first."""
+    for obsidian_config in OBSIDIAN_CONFIGS:
+        try:
+            known_vaults = json.loads(obsidian_config.read_text(encoding="utf-8"))["vaults"].values()
+        except (OSError, ValueError, KeyError, AttributeError):
+            continue
+        found = sorted(known_vaults, key=lambda known: -(known.get("ts") or 0))
+        return [known["path"] for known in found if Path(known.get("path") or "").is_dir()]
+    return []
 
 
 def connect(path: str) -> Path:
@@ -128,11 +145,28 @@ def delete_role(vault: Path, role_slug: str) -> None:
 def snapshot() -> dict:
     vault = connected()
     if vault is None:
-        return {"vault": None}
+        return {"vault": None, "obsidian_vaults": obsidian_vaults()}
     found_roles = roles(vault)
     for role in found_roles:
         role["notes"] = [{"path": note, "url": obsidian_url(vault, note)} for note in role["notes"]]
     return {"vault": str(vault), "name": vault.name, "roles": found_roles, "folders": folders(vault)}
+
+
+def pick(known_vaults: list[str]) -> str:
+    """Ask in the terminal which of Obsidian's vaults to connect; "" when there is none to pick or no terminal."""
+    if not known_vaults:
+        print("Obsidian has opened no vault on this computer: run `kulmine vault connect PATH`.", file=sys.stderr)
+        return ""
+    for number, known in enumerate(known_vaults, 1):
+        print(f"{number}. {Path(known).name}  ({known})")
+    if not sys.stdin.isatty():
+        print("Run `kulmine vault connect PATH` with one of these paths.", file=sys.stderr)
+        return ""
+    answer = input(f"Vault to connect [1-{len(known_vaults)}, default 1]: ").strip() or "1"
+    if not answer.isdigit() or not 1 <= int(answer) <= len(known_vaults):
+        print(f"{answer} is not one of the numbers above.", file=sys.stderr)
+        return ""
+    return known_vaults[int(answer) - 1]
 
 
 def main(argv: list[str]) -> int:
@@ -140,13 +174,16 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes}")
     commands.add_parser("show", help="print the connected vault and its roles as JSON (default)")
     connecting = commands.add_parser("connect", help="connect the Obsidian vault at PATH")
-    connecting.add_argument("path")
+    connecting.add_argument("path", nargs="?", help="the vault's folder (default: pick one of the vaults Obsidian knows)")
     listing = commands.add_parser("notes", help="print the path of every note of ROLE, one per line")
     listing.add_argument("role")
     options = parser.parse_args(argv)
     try:
         if options.command == "connect":
-            print(f"Connected the vault {connect(options.path)}")
+            path = options.path or pick(obsidian_vaults())
+            if not path:
+                return 1
+            print(f"Connected the vault {connect(path)}")
             return 0
         vault = connected()
         if vault is None:

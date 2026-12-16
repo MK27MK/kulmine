@@ -42,6 +42,11 @@ article h2 { font: 400 22px/1.25 var(--serif); margin: 0; margin-right: auto; }
 details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details ul { margin: 6px 0 0; padding-left: 18px; max-height: 18em; overflow: auto; font-size: 14px; }
 details a { color: inherit; }
+.known { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
+.known button { display: flex; align-items: baseline; gap: 10px; text-align: left; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 8px; padding: 9px 12px; }
+.known button:hover { border-color: var(--faint); }
+.known small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .error { color: #b42318; font-size: 13.5px; min-height: 1.5em; margin: 8px 0 0; }
 </style>
 </head>
@@ -51,6 +56,7 @@ details a { color: inherit; }
   <p class="where" id="where"></p>
   <section id="connect" hidden>
     <p>Connect your Obsidian vault: kulmine creates <code>.kulmine/roles/</code> inside it, and each role points to the folders that hold the notes of that role.</p>
+    <div class="known" id="known"></div>
     <form class="row" id="connect-form">
       <input type="text" id="path" placeholder="/Users/you/Documents/Vault" aria-label="Path of the vault folder" required>
       <button class="btn primary" type="submit">Connect</button>
@@ -88,7 +94,11 @@ function show() {
   $("#connect").hidden = !!vault.vault;
   $("#connected").hidden = !vault.vault;
   $("#where").textContent = vault.vault || "";
-  if (!vault.vault) return;
+  if (!vault.vault) {
+    $("#known").innerHTML = (vault.obsidian_vaults || []).map(path =>
+      `<button type="button" data-path="${esc(path)}"><b>${esc(path.split("/").pop())}</b><small>${esc(path)}</small></button>`).join("");
+    return;
+  }
   $("#roles").innerHTML = vault.roles.length ? vault.roles.map((role, i) => {
     const free = vault.folders.filter(f => !role.folders.includes(f));
     return `<article data-i="${i}">
@@ -105,7 +115,11 @@ function show() {
 }
 
 $("#connect-form").addEventListener("submit", e => { e.preventDefault(); act("/api/vault/connect", { path: $("#path").value.trim() }); });
-$("#change").addEventListener("click", () => { $("#path").value = vault.vault; vault = { vault: null }; show(); });
+$("#known").addEventListener("click", e => {
+  const button = e.target.closest("button[data-path]");
+  if (button) act("/api/vault/connect", { path: button.dataset.path });
+});
+$("#change").addEventListener("click", async () => { $("#path").value = vault.vault; vault = { vault: null, obsidian_vaults: (await api("/api/vault/known")).obsidian_vaults }; show(); });
 $("#role-form").addEventListener("submit", e => {
   e.preventDefault();
   act("/api/vault/role", { name: $("#role-name").value.trim(), folders: [] }).then(() => { $("#role-name").value = ""; });

@@ -36,6 +36,10 @@ class WebApp(unittest.TestCase):
         (self.vault / "Finance" / "Quant" / "Sharpe ratio.md").write_text("Return over volatility.")
         (self.vault / ".obsidian").mkdir()
         vault.CONFIG = base / "config" / "config.json"
+        vault.OBSIDIAN_CONFIGS = [base / "obsidian" / "obsidian.json"]
+        vault.OBSIDIAN_CONFIGS[0].parent.mkdir()
+        vault.OBSIDIAN_CONFIGS[0].write_text(json.dumps({"vaults": {
+            "a1": {"path": str(base / "Gone"), "ts": 3}, "b2": {"path": str(self.vault), "ts": 2, "open": True}}}))
         webapp.Handler.project = webapp.glossary.Project(self.root)
         webapp.Handler.store = webapp.approvals.Store(self.root)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), webapp.Handler)
@@ -79,7 +83,9 @@ class WebApp(unittest.TestCase):
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
 
     def test_a_connected_vault_keeps_roles_and_lists_their_notes(self) -> None:
-        self.assertIsNone(json.loads(self.get("/api/vault")[1])["vault"])
+        unconnected = json.loads(self.get("/api/vault")[1])
+        self.assertIsNone(unconnected["vault"])
+        self.assertEqual(unconnected["obsidian_vaults"], [str(self.vault)])
         status, snapshot = self.post("/api/vault/connect", {"path": str(self.vault)})
         self.assertEqual(status, 200)
         self.assertTrue((self.vault / ".kulmine" / "roles").is_dir())

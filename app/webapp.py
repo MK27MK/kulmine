@@ -79,6 +79,8 @@ class Handler(review.Handler):
             return self.send(200, page.read_bytes(), "text/html")
         if path == "/api/vault":
             return self.json(200, vault.snapshot())
+        if path == "/api/vault/known":
+            return self.json(200, {"obsidian_vaults": vault.obsidian_vaults()})
         super().do_GET()
 
     def do_POST(self) -> None:
