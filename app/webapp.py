@@ -67,6 +67,8 @@ class Handler(review.Handler):
         self.last_seen[0] = time.time()
         if path in SCREENS:
             return self.send(200, SCREENS[path].read_bytes(), "text/html")
+        if path == "/favicon.ico":
+            return self.send(204, b"", "image/x-icon")
         if path == "/nav.js":
             return self.send(200, (HERE / "nav.js").read_bytes(), "text/javascript")
         if path == "/api/pages":

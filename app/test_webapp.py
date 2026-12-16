@@ -74,6 +74,7 @@ class WebApp(unittest.TestCase):
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
             self.assertIn('<script src="/nav.js">', page)
+        self.assertEqual(self.get("/favicon.ico")[0], 204)
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
         pages = json.loads(self.get("/api/pages")[1])["pages"]

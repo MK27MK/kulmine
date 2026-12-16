@@ -162,7 +162,7 @@ def pick(known_vaults: list[str]) -> str:
     if not sys.stdin.isatty():
         print("Run `kulmine vault connect PATH` with one of these paths.", file=sys.stderr)
         return ""
-    answer = input(f"Vault to connect [1-{len(known_vaults)}, default 1]: ").strip() or "1"
+    answer = input(f"Vault to connect [1-{len(known_vaults)}]: ").strip()
     if not answer.isdigit() or not 1 <= int(answer) <= len(known_vaults):
         print(f"{answer} is not one of the numbers above.", file=sys.stderr)
         return ""
