@@ -67,7 +67,16 @@
   .k-ri { width: auto; white-space: nowrap; flex: none; }
   .k-card { padding: 18px; }
 }
-@media (prefers-reduced-motion: reduce) { .k-card { transition: none; } }
+.k-news { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 50; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 6px 6px 6px 14px; background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); font-size: 14px; }
+.k-news-text { display: flex; flex-direction: column; line-height: 1.25; }
+.k-news-text small { color: var(--k-muted); font-size: 12px; }
+.k-news .k-icon { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border-radius: 8px; border: 1px solid var(--k-line); background: var(--k-bg); color: var(--k-ink); cursor: pointer; }
+.k-news .k-icon svg { width: 18px; height: 18px; }
+.k-news .k-btn { padding: 9px 12px; font-size: 13px; }
+.k-is-new { box-shadow: inset 3px 0 0 var(--accent, #2f4fd8); }
+.k-flash { animation: k-flash 2.4s ease-out; }
+@keyframes k-flash { 0%, 30% { outline: 3px solid var(--accent, #2f4fd8); outline-offset: -3px; } 100% { outline: 3px solid transparent; outline-offset: -3px; } }
+@media (prefers-reduced-motion: reduce) { .k-card { transition: none; } .k-flash { animation: none; outline: 3px solid var(--accent, #2f4fd8); outline-offset: -3px; } }
 </style>
 <script data-kulmine>
 /* kulmine: choices made on a page go back to the agent.
@@ -78,7 +87,10 @@
 (function () {
   "use strict";
   var items = {}, order = [], listeners = [], extra = "";
-  var KEY = "kulmine:" + location.pathname + ":" + document.title;
+  /* The Artifact serves each version under its own path, so the page is named by its kulmine:artifact URL. */
+  var artifactMeta = document.querySelector('meta[name="kulmine:artifact"]');
+  var PAGE = artifactMeta ? artifactMeta.content : document.title;
+  var KEY = "kulmine:" + PAGE;
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
   var draft = load();
@@ -104,12 +116,11 @@
     return L.join("\n");
   }
 
-  var db = null, dbTried = false;
+  var db = null, dbPromise = null;
   function getDb() {
-    if (dbTried) return Promise.resolve(db);
-    dbTried = true;
-    if (!window.claude || typeof window.claude.use !== "function") return Promise.resolve(null);
-    return window.claude.use("db").then(function (d) { db = d; return d; }, function () { return null; });
+    if (dbPromise) return dbPromise;
+    if (!window.claude || typeof window.claude.use !== "function") return (dbPromise = Promise.resolve(null));
+    return (dbPromise = window.claude.use("db").then(function (d) { db = d; return d; }, function () { return null; }));
   }
 
   function mountReply(el) {
@@ -260,10 +271,94 @@
     sync(); go(current);
   }
 
+  /* Sections changed since this reader last opened the page: `pages.py stamp` writes #kulmine-revisions, with the
+     version that last changed each [data-k-section]. The last version seen is kept per reader, in the Artifact's db
+     when the page declares db and user, and in localStorage. */
+  function mountNews() {
+    var node = document.getElementById("kulmine-revisions"), revisions;
+    if (!node) return;
+    try { revisions = JSON.parse(node.textContent); } catch (e) { return; }
+    var version = revisions.version, SEEN = "kulmine:seen:" + PAGE, seen = 0, bar = null, current = -1, news = [];
+    var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function localSeen() { try { return parseInt(localStorage.getItem(SEEN), 10) || 0; } catch (e) { return 0; } }
+    function storeLocal(v) { try { localStorage.setItem(SEEN, String(v)); } catch (e) {} }
+    function seenDoc() {
+      if (!window.claude || typeof window.claude.use !== "function") return Promise.resolve(null);
+      return Promise.all([getDb(), window.claude.use("user")]).then(function (both) {
+        if (!both[0] || !both[1] || typeof both[1].id !== "function") return null;
+        return both[1].id().then(function (id) { return id ? both[0].doc("data/users/" + id + "/seen") : null; });
+      }).catch(function () { return null; });
+    }
+    /* The version stored for this reader in the db: 0 when nothing is stored, null when the db can't tell. A slow
+       answer is waited for, never taken as "nothing stored": that would mark a new version as seen. */
+    function remoteSeen() {
+      return seenDoc().then(function (doc) {
+        if (!doc) return null;
+        return doc.get().then(function (s) { return s.exists ? (s.data().version || 0) : 0; });
+      }).catch(function () { return null; });
+    }
+    function store(v) {
+      storeLocal(v);
+      seenDoc().then(function (doc) { if (doc) doc.set({ version: v, at: new Date().toISOString() }); }).catch(function () {});
+    }
+    function clear() {
+      document.querySelectorAll(".k-is-new").forEach(function (el) { el.classList.remove("k-is-new"); });
+      if (bar) { bar.remove(); bar = null; }
+    }
+    function flash(el) {
+      el.classList.remove("k-flash"); void el.offsetWidth; el.classList.add("k-flash");
+      setTimeout(function () { el.classList.remove("k-flash"); }, 2400);
+    }
+    function label() {
+      var count = bar.querySelector("strong");
+      count.textContent = news.length ? (current < 0 ? news.length + " new" : (current + 1) + " / " + news.length + " new") : "Changed";
+    }
+    function go(step) {
+      if (!news.length) return;
+      current = (current + step + news.length) % news.length;
+      news[current].scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      flash(news[current]); label();
+      if (current === news.length - 1) store(version);
+    }
+    function render() {
+      clear();
+      news = Object.keys(revisions.sections).filter(function (id) { return revisions.sections[id].rev > seen; })
+        .map(function (id) { return document.getElementById(id); }).filter(Boolean);
+      var removed = (revisions.removed || []).filter(function (r) { return r.rev > seen; });
+      if (!news.length && !removed.length) return;
+      news.forEach(function (el) { el.classList.add("k-is-new"); });
+      bar = document.createElement("div");
+      bar.className = "k k-news"; bar.setAttribute("role", "navigation"); bar.setAttribute("aria-label", "New since your last visit");
+      var chevron = function (d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+      bar.innerHTML = '<span class="k-news-text"><strong></strong><small></small></span>' +
+        (news.length ? '<button type="button" class="k-icon" data-step="-1" aria-label="Previous new section" title="Previous new section (p)">' + chevron("M6 15l6-6 6 6") + '</button>' +
+        '<button type="button" class="k-icon" data-step="1" aria-label="Next new section" title="Next new section (n)">' + chevron("M6 9l6 6 6-6") + '</button>' : "") +
+        '<button type="button" class="k-btn" data-act="seen">Mark as seen</button>';
+      bar.querySelector("small").textContent = removed.length ? "Removed: " + removed.map(function (r) { return r.title; }).join(", ") : "since your last visit";
+      bar.querySelectorAll("[data-step]").forEach(function (b) { b.addEventListener("click", function () { go(parseInt(b.getAttribute("data-step"), 10)); }); });
+      bar.querySelector('[data-act="seen"]').addEventListener("click", function () { seen = version; store(version); clear(); });
+      document.body.appendChild(bar); label();
+    }
+    document.addEventListener("keydown", function (e) {
+      var t = e.target;
+      if (!bar || e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.key === "n") go(1); else if (e.key === "p") go(-1);
+    });
+    seen = localSeen();
+    if (seen) render();
+    remoteSeen().then(function (remote) {
+      if (remote === null) { if (!seen) { seen = version; storeLocal(version); } return; }
+      if (remote > seen) { seen = remote; storeLocal(seen); render(); }
+      else if (!seen) { seen = version; store(version); }
+      else if (remote < seen) store(seen);
+    });
+  }
+
   window.kulmine = { put: put, interview: interview, compose: compose };
   function boot() {
     document.querySelectorAll("[data-k-id]").forEach(mountOptions);
     document.querySelectorAll("[data-k-reply]").forEach(mountReply);
+    mountNews();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();
