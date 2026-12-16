@@ -36,7 +36,7 @@ python3 -I -m unittest discover -s hooks/verify
 python3 -I -m unittest discover -s hooks/context
 ```
 
-In `skills/analyzing-sessions/scripts`, `skills/context-review/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
+In `app`, `skills/analyzing-sessions/scripts`, `skills/context-review/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
 
 ```bash
 python3 -I -m unittest discover -p 'test_*.py'

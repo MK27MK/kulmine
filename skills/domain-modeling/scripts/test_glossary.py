@@ -202,7 +202,7 @@ class Start(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             (root / "GLOSSARY.md").write_text(SOURCE)
             (root / "docs").mkdir()
-            env = {**os.environ, "KULMINE_REVIEW_HOME": str(root / ".home")}
+            env = {**os.environ, "KULMINE_APP_HOME": str(root / ".home")}
             run = lambda: subprocess.run([sys.executable, "-I", str(HERE / "glossary.py"), "--root", str(root / "docs")],
                                          env=env, capture_output=True, text=True, check=True, timeout=20).stdout
             first, second = run(), run()

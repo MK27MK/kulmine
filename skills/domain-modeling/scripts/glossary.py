@@ -11,8 +11,7 @@ An approval holds the exact text the user approved, so a term the agent changes 
 approved text beside it, until the user approves it again.
 
 `glossary.py comments` prints the user's open comments as JSON lines; `glossary.py reply ID TEXT` answers one as the
-agent and resolves it. The page is served by the project's review page (`skills/context-review/scripts/review.py`),
-at its `/glossary` address. Standard library only, Python 3.9 or later.
+agent and resolves it. The page is served by kulmine's web app (`app/webapp.py`), at its `/glossary` address. Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -428,8 +427,8 @@ def main(argv: list[str]) -> int:
             print(error, file=sys.stderr)
             return 1
         return 0
-    import review  # the server; imported here because it imports this module
-    return review.start(root, page="glossary", open_browser=not options.no_open and sys.stdout.isatty())
+    import review  # imported here because it imports this module
+    return review.open_app(root, "glossary", open_browser=not options.no_open and sys.stdout.isatty())
 
 
 if __name__ == "__main__":

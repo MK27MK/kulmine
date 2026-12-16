@@ -58,7 +58,7 @@ When a term is resolved, update `GLOSSARY.md` right there. Don't batch these up:
 
 ## The glossary page
 
-`scripts/glossary.py` serves the root `GLOSSARY.md` as a local page where the user edits, comments on and approves terms, inside the project's review page (`kulmine:context-review`). Approvals and comments live under `glossary` in `.kulmine/approvals.json`. The page reads only the root `GLOSSARY.md`, not the per-context ones a `GLOSSARY-MAP.md` points to.
+`scripts/glossary.py` serves the root `GLOSSARY.md` as a local page where the user edits, comments on and approves terms, at `/glossary` of kulmine's web app (`app/webapp.py`). Approvals and comments live under `glossary` in `.kulmine/approvals.json`. The page reads only the root `GLOSSARY.md`, not the per-context ones a `GLOSSARY-MAP.md` points to.
 
 Open comments the user left on the page, one JSON line each:
 

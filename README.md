@@ -36,6 +36,8 @@ What reaches you has been used by someone other than its author. A turn that cha
 
 What the agent starts from is checked too. Context no person approved (docs, decisions, issues, glossary terms) counts as a proposal: when the agent reads it, it hears which sections no person approved, and it checks their claims against the code before building on them. You approve each section, compare it with the text you approved before, or leave a comment for the agent on the review page (`kulmine review`, or `context-review`).
 
+All of it lives in one local web app per project, `kulmine open`: the home page lists the project's kulmine pages, and beside it sit the review page, the glossary and your Obsidian vault. Connect the vault once with `kulmine vault connect PATH`, or from the app: kulmine creates `.kulmine/roles/` in it, and each role (a quant, a UI/UX designer) points to the folders that hold your notes on that field, which `teaching` reads before it explains something.
+
 For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `writing-fix` (the repo's text rewritten to the writing rules) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 
 ## Installation

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Obsidian vault</title>
+<style>
+:root {
+  --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
+  --serif: "Times New Roman", Times, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
+  color-scheme: dark } }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+main { max-width: 840px; margin: 0 auto; padding: 28px 16px 96px; }
+h1 { font: 400 40px/1.1 var(--serif); margin: 0 0 4px; }
+.where { color: var(--muted); font-size: 13px; margin: 0 0 20px; overflow-wrap: anywhere; }
+.btn { display: inline-flex; align-items: center; border: 1px solid var(--line); background: var(--surface); border-radius: 8px;
+  height: 36px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.btn:hover { border-color: var(--faint); }
+.btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.btn.link { border-color: transparent; background: transparent; color: var(--muted); }
+input[type=text], select { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 15px; }
+form.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+form.row input[type=text] { flex: 1 1 260px; }
+.roles { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+article { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+article header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+article h2 { font: 400 22px/1.25 var(--serif); margin: 0; margin-right: auto; }
+.muted { color: var(--muted); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font: 12.5px/1 var(--mono); padding: 5px 8px; border-radius: 999px; background: var(--soft); }
+.chip button { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 14px; line-height: 1; }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details ul { margin: 6px 0 0; padding-left: 18px; max-height: 18em; overflow: auto; font-size: 14px; }
+details a { color: inherit; }
+.error { color: #b42318; font-size: 13.5px; min-height: 1.5em; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Obsidian vault</h1>
+  <p class="where" id="where"></p>
+  <section id="connect" hidden>
+    <p>Connect your Obsidian vault: kulmine creates <code>.kulmine/roles/</code> inside it, and each role points to the folders that hold the notes of that role.</p>
+    <form class="row" id="connect-form">
+      <input type="text" id="path" placeholder="/Users/you/Documents/Vault" aria-label="Path of the vault folder" required>
+      <button class="btn primary" type="submit">Connect</button>
+    </form>
+  </section>
+  <section id="connected" hidden>
+    <form class="row" id="role-form">
+      <input type="text" id="role-name" placeholder="New role, like Quant or UI/UX designer" aria-label="Name of the new role" required>
+      <button class="btn primary" type="submit">Add role</button>
+      <button class="btn link" type="button" id="change">Change vault</button>
+    </form>
+    <div class="roles" id="roles"></div>
+  </section>
+  <p class="error" id="error" role="alert"></p>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+let vault = { vault: null };
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } : {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(body) });
+  const answer = await r.json();
+  if (!r.ok) throw new Error(answer.error || r.statusText);
+  return answer;
+}
+async function act(path, body) {
+  $("#error").textContent = "";
+  try { vault = await api(path, body); show(); } catch (err) { $("#error").textContent = err.message; }
+}
+
+function show() {
+  $("#connect").hidden = !!vault.vault;
+  $("#connected").hidden = !vault.vault;
+  $("#where").textContent = vault.vault || "";
+  if (!vault.vault) return;
+  $("#roles").innerHTML = vault.roles.length ? vault.roles.map((role, i) => {
+    const free = vault.folders.filter(f => !role.folders.includes(f));
+    return `<article data-i="${i}">
+      <header><h2>${esc(role.name)}</h2><span class="muted">${role.notes.length} note${role.notes.length === 1 ? "" : "s"}</span>
+        <button class="btn link" type="button" data-act="delete">Delete</button></header>
+      <div class="chips">${role.folders.map(f => `<span class="chip">${esc(f)}<button type="button" data-act="drop" data-folder="${esc(f)}" aria-label="Remove ${esc(f)}">×</button></span>`).join("")
+        || '<span class="muted">No folder yet: add the folders that hold this role\'s notes.</span>'}</div>
+      <form class="row" data-act="add"><select aria-label="Folder to add to ${esc(role.name)}">${free.map(f => `<option>${esc(f)}</option>`).join("")}</select>
+        <button class="btn" type="submit"${free.length ? "" : " disabled"}>Add folder</button></form>
+      ${role.notes.length ? `<details><summary>Notes</summary><ul>${role.notes.map(n =>
+        `<li><a href="${esc(n.url)}">${esc(n.path.replace(/\.md$/, ""))}</a></li>`).join("")}</ul></details>` : ""}
+    </article>`;
+  }).join("") : '<p class="muted">No role yet.</p>';
+}
+
+$("#connect-form").addEventListener("submit", e => { e.preventDefault(); act("/api/vault/connect", { path: $("#path").value.trim() }); });
+$("#change").addEventListener("click", () => { $("#path").value = vault.vault; vault = { vault: null }; show(); });
+$("#role-form").addEventListener("submit", e => {
+  e.preventDefault();
+  act("/api/vault/role", { name: $("#role-name").value.trim(), folders: [] }).then(() => { $("#role-name").value = ""; });
+});
+$("#roles").addEventListener("click", e => {
+  const button = e.target.closest("button[data-act]");
+  if (!button) return;
+  const role = vault.roles[button.closest("article").dataset.i];
+  if (button.dataset.act === "delete" && confirm(`Delete the role ${role.name}? Its notes stay in the vault.`))
+    act("/api/vault/role-delete", { slug: role.slug });
+  if (button.dataset.act === "drop")
+    act("/api/vault/role", { name: role.name, old: role.slug, folders: role.folders.filter(f => f !== button.dataset.folder) });
+});
+$("#roles").addEventListener("submit", e => {
+  e.preventDefault();
+  const role = vault.roles[e.target.closest("article").dataset.i];
+  act("/api/vault/role", { name: role.name, old: role.slug, folders: [...role.folders, e.target.querySelector("select").value] });
+});
+api("/api/vault").then(answer => { vault = answer; show(); }).catch(err => { $("#error").textContent = err.message; });
+}
+</script>
+<script src="/nav.js"></script>
+</body>
+</html>

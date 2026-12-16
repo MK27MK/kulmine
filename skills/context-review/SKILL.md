@@ -6,7 +6,7 @@ allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/review.py" *)
 
 # Context review
 
-`scripts/review.py` serves the project's context as a local page: every markdown file split into sections, each with its status (To review, Changed since its approval, Approved), the approved text beside a changed one, and the glossary page at `/glossary`. Approvals and comments live in `.kulmine/approvals.json`.
+`scripts/review.py` serves the project's context as a local page: every markdown file split into sections, each with its status (To review, Changed since its approval, Approved), the approved text beside a changed one, at `/review` of kulmine's web app (`app/webapp.py`), beside the glossary at `/glossary`. Approvals and comments live in `.kulmine/approvals.json`.
 
 Open comments the user left on sections, one JSON line each:
 
