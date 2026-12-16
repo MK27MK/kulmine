@@ -33,3 +33,4 @@ These rules apply to every text you write: chat, pages, docs, issues, commit mes
 - Keep each instruction atomic: one behavior per bullet.
 - Write instructions in the imperative mood.
 - Give each instruction a purpose no other instruction covers: state a rule in one place only.
+- Leave out of harness files what the files written for humans (README, CONTRIBUTING, docs) already describe.

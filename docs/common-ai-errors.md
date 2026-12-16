@@ -2,7 +2,7 @@
 
 Taxonomy of common AI agents errors.
 
-How kulmine uses this list to decide what to build is in [AGENTS.md](../AGENTS.md).
+Every kulmine commit names the error type it fixes, so `git log --grep` lists the fixes for each one.
 
 ## Handling information
 
