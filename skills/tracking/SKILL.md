@@ -15,9 +15,10 @@ Every piece of work in a project with a tracker starts from its issue: feature, 
 
 An issue's title, its page's `<title>` and its PR's title say the same sentence, each in its own language (`language.tracker`, `language.chat`, `language.work` in the config):
 
-- imperative, verb first;
-- capitalized only at the start and in proper nouns, without prefixes, brackets, IDs or a trailing period, at most 60 characters;
-- states the result, not the activity: `Merge the design docs into the design page`, not `Design docs`, `[UI] design cleanup` or `Investigate design docs`.
+- `Area: change`, at most 72 characters, capitalized only at the start and in proper nouns, without brackets, IDs or a trailing period.
+- The area is the part of the product the user knows by name (`Checkout`, `Search`, `Notifications`), never a file, a module or a skill the user has not met.
+- The change says what the user sees or can do afterwards, not the operation on files or code: `Checkout: pay with a card saved on a past order`, not `Checkout: reuse PaymentMethod in the order service` or `Refactor payment flow`.
+- An RFC's change is the question the decision answers: `Search: index product reviews too?`.
 
 ## Opening an issue
 
