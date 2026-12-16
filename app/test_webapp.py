@@ -100,6 +100,31 @@ class WebApp(unittest.TestCase):
         self.assertEqual(self.post("/api/vault/role", {"name": "Quant", "folders": ["../etc"]})[0], 400)
         self.assertEqual(self.post("/api/vault/role-delete", {"slug": "quant"})[1]["roles"], [])
 
+    def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
+        self.assertIn("kulmine-terms", self.get("/terms.js")[1])
+        terms = {"terms": [{"name": "Sharpe Ratio", "folder": "Finance"},
+                           {"name": "Sortino ratio", "aliases": ["Sortino"], "folder": "Finance/Quant"},
+                           {"name": "Drawdown", "folder": "../outside"}]}
+        self.assertEqual(self.post("/api/vault/terms", terms), (200, {"vault": None, "terms": []}))
+        vault.connect(str(self.vault))
+        sharpe, sortino, drawdown = self.post("/api/vault/terms", terms)[1]["terms"]
+        self.assertEqual((sharpe["exists"], sharpe["path"], sharpe["content"]),
+                         (True, "Finance/Quant/Sharpe ratio.md", "Return over volatility."))
+        self.assertEqual(sharpe["breadcrumb"], ["Notes", "Finance", "Quant", "Sharpe ratio"])
+        self.assertEqual((sortino["exists"], sortino["path"], sortino["url"]), (False, "Finance/Quant/Sortino ratio.md", None))
+        self.assertEqual(drawdown["path"], "Drawdown.md")
+
+        status, saved = self.post("/api/vault/note", {"path": sortino["path"], "content": "Downside only.", "base": None})
+        self.assertEqual((status, saved["exists"]), (200, True))
+        self.assertEqual((self.vault / "Finance" / "Quant" / "Sortino ratio.md").read_text(), "Downside only.")
+        self.assertEqual(self.post("/api/vault/note", {"path": sortino["path"], "content": "x", "base": None})[0], 409)
+        status, _ = self.post("/api/vault/note", {"path": sharpe["path"], "content": "Excess return over volatility.",
+                                                   "base": "Return over volatility."})
+        self.assertEqual(status, 200)
+        self.assertEqual((self.vault / sharpe["path"]).read_text(), "Excess return over volatility.")
+        for path in ["../escape.md", ".obsidian/app.md", "Finance/notes.txt", ""]:
+            self.assertEqual(self.post("/api/vault/note", {"path": path, "content": "x", "base": None})[0], 400, path)
+
     def test_the_agent_reads_a_role_notes_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))
         vault.save_role(self.vault, "Quant", ["Finance"])

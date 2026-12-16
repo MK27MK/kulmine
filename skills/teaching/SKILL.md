@@ -12,9 +12,11 @@ description: Teaches the user a topic, a domain, a concept or a piece of code wi
 **Page** (`kulmine:pages`, type `teaching`), in this order:
 
 1. **Big picture**: the topic in 3-5 steps, before any detail.
-2. **Technical terms**: from the simplest to the most advanced, each with what it means and why it matters.
+2. **Technical terms**: no section of their own. List them from the simplest to the most advanced in `<script type="application/json" id="kulmine-terms">`, each `{"name", "aliases", "folder", "note"}`: `note` is the markdown note you propose (what the term means, why it matters), `folder` the role's folder it belongs in. End the body with `<script src="/terms.js"></script>`: the web app links every occurrence of a term to the user's note on it, or else to your proposal, which the user edits and saves into the vault.
 3. **Try it**, when the topic has something to touch: a live object with controls on which the effect of each term shows.
 4. **Pitfalls**: mistakes the user would have learned from the hard way, one card each with the sentence to add to the prompt.
 5. **Professional prompt**: the user's request rewritten with the page's vocabulary, in the page's reply.
+
+**Open** the page with `kulmine open <file>` and give the user its address instead of publishing an Artifact: only the web app reaches the vault.
 
 The project's own terms go in `GLOSSARY.md` with `kulmine:domain-modeling`.
