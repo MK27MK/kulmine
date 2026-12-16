@@ -1,4 +1,4 @@
-// Spacing and alignment findings for the visible elements under a selector (globalThis.uiRoot, default body).
+// Spacing, alignment, type and contrast findings for the visible elements under a selector (globalThis.uiRoot, default body).
 // Returns [] when clean, and defines uiLayout(selector) to run it again. Mark a deliberate exception with
 // data-ui-ignore="<rule> ..." on the element or an ancestor.
 globalThis.uiLayout = (selector = 'body') => {
@@ -214,16 +214,116 @@ for (const el of surfaces) {
 }
 
 // type: too many sizes, or text too small to read.
-const sizes = [...new Set(inks.map(ink => style(ink.el).fontSize))].sort((a, b) => px(a) - px(b));
-if (sizes.length > 6) report('type', null, `${sizes.length} font sizes (${sizes.join(', ')}): keep 5 or fewer`);
+// Text under data-ui-ignore="type" (a shared component with its own scale) stays out of the count.
+const sizes = [...new Set(inks.filter(ink => !ignores(ink.el, 'type')).map(ink => style(ink.el).fontSize))].sort((a, b) => px(a) - px(b));
+if (sizes.length > 5) report('type', null, `${sizes.length} font sizes (${sizes.join(', ')}): keep 5 or fewer`);
 for (const ink of inks) if (px(style(ink.el).fontSize) < 12) report('type', ink.el, `${label(ink.el)} is ${style(ink.el).fontSize}`);
 
-// hit: interactive targets under 24 px without a larger pseudo-element.
-for (const el of elements.filter(el => el.matches('button, a[href], input, select, [role=button], [role=option], [role=tab], [tabindex]:not([tabindex="-1"])'))) {
+// hit: interactive targets under 40 px with a pointer (44 px on touch). A pseudo-element that covers the target counts
+// as its hit area, and a label around a checkbox as its target. A hit area may shrink, never below 24 px, only where
+// the next target is too close for it to reach full size; an inline link inside a sentence is exempt.
+const minHit = matchMedia('(pointer: coarse)').matches ? 44 : 40;
+const controls = elements.filter(el => el.matches('button, a[href], input, select, textarea, summary, [role=button], [role=option], [role=tab], [role=switch], [role=checkbox], [tabindex]:not([tabindex="-1"])'));
+const targetOf = el => el.closest('label') ?? el;
+const blockOf = el => { let node = el.parentElement; while (node?.parentElement && style(node).display === 'inline') node = node.parentElement; return node; };
+const isInSentence = el => el.matches('a') && style(el).display === 'inline' && (blockOf(el)?.innerText ?? '').trim().length > el.innerText.trim().length + 1;
+const gapBetween = (a, b) => Math.max(0, b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+for (const el of controls) {
+  if (isInSentence(el) || el.matches('textarea, input:not([type=checkbox], [type=radio], [type=range])')) continue;
+  const target = targetOf(el), r = rectOf(target);
+  if (target !== el && controls.includes(target)) continue;
+  const pseudoSizes = ['::before', '::after'].map(pseudo => { const s = getComputedStyle(target, pseudo); return s.content !== 'none' && /absolute|fixed/.test(s.position) ? [px(s.width), px(s.height)] : [0, 0]; }).filter(([w, h]) => w >= r.width - 0.5 && h >= r.height - 0.5);
+  const width = Math.max(r.width, ...pseudoSizes.map(([w]) => w)), height = Math.max(r.height, ...pseudoSizes.map(([, h]) => h));
+  if (width >= minHit - 0.5 && height >= minHit - 0.5) continue;
+  const nearestGap = Math.min(Infinity, ...controls.filter(other => other !== el && other !== target && !other.contains(el) && !el.contains(other)).map(other => gapBetween(r, rectOf(targetOf(other)))));
+  const isCrowded = pseudoSizes.length && Math.min(width, height) >= 24 && Math.min(r.width, r.height) + nearestGap < minHit;
+  if (!isCrowded) report('hit', el, `${label(el)} has a ${round(width)}×${round(height)}px target: give it a ${minHit}px hit area with a centered pseudo-element`);
+}
+
+// contrast: text under 4.5:1 (3:1 from 24 px, or 18.7 px bold) against the background behind it.
+const canvasContext = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+const rgbaOf = color => { canvasContext.clearRect(0, 0, 1, 1); canvasContext.fillStyle = '#000'; canvasContext.fillStyle = color; canvasContext.fillRect(0, 0, 1, 1); const [r, g, b, a] = canvasContext.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
+const blend = (top, bottom) => top.slice(0, 3).map((channel, i) => channel * top[3] + bottom[i] * (1 - top[3])).concat(1);
+// The page canvas: white, or dark under color-scheme: dark when no element paints a background.
+const canvasColor = (() => { const probe = document.createElement('div'); probe.style.background = 'Canvas'; document.documentElement.append(probe); const color = rgbaOf(getComputedStyle(probe).backgroundColor); probe.remove(); return color; })();
+const paints = s => s.backgroundImage !== 'none' || rgbaOf(s.backgroundColor)[3] > 0;
+// Layers whose paint can't be read from the element's ancestors: positioned elements with an image or a fill, and media.
+const positionedLayers = elements.filter(el => el.matches('img, video, canvas, svg, picture, iframe') || (/absolute|fixed/.test(style(el).position) && paints(style(el))));
+const overlaps = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0;
+// A positioned pseudo-element's box: its offsets from the padding box of its containing block (the viewport when fixed).
+const pseudoRect = (node, s) => {
+  let block = node;
+  while (s.position === 'absolute' && block.parentElement && style(block).position === 'static') block = block.parentElement;
+  const b = s.position === 'fixed' ? { left: 0, top: 0 } : rectOf(block), bs = s.position === 'fixed' ? null : style(block);
+  const left = b.left + (bs ? px(bs.borderLeftWidth) : 0) + px(s.left), top = b.top + (bs ? px(bs.borderTopWidth) : 0) + px(s.top);
+  return { left, top, right: left + px(s.width), bottom: top + px(s.height) };
+};
+// A painted pseudo-element of the element or an ancestor that lies behind its text (a gradient overlay on a card).
+const hasPaintedPseudoUnder = (node, textRect) => ['::before', '::after'].some(pseudo => { const s = getComputedStyle(node, pseudo); return s.content !== 'none' && /absolute|fixed/.test(s.position) && paints(s) && overlaps(pseudoRect(node, s), textRect); });
+// The background behind an element: its own and its ancestors' fills blended down to the canvas, with each fill and the
+// text faded by the opacity of their element and its ancestors; null under an image, a gradient or a positioned layer.
+const backgroundBehind = el => {
+  const chain = [];
+  for (let node = el; node; node = node.parentElement) chain.push(node);
+  const opacities = [];
+  for (let i = chain.length - 1, product = 1; i >= 0; i--) { product *= parseFloat(style(chain[i]).opacity); opacities[i] = product; }
   const r = rectOf(el);
-  if ((r.width >= 24 && r.height >= 24) || (el.matches('a') && style(el).display === 'inline')) continue;
-  const enlarged = ['::before', '::after'].some(pseudo => { const s = getComputedStyle(el, pseudo); return s.content !== 'none' && s.position === 'absolute' && px(s.width) >= 24 && px(s.height) >= 24; });
-  if (!enlarged) report('hit', el, `${label(el)} is ${round(r.width)}×${round(r.height)}px: give it a 24px or larger hit area`);
+  if (positionedLayers.some(layer => !layer.contains(el) && !el.contains(layer) && overlaps(r, rectOf(layer)))) return null;
+  const layers = [];
+  for (let i = 0; i < chain.length; i++) {
+    const s = style(chain[i]);
+    if (s.backgroundImage !== 'none' || hasPaintedPseudoUnder(chain[i], r)) return null;
+    const fill = rgbaOf(s.backgroundColor);
+    fill[3] *= opacities[i];
+    if (fill[3] > 0) { layers.push(fill); if (fill[3] >= 1) break; }
+  }
+  return { color: layers.reduceRight((below, layer) => blend(layer, below), canvasColor), opacity: opacities[0] };
+};
+const luminance = ([r, g, b]) => { const [R, G, B] = [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+const contrastOf = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+for (const el of new Set(inks.map(ink => ink.el))) {
+  const s = style(el);
+  if (el.closest(':disabled, [aria-disabled=true], [inert]')) continue;
+  const background = backgroundBehind(el);
+  if (!background) continue;
+  const isLarge = px(s.fontSize) >= 24 || (px(s.fontSize) >= 18.66 && parseInt(s.fontWeight) >= 700);
+  // An empty field shows its placeholder, in the ::placeholder color.
+  const color = rgbaOf(el.matches('input, textarea') && !el.value ? getComputedStyle(el, '::placeholder').color : s.color);
+  color[3] *= background.opacity;
+  const ratio = contrastOf(blend(color, background.color), background.color), minimum = isLarge ? 3 : 4.5;
+  if (ratio < minimum) report('contrast', el, `${label(el)} has contrast ${round(ratio)}:1: make it ${minimum}:1 or more`);
+}
+
+// focus: a rule that removes the focus outline of a control in the audited root without drawing another ring.
+// :focus { outline: none } is fine when a :focus-visible rule gives the same control its ring back.
+const focusRules = [];
+const collectFocus = rules => { for (const rule of rules) { if (rule.cssRules) collectFocus(rule.cssRules); if (rule.style && /:focus/.test(rule.selectorText ?? '')) focusRules.push(rule); } };
+for (const sheet of document.styleSheets) { try { collectFocus(sheet.cssRules); } catch { /* a cross-origin sheet (web fonts) can't be read */ } }
+const selectorParts = selector => selector.split(/,(?![^(]*\))/).map(part => part.trim());
+const withoutFocus = part => part.replace(/:not\(:focus(-visible)?\)/g, '').replace(/:focus(-visible|-within)?/g, '') || '*';
+const matching = part => { try { return [...root.querySelectorAll(withoutFocus(part))].filter(el => elements.includes(el) || el === root); } catch { return []; } };
+const removesOutline = st => st.outlineStyle === 'none' || /^0(px)?$/.test(st.outlineWidth) || /^(none|0(px)?)$/.test(st.getPropertyValue('outline').trim());
+const drawsRing = st => /\d|var\(/.test(st.boxShadow) || Boolean(st.borderColor) || (!removesOutline(st) && /solid|dashed|dotted|double|auto|var\(/.test(st.outlineStyle || st.getPropertyValue('outline')));
+const ringRestorers = focusRules.filter(rule => drawsRing(rule.style)).flatMap(rule => selectorParts(rule.selectorText).filter(part => /:focus-visible/.test(part) && !/:not\(:focus-visible\)/.test(part)));
+for (const rule of focusRules) {
+  if (!removesOutline(rule.style) || drawsRing(rule.style)) continue;
+  for (const part of selectorParts(rule.selectorText).filter(part => /:focus/.test(part) && !/:not\(:focus-visible\)/.test(part))) {
+    const isVisibleFocus = /:focus-visible/.test(part);
+    const bare = matching(part).find(el => isVisibleFocus || !ringRestorers.some(restorer => { try { return el.matches(withoutFocus(restorer)); } catch { return false; } }));
+    if (bare) { report('focus', bare, `${part} removes the focus outline of ${label(bare)}: keep a visible ring in a neutral color`); break; }
+  }
+}
+
+// text: headings that can wrap without text-wrap balance, body text over 75 characters a line, and tracking off its size.
+for (const el of new Set(inks.map(ink => ink.el))) {
+  const s = style(el), size = px(s.fontSize), tracking = s.letterSpacing === 'normal' ? 0 : px(s.letterSpacing) / size, text = el.innerText.trim();
+  const wrap = s.textWrapStyle ?? s.textWrap ?? '', canWrap = s.textWrapMode !== 'nowrap' && !/^(nowrap|pre)$/.test(s.whiteSpace);
+  if (el.matches('h1, h2, h3, h4') && canWrap && !/balance/.test(wrap)) report('text', el, `${label(el)} wraps without text-wrap: balance`);
+  const lineHeight = px(s.lineHeight) || size * 1.2, contentHeight = rectOf(el).height - px(s.paddingTop) - px(s.paddingBottom) - px(s.borderTopWidth) - px(s.borderBottomWidth), lines = Math.round(contentHeight / lineHeight);
+  if (el.matches('p, li, dd, blockquote') && lines >= 3 && text.length / lines > 75) report('text', el, `${label(el)} runs about ${Math.round(text.length / lines)} characters a line: keep 45-75`);
+  if (s.textTransform === 'uppercase' && text.length > 1 && tracking < 0.07) report('text', el, `${label(el)} is uppercase with ${round(tracking * 100) / 100}em tracking: use 0.08em`);
+  else if (size >= 48 && Math.abs(tracking + 0.022) > 0.006) report('text', el, `${label(el)} is ${round(size)}px with ${round(tracking * 1000) / 1000}em tracking: use -0.022em`);
+  else if (size >= 28 && size < 48 && Math.abs(tracking + 0.01) > 0.006) report('text', el, `${label(el)} is ${round(size)}px with ${round(tracking * 1000) / 1000}em tracking: use -0.01em`);
 }
 
 // clip: content cut by overflow hidden without an ellipsis.
