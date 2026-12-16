@@ -2,7 +2,6 @@
 name: writing-fix
 description: Rewrites the project's text to follow kulmine's writing rules. Use it when the user asks to fix, clean up or rewrite the writing of a repo, a folder or some files.
 argument-hint: "[paths]"
-disable-model-invocation: false
 ---
 
 # Writing fix

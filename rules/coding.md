@@ -3,7 +3,6 @@
 ## Naming
 
 A variable's name describes the expression after the `=`.
-What the variable is must be 100% unambiguously clear from its name
 
 - **Name the subject.** Put the thing the value is about into the name: `entry_price`, not `price`; `losing_trades`, not `filtered`.
 - **Attributes take their subject from the class.** Inside a class, or on a field of a record, the class is already the subject, so don't repeat it: `Trade.price`, not `Trade.trade_price`.

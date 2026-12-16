@@ -20,7 +20,7 @@ Content that is long or needs interaction reaches the user as an HTML page publi
 
 ## The chat
 
-Be explicit and blunt; after the result, write only the sentences that pass the test under "Cuts". The report of finished work (a fix, a change, a commit, an update) is one sentence: the result and the step the user takes next. The cause is the answer only when the user asked why; otherwise it is part of the method. The content that goes in a page is listed under "The page".
+Be explicit and blunt; after the result, write only the sentences that pass the test under "Cuts". The report of finished work (a fix, a change, a commit, an update) is one sentence: the result and the step the user takes next. The cause is the answer only when the user asked why; otherwise it is part of the method.
 
 <bad-examples>
 
@@ -87,7 +87,6 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 
 - Build it with `kulmine:pages`. Questions for the user: `kulmine:interview-me`. Teaching a topic: `kulmine:teaching`. Options, clickable mockups and throwaway editors: `kulmine:prototyping`. Research: `kulmine:researching`.
 - At the top, the result or the decision you are waiting for; below, only the information needed to understand it or decide.
-- A later round on the same question updates the same page, at the same link.
 - A subagent answers in text to the agent that started it, unless it is asked to write a page.
 
 ## Cuts, in chat and in the page

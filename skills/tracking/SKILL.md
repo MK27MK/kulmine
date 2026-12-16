@@ -19,8 +19,6 @@ An issue's title, its page's `<title>` and its PR's title say the same sentence,
 - capitalized only at the start and in proper nouns, without prefixes, brackets, IDs or a trailing period, at most 60 characters;
 - states the result, not the activity: `Merge the design docs into the design page`, not `Design docs`, `[UI] design cleanup` or `Investigate design docs`.
 
-Issue title, description and comments are in `language.tracker`; the page follows the chat.
-
 ## Opening an issue
 
 1. Search with `list_issues` (`query`, team) for an issue that already covers the same work: if there is one, use it.
