@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Decide whether the agent's turn may end: kulmine's only `Stop` hook.
+
+Claude Code runs every `Stop` hook on each attempt to end a turn and keeps no memory between attempts. Separate hooks
+each blocked on their own, and a prompt hook judged every rewrite from scratch, so each attempt met a new fault
+until Claude Code's own cap on consecutive blocks ended the turn. This hook runs every check of the turn's end
+itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
+
+1. **Verifier.** `verify/require_verification.py` first: while it asks for `kulmine:verifier`, the final message is
+   not written yet, so nothing else is checked.
+2. **Message checks.** `chat/check_final_message.py`, `sources/require_user_sources.py` and the judge, whose findings
+   go back together in one block, so the agent fixes them in one rewrite.
+3. **Judge.** A model judges the first final message of the turn against the chat and writing rules
+   (`STOP_JUDGE` in `judge/judges.py`), called with `claude -p` by `judge/call_judge.py`. On each rewrite it checks only whether its
+   first findings are fixed and raises nothing new, so the open findings can only shrink. A judge that fails (no
+   `claude`, a timeout, an error, an unreadable answer) lets the message pass.
+4. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
+   `MAX_BLOCKS` times. Claude Code's own cap of 8 resets at every tool call, so it never ends a loop that runs tools
+   between attempts; these limits count every attempt of the turn. Past a limit the turn ends, the user sees the
+   problems left as a `systemMessage`, and each is logged in `~/.kulmine/stop-unresolved.jsonl` (`UNRESOLVED_LOG`) for `kulmine:analyzing-sessions`. Past
+   the limits the judge is no longer called: its verdict could not block anyway.
+
+A turn is the work after one message the user typed (`turn_id` in `hooks/transcript.py`; `stop_hook_active` without
+a readable transcript).
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HOOKS))
+sys.path.insert(0, str(HOOKS / "judge"))
+from call_judge import ask_judge  # noqa: E402
+from transcript import read_turn, turn_id  # noqa: E402
+from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
+
+VERIFY_SCRIPT = "verify/require_verification.py"
+MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.py"]
+MAX_MESSAGE_BLOCKS = 2
+MAX_BLOCKS = 6
+SCRIPT_TIMEOUT_SECONDS = 40
+# Read by the Count of `kulmine:analyzing-sessions`, beside the corrections in `~/.kulmine/corrections/`.
+UNRESOLVED_LOG = Path.home() / ".kulmine" / "stop-unresolved.jsonl"
+
+RECHECK_FRAME = """You are kulmine's judge. Earlier in this turn you judged the chat message the agent ends its turn with, against the rules below, and asked for a rewrite with these findings:
+
+<findings>
+{findings}
+</findings>
+
+<rules>
+{rules}
+</rules>
+
+The rewritten message and the user's request, as JSON: $ARGUMENTS
+
+Check only whether each finding above still holds for the rewritten message. Raise nothing else: a fault the findings do not name is out of scope, even a real one. Return {{"ok": true}} when every finding is fixed. Otherwise return {{"ok": false, "reason": "kulmine: rewrite your last chat message: ..."}}, naming only the findings still present, each with its quoted words and the rewrite that fixes it, without a mention of this check."""
+
+MERGED_REASON = "kulmine: fix all of these in one rewrite ({n_of_attempt} of {max_attempts}):\n\n{problems}"
+UNRESOLVED_MESSAGE = ("kulmine let the turn end with problems still open after {n_of_blocks} attempts; they are logged "
+                      "for kulmine:analyzing-sessions:\n{problems}")
+
+
+def data_dir() -> Path:
+    return Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine") / "stop"
+
+
+def state_path(session: str) -> Path:
+    return data_dir() / (re.sub(r"[^\w-]", "_", session) + ".json")
+
+
+def load_state(session: str) -> dict:
+    try:
+        return json.loads(state_path(session).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(session: str, state: dict) -> bool:
+    """Whether `state` was saved: a hook that cannot count its blocks never blocks."""
+    path = state_path(session)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state))
+    except OSError:
+        return False
+    return True
+
+
+def new_turn() -> dict:
+    return {"n_of_blocks": 0, "n_of_message_blocks": 0, "is_judged": False, "judge_findings": None}
+
+
+def script_reason(script: str, event_text: str) -> str | None:
+    """The reason a check script gives to keep the turn going, or None when it lets the turn end or fails."""
+    try:
+        completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), script], input=event_text,
+                                   capture_output=True, text=True, timeout=SCRIPT_TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0 or not completed.stdout.strip():
+        return None
+    try:
+        decision = json.loads(completed.stdout)
+    except ValueError:
+        return None
+    if isinstance(decision, dict) and decision.get("decision") == "block" and decision.get("reason"):
+        return str(decision["reason"])
+    return None
+
+
+def judge_reason(message: str, user_words: str, state: dict) -> str | None:
+    """The judge's request for a rewrite, or None. Updates `state` with the findings of the turn's first judgment."""
+    if not message.strip():
+        return None
+    arguments = json.dumps({"last_assistant_message": message, "user_request": user_words}, ensure_ascii=False)
+    if not state["is_judged"]:
+        state["is_judged"] = True
+        verdict = ask_judge(judge_prompt(STOP_JUDGE).replace("$ARGUMENTS", arguments))
+        if verdict and not verdict["ok"] and verdict.get("reason"):
+            state["judge_findings"] = str(verdict["reason"])
+        return state["judge_findings"]
+    if not state["judge_findings"]:
+        return None
+    rules = "\n\n".join(source_text(source) for source in STOP_JUDGE["sources"])
+    prompt = RECHECK_FRAME.format(findings=state["judge_findings"], rules=rules).replace("$ARGUMENTS", arguments)
+    verdict = ask_judge(prompt)
+    if not verdict or verdict["ok"] or not verdict.get("reason"):
+        state["judge_findings"] = None
+        return None
+    return str(verdict["reason"])
+
+
+def shortened(line: str, max_chars: int = 200) -> str:
+    """`line` cut at the last whole word within `max_chars`, with an ellipsis when cut."""
+    if len(line) <= max_chars:
+        return line
+    return line[:max_chars].rsplit(" ", 1)[0] + "…"
+
+
+def log_unresolved(event: dict, problems: list[str]) -> None:
+    """Append the problems to `UNRESOLVED_LOG`; a log that cannot be written loses the line, never the turn's end."""
+    try:
+        UNRESOLVED_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with UNRESOLVED_LOG.open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"at": time.time(), "session_id": event.get("session_id"),
+                                  "transcript_path": event.get("transcript_path"), "problems": problems},
+                                 ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def decision(event: dict, state: dict) -> dict | None:
+    """The hook's output for this attempt to end the turn. Updates `state`."""
+    event_text = json.dumps(event, ensure_ascii=False)
+    has_blocks_left = state["n_of_blocks"] < MAX_BLOCKS
+    verify_reason = script_reason(VERIFY_SCRIPT, event_text)
+    if verify_reason and has_blocks_left:
+        state["n_of_blocks"] += 1
+        return {"decision": "block", "reason": verify_reason}
+    message = event.get("last_assistant_message")
+    user_words, final_text, _ = read_turn(event.get("transcript_path"))
+    if not isinstance(message, str):
+        message = final_text
+    problems = [reason for reason in (script_reason(script, event_text) for script in MESSAGE_SCRIPTS) if reason]
+    can_block = has_blocks_left and state["n_of_message_blocks"] < MAX_MESSAGE_BLOCKS
+    judge_problem = judge_reason(message, user_words, state) if can_block else state["judge_findings"]
+    if judge_problem:
+        problems.append(judge_problem)
+    if problems and can_block:
+        state["n_of_blocks"] += 1
+        state["n_of_message_blocks"] += 1
+        if len(problems) == 1:
+            return {"decision": "block", "reason": problems[0]}
+        listed = "\n\n".join(f"{n_of_problem}. {problem}" for n_of_problem, problem in enumerate(problems, 1))
+        return {"decision": "block", "reason": MERGED_REASON.format(
+            n_of_attempt=state["n_of_message_blocks"], max_attempts=MAX_MESSAGE_BLOCKS, problems=listed)}
+    unresolved = ([verify_reason] if verify_reason else []) + problems
+    if not unresolved:
+        return None
+    log_unresolved(event, unresolved)
+    listed = "\n".join("- " + shortened(problem.splitlines()[0]) for problem in unresolved)
+    return {"systemMessage": UNRESOLVED_MESSAGE.format(n_of_blocks=state["n_of_blocks"], problems=listed)}
+
+
+def main() -> None:
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    if not isinstance(event, dict) or not event.get("session_id"):
+        return
+    session = event["session_id"]
+    state = load_state(session)
+    key = turn_id(event.get("transcript_path"))
+    is_same_turn = state.get("turn") == key if key else bool(event.get("stop_hook_active"))
+    state = {**new_turn(), **(state if is_same_turn else {}), "turn": key}
+    hook_output = decision(event, state)
+    if save_state(session, state) and hook_output:
+        print(json.dumps(hook_output, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

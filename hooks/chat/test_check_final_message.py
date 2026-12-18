@@ -1,0 +1,329 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from check_final_message import (MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS, always_problems, is_question,
+                                 page_problems, problems, read_turn, words_beside_page_link)  # noqa: E402
+
+SCRIPT = Path(__file__).parent / "check_final_message.py"
+QUESTIONS_SCRIPT = Path(__file__).parent / "limit_questions.py"
+
+LONG_REPORT = (
+    "The adjustable width is in the editor: **Width** slider, in the new **Shape** section of the right-hand panel. "
+    "In the local browser, at 8 it widens the shape cleanly.\n\n"
+    "- **Range:** 0 to 20 units, where the whole shape is about 180 tall.\n"
+    "- **Changed parts:** every edge of every shape.\n"
+    "- **Undo:** each slider gesture is a single undo step."
+)
+
+
+def user(content, **extra):
+    return {"type": "user", "message": {"role": "user", "content": content}, **extra}
+
+
+def assistant(*blocks):
+    return {"type": "assistant", "message": {"role": "assistant", "content": list(blocks)}}
+
+
+def tool(name, **tool_input):
+    return {"type": "tool_use", "id": "t", "name": name, "input": tool_input}
+
+
+def text(words):
+    return {"type": "text", "text": words}
+
+
+def tool_result():
+    return user([{"type": "tool_result", "tool_use_id": "t", "content": "ok"}])
+
+
+def write_transcript(entries):
+    transcript = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+    with transcript:
+        for entry in entries:
+            transcript.write(json.dumps(entry) + "\n")
+    return transcript.name
+
+
+def run_hook(event, script=SCRIPT):
+    completed = subprocess.run(
+        [sys.executable, str(script)], input=json.dumps(event), capture_output=True, text=True, check=True
+    )
+    return json.loads(completed.stdout) if completed.stdout.strip() else None
+
+
+class Problems(unittest.TestCase):
+    def test_short_report_passes(self):
+        self.assertEqual(problems("Done.", is_report=True), [])
+        self.assertEqual(problems("The slider is in the Shape panel: https://example.com/v17", is_report=True), [])
+
+    def test_report_with_list_or_length_is_sent_back(self):
+        found = problems(LONG_REPORT, is_report=True)
+        self.assertTrue(any("list" in problem for problem in found), found)
+        self.assertTrue(any("characters" in problem for problem in found), found)
+        self.assertTrue(problems("word " * (MAX_REPORT_CHARS // 4), is_report=True))
+
+    def test_answer_may_use_markdown(self):
+        self.assertEqual(problems("Two causes:\n\n- the path was deleted\n- the library is one major behind", False), [])
+        self.assertEqual(problems("| a | b |\n|---|---|\n| 1 | 2 |", is_report=False), [])
+
+    def test_long_answer_is_sent_back(self):
+        found = problems("word " * (MAX_ANSWER_CHARS // 4), is_report=False)
+        self.assertTrue(any("characters" in problem for problem in found), found)
+
+    def test_code_urls_and_quotes_do_not_count(self):
+        long_url = "https://example.com/" + "a" * 2 * MAX_REPORT_CHARS
+        self.assertEqual(problems(f"Published: {long_url}", is_report=True), [])
+        self.assertEqual(problems(f"> {'quoted question ' * 40}\nDone.", is_report=True), [])
+        self.assertEqual(problems("Run it:\n\n```bash\nnpm test\n```", is_report=True), [])
+
+    def test_long_code_block_is_sent_back(self):
+        code = "\n".join(f"line {n}" for n in range(30))
+        self.assertTrue(problems(f"```\n{code}\n```", is_report=False))
+
+
+PAGE = "http://127.0.0.1:43117/pages/report/export-csv.html"
+RELAYED_REPORT = (
+    "The export works: open **Reports**, pick the range and press **Export CSV**.\n\n"
+    "- It is on its own branch until the review ends.\n"
+    f"- The timezone of the dates is still to check.\n\nDetails: {PAGE}"
+)
+
+
+class PageLink(unittest.TestCase):
+    def test_bare_link_passes(self):
+        for message in (PAGE, f"{PAGE}\n", f"[Report]({PAGE})", f"<{PAGE}>", f"{PAGE}#findings",
+                        "http://localhost:43117/pages/plan/migration.html"):
+            self.assertEqual(words_beside_page_link(message), "", message)
+
+    def test_text_beside_the_link_is_found(self):
+        self.assertTrue(words_beside_page_link(f"It works now: {PAGE}"))
+        self.assertTrue(words_beside_page_link(RELAYED_REPORT))
+
+    def test_message_without_page_is_not_a_page_turn(self):
+        self.assertIsNone(words_beside_page_link("Done: https://example.com/v17"))
+
+    def test_page_message_form(self):
+        self.assertEqual(page_problems(PAGE, ""), ["has no sentence with the result"])
+        sentence = f"The export works and waits for review: {PAGE}"
+        self.assertEqual(page_problems(sentence, words_beside_page_link(sentence)), [])
+        self.assertTrue(page_problems(RELAYED_REPORT, words_beside_page_link(RELAYED_REPORT)))
+        long_sentence = "word " * MAX_PAGE_CHARS + PAGE
+        self.assertTrue(page_problems(long_sentence, words_beside_page_link(long_sentence)))
+
+
+class Question(unittest.TestCase):
+    def test_question_mark_in_typed_words(self):
+        self.assertTrue(is_question("why does it fail?"))
+        self.assertFalse(is_question("add a width slider"))
+
+    def test_pasted_text_and_reminders_are_ignored(self):
+        self.assertFalse(is_question('fix this <pasted_content id="1">is it broken?</pasted_content id="1">'))
+        self.assertFalse(is_question("rename it <system-reminder>any questions?</system-reminder>"))
+
+
+class Turn(unittest.TestCase):
+    def test_reads_prompt_final_text_and_writes(self):
+        path = write_transcript([
+            user("an older prompt?"),
+            assistant(text("old answer")),
+            user("add a width slider"),
+            assistant(tool("Bash", command="ls")),
+            tool_result(),
+            assistant(text("Checking."), tool("Write", file_path="page.html", content="<title>Plan</title>")),
+            tool_result(),
+            user("<system-reminder>meta</system-reminder>", isMeta=True),
+            assistant(text("Done.")),
+        ])
+        self.assertEqual(read_turn(path), ("add a width slider", "Done.", True))
+
+    def test_messages_sent_while_the_turn_runs_join_the_prompt(self):
+        def queued(words, **extra):
+            attachment = {"type": "queued_command", "prompt": words, "commandMode": "prompt", "origin": {"kind": "human"}}
+            return {"type": "attachment", "attachment": {**attachment, **extra}}
+
+        path = write_transcript([
+            user("add a width slider"),
+            assistant(tool("Bash", command="ls")),
+            queued("why not a number field?"),
+            queued("run the tests", origin={"kind": "task-notification"}),
+            tool_result(),
+            assistant(text("Done.")),
+        ])
+        self.assertEqual(read_turn(path)[0], "add a width slider\n\nwhy not a number field?")
+        quoted = "> why not a number field?\nA slider shows the range."
+        self.assertEqual(always_problems(quoted, read_turn(path)[0]), [])
+
+    def test_read_only_turn_does_not_write(self):
+        path = write_transcript([
+            user([text("list the files")]),
+            assistant(tool("Bash", command="ls -la")),
+            tool_result(),
+            assistant(tool("Read", file_path="a.py")),
+            tool_result(),
+            assistant(text("Three files.")),
+        ])
+        self.assertEqual(read_turn(path)[2], False)
+
+    def test_writing_shell_commands(self):
+        for command in ("git commit -m x", "sed -i '' s/a/b/ f", "rm old.svg", "echo hi > notes.txt"):
+            path = write_transcript([user("go"), assistant(tool("Bash", command=command)), tool_result()])
+            self.assertTrue(read_turn(path)[2], command)
+        path = write_transcript([user("go"), assistant(tool("Bash", command="make 2> /dev/null")), tool_result()])
+        self.assertFalse(read_turn(path)[2])
+
+
+class Hook(unittest.TestCase):
+    def test_long_report_after_a_change_is_blocked(self):
+        path = write_transcript([
+            user("add one adjustable width to the parameters"),
+            assistant(tool("Write", file_path="editor.html", content="x")),
+            tool_result(),
+            assistant(text(LONG_REPORT)),
+        ])
+        decision = run_hook({"transcript_path": path, "last_assistant_message": LONG_REPORT})
+        assert decision is not None
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("report of finished work", decision["reason"])
+        self.assertIn("Keep a contradiction you found between the code and a doc", decision["reason"])
+
+    def test_a_background_task_notification_is_not_the_users_message(self):
+        message = "The toggle is on the settings page and the verifier passed it."
+        path = write_transcript([
+            user("Add a dark mode toggle to the settings page", origin={"kind": "human"}),
+            assistant(tool("Write", file_path="settings.html", content="toggle")),
+            tool_result(),
+            user("<task-notification>\nShould the toggle persist? Should it follow the OS?\n</task-notification>",
+                 origin={"kind": "task-notification"}),
+            assistant(text(message)),
+        ])
+        self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": message}))
+
+    def test_same_text_answering_a_question_passes(self):
+        path = write_transcript([
+            user("how does the width slider work?"),
+            assistant(tool("Read", file_path="editor.html")),
+            tool_result(),
+            assistant(text(LONG_REPORT)),
+        ])
+        self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": LONG_REPORT}))
+
+    def test_relayed_page_with_summary_is_blocked(self):
+        path = write_transcript([
+            user("is the export ready"),
+            assistant(tool("Read", file_path="notes.md")),
+            tool_result(),
+            assistant(text(RELAYED_REPORT)),
+        ])
+        decision = run_hook({"transcript_path": path, "last_assistant_message": RELAYED_REPORT})
+        assert decision is not None
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("one sentence with the result", decision["reason"])
+
+    def test_published_page_with_short_sentence_passes(self):
+        message = f"The migration plan moves the database in three steps: {PAGE}"
+        path = write_transcript([
+            user("write the migration plan"),
+            assistant(tool("Bash", command="kulmine open .kulmine/pages/plan/plan.html --no-open")),
+            tool_result(),
+            assistant(text(message)),
+        ])
+        self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": message}))
+
+    def test_bare_page_link_is_blocked(self):
+        path = write_transcript([
+            user("write the migration plan"),
+            assistant(tool("Bash", command="kulmine open .kulmine/pages/plan/plan.html --no-open")),
+            tool_result(),
+            assistant(text(PAGE)),
+        ])
+        self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
+
+    def test_a_second_wrong_attempt_is_blocked_too(self):
+        event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}
+        self.assertEqual(run_hook(event)["decision"], "block")
+
+    def test_missing_transcript_uses_answer_limit(self):
+        self.assertIsNone(run_hook({"last_assistant_message": LONG_REPORT}))
+        decision = run_hook({"last_assistant_message": "word " * MAX_ANSWER_CHARS})
+        assert decision is not None
+        self.assertEqual(decision["decision"], "block")
+
+
+class AlwaysProblems(unittest.TestCase):
+    def test_em_dash_in_prose_is_sent_back(self):
+        self.assertTrue(always_problems("Done — it works.", ""))
+        self.assertEqual(always_problems("Done, it works. `a — b`", ""), [])
+
+    def test_a_free_relative_in_place_of_a_noun_is_sent_back(self) -> None:
+        self.assertTrue(always_problems("The page shows what the user knows.", ""))
+        self.assertTrue(always_problems("La pagina mostra ciò che sai.", ""))
+        self.assertEqual(always_problems("The page shows the user's knowledge.", ""), [])
+        self.assertEqual(always_problems("> Explain what the cache holds\nIt holds sessions.",
+                                         "Explain what the cache holds"), [])
+
+    def test_quotes_must_be_the_user_words_verbatim(self):
+        prompt = 'How many letters are in "pear"? I went to the beach today.'
+        good = '> How many letters are in "pear"?\n4.\n\n> I went to the beach today.\nNice.'
+        self.assertEqual(always_problems(good, prompt), [])
+        self.assertTrue(always_problems("> How many letters in pear?\n4.", prompt))
+
+    def test_several_questions_need_quotes(self):
+        prompt = "Does it build? Is it deployed?"
+        self.assertTrue(always_problems("Yes, and yes.", prompt))
+        self.assertEqual(always_problems("> Does it build?\nYes.\n\n> Is it deployed?\nYes.", prompt), [])
+        self.assertEqual(always_problems("Yes.", "Does it build?"), [])
+
+    def test_question_marks_in_links_and_code_are_no_questions(self):
+        self.assertEqual(always_problems("It is a cart page.", "Read https://a.io/page?id=3, what is it?"), [])
+        self.assertEqual(always_problems("A ternary.", "What does `a ? b : c` do?"), [])
+
+    def test_an_answer_in_a_page_needs_no_quotes(self):
+        answer = "I answered both in the report: http://127.0.0.1:50504/pages/report/x.html"
+        self.assertEqual(always_problems(answer, "Does it build? Is it deployed?"), [])
+
+    def test_an_em_dash_entity_counts(self):
+        self.assertTrue(always_problems("Fast &mdash; cheap.", ""))
+
+    def test_a_resent_message_passes_the_quote_check(self):
+        self.assertEqual(always_problems("Yes, and yes.", "Does it build? Is it deployed?", is_retry=True), [])
+
+    def test_two_questions_to_the_user_go_to_an_interview(self):
+        self.assertTrue(always_problems("Should it cache? For how long?", ""))
+        self.assertEqual(always_problems("Should it cache for an hour?", ""), [])
+        self.assertEqual(always_problems("See https://a.io/x?y=1 and https://a.io/z?w=2.", ""), [])
+
+
+class FailedWrites(unittest.TestCase):
+    def test_a_denied_commit_is_no_finished_work(self):
+        path = write_transcript([user("Commit it"), assistant(tool("Bash", command="git commit -m x")),
+                                 user([{"type": "tool_result", "tool_use_id": "t", "content": "denied",
+                                        "is_error": True}])])
+        self.assertFalse(read_turn(path)[2])
+
+    def test_a_style_slip_in_a_short_answer_asks_for_a_rewrite_only(self):
+        decision = run_hook({"hook_event_name": "Stop", "last_assistant_message": "Rome — of course.",
+                             "transcript_path": write_transcript([user("Capital of Italy")])})
+        self.assertIn("Rewrite it", decision["reason"])
+        self.assertNotIn("kulmine:pages", decision["reason"])
+
+
+class AskUserQuestion(unittest.TestCase):
+    def ask(self, n_of_questions):
+        questions = [{"question": f"Q{index}?", "header": "h", "options": []} for index in range(n_of_questions)]
+        return run_hook({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                         "tool_input": {"questions": questions}}, QUESTIONS_SCRIPT)
+
+    def test_two_questions_are_denied(self):
+        self.assertEqual(self.ask(2)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_one_question_passes(self):
+        self.assertIsNone(self.ask(1))
+
+
+if __name__ == "__main__":
+    unittest.main()

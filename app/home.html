@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kulmine</title>
+<style>
+:root {
+  --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
+  --serif: "Times New Roman", Times, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
+  color-scheme: dark } }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+button, input { font: inherit; color: inherit; }
+main { max-width: 960px; margin: 0 auto; padding: 28px 16px 96px; }
+h1 { font: 400 40px/1.1 var(--serif); margin: 0 0 20px; }
+h2 { font: 400 26px/1.2 var(--serif); margin: 32px 0 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.card { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  color: inherit; text-decoration: none; }
+.card:hover { border-color: var(--faint); }
+.card h3 { font: 400 21px/1.25 var(--serif); margin: 0 0 4px; }
+.card p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.card .big { font-size: 28px; font-variant-numeric: tabular-nums; color: var(--fg); }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); margin-bottom: 10px; }
+.seg button { border: 0; background: transparent; padding: 0 12px; height: 34px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.pages { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pages li { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; }
+.pages li + li { border-top: 1px solid var(--line); }
+.pages a { color: inherit; }
+.pages .title { flex: 1; overflow-wrap: anywhere; }
+.pages .meta { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="project">kulmine</h1>
+  <div class="cards">
+    <a class="card" href="/review"><h3>Context review</h3><p><span class="big" id="review-n">–</span> sections to review</p></a>
+    <a class="card" href="/glossary"><h3>Glossary</h3><p><span class="big" id="glossary-n">–</span> terms to review</p></a>
+    <a class="card" href="/vault"><h3>Obsidian vault</h3><p id="vault-state">…</p></a>
+  </div>
+  <h2>Pages</h2>
+  <div class="seg" id="types" role="group" aria-label="Show"></div>
+  <ul class="pages" id="pages"></ul>
+  <p class="empty" id="no-pages" hidden>No kulmine page in <code>.kulmine/pages/</code> yet.</p>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const get = path => fetch(path, { cache: "no-store" }).then(r => r.json());
+let pages = [], type = "";
+
+function showPages() {
+  const types = [...new Set(pages.map(p => p.type).filter(Boolean))].sort();
+  $("#types").hidden = types.length < 2;
+  $("#types").innerHTML = ["", ...types].map(t =>
+    `<button type="button" data-type="${esc(t)}" aria-pressed="${t === type}">${esc(t || "All")}</button>`).join("");
+  const shown = pages.filter(p => !type || p.type === type);
+  $("#no-pages").hidden = pages.length > 0;
+  $("#pages").hidden = !shown.length;
+  $("#pages").innerHTML = shown.map(p => `<li>
+    <span class="badge">${esc(p.type || "page")}</span>
+    <a class="title" href="/pages/${p.path.split("/").map(encodeURIComponent).join("/")}" target="_blank" rel="noopener">${esc(p.title)}</a>
+    <span class="meta">${new Date(p.modified * 1000).toLocaleDateString()}</span></li>`).join("");
+}
+$("#types").addEventListener("click", e => {
+  const button = e.target.closest("button[data-type]");
+  if (button) { type = button.dataset.type; showPages(); }
+});
+
+get("/api/review/files").then(({ project, files }) => {
+  $("#project").textContent = project;
+  document.title = `kulmine · ${project}`;
+  const toReview = f => f.new + f.changed;
+  const glossary = files.find(f => f.path === "GLOSSARY.md");
+  $("#review-n").textContent = files.filter(f => f !== glossary).reduce((n, f) => n + toReview(f), 0);
+  $("#glossary-n").textContent = glossary ? toReview(glossary) : 0;
+});
+get("/api/pages").then(answer => { pages = answer.pages; showPages(); });
+get("/api/vault").then(v => {
+  $("#vault-state").innerHTML = v.vault
+    ? `<span class="big">${v.n_of_notes}</span> note${v.n_of_notes === 1 ? "" : "s"} in ${esc(v.name)}`
+    : "Not connected";
+});
+}
+</script>
+<script src="/nav.js"></script>
+</body>
+</html>

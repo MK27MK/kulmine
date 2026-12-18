@@ -1,0 +1,11 @@
+---
+name: interviewing
+description: Interviews the user until nothing ambiguous is left; the finished interview is the spec. Use it when you have two or more questions for the user, before implementing something ambiguous, and when the user asks to be interviewed.
+---
+
+# Interview
+
+1. **Look on your own first.** Read the code, the git history and the user's notes and docs on the area and look for pitfalls the user doesn't know they have (unwritten conventions, reverted attempts, half-done migrations, behavior the interface doesn't show). Ask only what code and history don't answer.
+2. **Page.** With `kulmine:pages`, type `interview`, and `kulmine.interview`. At the top: what you understood and the pitfalls you handle yourself, each with how it changes the work; a pitfall a question decides lives in that question's card. Questions are ordered by how much the answer changes the architecture; each says in one line what the answer changes, without restating the context above it, and offers 2 to 4 options with what they change for whoever will use the result, with your recommended one marked. Every option is one someone would really pick; if one wins without discussion and the others are compromises, it is not a question: it goes among the decisions you make. Everything a question needs lives in its card: a drawing for each option about a shape, layout, time window or geometry (`opts[].viz`), a shared legend (`viz`); never preview the questions elsewhere on the page. Options exclude each other; when two can be combined, offer the combination or set `multi`.
+3. **Rounds.** What is decided rises to the top, below it the decisions you make unless the user stops you, and new questions come from the answers.
+4. **Spec.** When nothing ambiguous is left, the page becomes the spec, with no more questions: the decisions with their reasons, what you decide, and the implementation prompt. It is the file you hand to whoever implements.

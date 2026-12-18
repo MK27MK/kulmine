@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Send the agent back to rewrite a final chat message that is too long for the kind of turn it closes.
+
+`Stop`: reads the agent's last message and the turn it closes from the transcript, then picks a limit:
+
+- **Page**: the message links a page of kulmine's web app (`http://127.0.0.1:<port>/pages/…`), whether this turn wrote it or a subagent or another
+  session did. The message is the link and one sentence with the result: no lists, headings or tables, at most
+  `MAX_PAGE_CHARS` characters of prose. A bare link is sent back too: the user learns the result without opening it.
+
+- **Report of finished work**: the user's prompt asks nothing (no `?`) and the turn changed something (an edit, a
+  write, a commit, a write through an MCP tool, a shell command that writes) with a call that did
+  not fail. The reply is the
+  result and the next step: no lists, headings or tables, at most `MAX_REPORT_CHARS` characters of prose.
+- **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
+  belongs in a `kulmine:pages` page.
+
+Prose is the message without code blocks, inline code, URLs and `>` quotes of the user's words. A code block longer
+than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a noun ("what the user
+knows", `hooks/writing/stand_ins.py`) and a `>` quote that is not the user's words verbatim are always
+sent back to be rewritten in place, and so is a reply with no `>` quote to a prompt that asks two or more questions (two `?` in the typed
+words): the agent quotes each request, or sends the reply again unchanged when the questions are one request. A
+message that asks the user two or more questions (two `?` in its prose) is sent back to `kulmine:interviewing`. Every
+check is code and every problem it names can be fixed, so it reports each wrong attempt, `stop_hook_active` or not.
+`hooks/stop/end_turn.py` runs it and decides whether to block: it merges these problems with the judge's and caps the
+attempts per turn.
+
+Silent with `KULMINE_STYLE=off`.
+"""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from transcript import FENCE, NOT_TYPED, read_turn  # noqa: E402
+from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
+
+MAX_PAGE_CHARS = 200
+MAX_REPORT_CHARS = 300
+MAX_ANSWER_CHARS = 1500
+MAX_CODE_LINES = 12
+
+INLINE_CODE = re.compile(r"`[^`\n]*`")
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+URL = re.compile(r"https?://\S+")
+PAGE_LINK = re.compile(r"https?://(?:127\.0\.0\.1|localhost|\[::1\]):\d+/pages/\S+")
+MARKDOWN_PAGE_LINK = re.compile(r"\[[^\]]*\]\(\s*" + PAGE_LINK.pattern + r"\s*\)")
+LIST = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+\S")
+HEADING = re.compile(r"^\s*#{1,6}\s")
+TABLE = re.compile(r"^\s*\|.*\|\s*$")
+# An em dash written as an HTML entity renders as one.
+EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
+
+PAGE_REASON = (
+    "kulmine: your last chat message links a page and {problem}. When the turn produces, updates or passes on a page, "
+    "the chat message is one sentence with the result, at most {limit} characters, and the page's link: the steps "
+    "and the open points are in the page. If something in the text is missing from the page, add it to the page and "
+    "open it again. Then rewrite the message, in the language of the user's last message; do not apologize, do not "
+    "mention this check and do "
+    "not repeat the old text."
+)
+REPORT_REASON = (
+    "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
+    "work, and it {problem}. Rewrite it as one plain sentence of at most {limit} characters, with no list, heading or "
+    "table: the result and the step the user takes next (\"Done.\" is enough when there is none). Keep a "
+    "contradiction you found between the code and a doc, issue or glossary term, naming that file or term: the user "
+    "has to fix it. Leave out the "
+    "method, how it works, ranges, caveats and what you did not test. If the user really needs the details, put them "
+    "in a page with `kulmine:pages` and write only its link instead. Write in the language of the user's last "
+    "message, do not apologize, do not mention this check and do not repeat the old text."
+)
+REWRITE_REASON = ("kulmine: your last chat message {problem}. Rewrite it in the language of the user's last message; do "
+                  "not apologize, do not mention this check and do not repeat the old text.")
+ANSWER_REASON = (
+    "kulmine: your last chat message {problem}. Move the content into a page with the skill that fits it: "
+    "`kulmine:domain-expansion` for an explanation of a concept, a method or a convention (a why question, a "
+    "comparison of two methods), `kulmine:interviewing` for questions, `kulmine:prototyping` for options, "
+    "`kulmine:researching` for research, `kulmine:pages` for anything else. Open it and leave in chat only its "
+    "link. Write in the language of the user's last message, do not apologize, do not mention this check and do not "
+    "repeat the old text."
+)
+
+
+def prose_of(text: str) -> str:
+    """The message's own words: no code, no URLs, no `>` quotes of the user."""
+    without_code = FENCE.sub("", text)
+    lines = [line for line in without_code.splitlines() if not line.lstrip().startswith(">")]
+    prose = INLINE_CODE.sub("C", "\n".join(lines))
+    prose = MARKDOWN_LINK.sub(r"\1", prose)
+    return URL.sub("L", prose)
+
+
+def words_beside_page_link(text: str) -> str | None:
+    """The message's text other than its page links, or None when it links no page."""
+    if not PAGE_LINK.search(text):
+        return None
+    without_links = PAGE_LINK.sub(" ", MARKDOWN_PAGE_LINK.sub(" ", text))
+    return re.sub(r"\s+", " ", without_links).strip(" \t\n:.-–—→()[]<>*_")
+
+
+def quote_lines(text: str) -> list[str]:
+    """The `>` quote lines outside code blocks, without the marker."""
+    lines = FENCE.sub("", text).splitlines()
+    return [line.lstrip()[1:].strip() for line in lines if line.lstrip().startswith(">") and line.lstrip()[1:].strip()]
+
+
+def flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def always_problems(text: str, prompt: str, is_retry: bool = False) -> list[str]:
+    """What breaks the style in any message: an em dash, a quote that is not the user's words verbatim. A retry
+    (`stop_hook_active`) skips the check for unquoted questions, whose way out is sending the same message again, and so
+    does an answer in a page, where the questions are answered."""
+    found = []
+    if "\u2014" in prose_of(EM_DASH_ENTITY.sub("\u2014", text)):
+        found.append("uses an em dash")
+    phrases = new_stand_ins(prose_of(text), user_words=NOT_TYPED.sub("", prompt or ""))
+    if phrases:
+        found.append(stand_in_problem(phrases))
+    if prose_of(text).count("?") >= 2:
+        found.append("has two or more questions: ask the ones meant for the user in a page with "
+                     "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
+    if prompt:
+        typed = flat(NOT_TYPED.sub("", prompt))
+        n_of_question_marks = prose_of(NOT_TYPED.sub("", prompt)).count("?")
+        if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
+            found.append("answers a message with several questions without quoting each one verbatim with `>` above "
+                         "its answer (if they are one request, send the same message again)")
+        misquoted = [line for line in quote_lines(text) if flat(line) not in typed]
+        if misquoted:
+            found.append(f"quotes with `>` words the user did not type verbatim ({misquoted[0][:60]!r})")
+    return found
+
+
+def page_problems(text: str, words: str) -> list[str]:
+    """What breaks the page message form: the link plus one sentence with the result."""
+    if not words:
+        return ["has no sentence with the result"]
+    prose = prose_of(text)
+    found = []
+    lines = prose.splitlines()
+    if any(LIST.match(line) or HEADING.match(line) or TABLE.match(line) for line in lines):
+        found.append("contains a list, a heading or a table")
+    n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
+    if n_of_chars > MAX_PAGE_CHARS:
+        found.append(f"is {n_of_chars} characters long, over the limit of {MAX_PAGE_CHARS}")
+    return found
+
+
+def problems(text: str, is_report: bool) -> list[str]:
+    found = []
+    for block in FENCE.findall(text):
+        if len(block.strip().splitlines()) - 2 > MAX_CODE_LINES:
+            found.append(f"has a code block longer than {MAX_CODE_LINES} lines")
+            break
+    prose = prose_of(text)
+    lines = prose.splitlines()
+    if is_report:
+        if any(LIST.match(line) for line in lines):
+            found.append("contains a list")
+        if any(HEADING.match(line) for line in lines):
+            found.append("contains a heading")
+        if any(TABLE.match(line) for line in lines):
+            found.append("contains a table")
+    n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
+    limit = MAX_REPORT_CHARS if is_report else MAX_ANSWER_CHARS
+    if n_of_chars > limit:
+        found.append(f"is {n_of_chars} characters long, over the limit of {limit}")
+    return found
+
+
+def is_question(prompt: str) -> bool:
+    typed = FENCE.sub("", NOT_TYPED.sub("", prompt))
+    return "?" in typed
+
+
+def main() -> None:
+    if os.environ.get("KULMINE_STYLE") == "off":
+        return
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    if not isinstance(event, dict):
+        return
+    prompt, final_text, has_written = read_turn(event.get("transcript_path"))
+    message = event.get("last_assistant_message")
+    if not isinstance(message, str):
+        message = final_text
+    words = words_beside_page_link(message)
+    if words is not None:
+        found = page_problems(message, words) + always_problems(message, prompt, bool(event.get("stop_hook_active")))
+        if found:
+            reason = PAGE_REASON.format(problem=", ".join(found), limit=MAX_PAGE_CHARS)
+            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        return
+    is_report = has_written and not is_question(prompt)
+    form_problems = problems(message, is_report)
+    found = form_problems + always_problems(message, prompt, bool(event.get("stop_hook_active")))
+    if found:
+        template = REPORT_REASON if is_report else ANSWER_REASON if form_problems else REWRITE_REASON
+        reason = template.format(problem=", ".join(found), limit=MAX_REPORT_CHARS)
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

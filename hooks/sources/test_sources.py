@@ -1,0 +1,151 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from require_user_sources import check, sources  # noqa: E402
+
+SCRIPT = Path(__file__).parent / "require_user_sources.py"
+LINK = "https://example.com/spec"
+
+
+def user(content):
+    return {"type": "user", "message": {"role": "user", "content": content}}
+
+
+def call(identifier, name, **tool_input):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": identifier, "name": name, "input": tool_input}]}}
+
+
+def answer(identifier, is_error=False):
+    return user([{"type": "tool_result", "tool_use_id": identifier, "content": "…", "is_error": is_error}])
+
+
+def transcript(*entries):
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as transcript_file:
+        for entry in entries:
+            transcript_file.write(json.dumps(entry) + "\n")
+    return transcript_file.name
+
+
+def stop(entries, message="Done.", cwd="/"):
+    return check({"hook_event_name": "Stop", "transcript_path": transcript(*entries), "cwd": cwd,
+                  "last_assistant_message": message})
+
+
+def edit(entries, cwd="/"):
+    return check({"hook_event_name": "PreToolUse", "transcript_path": transcript(*entries), "cwd": cwd})
+
+
+class Sources(unittest.TestCase):
+    def test_links_and_existing_files_are_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "notes.md").write_text("x")
+            links, files = sources(f"Read {LINK}, then notes.md and missing.md; see @attached.md.", Path(folder))
+        self.assertEqual(links, [LINK])
+        self.assertEqual(files, ["notes.md"])
+
+    def test_pasted_text_is_not_the_users_words(self) -> None:
+        links, _ = sources(f"Look <pasted_content id='1'>{LINK}</pasted_content>", Path("/"))
+        self.assertEqual(links, [])
+
+
+class Stop(unittest.TestCase):
+    def test_an_opened_link_passes(self) -> None:
+        self.assertIsNone(stop([user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a")]))
+
+    def test_an_unopened_link_is_sent_back(self) -> None:
+        decision = stop([user(f"Follow {LINK}")])
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("never opened", decision["reason"])
+
+    def test_a_failed_link_must_be_named(self) -> None:
+        entries = [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
+        self.assertIn("failed to open", stop(entries)["reason"])
+        self.assertIsNone(stop(entries, message=f"{LINK} returns 404, so I stopped."))
+
+    def test_a_later_success_wins(self) -> None:
+        entries = [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error=True),
+                   call("b", "Bash", command=f"curl -s {LINK}"), answer("b")]
+        self.assertIsNone(stop(entries))
+
+    def test_an_earlier_turn_does_not_count(self) -> None:
+        self.assertIsNone(stop([user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a"),
+                                user("Thanks")]))
+
+    def test_a_blocked_commit_is_no_failed_source(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "app.py").write_text("x")
+            entries = [user("Commit app.py"), call("a", "Bash", command="git add app.py && git commit -m x"),
+                       answer("a", is_error=True)]
+            self.assertIsNone(stop(entries, cwd=folder))
+
+
+    def test_a_failing_shell_command_is_no_failed_source(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "test_app.py").write_text("x")
+            entries = [user("Fix the failing test in test_app.py"),
+                       call("a", "Bash", command="head -20 test_app.py && python3 -m pytest test_app.py"),
+                       answer("a", is_error=True)]
+            self.assertIsNone(edit(entries, cwd=folder))
+
+
+    def test_a_missing_file_and_a_failed_curl_count_as_failed(self) -> None:
+        missing = [user("Follow the plan in docs/missing-plan.md"), call("a", "Read", file_path="/p/docs/missing-plan.md"),
+                   answer("a", is_error=True)]
+        self.assertEqual(stop(missing, cwd="/p")["decision"], "block")
+        fetched = [user(f"Read {LINK}"), call("a", "Bash", command=f"curl -sf {LINK}"), answer("a", is_error=True)]
+        self.assertIn("failed to open", stop(fetched)["reason"])
+
+    def test_a_compaction_summary_is_no_prompt(self) -> None:
+        summary = {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": f"Summary of {LINK}"}}
+        self.assertIsNone(stop([user("Carry on"), summary]))
+
+
+class Edit(unittest.TestCase):
+    def test_an_edit_after_a_failed_file_is_denied(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "spec.pdf").write_text("x")
+            entries = [user("Build what spec.pdf says"), call("a", "Read", file_path=f"{folder}/spec.pdf"),
+                       answer("a", is_error=True)]
+            decision = edit(entries, cwd=folder)
+        self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_an_edit_before_opening_a_link_passes(self) -> None:
+        self.assertIsNone(edit([user(f"Follow {LINK}")]))
+
+    def test_an_edit_that_writes_the_failed_link_passes(self) -> None:
+        entries = [user(f"Add {LINK} to the footer"), call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
+        event = {"hook_event_name": "PreToolUse", "transcript_path": transcript(*entries),
+                 "cwd": "/", "tool_input": {"file_path": "/p/footer.html", "new_string": f"<a href='{LINK}'>"}}
+        self.assertIsNone(check(event))
+
+    def test_an_unopened_link_is_sent_back_once(self) -> None:
+        path = transcript(user(f"Add {LINK} to the footer"))
+        self.assertEqual(check({"hook_event_name": "Stop", "transcript_path": path, "cwd": "/"})["decision"], "block")
+        self.assertIsNone(check({"hook_event_name": "Stop", "transcript_path": path, "cwd": "/",
+                                 "stop_hook_active": True}))
+
+    def test_a_link_in_inline_code_is_no_source(self) -> None:
+        self.assertIsNone(stop([user("Why does `fetch('https://api.example.com/v1')` fail with CORS?")]))
+
+    def test_several_unopened_links_are_named_as_them(self) -> None:
+        decision = stop([user(f"Read {LINK} and https://example.com/api")])
+        self.assertIn("never opened them", decision["reason"])
+
+
+class Script(unittest.TestCase):
+    def test_a_second_stop_with_an_unnamed_failure_is_blocked_too(self) -> None:
+        entries = [user(LINK), call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
+        event = {"hook_event_name": "Stop", "stop_hook_active": True, "transcript_path": transcript(*entries)}
+        completed = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(event), capture_output=True,
+                                   text=True, check=True)
+        self.assertEqual(json.loads(completed.stdout)["decision"], "block")
+
+
+if __name__ == "__main__":
+    unittest.main()

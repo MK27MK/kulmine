@@ -72,6 +72,13 @@
   .k-ri { width: auto; white-space: nowrap; flex: none; }
   .k-card { padding: 18px; }
 }
+.k-news { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 50; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 6px 6px 6px 14px; background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); font-size: 14px; }
+.k-news-text { display: flex; flex-direction: column; line-height: 1.25; }
+.k-news-text small { color: var(--k-muted); font-size: 12px; }
+.k-news .k-icon { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border-radius: 8px; border: 1px solid var(--k-line); background: var(--k-bg); color: var(--k-ink); cursor: pointer; }
+.k-news .k-icon svg { width: 18px; height: 18px; }
+.k-news .k-btn { height: 40px; padding: 0 12px; font-size: 13px; line-height: 1; }
+.k-changed { outline: 2px solid var(--accent, #2f4fd8); outline-offset: 4px; }
 @media (prefers-reduced-motion: reduce) { .k-card { transition: none; } }
 </style>
 <script data-kulmine>
@@ -79,11 +86,17 @@
    - kulmine.put(id, label, value, note?) records a reply entry (empty value = remove it).
    - kulmine.interview(el, {questions, areas}) runs an interview, one question at a time.
    - Every element with data-k-id gets option buttons: data-k-label (name in the reply), data-k-options ("keep,drop").
-   - <div data-k-reply data-k-title="..."> shows the composed reply, with Save (the Artifact's db) and Copy. */
+   - <div data-k-reply data-k-title="..."> shows the composed reply, with Save (the page's store in kulmine's web app,
+     read by `kulmine page data`) and Copy. */
 (function () {
   "use strict";
   var items = {}, order = [], listeners = [], extra = "";
-  var KEY = "kulmine:" + location.pathname + ":" + document.title;
+  /* kulmine's web app serves the page at /pages/<path>: that path names the page's store. Opened as a file, the page
+     has no store and the reply is copied by hand. */
+  var STORE = location.protocol.indexOf("http") === 0 && location.pathname.indexOf("/pages/") === 0
+    ? decodeURIComponent(location.pathname.slice("/pages/".length)) : null;
+  var PAGE = STORE || document.title;
+  var KEY = "kulmine:" + PAGE;
   function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
   var draft = load();
@@ -109,12 +122,18 @@
     return L.join("\n");
   }
 
-  var db = null, dbTried = false;
-  function getDb() {
-    if (dbTried) return Promise.resolve(db);
-    dbTried = true;
-    if (!window.claude || typeof window.claude.use !== "function") return Promise.resolve(null);
-    return window.claude.use("db").then(function (d) { db = d; return d; }, function () { return null; });
+  /* The page's store: {collection: {id: document}}, or null when the page has none or the app does not answer. */
+  function readStore() {
+    if (!STORE) return Promise.resolve(null);
+    return fetch("/api/page-data?page=" + encodeURIComponent(STORE), { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (answer) { return answer ? answer.collections : null; }, function () { return null; });
+  }
+  function writeStore(collection, id, doc) {
+    if (!STORE) return Promise.reject(new Error("no store"));
+    return fetch("/api/page-data", { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" },
+      body: JSON.stringify({ page: STORE, collection: collection, id: id, operation: "set", doc: doc }) })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   }
 
   function mountReply(el) {
@@ -130,13 +149,12 @@
     listeners.push(render); render();
     ta.addEventListener("input", function () { extra = ta.value; draft.extra = extra; persist(); render(); });
     function say(t, good) { status.textContent = t; status.className = "k-status" + (good ? " k-good" : ""); }
-    getDb().then(function (d) { if (d) { save.hidden = false; say("Save, then type \"done\" in the chat."); } else say("Copy and paste it into the chat."); });
+    readStore().then(function (store) { if (store) { save.hidden = false; say("Save, then type \"done\" in the chat."); } else say("Copy and paste it into the chat."); });
     save.addEventListener("click", function () {
-      if (!db) return;
       save.disabled = true;
       var text = compose(title), list = order.filter(function (id) { return items[id]; }).map(function (id) { return { id: id, label: items[id].label, value: items[id].value, note: items[id].note }; });
-      db.doc("replies/latest").set({ text: text, items: list, extra: extra, at: new Date().toISOString() })
-        .then(function () { say("Saved ✓ Type \"done\" in the chat.", true); }, function (e) { say("Not saved (" + ((e && e.code) || "error") + "): use Copy."); })
+      writeStore("replies", "latest", { text: text, items: list, extra: extra, at: new Date().toISOString() })
+        .then(function () { say("Saved ✓ Type \"done\" in the chat.", true); }, function (e) { say("Not saved (" + ((e && e.message) || "error") + "): use Copy."); })
         .then(function () { save.disabled = false; });
     });
     el.querySelector('[data-act="copy"]').addEventListener("click", function () {
@@ -265,10 +283,222 @@
     sync(); go(current);
   }
 
+  /* Changes since this reader last opened the page: `pages.py stamp` writes #kulmine-revisions, with the
+     version that last changed each [data-k-section]. The last version seen is kept in the page's store, when the
+     web app serves the page, and in localStorage. */
+  function mountNews() {
+    var node = document.getElementById("kulmine-revisions"), revisions;
+    if (!node) return;
+    try { revisions = JSON.parse(node.textContent); } catch (e) { return; }
+    var version = revisions.version, SEEN = "kulmine:seen:" + PAGE, seen = 0, bar = null, current = -1, news = [];
+    var reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function localSeen() { try { return parseInt(localStorage.getItem(SEEN), 10) || 0; } catch (e) { return 0; } }
+    function storeLocal(v) { try { localStorage.setItem(SEEN, String(v)); } catch (e) {} }
+    /* The version stored in the page's store: 0 when nothing is stored, null when there is no store. A slow answer
+       is waited for, never taken as "nothing stored": that would mark a new version as seen. */
+    function remoteSeen() {
+      return readStore().then(function (collections) {
+        if (!collections) return null;
+        var doc = (collections.seen || {}).reader;
+        return doc ? (doc.version || 0) : 0;
+      });
+    }
+    function store(v) {
+      storeLocal(v);
+      if (STORE) writeStore("seen", "reader", { version: v, at: new Date().toISOString() }).catch(function () {});
+    }
+    function clear() {
+      unmark();
+      if (bar) { bar.remove(); bar = null; }
+    }
+    function label() {
+      var count = bar.querySelector("strong");
+      count.textContent = news.length ? (current < 0 ? news.length + " new" : (current + 1) + " / " + news.length + " new") : "Changed";
+    }
+    function go(step) {
+      if (!news.length) return;
+      current = (current + step + news.length) % news.length;
+      var change = news[current];
+      unmark();
+      change.target.classList.add("k-changed");
+      change.target.scrollIntoView({ behavior: reduced ? "auto" : "smooth",
+        block: change.target.offsetHeight > innerHeight * 0.8 ? "start" : "center" });
+      highlight(change.parts); label();
+      if (current === news.length - 1) store(version);
+    }
+
+    /* A change is tracked per leaf block: `pages.py stamp` lists each section's leaf blocks (BLOCK_TAGS holding no
+       other block) in document order, with the version that last changed each one and the words it added. The
+       outline goes on the smallest element around the changed leaf that draws a surface (a card), or on the leaf;
+       when the page's leaves no longer match the list, on the whole section. */
+    var BLOCK_TAGS = "address,article,aside,blockquote,caption,details,dd,div,dl,dt,fieldset,figcaption,figure,footer," +
+      "form,h1,h2,h3,h4,h5,h6,header,li,main,nav,ol,p,pre,section,summary,table,tr,ul";
+    var DRAWN = "script, style, [data-k-reply], .k-options";
+    function blockLeaves(section) {
+      var isOwn = function (el) { return !el.closest(DRAWN); };
+      return Array.prototype.filter.call(section.querySelectorAll(BLOCK_TAGS), function (el) {
+        return isOwn(el) && el.closest("[data-k-section]") === section &&
+          !Array.prototype.some.call(el.querySelectorAll(BLOCK_TAGS), isOwn);
+      });
+    }
+    function hasSurface(el) {
+      var s = getComputedStyle(el), sides = ["Top", "Right", "Bottom", "Left"].filter(function (side) {
+        return parseFloat(s["border" + side + "Width"]) > 0 && s["border" + side + "Style"] !== "none";
+      });
+      var fill = s.backgroundColor, filled = fill && fill !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(fill);
+      return sides.length >= 2 || filled || s.boxShadow !== "none";
+    }
+    function surfaceAround(leaf, section) {
+      for (var el = leaf; el && el !== section; el = el.parentElement) if (hasSurface(el)) return el;
+      return leaf;
+    }
+    /* The highest element around a changed leaf, up to its section, whose leaves are all changed and number more than
+       one; null when the leaf's own parent already holds an unchanged leaf. */
+    function wholeNew(leaf, section, leaves, changedLeaves) {
+      var highest = null;
+      for (var el = leaf.parentElement; el; el = el.parentElement) {
+        var inside = leaves.filter(function (other) { return el.contains(other); });
+        if (inside.some(function (other) { return changedLeaves.indexOf(other) < 0; })) break;
+        if (inside.length > 1) highest = el;
+        if (el === section) break;
+      }
+      return highest;
+    }
+    function changes() {
+      var found = [];
+      Object.keys(revisions.sections).forEach(function (id) {
+        var section = revisions.sections[id], el = document.getElementById(id);
+        if (!el || section.rev <= seen) return;
+        var blocks = section.blocks || [], leaves = blockLeaves(el), parts = [];
+        if (blocks.length === leaves.length) blocks.forEach(function (block, index) {
+          if (block.rev > seen) parts.push({ leaf: leaves[index], added: block.added || [] });
+        });
+        if (!parts.length) { found.push({ target: el, parts: [] }); return; }
+        var changedLeaves = parts.map(function (part) { return part.leaf; });
+        parts.forEach(function (part) {
+          var whole = wholeNew(part.leaf, el, leaves, changedLeaves);
+          // A wholly new group (a new section, a new card) is one change, outlined whole and with no words lit up.
+          var target = whole ? (whole === el ? el : surfaceAround(whole, el)) : surfaceAround(part.leaf, el);
+          var same = found.filter(function (change) { return change.target === target; })[0];
+          if (whole) part = { leaf: part.leaf, added: [] };
+          if (same) same.parts.push(part); else found.push({ target: target, parts: [part] });
+        });
+      });
+      return found.sort(function (a, b) { return a.target.compareDocumentPosition(b.target) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1; });
+    }
+
+    /* The added words light up for a moment and fade out, through the CSS Custom Highlight API, so the page's own
+       markup stays untouched. Math is matched around its source: KaTeX has replaced it with rendered glyphs. */
+    var MATH = /\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\$[^$]*\$/g;
+    var HOLD = 1200, FADE = 600, highlightRule = null, highlightTimer = 0, fadeFrame = 0;
+    function accentRgb() {
+      var probe = document.createElement("span");
+      probe.style.color = "var(--accent, #2f4fd8)"; document.body.appendChild(probe);
+      var color = getComputedStyle(probe).color; probe.remove();
+      return (color.match(/[\d.]+/g) || [47, 79, 216]).slice(0, 3).join(", ");
+    }
+    function textRanges(leaf, runs) {
+      var walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT, { acceptNode: function (node) {
+        return node.parentElement.closest(".katex-mathml, script, style, .k-options") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      } });
+      var flat = "", positions = [], afterSpace = true;
+      while (walker.nextNode()) {
+        var node = walker.currentNode;
+        for (var index = 0; index < node.data.length; index++) {
+          var character = node.data[index];
+          if (/\s/.test(character)) { if (afterSpace) continue; character = " "; afterSpace = true; } else afterSpace = false;
+          flat += character; positions.push([node, index]);
+        }
+      }
+      /* Each run becomes one range, from its first piece found to its last, so the formulas between them light up. */
+      var ranges = [], cursor = 0;
+      runs.forEach(function (run) {
+        var first = -1, last = -1;
+        run.split(MATH).map(function (piece) { return piece.replace(/\s+/g, " ").trim(); }).forEach(function (piece) {
+          if (piece.length < 2) return;
+          var start = flat.indexOf(piece, cursor);
+          if (start < 0) return;
+          if (first < 0) first = start;
+          last = start + piece.length - 1; cursor = last + 1;
+        });
+        if (first < 0) return;
+        var range = document.createRange();
+        range.setStart(positions[first][0], positions[first][1]);
+        range.setEnd(positions[last][0], positions[last][1] + 1);
+        ranges.push(range);
+      });
+      return ranges;
+    }
+    function unmark() {
+      document.querySelectorAll(".k-changed").forEach(function (el) { el.classList.remove("k-changed"); });
+      clearTimeout(highlightTimer); cancelAnimationFrame(fadeFrame);
+      if (window.CSS && CSS.highlights) CSS.highlights.delete("k-added");
+    }
+    function highlight(parts) {
+      if (!(window.CSS && CSS.highlights && window.Highlight)) return;
+      var ranges = [];
+      parts.forEach(function (part) { ranges = ranges.concat(textRanges(part.leaf, part.added)); });
+      if (!ranges.length) return;
+      if (!highlightRule) {
+        var sheet = document.createElement("style");
+        sheet.textContent = "::highlight(k-added) { background-color: transparent; }";
+        document.head.appendChild(sheet);
+        highlightRule = sheet.sheet.cssRules[0];
+      }
+      var rgb = accentRgb(), paint = function (alpha) { highlightRule.style.backgroundColor = "rgba(" + rgb + ", " + alpha + ")"; };
+      paint(0.32);
+      var added = new Highlight();
+      ranges.forEach(function (range) { added.add(range); });
+      CSS.highlights.set("k-added", added);
+      highlightTimer = setTimeout(function () {
+        /* Under reduced motion the highlight ends at once instead of fading. */
+        if (reduced) { CSS.highlights.delete("k-added"); return; }
+        var started = performance.now();
+        (function fade(now) {
+          var t = Math.min(1, (now - started) / FADE), eased = t * t * t;
+          paint(0.32 * (1 - eased));
+          if (t < 1) fadeFrame = requestAnimationFrame(fade); else CSS.highlights.delete("k-added");
+        })(started);
+      }, HOLD);
+    }
+
+    function render() {
+      clear();
+      news = changes();
+      var removed = (revisions.removed || []).filter(function (r) { return r.rev > seen; });
+      if (!news.length && !removed.length) return;
+      bar = document.createElement("div");
+      bar.className = "k k-news"; bar.setAttribute("role", "navigation"); bar.setAttribute("aria-label", "New since your last visit");
+      var chevron = function (d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+      bar.innerHTML = '<span class="k-news-text"><strong></strong><small></small></span>' +
+        (news.length ? '<button type="button" class="k-icon" data-step="-1" aria-label="Previous change" title="Previous change (p)">' + chevron("M6 15l6-6 6 6") + '</button>' +
+        '<button type="button" class="k-icon" data-step="1" aria-label="Next change" title="Next change (n)">' + chevron("M6 9l6 6 6-6") + '</button>' : "") +
+        '<button type="button" class="k-btn" data-act="seen">Mark as seen</button>';
+      bar.querySelector("small").textContent = removed.length ? "Removed: " + removed.map(function (r) { return r.title; }).join(", ") : "since your last visit";
+      bar.querySelectorAll("[data-step]").forEach(function (b) { b.addEventListener("click", function () { go(parseInt(b.getAttribute("data-step"), 10)); }); });
+      bar.querySelector('[data-act="seen"]').addEventListener("click", function () { seen = version; store(version); clear(); });
+      document.body.appendChild(bar); label();
+    }
+    document.addEventListener("keydown", function (e) {
+      var t = e.target;
+      if (!bar || e.metaKey || e.ctrlKey || e.altKey || t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.key === "n") go(1); else if (e.key === "p") go(-1);
+    });
+    seen = localSeen();
+    if (seen) render();
+    remoteSeen().then(function (remote) {
+      if (remote === null) { if (!seen) { seen = version; storeLocal(version); } return; }
+      if (remote > seen) { seen = remote; storeLocal(seen); render(); }
+      else if (!seen) { seen = version; store(version); }
+      else if (remote < seen) store(seen);
+    });
+  }
+
   window.kulmine = { put: put, interview: interview, compose: compose };
   function boot() {
     document.querySelectorAll("[data-k-id]").forEach(mountOptions);
     document.querySelectorAll("[data-k-reply]").forEach(mountReply);
+    mountNews();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

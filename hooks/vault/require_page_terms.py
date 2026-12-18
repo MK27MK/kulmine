@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Send back a domain-expansion page that lacks its terms, so each one links to the user's note on it.
+
+`PostToolUse` on `Edit|Write`: with a vault connected, a page under `.kulmine/pages/domain-expansion/` must hold the
+`<script type="application/json" id="kulmine-terms">` block and load `/terms.js`, which links every term to the
+user's note, or to the note the agent proposes. A missing piece is sent back to the agent, and so is a proposed note
+with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$` and `$$…$$`. Silent with no vault connected or
+with `KULMINE_STYLE=off`.
+"""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
+import vault  # noqa: E402
+
+PAGES = (".kulmine", "pages", "domain-expansion")
+TERMS_BLOCK = 'id="kulmine-terms"'
+TERMS_SCRIPT = '<script src="/terms.js"></script>'
+REASON = ("kulmine: {name} has no {missing}. List the page's technical terms from the simplest to the most advanced "
+          'in `<script type="application/json" id="kulmine-terms">`, each `{{"name", "aliases", "folder", "note"}}`: '
+          "`note` is the markdown note you propose, `folder` the vault folder it belongs in. End the body with "
+          f"`{TERMS_SCRIPT}`.")
+
+
+def is_domain_expansion_page(path: Path) -> bool:
+    parts = path.parts
+    return path.suffix == ".html" and any(parts[index:index + 3] == PAGES for index in range(len(parts)))
+
+
+def main() -> None:
+    if os.environ.get("KULMINE_STYLE") == "off":
+        return
+    try:
+        payload = json.load(sys.stdin)
+    except (OSError, ValueError):
+        return
+    page = Path(str((payload.get("tool_input") or {}).get("file_path") or ""))
+    if not is_domain_expansion_page(page) or vault.connected() is None:
+        return
+    try:
+        html = page.read_text(encoding="utf-8")
+    except OSError:
+        return
+    missing_labels = [label for label, marker in [("`kulmine-terms` block", TERMS_BLOCK),
+                                                  (f"`{TERMS_SCRIPT}`", TERMS_SCRIPT)] if marker not in html]
+    if missing_labels:
+        print(json.dumps({"decision": "block",
+                          "reason": REASON.format(name=page.name, missing=" and no ".join(missing_labels))}))
+        return
+    names_with_page_math = terms_with_page_math(html)
+    if names_with_page_math:
+        print(json.dumps({"decision": "block", "reason": MATH_REASON.format(
+            name=page.name, terms=", ".join(names_with_page_math))}))
+
+
+TERMS_JSON = re.compile(r'<script[^>]*id="kulmine-terms"[^>]*>(.*?)</script>', re.S)
+# A page's own math delimiters, which Obsidian shows as plain text in a note.
+PAGE_MATH = re.compile(r"\\[(\[]")
+MATH_REASON = ("kulmine: in {name}, the `note` of {terms} writes math between `\\(…\\)` or `\\[…\\]`, which Obsidian "
+               "leaves as text. Write it as `$…$` inline and `$$…$$` on lines of their own.")
+
+
+def terms_with_page_math(html: str) -> list[str]:
+    """The terms whose proposed note writes math the way a page does instead of the way Obsidian reads it."""
+    block = TERMS_JSON.search(html)
+    try:
+        terms = json.loads(block[1]) if block else []
+    except ValueError:
+        return []
+    return [str(term.get("name")) for term in terms
+            if isinstance(term, dict) and PAGE_MATH.search(str(term.get("note") or ""))]
+
+
+if __name__ == "__main__":
+    main()

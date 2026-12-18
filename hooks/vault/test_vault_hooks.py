@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""The hooks that tie a session to the user's Obsidian vault. Run with `python3 -I -m unittest discover -s hooks/vault`."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parent
+
+
+class VaultHooks(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.base = Path(self.folder.name)
+        self.vault = self.base / "Notes"
+        (self.vault / "Svelte" / "state").mkdir(parents=True)
+        (self.vault / "Svelte" / "state" / "state.raw vs state.md").write_text(
+            "`$state.raw` keeps a value without deep reactivity; reassign it to update.")
+        (self.vault / "Svelte" / "Bindings.md").write_text("bind:value ties an input to a variable.")
+        (self.vault / "Health").mkdir()
+        (self.vault / "Health" / "Svelte state of mind.md").write_text("Private: state.raw and state in svelte.")
+        (self.vault / ".kulmine").mkdir()
+        (self.vault / ".kulmine" / "excluded.json").write_text('{"folders": ["Health"]}')
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def connect(self):
+        (self.base / "config.json").write_text(json.dumps({"vault": str(self.vault)}))
+
+    def run_hook(self, script: str, payload: dict) -> str:
+        env = {**os.environ, "KULMINE_CONFIG_HOME": str(self.base)}
+        env.pop("KULMINE_STYLE", None)
+        return subprocess.run([sys.executable, "-I", str(HOOKS / script)], input=json.dumps(payload), env=env,
+                              capture_output=True, text=True, check=True).stdout
+
+    def test_a_message_gets_the_notes_on_its_subject(self):
+        prompt = {"hook_event_name": "UserPromptSubmit", "prompt": "differenza tra state.raw e state in svelte?"}
+        self.assertEqual(self.run_hook("find_vault_notes.py", prompt), "")
+        self.connect()
+        context = json.loads(self.run_hook("find_vault_notes.py", prompt))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(str(self.vault / "Svelte" / "state" / "state.raw vs state.md"), context)
+        self.assertNotIn("Bindings.md", context)
+        self.assertNotIn("Health", context)
+        unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
+        self.assertEqual(self.run_hook("find_vault_notes.py", unrelated), "")
+
+    def test_writes_into_the_vault_are_denied(self):
+        note = self.vault / "Svelte" / "Bindings.md"
+        calls = [("Write", {"file_path": str(note)}), ("Edit", {"file_path": str(note)}),
+                 ("Bash", {"command": f"echo hi > '{note}'"}), ("Bash", {"command": f"mv '{note}' /tmp/x.md"})]
+        for tool_name, tool_input in calls:
+            payload = {"tool_name": tool_name, "tool_input": tool_input, "cwd": str(self.base)}
+            self.assertEqual(self.run_hook("deny_vault_writes.py", payload), "")
+        self.connect()
+        for tool_name, tool_input in calls:
+            payload = {"tool_name": tool_name, "tool_input": tool_input, "cwd": str(self.base)}
+            decision = json.loads(self.run_hook("deny_vault_writes.py", payload))["hookSpecificOutput"]
+            self.assertEqual(decision["permissionDecision"], "deny", tool_input)
+        elsewhere = {"tool_name": "Write", "tool_input": {"file_path": str(self.base / "a.md")}, "cwd": str(self.base)}
+        self.assertEqual(self.run_hook("deny_vault_writes.py", elsewhere), "")
+        reading = {"tool_name": "Bash", "tool_input": {"command": f"cat '{note}'"}, "cwd": str(self.base)}
+        self.assertEqual(self.run_hook("deny_vault_writes.py", reading), "")
+
+    def test_the_connect_suggestion_shows_once_and_never_with_a_vault(self):
+        start = {"hook_event_name": "SessionStart"}
+        self.assertIn("kulmine vault connect", json.loads(self.run_hook("suggest_vault_connect.py", start))["systemMessage"])
+        self.assertEqual(self.run_hook("suggest_vault_connect.py", start), "")
+        (self.base / "config.json").unlink()
+        self.connect()
+        self.assertEqual(self.run_hook("suggest_vault_connect.py", start), "")
+
+    def test_a_domain_expansion_page_without_terms_is_sent_back(self):
+        page = self.base / ".kulmine" / "pages" / "domain-expansion" / "state.html"
+        page.parent.mkdir(parents=True)
+        page.write_text("<h1>State</h1>")
+        payload = {"tool_name": "Write", "tool_input": {"file_path": str(page)}}
+        self.assertEqual(self.run_hook("require_page_terms.py", payload), "")
+        self.connect()
+        reason = json.loads(self.run_hook("require_page_terms.py", payload))["reason"]
+        self.assertIn("kulmine-terms", reason)
+        page.write_text('<script type="application/json" id="kulmine-terms">[]</script><script src="/terms.js"></script>')
+        self.assertEqual(self.run_hook("require_page_terms.py", payload), "")
+        terms = [{"name": "Kelly", "note": "Bet $f = p - q/b$ of the bankroll."},
+                 {"name": "Beta", "note": "The slope \\(\\beta\\) of the regression."}]
+        page.write_text(f'<script type="application/json" id="kulmine-terms">{json.dumps(terms)}</script>'
+                        '<script src="/terms.js"></script>')
+        reason = json.loads(self.run_hook("require_page_terms.py", payload))["reason"]
+        self.assertIn("Beta", reason)
+        self.assertNotIn("Kelly", reason)
+        other = self.base / ".kulmine" / "pages" / "plan" / "x.html"
+        other.parent.mkdir(parents=True)
+        other.write_text("<h1>Plan</h1>")
+        self.assertEqual(self.run_hook("require_page_terms.py", {"tool_input": {"file_path": str(other)}}), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

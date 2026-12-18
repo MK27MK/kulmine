@@ -83,17 +83,15 @@ class VendorSyncTest(unittest.TestCase):
 
     def test_commits_the_registered_hooks(self):
         (self.source / "hooks").mkdir()
-        (self.source / "output-styles").mkdir()
-        (self.source / "output-styles/kulmine.md").write_text("# kulmine\n")
         (self.source / "hooks/hooks.json").write_text(json.dumps({"hooks": {"Stop": [
-            {"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/chat/chat.py"'}]}]}}))
+            {"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/chat/check_final_message.py"'}]}]}}))
         run(self.source, "add", "-A")
         run(self.source, "commit", "-m", "Add hooks")
         message = self.update() or ""
         self.assertIn("settings.json", message)
         self.assertEqual(run(self.consumer, "status", "--porcelain").stdout, "")
         settings = json.loads((self.consumer / ".claude/settings.json").read_text())
-        self.assertIn("vendor/kulmine/hooks/chat/chat.py", settings["hooks"]["Stop"][0]["hooks"][0]["command"])
+        self.assertIn("vendor/kulmine/hooks/chat/check_final_message.py", settings["hooks"]["Stop"][0]["hooks"][0]["command"])
 
     def test_refuses_a_dirty_worktree(self):
         commit(self.source, "skill.md", "second version\n")
@@ -123,8 +121,6 @@ class RegisterTest(unittest.TestCase):
         self.consumer = Path(self.tmp.name) / "project"
         plugin = self.consumer / "vendor" / "kulmine"
         (plugin / "hooks").mkdir(parents=True)
-        (plugin / "output-styles").mkdir()
-        (plugin / "output-styles" / "kulmine.md").write_text("# kulmine\n")
         (plugin / "hooks" / "hooks.json").write_text(
             json.dumps(
                 {
@@ -134,7 +130,7 @@ class RegisterTest(unittest.TestCase):
                                 "hooks": [
                                     {
                                         "type": "command",
-                                        "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/kulmine/kulmine.py"',
+                                        "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/guides/inject_guides.py"',
                                         "timeout": 5,
                                     }
                                 ]
@@ -146,7 +142,7 @@ class RegisterTest(unittest.TestCase):
                                 "hooks": [
                                     {
                                         "type": "command",
-                                        "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/docs/docs.py"',
+                                        "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/docs/read_claude_docs.py"',
                                         "timeout": 5,
                                     }
                                 ],
@@ -168,14 +164,15 @@ class RegisterTest(unittest.TestCase):
         self.assertNotIn("SessionStart", hooks)
         prompt = hooks["UserPromptSubmit"][0]["hooks"][0]["command"]
         self.assertTrue(prompt.startswith('[ "$CLAUDE_CODE_REMOTE" != true ] || '))
-        self.assertIn("$CLAUDE_PROJECT_DIR/vendor/kulmine/hooks/kulmine/kulmine.py", prompt)
+        self.assertIn("$CLAUDE_PROJECT_DIR/vendor/kulmine/hooks/guides/inject_guides.py", prompt)
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Edit|Write")
 
-    def test_links_the_output_style(self):
-        vendor.register(self.consumer)
+    def test_removes_the_old_style_link(self):
         style = self.consumer / ".claude" / "output-styles" / "kulmine.md"
-        self.assertTrue(style.is_symlink())
-        self.assertEqual(style.read_text(), "# kulmine\n")
+        style.parent.mkdir(parents=True)
+        style.symlink_to(Path("../../vendor/kulmine/output-styles/kulmine.md"))
+        self.assertIn("output-styles", vendor.register(self.consumer) or "")
+        self.assertFalse(style.is_symlink())
 
     def test_is_idempotent(self):
         vendor.register(self.consumer)
@@ -187,6 +184,7 @@ class RegisterTest(unittest.TestCase):
             json.dumps(
                 {
                     "outputStyle": "kulmine",
+                    "model": "opus",
                     "hooks": {
                         "SessionStart": [
                             {"hooks": [{"type": "command", "command": "bash setup.sh"}]}
@@ -207,7 +205,8 @@ class RegisterTest(unittest.TestCase):
         )
         vendor.register(self.consumer)
         settings = self.read()
-        self.assertEqual(settings["outputStyle"], "kulmine")
+        self.assertNotIn("outputStyle", settings)
+        self.assertEqual(settings["model"], "opus")
         self.assertEqual(
             settings["hooks"]["SessionStart"][0]["hooks"][0]["command"], "bash setup.sh"
         )

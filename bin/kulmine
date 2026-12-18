@@ -1,24 +1,47 @@
 #!/usr/bin/env python3
 """kulmine's terminal commands, to run in any project that uses kulmine.
 
-  kulmine review [open] [--no-open]     starts the review page of the git repository you are in, where you approve,
-                                        compare and comment on each section of its markdown files; same server
-                                        and options as the glossary page, which it holds at /glossary
+  kulmine open [SCREEN] [--no-open]     starts kulmine's web app for the git repository you are in, as a background
+                                        server that stops after 30 minutes idle; prints its address and, if output
+                                        is a terminal, opens it in the browser (--no-open: only print the address).
+                                        Its screens: the home page with the project's pages, review, glossary, vault,
+                                        flow (where each part of kulmine enters the agentic loop), and each page:
+                                        SCREEN can be a page's file in .kulmine/pages
+
+  kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
+                                        comments) as JSON
+  kulmine page put FILE COLLECTION ID JSON
+                                        writes a document into the page's store as the agent; ID - makes a new one,
+                                        JSON null deletes it
+
+  kulmine review [open] [--no-open]     opens the web app's review screen, where you approve, compare and comment
+                                        on each section of the project's markdown files
   kulmine review comments               prints the comments you left on sections that are still open
   kulmine review reply ID TEXT          replies to comment ID under it, as the agent, and resolves it
 
-  kulmine glossary [open] [--no-open]   starts the glossary page of the git repository you are in, as a background
-                                        server that stops after 30 minutes idle; prints its address and, if output
-                                        is a terminal, opens it in the browser (--no-open: only print the address).
-                                        The page writes your edits straight into GLOSSARY.md.
+  kulmine glossary [open] [--no-open]   opens the web app's glossary screen, which writes your edits straight into
+                                        GLOSSARY.md
   kulmine glossary comments             prints the comments you left on the page that are still open, one JSON line
                                         each, with the id that reply accepts
   kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
+  kulmine vault                         prints your connected Obsidian vault, the folders kulmine skips and the
+                                        number of notes it reads
+  kulmine vault connect [PATH]          connects the Obsidian vault at PATH, for every project; without PATH,
+                                        asks which of the vaults Obsidian knows to connect
+  kulmine vault notes [FOLDER]          prints the path of every note, or of FOLDER's, one per line
+  kulmine vault search WORDS [-n N]     prints the paths of the N notes closest to WORDS, best match first: the
+                                        notes the agent reads on each of your messages
+  kulmine vault log [-n N]              prints the latest N notes saved from kulmine's pages, newest last
+  kulmine vault lint [FOLDER]           prints the links to missing notes and the stubs, of FOLDER or of every
+                                        note, as JSON
+  kulmine vault exclude FOLDER...       adds FOLDER to the folders kulmine skips, like health records or a diary
+  kulmine vault include FOLDER...       removes FOLDER from the folders kulmine skips
+
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for a personal API key and writes the project's MCP server
 
-Every review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
+Every open, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
 
 from __future__ import annotations
@@ -28,7 +51,10 @@ import sys
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
-COMMANDS = {"review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
+COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
+            "page": PLUGIN / "app" / "page_data.py",
+            "vault": PLUGIN / "app" / "vault.py",
+            "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "tracking" / "scripts" / "linear.py"}
 

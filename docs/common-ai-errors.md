@@ -2,7 +2,7 @@
 
 Taxonomy of common AI agents errors.
 
-How kulmine uses this list to decide what to build is in [AGENTS.md](../AGENTS.md).
+Every kulmine commit names the error type it fixes, so `git log --grep` lists the fixes for each one.
 
 ## Handling information
 
@@ -22,7 +22,7 @@ Puts a fix exactly where the error showed up, worded for that one case. The same
 flowchart LR
   subgraph no["❌ No: the same rule, written twice"]
     direction TB
-    noStart(("a page<br/>is ready")) --> noTeach["/teaching"]
+    noStart(("a page<br/>is ready")) --> noTeach["/domain-expansion"]
     noStart --> noResearch["/researching"]
     subgraph same["same rule, different words"]
       direction LR
@@ -36,7 +36,7 @@ flowchart LR
   subgraph yes["✅ Yes: one general rule, one level up"]
     direction TB
     yesStart(("a page<br/>is ready")) --> yesRule["open the page and check<br/>it renders correctluy before publishing it"]:::general
-    yesRule --> yesTeach["/teaching"]
+    yesRule --> yesTeach["/domain-expansion"]
     yesRule --> yesResearch["/researching"]
   end
   no ==>|"find what they have in common"| yes
@@ -46,7 +46,7 @@ flowchart LR
   classDef general fill:#ede9fe,stroke:#7c3aed,color:#3b0764,stroke-width:2px
 ```
 
-The blue and the red rule are one rule that nobody generalized. Example: the teaching skill had its own rule for checking the page it produced, when the check belongs upstream, in the pages skill every page goes through.
+The blue and the red rule are one rule that nobody generalized. Example: the domain-expansion skill had its own rule for checking the page it produced, when the check belongs upstream, in the pages skill every page goes through.
 
 ### Ignored sources
 

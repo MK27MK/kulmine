@@ -3,9 +3,11 @@
 
 Reads a transcript (`~/.claude/projects/<project>/<session>.jsonl`), keeps the user's turns, the
 agent's text and its tool calls with their results, and writes `session_page.html` filled with them.
-The page saves each comment in the artifact's `comments` collection, one document per comment, which
-the agent reads back with `ArtifactData`. Each comment opens a thread: the later turns, the agent's
-answers and the user's follow-up questions, are documents in the `replies` collection.
+Opened with `kulmine open`, the page saves each comment in its store's `comments` collection, one
+document per comment, which the agent reads back with `kulmine page data`. Each comment opens a thread:
+the later turns, the agent's answers and the user's follow-up questions, are documents in the `replies`
+collection. Written inside `.kulmine/pages`, its folder gets a `.gitignore`: the page holds the whole
+transcript and stays out of git.
 
     python3 session_page.py PATH.jsonl -o OUT.html
     python3 session_page.py --project ~/code/shop -o OUT.html                       # the latest session there
@@ -24,8 +26,8 @@ from pathlib import Path
 
 PROJECTS = Path.home() / ".claude" / "projects"
 PAGE = Path(__file__).with_name("session_page.html")
-# KaTeX 0.19.0's katex.min.css with its woff2 fonts embedded as data URIs, because an Artifact loads neither
-# stylesheets nor fonts from a CDN; its version matches the page's KaTeX script.
+# KaTeX 0.19.0's katex.min.css with its woff2 fonts embedded as data URIs, so math renders without fetching them from
+# a CDN; its version matches the page's KaTeX script.
 KATEX_CSS = Path(__file__).with_name("katex.css")
 REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 # Messages that the app or a hook writes in the user's place, kept but marked.
@@ -175,7 +177,11 @@ def main() -> None:
     # Every "<" is escaped: otherwise a transcript containing "<!--" and "<script" would close the script early.
     data = json.dumps(session, ensure_ascii=False).replace("<", "\\u003c")
     page = PAGE.read_text().replace("/*KATEX_CSS*/", KATEX_CSS.read_text()).replace("/*SESSION*/null", data)
-    Path(args.output).write_text(page)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(page)
+    if ".kulmine/pages" in output.resolve().parent.as_posix():
+        (output.parent / ".gitignore").write_text("*\n")
     user = sum(1 for item in items if item["role"] == "user")
     print(f"{path}\n{len(items)} messages, {user} from the user -> {args.output}")
 

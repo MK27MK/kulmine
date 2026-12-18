@@ -15,11 +15,10 @@ Every piece of work in a project with a tracker starts from its issue: feature, 
 
 An issue's title, its page's `<title>` and its PR's title say the same sentence, each in its own language (`language.tracker`, `language.chat`, `language.work` in the config):
 
-- imperative, verb first;
-- capitalized only at the start and in proper nouns, without prefixes, brackets, IDs or a trailing period, at most 60 characters;
-- states the result, not the activity: `Merge the design docs into the design page`, not `Design docs`, `[UI] design cleanup` or `Investigate design docs`.
-
-Issue title, description and comments are in `language.tracker`; the page follows the chat.
+- `Area: change`, at most 72 characters, capitalized only at the start and in proper nouns, without brackets, IDs or a trailing period.
+- The area is the part of the product the user knows by name (`Checkout`, `Search`, `Notifications`), never a file, a module or a skill the user has not met.
+- The change says what the user sees or can do afterwards, not the operation on files or code: `Checkout: pay with a card saved on a past order`, not `Checkout: reuse PaymentMethod in the order service` or `Refactor payment flow`.
+- An RFC's change is the question the decision answers: `Search: index product reviews too?`.
 
 ## Opening an issue
 
@@ -41,11 +40,11 @@ If a team lacks one, create it with `save_issue_label` using the table row as it
 
 ## Pages in issues
 
-Work pages have an issue: `interview-me` specs, plans, prototypes, research, reviews. Teaching pages and throwaway reports stay Artifacts only.
+Work pages have an issue: `interviewing` specs, plans, prototypes, research, reviews. Domain-expansion pages and throwaway reports stay in the web app only.
 
 1. The file is a working copy in `.kulmine/pages/`, outside git: `pages.py path` creates it as usual.
-2. After every publish upload it to the issue's Resources (`prepare_attachment_upload`, PUT with `curl --data-binary`, `create_attachment_from_upload`) with the issue's title, and remove the previous version with `delete_attachment`. On the first publish also add the link to the Artifact (`save_issue` with `links`).
-3. A session that picks the issue back up downloads the file from `get_issue` → `get_attachment` into the same folder, edits it and republishes to the same Artifact (its URL is in the `<meta name="kulmine:artifact">`).
+2. After every update upload it to the issue's Resources (`prepare_attachment_upload`, PUT with `curl --data-binary`, `create_attachment_from_upload`) with the issue's title, and remove the previous version with `delete_attachment`.
+3. A session that picks the issue back up downloads the file from `get_issue` → `get_attachment` into the same folder, edits it and opens it again following `kulmine:pages`.
 
 ## Lifecycle
 

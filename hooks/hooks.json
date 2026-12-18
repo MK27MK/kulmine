@@ -1,7 +1,7 @@
 {
-  "description": "kulmine: forces the kulmine output style; puts it and the rules in every subagent and the rules in the main session, with the project's Linear tools; repeats its core rule on every user message; sends back for rewriting a final chat message that links a page and adds text of its own, or that is too long: past 300 characters or with a list when it reports a change the user asked for, past 1,500 characters otherwise; keeps a turn that changed code from ending until the kulmine:verifier agent, which uses the app and never sees the diff, has passed the current code, for at most three failed rounds; holds the first edit of a session once for a pre-task verification of the code and context the task builds on, naming the unapproved sections of the project's markdown files and glossary; blocks edits to Claude Code configuration until the session has read Claude Code's documentation; in chat hides the text written between tool calls and the Stop hook's replies.",
+  "description": "kulmine: holds the agent to its rules with hooks. Code sends back a final chat message too long for its turn, a page link without one result sentence, an em dash, a misquote of the user, unquoted answers to several questions, two questions outside an interview page; an edit with an em dash or a forbidden or one-letter variable name; a shell write or commit that skips these checks; work after a source the user gave failed to open, or a link left unopened. A model judges the rest of the final message (twice at most), every edit, and every commit, pull request, issue, comment or document. Only the guides no hook can check enter each session up front. Each prompt brings the user's Obsidian notes on it; the vault and the approvals file are never written; a domain-expansion page without its terms is sent back; a turn that changed code ends only after kulmine:verifier passes it; unapproved context is named when read; Claude Code settings stay locked until its docs are read; the text between tool calls is hidden.",
   "modules": [
-    "./chat/hide.tsx"
+    "./chat/hide_text_between_tools.tsx"
   ],
   "hooks": {
     "SessionStart": [
@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/kulmine/kulmine.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
             "timeout": 5
           }
         ]
@@ -18,8 +18,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/verify/verify.py\"",
-            "timeout": 30
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_tracker.py\"",
+            "timeout": 5
           }
         ]
       },
@@ -27,8 +27,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context/context.py\"",
-            "timeout": 10
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/suggest_vault_connect.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
+            "timeout": 30
           }
         ]
       }
@@ -38,7 +47,25 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/kulmine/kulmine.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_languages.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_tracker.py\"",
             "timeout": 5
           }
         ]
@@ -48,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/verify/verify.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
             "timeout": 30
           }
         ]
@@ -59,8 +86,26 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/kulmine/kulmine.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_languages.py\"",
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/find_vault_notes.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
+            "timeout": 30
           }
         ]
       }
@@ -70,60 +115,141 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/chat/chat.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/verify/verify.py\"",
-            "timeout": 30
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"stop/end_turn.py\"",
+            "timeout": 240
           }
         ]
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/docs/docs.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"docs/read_claude_docs.py\"",
             "timeout": 5
           }
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Edit|Write|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context/context.py\"",
-            "timeout": 10
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/deny_approval_writes.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/deny_vault_writes.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"writing/deny_unchecked_shell_writes.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"sources/require_user_sources.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"chat/limit_questions.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"judge/judge_text.py\"",
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__.*__save_(issue|comment|document)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"judge/judge_text.py\"",
+            "timeout": 120
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "WebFetch|Bash|Agent",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/docs/docs_seen.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"writing/check_written_text.py\"",
             "timeout": 5
           }
         ]
       },
       {
-        "matcher": "Read",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context/context.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/require_page_terms.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"judge/judge_text.py\"",
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "WebFetch|Bash|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"docs/mark_claude_docs_read.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
             "timeout": 10
           }
         ]
@@ -133,7 +259,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/context/context.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
             "timeout": 10
           }
         ]
@@ -145,7 +271,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/docs/docs_seen.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"docs/mark_claude_docs_read.py\"",
             "timeout": 5
           }
         ]
@@ -155,7 +281,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/verify/verify.py\"",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
             "timeout": 30
           }
         ]
