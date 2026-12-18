@@ -85,7 +85,8 @@ def is_hidden(relative: Path) -> bool:
 
 
 def folders(vault: Path) -> list[str]:
-    """Every folder of the vault outside the hidden ones (`.obsidian`, `.kulmine`, `.trash`)."""
+    """Every folder of the vault outside the hidden ones (`.obsidian`, `.kulmine`, `.trash`), the ones kulmine skips
+    included: the vault screen offers them to exclude."""
     found = []
     for parent, children, _ in os.walk(vault):
         children[:] = sorted(child for child in children if not child.startswith("."))
@@ -112,9 +113,17 @@ def save_excluded(vault: Path, excluded_folders: list[str]) -> None:
                                   + "\n", encoding="utf-8")
 
 
+def readable_folders(vault: Path) -> list[str]:
+    """The folders a note can go into: every folder outside the hidden ones and the ones kulmine skips."""
+    skipped = excluded(vault)
+    return [f for f in folders(vault) if not any(f == x or f.startswith(x + "/") for x in skipped)]
+
+
 def notes(vault: Path, folder: str = "") -> list[str]:
     """Every note of the vault, or of `folder`, outside the hidden folders and the folders kulmine skips."""
     skipped = {Path(f).parts for f in excluded(vault)}
+    if any(Path(folder).parts[:len(parts)] == parts for parts in skipped):
+        return []
     found = []
     for parent, children, files in os.walk(vault / folder):
         relative = Path(parent).relative_to(vault)
@@ -132,15 +141,18 @@ def obsidian_url(vault: Path, note: str) -> str:
 UNSAFE_IN_NAMES = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
 
-def note_index(vault: Path) -> dict[str, list[str]]:
-    """Every note of the vault outside the hidden folders, by its lowercased name without `.md`."""
+def note_index(vault: Path, every_folder: bool = False) -> dict[str, list[str]]:
+    """The notes kulmine reads, by their lowercased name without `.md`; with `every_folder`, also those in the folders
+    it skips, as Obsidian sees them to resolve a link."""
     notes_by_name: dict[str, list[str]] = {}
+    skipped = set() if every_folder else {Path(f).parts for f in excluded(vault)}
     for parent, children, files in os.walk(vault):
-        children[:] = [child for child in children if not child.startswith(".")]
+        relative = Path(parent).relative_to(vault)
+        children[:] = [child for child in children
+                       if not child.startswith(".") and (relative / child).parts not in skipped]
         for file in files:
             if file.endswith(".md"):
-                note = str((Path(parent) / file).relative_to(vault))
-                notes_by_name.setdefault(file[:-3].casefold(), []).append(note)
+                notes_by_name.setdefault(file[:-3].casefold(), []).append(str(relative / file))
     return notes_by_name
 
 
@@ -154,7 +166,7 @@ def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
     """For each term `{name, aliases, folder}`, the vault's note named like it or one of its aliases, or else the path
     a new note would get in `folder`. A new note is only proposed: `save_note` creates it."""
     notes_by_name = note_index(vault)
-    vault_folders = folders(vault)
+    vault_folders = readable_folders(vault)
     found = []
     for term in terms:
         name = str(term.get("name") or "").strip()
@@ -178,9 +190,11 @@ def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
 def existing_folder(vault: Path, folder: str, vault_folders: list[str]) -> str:
     """The vault folder a term's `folder` names: the folder itself; else the longest vault folder its path ends with,
     which drops a leading vault name or a repeated path; else the one vault folder ending with its path. A folder the
-    vault lacks stays as given, for a new topic; one outside the vault becomes the vault's root."""
+    vault lacks stays as given, for a new topic; one outside the vault or in a folder kulmine skips becomes the vault's
+    root."""
     folder = folder.strip().strip("/")
-    if not folder or not inside(vault, vault / folder):
+    if not folder or not inside(vault, vault / folder) or any(
+            folder == skipped or folder.startswith(skipped + "/") for skipped in excluded(vault)):
         return ""
     if folder in vault_folders:
         return folder
@@ -373,7 +387,7 @@ def lint(vault: Path, folder: str = "") -> dict:
     if folder and not (vault / folder).is_dir():
         raise Invalid(f"{folder} is not a folder of the vault")
     linted_notes = notes(vault, folder)
-    notes_by_name = note_index(vault)
+    notes_by_name = note_index(vault, every_folder=True)
 
     every_note = sorted(note for notes in notes_by_name.values() for note in notes)
 

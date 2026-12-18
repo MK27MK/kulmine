@@ -133,6 +133,11 @@ class WebApp(unittest.TestCase):
         self.assertEqual(vault.search(self.vault, "blood test"), [])
         for refused in (["../etc"], [".obsidian"], ["Missing"]):
             self.assertEqual(self.post("/api/vault/excluded", {"folders": refused})[0], 400, refused)
+        self.assertEqual(vault.notes(self.vault, "Health"), [])
+        self.assertEqual(vault.lint(self.vault, "Health")["n_of_notes"], 0)
+        answer = self.post("/api/vault/terms", {"terms": [{"name": "Blood test", "folder": "Health"}]})[1]
+        self.assertEqual(answer["folders"], ["Finance", "Finance/Quant"])
+        self.assertEqual((answer["terms"][0]["exists"], answer["terms"][0]["path"]), (False, "Blood test.md"))
         self.assertEqual(self.post("/api/vault/excluded", {"folders": []})[1]["n_of_notes"], 2)
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
