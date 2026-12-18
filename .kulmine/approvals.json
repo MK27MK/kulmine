@@ -1,15 +1,13 @@
 {
-  "files": {},
+  "files": {
+    "AGENTS.md": {},
+    "skills/domain-expansion/page.md": {
+      "The domain-expansion page › Sources": "## Sources\n\n- Follow the source the user studies from (book, course, article, document): its order, its notation, its examples.\n- Read primary sources (official documentation, code, specifications) when the user names none.\n- Cite each primary source you read."
+    }
+  },
   "comments": [],
   "glossary": {
-    "approved": {
-      "Correction": {
-        "name": "Correction",
-        "aliases": "",
-        "definition": "Anything the user says or does to undo or redirect the agent's work: a message that rejects it, an interruption, a commit of theirs over the agent's text. Every change to the harness starts from a correction.",
-        "avoid": "Feedback, Complaint"
-      }
-    },
+    "approved": {},
     "comments": []
   }
 }

@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import disabled
+
 STORE = Path(".kulmine") / "approvals.json"
 OLD_GLOSSARY_STATES = (Path(".glossary.json"), Path(".kulmine") / "glossary.json")
 GLOSSARY = "GLOSSARY.md"
@@ -85,6 +87,24 @@ def sections(source: str) -> list[Section]:
     return found
 
 
+def section_lines(source: str) -> list[list[tuple[int, str]]]:
+    """For each section of `sections(source)`, in the same order, the lines the page shows under its heading: each
+    line's number in the file and its text without trailing spaces, the blank lines at either end left out."""
+    found_sections = sections(source)
+    lines = source.split("\n")
+    bodies = []
+    for index, section in enumerate(found_sections):
+        first = 1 if section.key == TOP else section.line + 1
+        end = found_sections[index + 1].line if index + 1 < len(found_sections) else len(lines) + 1
+        body = [(number, lines[number - 1].rstrip()) for number in range(first, end)]
+        while body and not body[0][1]:
+            body.pop(0)
+        while body and not body[-1][1]:
+            body.pop()
+        bodies.append(body)
+    return bodies
+
+
 def git_root(start: Path) -> Path:
     try:
         top = subprocess.run(["git", "-C", str(start), "rev-parse", "--show-toplevel"], capture_output=True,
@@ -135,6 +155,10 @@ class Invalid(Exception):
 
 class Conflict(Exception):
     pass
+
+
+class LostPlace(Conflict):
+    """A disabled part's place in its file is gone: the person picks a line for it."""
 
 
 class Store:
@@ -195,14 +219,29 @@ class Store:
             return []
         approved = state["files"].get(path, {})
         comments = [c for c in state["comments"] if c["path"] == path]
+        found_sections = sections(source)
+        placed_parts, _ = disabled.layout(self.root, path, source)
         found = []
-        for section in sections(source):
+        for index, (section, body) in enumerate(zip(found_sections, section_lines(source))):
             before = approved.get(section.key)
             status = "new" if before is None else "approved" if normal(before) == section.text else "changed"
+            next_line = found_sections[index + 1].line if index + 1 < len(found_sections) else float("inf")
+            first_line = section.line if index else 0
+            own_parts = [part for part in placed_parts
+                         if first_line <= part.get("after_line", part.get("line", 0)) < next_line]
             found.append({"key": section.key, "heading": section.heading, "line": section.line, "text": section.text,
                           "status": status, "approved": before if status == "changed" else None,
-                          "comments": [c for c in comments if c["key"] == section.key]})
+                          "comments": [c for c in comments if c["key"] == section.key],
+                          "lines": [{"n": number, "text": text} for number, text in body], "disabled": own_parts})
         return found
+
+    def lost_parts(self, path: str) -> list[dict]:
+        """The disabled parts of `path` whose place in the file is gone, for the person to place."""
+        try:
+            source = (self.root / path).read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []
+        return disabled.layout(self.root, path, source)[1]
 
     def summary(self) -> list[dict]:
         """Every context file with its count of sections in each status, and the glossary as `GLOSSARY.md`."""
@@ -299,6 +338,45 @@ class Store:
                 continue
             keys = {s.key for s in sections((self.root / path).read_text(encoding="utf-8"))}
             state["files"][path] = {k: v for k, v in state["files"][path].items() if k in keys}
+
+    def disable(self, body: dict) -> dict:
+        """Cut a part out of a context file and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
+        path = body.get("path") or ""
+        if path not in context_files(self.root):
+            raise Invalid(f"{path} is not a context file of this project")
+        part = self.keeping_approvals(path, lambda: disabled.disable(
+            self.root, path, body.get("start") or {}, body.get("end") or {}, body.get("text") or "", atomic))
+        return {"id": part["id"]}
+
+    def enable(self, body: dict) -> dict:
+        """Put a disabled part back in its file: at its place, or after the line `after_line` the person picked."""
+        path = body.get("path") or ""
+        after_line = body.get("after_line")
+        return self.keeping_approvals(path, lambda: disabled.enable(
+            self.root, body.get("id") or "", atomic, None if after_line is None else int(after_line),
+            body.get("line_text")))
+
+    def keeping_approvals(self, path: str, change):
+        """Run `change` on the file at `path`; a section approved before it stays approved with its new text, since
+        the person made the change. The errors of `disabled.py` become this module's own."""
+        with self.lock:
+            state = self.read()
+            approved_before = {s["key"] for s in self.file_status(path, state) if s["status"] == "approved"}
+            try:
+                result = change()
+            except disabled.Lost as error:
+                raise LostPlace(str(error)) from error
+            except disabled.Changed as error:
+                raise Conflict(str(error)) from error
+            except disabled.Invalid as error:
+                raise Invalid(str(error)) from error
+            approved = state["files"].setdefault(path, {})
+            for section in sections((self.root / path).read_text(encoding="utf-8")):
+                if section.key in approved_before:
+                    approved[section.key] = section.text
+            self.prune(state)
+            self.write(state)
+            return result
 
     def comment(self, body: dict, by: str = "user") -> dict:
         text, path, key = (body.get("text") or "").strip(), body.get("path") or "", body.get("key") or ""
