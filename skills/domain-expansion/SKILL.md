@@ -1,11 +1,11 @@
 ---
 name: domain-expansion
-description: Expands the user's knowledge of a domain and keeps it in their Obsidian vault across sessions, building on the existing knowledge base, when an answer depends on the user's knowledge or decisions, when a session settles something the user will need again, and when the user asks to lint or review their notes.
+description: Grows the user's command of a field session after session, starting each answer at the edge of their knowledge recorded in their Obsidian notes and leaving them with new terms and notes. Use it when the user asks for a definition, a reason, a comparison of methods or the name of an idea, or misuses a field's terms; when a session settles a decision they will need again; and when they ask to lint or review their notes.
 ---
 
 # Domain expansion
 
-The user's Obsidian vault holds their knowledge in their own words: each session builds on it and grows it. A hook hands you the notes on the subject of each message; in a subagent, find them with `kulmine vault search WORDS`.
+The goal is the user's growth in a field: each session leaves them knowing more than before, and the new knowledge stays in their Obsidian vault in their own words. A hook hands you the notes on the subject of each message; in a subagent, find them with `kulmine vault search WORDS`.
 
 - **Notes**: work with the user's notes as [notes.md](notes.md) says.
 - **Page**: explain a topic on a `domain-expansion` page: [page.md](page.md).
