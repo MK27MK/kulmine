@@ -56,8 +56,7 @@ class Handler(glossary.Handler):
             name = urllib.parse.parse_qs(query).get("path", [""])[0]
             if name not in approvals.context_files(self.store.root):
                 return self.json(404, {"error": f"{name} is not a context file of this project"})
-            return self.json(200, {"path": name, "version": version(self.store),
-                                   "sections": self.store.file_status(name)})
+            return self.json(200, file_answer(self.store, name))
         if path == "/api/review/version":
             self.last_seen[0] = time.time()
             return self.json(200, {"version": version(self.store)})
@@ -74,21 +73,35 @@ class Handler(glossary.Handler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             action = {"/api/review/approve": self.store.approve, "/api/review/approve-file": self.store.approve_file,
                       "/api/review/comment": self.store.comment, "/api/review/resolve": self.store.resolve,
+                      "/api/review/disable": self.store.disable, "/api/review/enable": self.store.enable,
                       }.get(self.path)
             if action is None:
                 return self.send(404, b"not found", "text/plain")
-            action(body)
+            result = action(body)
         except approvals.Conflict as error:
-            return self.json(409, {"error": str(error)})
+            return self.json(409, {"error": str(error), "lost": isinstance(error, approvals.LostPlace)})
         except (approvals.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        name = body.get("path") or ""
-        self.json(200, {"path": name, "version": version(self.store), "sections": self.store.file_status(name)})
+        answer = file_answer(self.store, body.get("path") or "")
+        if self.path in ("/api/review/disable", "/api/review/enable"):
+            answer["done"] = result  # the part's id, or where its text went back: the page's undo needs it
+        self.json(200, answer)
+
+
+def file_answer(store: approvals.Store, name: str) -> dict:
+    """A file as the page draws it: its sections, with the disabled parts in their places, and the parts that lost
+    their place."""
+    return {"path": name, "version": version(store), "sections": store.file_status(name), "lost": store.lost_parts(name)}
 
 
 def version(store: approvals.Store) -> str:
     """Changes when the approvals or any context file change, so the page reloads after the agent edits a file."""
     digest = hashlib.sha256(store.version().encode())
+    try:
+        stat = (store.root / approvals.disabled.STORE).stat()
+        digest.update(f"disabled:{stat.st_mtime_ns}:{stat.st_size}".encode())
+    except OSError:
+        pass
     for path in approvals.context_files(store.root):
         try:
             stat = (store.root / path).stat()

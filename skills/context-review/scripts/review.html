@@ -86,6 +86,7 @@ article .trail { color: var(--muted); font-size: 12.5px; flex-basis: 100%; order
 .actions { margin-left: auto; display: flex; gap: 2px; }
 .text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13.5px/1.55 var(--mono); max-height: 22em; overflow: auto; }
 .diff { margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--faint); border-radius: 8px; font: 13px/1.55 var(--mono); overflow-x: auto; }
+.diff summary { cursor: pointer; }
 .diff .label { font: 11.5px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 4px; }
 .diff div { white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff del { display: block; color: var(--del-fg); background: var(--del-bg); text-decoration: none; }
@@ -101,6 +102,32 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px;
   border-radius: 8px; font-size: 13.5px; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .toast.on { opacity: 1; }
+/* A section's text, line by line: each instruction (a list item) has a checkbox that disables it; a disabled part
+   stays in its place, struck through, until it is enabled again. */
+.lines { margin: 4px 0 0; padding: 4px 0; font: 13.5px/1.55 var(--mono); max-height: 22em; overflow: auto; }
+.ln { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.55em; }
+/* The box is 16 px; its padding makes a 24 px target (the 4 px padding of .lines holds it, so a short text never
+   scrolls), the most a line of text leaves, and the negative margin keeps
+   the line's height and the 8 px gap to the text. */
+.tick { display: inline-grid; place-items: center; padding: 4px; margin: -4px 4px -4px -4px; vertical-align: -3px; cursor: pointer; }
+.tick input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--fg); }
+.ghost .ln, .off { color: var(--muted); text-decoration: line-through; }
+.off { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; }
+.off:hover { color: var(--fg); }
+.lost { margin: 0 0 12px; padding: 12px 16px; border: 1px dashed var(--faint); border-radius: 10px; background: var(--surface); }
+.lost h3 { font: 600 13px/1.3 var(--sans); margin: 0 0 8px; }
+.lost-part { display: flex; align-items: center; gap: 12px; padding: 4px 0; }
+.lost-part .ghost-text { flex: 1; font: 13.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--faint);
+  text-decoration: line-through; }
+.disable-at { position: fixed; z-index: 15; height: 40px; }
+/* While the person picks a line, a click on a line only places the part: the checkboxes and struck parts rest. */
+.placing .tick, .placing .off { pointer-events: none; }
+.placing .ln[data-n], .placing article h3 { cursor: pointer; }
+.placing .ln[data-n]:hover, .placing article h3:hover { background: var(--soft); box-shadow: inset 0 -2px 0 var(--fg); }
+.placing-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 15; display: flex; align-items: center;
+  gap: 12px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
+.placing-bar .btn { flex: none; }
+.placing-bar .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
 @media (prefers-reduced-motion: reduce) { .tip, .toast { transition: none; } }
 </style>
 </head>
@@ -124,6 +151,10 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
 </div>
 <div class="tip" id="tip" role="tooltip"></div>
 <div class="toast" id="toast" role="status"></div>
+<button type="button" class="btn primary disable-at" id="disable-at" hidden>Disable</button>
+<div class="placing-bar" id="placing-bar" role="status" hidden><span>Showing every section: click the line it goes after.</span>
+  <button type="button" class="btn" id="placing-top">Top of the file</button>
+  <button type="button" class="btn" id="placing-cancel">Cancel<kbd>Esc</kbd></button></div>
 <script>
 {
 const $ = (s, el = document) => el.querySelector(s);
@@ -133,7 +164,7 @@ const icons = {
   back: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   comment: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>',
 };
-const state = { files: [], file: null, sections: [], version: "", only: true, query: "", undo: [], redo: [] };
+const state = { files: [], file: null, sections: [], lost: [], version: "", only: true, query: "", undo: [], redo: [], placing: null };
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? { cache: "no-store" } : {
@@ -144,7 +175,7 @@ async function api(path, body) {
 }
 function toast(text) { const t = $("#toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("on"), 1800); }
 const pending = f => f.new + f.changed;
-const groupOf = p => /(^|\/)(AGENTS|CLAUDE|CLAUDE\.local)\.md$|(^|\/)\.claude\/|(^|\/)(rules|skills|agents|output-styles)\//.test(p) ? "Harness files"
+const groupOf = p => /(^|\/)(AGENTS|CLAUDE|CLAUDE\.local)\.md$|(^|\/)\.claude\/|(^|\/)(rules|skills|agents|output-styles)\/|(^|\/)hooks\/.*\/rules\.md$/.test(p) ? "Harness files"
   : p === "GLOSSARY.md" ? "Glossary" : /(^|\/)(decisions|adr)\//i.test(p) ? "Decisions" : "Docs";
 
 function drawFiles() {
@@ -181,14 +212,72 @@ function visible() {
 
 function drawView() {
   const view = $("#view");
+  // The element under a tooltip may be gone after the redraw: the tooltip goes with it.
+  $("#tip").classList.remove("on");
   if (!state.file) { view.innerHTML = '<p class="empty">Pick a file on the left.</p>'; return; }
   const open = state.sections.filter(s => s.status !== "approved");
   $("#n-review").textContent = open.length; $("#n-all").textContent = state.sections.length;
   const shown = visible();
   view.innerHTML = `<div class="filehead"><h2>${esc(state.file)}</h2>` +
     (open.length ? `<button type="button" class="btn primary" id="approve-file">${icons.check}Approve all ${open.length}</button>` : "") + `</div>` +
-    `<p class="notice" id="notice"></p><div class="sections">` +
+    `<p class="notice" id="notice"></p>` + lostView() + `<div class="sections">` +
     (shown.length ? shown.map(section).join("") : `<p class="empty">${state.only ? "Every section of this file is approved." : "No section matches."}</p>`) + `</div>`;
+}
+
+// The parts whose place in the file is gone: the person puts each back after a line they pick.
+function lostView() {
+  if (!state.lost.length) return "";
+  return `<section class="lost" aria-label="Disabled parts without a place"><h3>${state.lost.length === 1 ? "A disabled part lost its place" : `${state.lost.length} disabled parts lost their place`}</h3>` +
+    state.lost.map(part => `<div class="lost-part"><span class="ghost-text">${esc(part.text)}</span>` +
+      `<button type="button" class="btn" data-act="place" data-id="${esc(part.id)}">Put back…</button></div>`).join("") + `</section>`;
+}
+
+const BULLET = /^(\s*)([-*+]|\d+[.)])\s/, FENCE = /^\s*(```|~~~)/;
+const indentOf = text => text.match(/^\s*/)[0].length;
+// The last line index of the instruction starting at `index`: the lines below it indented deeper, blank lines included
+// when a deeper line follows them.
+function itemEnd(lines, index) {
+  const depth = indentOf(lines[index].text);
+  let end = index;
+  for (let k = index + 1; k < lines.length; k++) {
+    if (!lines[k].text.trim()) continue;
+    if (indentOf(lines[k].text) <= depth) break;
+    end = k;
+  }
+  return end;
+}
+const ghostLines = (part, label) => `<div class="ghost" data-id="${esc(part.id)}">` + part.text.split("\n").map((text, index) =>
+  `<div class="ln">${index ? "" : `<label class="tick" data-ui-ignore="hit"><input type="checkbox" data-act="enable" data-id="${esc(part.id)}" aria-label="${label}"></label>`}${esc(text) || " "}</div>`).join("") + `</div>`;
+// A line's text with the disabled parts inside it, struck through at their column.
+function lineText(text, parts) {
+  let html = "", last = 0;
+  for (const part of parts.sort((a, b) => a.column - b.column)) {
+    const at = Math.min(part.column, text.length);
+    html += esc(text.slice(last, at)) + `<button type="button" class="off" data-act="enable-inline" data-id="${esc(part.id)}" data-tip="Enable" aria-label="Enable ${esc(part.text)}">${esc(part.text)}</button>`;
+    last = at;
+  }
+  return html + esc(text.slice(last));
+}
+function linesView(s) {
+  const lines = s.lines, parts = s.disabled || [];
+  const blocks = parts.filter(p => p.whole_line), inline = parts.filter(p => !p.whole_line);
+  const blocksAfter = n => blocks.filter(p => p.after_line === n);
+  let html = blocks.filter(p => !lines.some(l => l.n <= p.after_line)).map(p => ghostLines(p, "Enable this part")).join(""), fence = false;
+  lines.forEach((line, index) => {
+    const fenceLine = FENCE.test(line.text);
+    const bullet = !fence && !fenceLine && BULLET.exec(line.text);
+    if (fenceLine) fence = !fence;
+    const own = inline.filter(p => p.line === line.n);
+    let text = lineText(line.text, own);
+    if (bullet) {
+      const last = lines[itemEnd(lines, index)].n, indent = bullet[1].length;
+      text = esc(line.text.slice(0, indent)) + `<label class="tick" data-ui-ignore="hit"><input type="checkbox" checked data-act="disable-item" data-first="${line.n}" data-last="${last}" aria-label="Disable this instruction"></label>` + lineText(line.text.slice(indent), own.map(p => ({ ...p, column: p.column - indent })));
+    }
+    html += `<div class="ln" data-n="${line.n}"><span class="t">${text || " "}</span></div>`;
+    const next = lines[index + 1];
+    html += blocks.filter(p => p.after_line >= line.n && (!next || p.after_line < next.n)).map(p => ghostLines(p, "Enable this part")).join("");
+  });
+  return `<div class="lines">${html || '<div class="ln empty-ln">(no text under this heading)</div>'}</div>`;
 }
 
 // The heading line is already the card's title.
@@ -203,7 +292,8 @@ function section(s) {
     (review ? `<button type="button" class="ibtn" data-act="approve" aria-label="Approve" data-tip="Approve">${icons.check}</button>`
             : `<button type="button" class="ibtn" data-act="unapprove" aria-label="Back to review" data-tip="Back to review">${icons.back}</button>`) +
     `<button type="button" class="ibtn" data-act="say" aria-label="Comment" data-tip="Comment for the agent">${icons.comment}</button></span></div>` +
-    (s.status === "changed" ? `<div class="diff"><div class="label">Since you approved it</div>${lines(s.approved, s.text)}</div>` : `<div class="text">${esc(body(s))}</div>`) +
+    // A changed section shows its text like any other, to disable or place parts in, with the change since the approval under it.
+    linesView(s) + (s.status === "changed" ? `<details class="diff" open><summary class="label">Since you approved it</summary>${lines(s.approved, s.text)}</details>` : "") +
     (s.comments.length ? `<div class="thread">${s.comments.map(c => `<div class="comment${c.resolved ? " resolved" : ""}"><span class="who">${c.by === "agent" ? "Agent" : "You"}</span>${esc(c.text)}` +
       `<button type="button" data-act="resolve" data-id="${esc(c.id)}">${c.resolved ? "Reopen" : "Resolve"}</button></div>`).join("")}</div>` : "") + `</article>`;
 }
@@ -213,9 +303,114 @@ async function loadFile(path) {
   if (path === "GLOSSARY.md") { location.href = "/glossary"; return; }
   state.file = path; history.replaceState(null, "", "#" + encodeURIComponent(path));
   const d = await api("/api/review/file?path=" + encodeURIComponent(path));
-  state.sections = d.sections; drawFiles(); drawView();
+  state.sections = d.sections; state.lost = d.lost || []; drawFiles(); drawView();
 }
-async function after(d) { state.sections = d.sections; state.version = d.version; drawView(); await loadFiles(); }
+async function after(d) { state.sections = d.sections; state.lost = d.lost || []; state.version = d.version; drawView(); await loadFiles(); }
+
+// ---- Disabling: a part leaves the file and waits in .kulmine/disabled.json until it is enabled again.
+const lineOf = n => state.sections.flatMap(s => s.lines || []).find(l => l.n === n);
+// The text the file holds from `start` to `end` ({line, column}), as the page shows it.
+function textBetween(start, end) {
+  const out = [];
+  for (let n = start.line; n <= end.line; n++) {
+    const text = (lineOf(n) || { text: "" }).text;
+    out.push(text.slice(n === start.line ? start.column : 0, n === end.line ? end.column : undefined));
+  }
+  return out.join("\n");
+}
+// Each disable and enable goes on the undo history: `disabled` says which one it was, `id` names the part while it is
+// disabled, `start` and `end` say where its text is while it is in the file.
+// The disable or enable in flight: undo and redo wait for it, so a quick ⌘Z undoes it and not the action before it.
+let partInFlight = Promise.resolve();
+function disablePart(...args) { return partInFlight = disablePartNow(...args); }
+function enablePart(...args) { return partInFlight = enablePartNow(...args); }
+async function disablePartNow(start, end, what, entry = null) {
+  try {
+    const d = await api("/api/review/disable", { path: state.file, start, end, text: textBetween(start, end) });
+    // On the undo history before the page reloads, so an undo pressed meanwhile finds it.
+    if (entry) entry.id = d.done.id;
+    else { state.undo.push({ kind: "part", path: state.file, disabled: true, id: d.done.id, start, end }); state.redo = []; tools(); }
+    await after(d);
+    toast(`Disabled ${what}`); return true;
+  } catch (e) { $("#notice").textContent = e.status === 409 ? "This file changed on disk: the page reloaded it, try again." : e.message; await loadFile(state.file); return false; }
+}
+async function enablePartNow(id, place, entry = null) {
+  try {
+    const d = await api("/api/review/enable", { path: state.file, id, ...place });
+    if (entry) Object.assign(entry, d.done);
+    else { state.undo.push({ kind: "part", path: state.file, disabled: false, id, ...d.done }); state.redo = []; tools(); }
+    await after(d); stopPlacing();
+    toast("Enabled"); return true;
+  } catch (e) {
+    if (e.status === 409 && !place) { await loadFile(state.file); startPlacing(id); $("#notice").textContent = "Its place in the file is gone: pick the line it goes after."; return false; }
+    $("#notice").textContent = e.message; await loadFile(state.file); return false;
+  }
+}
+// Undo and redo of a disable or an enable: the part leaves the file again, or comes back.
+async function flipPart(entry, toDisabled) {
+  if (entry.path !== state.file) await loadFile(entry.path);
+  const done = toDisabled ? await disablePartNow(entry.start, entry.end, "it again", entry) : await enablePartNow(entry.id, undefined, entry);
+  if (!done) throw new Error("The file changed since: nothing to undo here.");
+}
+function startPlacing(id) {
+  state.placing = id; state.onlyBeforePlacing = state.only;
+  if (state.only) { state.only = false; $("#show-review").setAttribute("aria-pressed", false); $("#show-all").setAttribute("aria-pressed", true); drawView(); }
+  document.body.classList.add("placing"); $("#placing-bar").hidden = false;
+}
+function stopPlacing() {
+  if (!state.placing) return;
+  state.placing = null; document.body.classList.remove("placing"); $("#placing-bar").hidden = true;
+  // Placing showed every section; the filter the person had comes back.
+  if (state.onlyBeforePlacing) { state.only = true; $("#show-review").setAttribute("aria-pressed", true); $("#show-all").setAttribute("aria-pressed", false); drawView(); }
+}
+
+// The column of a selection's end inside a line, counted on the file's text: struck-through parts are not in it.
+function columnAt(ln, node, offset) {
+  const t = $(".t", ln), whole = document.createRange();
+  whole.selectNodeContents(t);
+  const side = whole.comparePoint(node, offset);
+  const visible = range => { const copy = range.cloneContents(); copy.querySelectorAll(".off").forEach(el => el.remove()); return copy.textContent.length; };
+  if (side < 0) return 0;
+  if (side > 0) return visible(whole);
+  const before = document.createRange(); before.setStart(t, 0); before.setEnd(node, offset);
+  return visible(before);
+}
+function selectedPart() {
+  const selection = getSelection();
+  if (!selection.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  const lineAt = node => (node.nodeType === 1 ? node : node.parentElement).closest(".ln[data-n]");
+  const first = lineAt(range.startContainer), last = lineAt(range.endContainer);
+  if (!first || !last || first.closest("article") !== last.closest("article")) return null;
+  const start = { line: +first.dataset.n, column: columnAt(first, range.startContainer, range.startOffset) };
+  const end = { line: +last.dataset.n, column: columnAt(last, range.endContainer, range.endOffset) };
+  if (end.line === start.line && end.column <= start.column) return null;
+  // A selection that runs to the end of its last line takes that line's break too: whole lines leave no blank line.
+  if (start.column === 0 && end.column === (lineOf(end.line) || { text: "" }).text.length) return { start, end: { line: end.line + 1, column: 0 }, rect: range.getBoundingClientRect() };
+  return { start, end, rect: range.getBoundingClientRect() };
+}
+// The selection the Disable button acts on; `part` would be taken: every element has a `part` property already.
+let selectedForDisable = null;
+function showDisableButton() {
+  const button = $("#disable-at"), part = state.placing ? null : selectedPart();
+  selectedForDisable = part;
+  if (!part || !textBetween(part.start, part.end).trim()) { button.hidden = true; return; }
+  button.hidden = false;
+  const top = part.rect.top - button.offsetHeight - 8;
+  button.style.top = (top < 8 ? part.rect.bottom + 8 : top) + "px";
+  button.style.left = Math.max(8, Math.min(innerWidth - button.offsetWidth - 8, part.rect.left + part.rect.width / 2 - button.offsetWidth / 2)) + "px";
+}
+document.addEventListener("selectionchange", showDisableButton);
+addEventListener("scroll", () => { if (!$("#disable-at").hidden) showDisableButton(); }, true);
+// The button keeps the selection: a press on it must not clear it before the click.
+$("#disable-at").addEventListener("mousedown", e => e.preventDefault());
+$("#disable-at").addEventListener("click", () => {
+  const part = selectedForDisable; if (!part) return;
+  getSelection().removeAllRanges(); $("#disable-at").hidden = true;
+  disablePart(part.start, part.end, "the selection");
+});
+$("#placing-top").addEventListener("click", () => { if (state.placing) enablePart(state.placing, { after_line: 0, line_text: "" }); });
+$("#placing-cancel").addEventListener("click", () => { stopPlacing(); $("#notice").textContent = ""; });
 
 async function approve(key, yes, record = true) {
   const s = state.sections.find(x => x.key === key);
@@ -241,13 +436,25 @@ async function replay(entry, yes) {
     if (s) await after(await api("/api/review/approve", { path: entry.path, key, text: s.text, approved: yes }));
   }
 }
-async function undo() { const e = state.undo.pop(); if (!e) return; try { await replay(e, !e.yes); state.redo.push(e); toast("Undone"); } catch (err) { toast(err.message); } tools(); }
-async function redo() { const e = state.redo.pop(); if (!e) return; try { await replay(e, e.yes); state.undo.push(e); toast("Redone"); } catch (err) { toast(err.message); } tools(); }
+async function undo() { await partInFlight; const e = state.undo.pop(); if (!e) return; try { e.kind === "part" ? await flipPart(e, !e.disabled) : await replay(e, !e.yes); state.redo.push(e); toast("Undone"); } catch (err) { toast(err.message); } tools(); }
+async function redo() { await partInFlight; const e = state.redo.pop(); if (!e) return; try { e.kind === "part" ? await flipPart(e, e.disabled) : await replay(e, e.yes); state.undo.push(e); toast("Redone"); } catch (err) { toast(err.message); } tools(); }
 function tools() { $("#undo").disabled = !state.undo.length; $("#redo").disabled = !state.redo.length; }
 
 $("#files").addEventListener("click", e => { const b = e.target.closest(".file"); if (b) loadFile(b.dataset.path); });
+$("#view").addEventListener("change", e => {
+  const box = e.target.closest("input[data-act]"); if (!box) return;
+  if (box.dataset.act === "disable-item") disablePart({ line: +box.dataset.first, column: 0 }, { line: +box.dataset.last + 1, column: 0 }, "the instruction");
+  if (box.dataset.act === "enable") enablePart(box.dataset.id);
+});
 $("#view").addEventListener("click", async e => {
+  if (state.placing) {
+    const ln = e.target.closest(".ln[data-n]"), heading = e.target.closest("article h3");
+    if (ln) return enablePart(state.placing, { after_line: +ln.dataset.n, line_text: lineOf(+ln.dataset.n).text });
+    if (heading) { const s = state.sections.find(x => x.key === heading.closest("article").dataset.key); return enablePart(state.placing, { after_line: s.line, line_text: s.text.split("\n")[0] }); }
+  }
   if (e.target.closest("#approve-file")) return approveAll();
+  const off = e.target.closest("[data-act=enable-inline]"); if (off) return enablePart(off.dataset.id);
+  const place = e.target.closest("[data-act=place]"); if (place) return startPlacing(place.dataset.id);
   const b = e.target.closest("[data-act]"); if (!b) return;
   const key = b.closest("article")?.dataset.key;
   if (b.dataset.act === "approve") return approve(key, true);
@@ -275,7 +482,8 @@ for (const [id, only] of [["#show-review", true], ["#show-all", false]]) $(id).a
   state.only = only; $("#show-review").setAttribute("aria-pressed", only); $("#show-all").setAttribute("aria-pressed", !only); drawView(); });
 $("#undo").addEventListener("click", undo); $("#redo").addEventListener("click", redo);
 document.addEventListener("keydown", e => {
-  if (e.target.closest?.("input, textarea")) return;
+  if (e.key === "Escape" && state.placing) { stopPlacing(); $("#notice").textContent = ""; return; }
+  if (e.target.closest?.("textarea, input:not([type=checkbox])")) return;
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }

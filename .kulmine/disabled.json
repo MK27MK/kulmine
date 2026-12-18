@@ -1,0 +1,22 @@
+{
+  "parts": [
+    {
+      "id": "feeb33ef",
+      "path": "skills/domain-expansion/page.md",
+      "text": "- Mark as your own every claim no source backs.\n",
+      "whole_line": true,
+      "before": " its examples.\n- Give the reference for every claim taken from it.\n- Read primary sources (official documentation, code, specifications) when the user names none.\n- Cite each primary source you read.\n",
+      "after": "\n## Citations\n\n- Cite each claim with a numbered superscript note after it: `<sup><a href=\"#ref-3\" id=\"cite-3\">3</a></sup>`.\n- Link each note to its entry in a numbered **References** list at the end ",
+      "line": 9
+    },
+    {
+      "id": "09eb6657",
+      "path": "skills/domain-expansion/page.md",
+      "text": "- Give the reference for every claim taken from it.\n",
+      "whole_line": true,
+      "before": "# The domain-expansion page\n\n## Sources\n\n- Follow the source the user studies from (book, course, article, document): its order, its notation, its examples.\n",
+      "after": "- Read primary sources (official documentation, code, specifications) when the user names none.\n- Cite each primary source you read.\n\n## Citations\n\n- Cite each claim with a numbered superscript note a",
+      "line": 6
+    }
+  ]
+}
