@@ -137,7 +137,7 @@ class Handler(review.Handler):
                     raise vault.Invalid("no vault connected")
                 if self.path == "/api/vault/terms":
                     return self.json(200, {"vault": str(connected_vault), "name": connected_vault.name,
-                                           "folders": vault.folders(connected_vault),
+                                           "folders": vault.readable_folders(connected_vault),
                                            "terms": vault.term_notes(connected_vault, body.get("terms") or [])})
                 if self.path == "/api/vault/note":
                     return self.json(200, vault.save_note(connected_vault, body.get("path") or "", str(body.get("content") or ""),
