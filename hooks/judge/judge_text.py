@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Judge the text the agent writes into a file or publishes, once, and then only check that the findings are gone.
+
+Two events:
+
+- `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`), per file. Files other than Markdown, HTML and
+  code are skipped.
+- `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on an MCP tool that saves an issue, a
+  comment or a document: the text the call will publish (`PUBLISH_JUDGE`), per kind of call (`git commit`,
+  `gh pr`, the MCP tool's name). A block here denies the call.
+
+A judge that keeps no state meets every fix as new text and can find a new fault in each one. Every fix is a tool
+call, so Claude Code's own cap on blocks never ends that loop. Here, per target and turn (`turn_id`):
+
+1. A target with no open findings goes to a model judge (`judges.py`, through `call_judge.py`). Each violation comes
+   back with its quote; the hook drops a quote missing from the judged text, since nobody can locate it to fix it.
+2. While the target has open findings, the next text is a fix: code checks which quotes are still in it (the file
+   for an edit, the new call's text for a publish) and sends back only those. No model runs and nothing new is
+   raised.
+3. The hook blocks a target at most `MAX_BLOCKS_PER_TARGET` times per turn, and the judge reviews it again only
+   while it has blocks left. Findings still present after the last block go to `~/.kulmine/text-unresolved.jsonl`
+   (`UNRESOLVED_LOG`) for `kulmine:analyzing-sessions`, and the text passes.
+
+A judge that fails lets the text pass.
+"""
+
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+HOOKS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HOOKS))
+sys.path.insert(0, str(HOOKS / "judge"))
+sys.path.insert(0, str(HOOKS / "verify"))
+from call_judge import ask_judge  # noqa: E402
+from judges import EDIT_JUDGE, PUBLISH_JUDGE, judge_prompt  # noqa: E402
+from require_verification import CODE_SUFFIXES  # noqa: E402
+from transcript import turn_id  # noqa: E402
+
+MAX_BLOCKS_PER_TARGET = 2
+JUDGED_SUFFIXES = CODE_SUFFIXES | {".md", ".markdown", ".mdx", ".htm"}
+PUBLISHING_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(git\s+(?:commit|merge|tag)|gh\s+(?:pr|issue|release))\b")
+UNRESOLVED_LOG = Path.home() / ".kulmine" / "text-unresolved.jsonl"
+VIOLATIONS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "ok": {"type": "boolean"},
+        "violations": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"quote": {"type": "string"}, "rule": {"type": "string"}, "rewrite": {"type": "string"}},
+            "required": ["quote", "rule", "rewrite"]}},
+    },
+    "required": ["ok"],
+}
+EDIT_REASON = "kulmine: fix the text you just wrote in {target} with another edit:\n\n{violations}"
+PUBLISH_REASON = "kulmine: rewrite the text, then call the tool again:\n\n{violations}"
+
+
+def flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def strings_in(tool_input: object) -> str:
+    """Every string inside `tool_input`, one per line: the text an MCP call publishes."""
+    if isinstance(tool_input, str):
+        return tool_input
+    if isinstance(tool_input, dict):
+        return "\n".join(strings_in(field) for field in tool_input.values())
+    if isinstance(tool_input, list):
+        return "\n".join(strings_in(element) for element in tool_input)
+    return ""
+
+
+def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
+    """The judge, the target, the judged text and the text a fix is checked against, or None for a call no judge
+    reads."""
+    tool_name = str(event.get("tool_name") or "")
+    tool_input = event.get("tool_input") or {}
+    if event.get("hook_event_name") == "PostToolUse":
+        file_path = str(tool_input.get("file_path") or "")
+        if Path(file_path).suffix.lower() not in JUDGED_SUFFIXES:
+            return None
+        added_text = str(tool_input.get("new_string") if tool_name == "Edit" else tool_input.get("content") or "")
+        try:
+            file_text = Path(file_path).read_text(encoding="utf-8")
+        except OSError:
+            file_text = ""
+        return EDIT_JUDGE, file_path, added_text, file_text
+    if tool_name == "Bash":
+        command = str(tool_input.get("command") or "")
+        publishing = PUBLISHING_COMMAND.search(command)
+        if not publishing:
+            return None
+        return PUBLISH_JUDGE, " ".join(publishing.group(1).split()), command, command
+    if re.fullmatch(r"mcp__.*__save_(issue|comment|document)", tool_name):
+        published_text = strings_in(tool_input)
+        return PUBLISH_JUDGE, tool_name, published_text, published_text
+    return None
+
+
+def state_path(session: str) -> Path:
+    plugin_data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine")
+    return plugin_data / "text-judge" / (re.sub(r"[^\w-]", "_", session) + ".json")
+
+
+def load_state(session: str, turn: str | None) -> dict:
+    try:
+        state = json.loads(state_path(session).read_text())
+    except (OSError, ValueError):
+        state = {}
+    return state if turn and state.get("turn") == turn else {"turn": turn, "targets": {}}
+
+
+def save_state(session: str, state: dict) -> bool:
+    """Whether `state` was saved: a hook that cannot count its blocks never blocks."""
+    path = state_path(session)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state))
+    except OSError:
+        return False
+    return True
+
+
+def listed(violations: list[dict]) -> str:
+    return "\n".join(f"- \"{violation['quote']}\" breaks \"{violation['rule']}\": write \"{violation['rewrite']}\"."
+                     for violation in violations)
+
+
+def judged_violations(judge: dict, event: dict, judged_text: str) -> list[dict]:
+    """The violations the judge finds, each with a quote found in `judged_text`."""
+    arguments = json.dumps({"tool_name": event.get("tool_name"), "tool_input": event.get("tool_input")},
+                           ensure_ascii=False)
+    verdict = ask_judge(judge_prompt(judge).replace("$ARGUMENTS", arguments), VIOLATIONS_SCHEMA)
+    if not verdict or verdict["ok"]:
+        return []
+    judged = flat(judged_text)
+    return [violation for violation in verdict.get("violations") or []
+            if isinstance(violation, dict) and flat(str(violation.get("quote", ""))) and
+            flat(str(violation["quote"])) in judged]
+
+
+def log_unresolved(event: dict, target: str, violations: list[dict]) -> None:
+    """Append the violations to `UNRESOLVED_LOG`; a log that cannot be written loses the line, never lets a crash
+    replace the hook's answer."""
+    try:
+        UNRESOLVED_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with UNRESOLVED_LOG.open("a", encoding="utf-8") as log:
+            log.write(json.dumps({"at": time.time(), "session_id": event.get("session_id"),
+                                  "event": event.get("hook_event_name"), "target": target,
+                                  "violations": violations}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def open_violations(event: dict, state: dict) -> tuple[str, list[dict]] | None:
+    """The target and the violations to send back for it, or None when the text passes. Updates `state`."""
+    call = judged_call(event)
+    if not call:
+        return None
+    judge, target, judged_text, checked_text = call
+    record = state["targets"].setdefault(target, {"violations": [], "n_of_blocks": 0})
+    if record["violations"]:
+        checked = flat(checked_text)
+        record["violations"] = [violation for violation in record["violations"]
+                                if flat(violation["quote"]) in checked]
+    elif record["n_of_blocks"] < MAX_BLOCKS_PER_TARGET:
+        record["violations"] = judged_violations(judge, event, judged_text)
+    if not record["violations"]:
+        return None
+    if record["n_of_blocks"] >= MAX_BLOCKS_PER_TARGET:
+        log_unresolved(event, target, record["violations"])
+        record["violations"] = []
+        return None
+    record["n_of_blocks"] += 1
+    return target, record["violations"]
+
+
+def hook_output(event: dict, target: str, violations: list[dict]) -> dict:
+    if event.get("hook_event_name") == "PostToolUse":
+        return {"decision": "block", "reason": EDIT_REASON.format(target=target, violations=listed(violations))}
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": PUBLISH_REASON.format(violations=listed(violations))}}
+
+
+def main() -> None:
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return
+    if not isinstance(event, dict) or not event.get("session_id"):
+        return
+    session = event["session_id"]
+    state = load_state(session, turn_id(event.get("transcript_path")))
+    found = open_violations(event, state)
+    if save_state(session, state) and found:
+        print(json.dumps(hook_output(event, *found), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

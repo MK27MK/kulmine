@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Mark the session as one that has read Claude Code's documentation, which lifts the block of `hooks/docs/docs.py`.
+"""Mark the session as one that has read Claude Code's documentation, which lifts the block of
+`hooks/docs/read_claude_docs.py`.
 
 `PostToolUse` on `WebFetch|Bash|Agent`: a WebFetch or Bash command (such as `curl`) that names code.claude.com/docs,
-or a finished run of the `claude-code-guide` agent, writes the session marker that `docs.py` checks. These are the
+or a finished run of the `claude-code-guide` agent, writes the session marker that `read_claude_docs.py` checks. These are the
 three ways its denial names. An Agent call that sends the guide to the background returns before the guide has read
 anything, with `tool_response.status` set to `async_launched`, so it marks nothing; `SubagentStop` on
 `claude-code-guide` marks that run when it finishes.
@@ -13,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from docs import DOCS, marker  # noqa: E402
+from read_claude_docs import DOCS, marker  # noqa: E402
 
 GUIDE = "claude-code-guide"
 

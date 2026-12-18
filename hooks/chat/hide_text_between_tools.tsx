@@ -6,10 +6,17 @@ import type { Rejected } from '../../types'
 // Normalized texts of the replies a Stop hook blocked and sent back to the model.
 const rejected = atom({ plugin: 'kulmine', key: 'hiddenReplies' } as const, [] as Rejected)
 
+// Normalized texts of the final replies every Stop hook let through: always shown, even when an earlier rejected
+// reply contains them (a rewrite often keeps one sentence of the text it replaces).
+const accepted = atom({ plugin: 'kulmine', key: 'acceptedReplies' } as const, [] as Rejected)
+
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 const remember = ($: EngineInterface, text: string) =>
   update($, rejected, list => [...list.slice(-199), norm(text)]).catch(() => undefined)
+
+const keep = ($: EngineInterface, text: string) =>
+  update($, accepted, list => [...list.slice(-199), norm(text)]).catch(() => undefined)
 
 export const register: Register = on => {
   // Text written between tool calls: the step asks for tools, so it is not the final reply.
@@ -23,13 +30,14 @@ export const register: Register = on => {
   on('classic.Stop', async ($, e, next) => {
     const result = await next(e)
     const text = e.last_assistant_message
-    if (result.block && text) await remember($, text)
+    if (text) await (result.block ? remember($, text) : keep($, text))
     return result
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const text = norm(e.props.text)
     if (!text) return next(e)
+    if ((await read($, accepted)).includes(text)) return next(e)
     const list = await read($, rejected)
     if (list.some(r => r === text || r.includes(text))) {
       const { Box } = $.ui.resolve(e)

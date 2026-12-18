@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""The model judges of the rules only a model can check, and the prompts they get.
+
+Each hook keeps the rules it enforces in its own `rules.md`, and the agent meets them only as the hook's feedback.
+Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/writing/check_written_text.py`,
+`hooks/writing/deny_unchecked_shell_writes.py`, `hooks/context/deny_approval_writes.py`); a model judges the rest of
+`hooks/chat/rules.md` and `hooks/writing/rules.md` at the point where each text leaves the agent:
+
+- `STOP_JUDGE`: the chat message that ends the turn, against the chat rules and the writing rules
+  (`hooks/stop/end_turn.py`).
+- `EDIT_JUDGE`: the text an edit adds to a file, against the writing rules, the coding rules and the chat rules' page
+  section, chosen by the file's type (`hooks/judge/judge_text.py`).
+- `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that saves an issue, a
+  comment or a document will publish, against the writing rules (`hooks/judge/judge_text.py`).
+
+No judge is a prompt hook: a prompt hook keeps no state, so it judges every rewrite from scratch and can raise a new
+fault each time without end. The hooks call each judge from code (`call_judge.py`), keep its findings per turn and
+cap the blocks. Each prompt reads the rules files when it is built, so a change to them takes effect at once.
+"""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "hooks" / "chat"))
+from check_final_message import MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS  # noqa: E402
+CHAT = "hooks/chat/rules.md"
+PAGE = f"{CHAT}#In an HTML page"
+WRITING = "hooks/writing/rules.md#Writing"
+CODING = "hooks/writing/rules.md#Coding"
+
+FRAME = """You are kulmine's judge. kulmine promises its user that {surface} follows the rules below. Judge only {target}, and only against these rules.
+
+<rules>
+{rules}
+</rules>
+
+The hook input, as JSON: $ARGUMENTS
+
+{scope}
+Flag only a violation you can quote word for word and tie to one rule, and propose only rewrites that keep every fact of the text true: a rule never turns a true negative statement into a false positive one. A rule that, by its own words, does not apply to this kind of text is not broken. Return {{"ok": true}} when no rule is broken. Otherwise return {{"ok": false, "reason": "kulmine: {fix}"}}, with the reason listing each violation as the quoted words, the rule they break and the rewrite that follows it, and asking for the rewrite without a mention of this check."""
+
+LISTED_VIOLATIONS = ("List each violation in `violations`: `quote` copied character for character from the judged "
+                     "text, `rule` the rule it breaks, `rewrite` the text that replaces the quote.")
+
+# The judge of the chat message that ends a turn. `hooks/stop/end_turn.py` calls it from code, once per turn, because
+# a prompt hook keeps no state between the attempts of a turn and so finds new faults in every rewrite.
+STOP_JUDGE = {
+    "surface": "every chat message the agent ends a turn with",
+    "target": "`last_assistant_message`, the chat message the user reads, in the light of `user_request`, the words the "
+              "user typed this turn",
+    "sources": [CHAT, WRITING],
+    "scope": ("Code already checks the message's length, its lists, headings and tables, em dashes and the `>` "
+              "quotes: leave those out. The message is written in the user's language; judge it in that language. "
+              "What the user asked about is never session noise: a message about hooks answers a request about hooks. "
+              f"Every rewrite you propose passes those code checks: a report of finished work is one plain sentence "
+              f"of at most {MAX_REPORT_CHARS} characters, a message with a page link is the link and one sentence of "
+              f"at most {MAX_PAGE_CHARS}, any other answer at most {MAX_ANSWER_CHARS}. "
+              "When `last_assistant_message` is empty, return {\"ok\": true}."),
+    "fix": "rewrite your last chat message: ...",
+}
+
+# The judge of the text an edit adds to a file. `hooks/judge/judge_text.py` calls it from code, once per file and turn
+# while the file's findings are open.
+EDIT_JUDGE = {
+    "surface": "every file the agent writes",
+    "target": "the text this edit added: `tool_input.new_string` for an Edit, `tool_input.content` for a Write",
+    "sources": [WRITING, CODING, PAGE],
+    "scope": ("Pick the rules by the extension of `tool_input.file_path`: Markdown and HTML against the writing "
+              "rules, and an HTML page also against the page section of the chat rules, judging its visible text and "
+              "not its markup, scripts or styles; code against the coding rules, and its comments and user-facing "
+              "strings against the writing rules. For an Edit, judge only the words of `new_string` that "
+              "`tool_input.old_string` did not have. Code already checks em dashes and forbidden variable names: "
+              "leave those out. " + LISTED_VIOLATIONS),
+    "fix": "fix the text you just wrote in <file> with another edit: ...",
+}
+
+# The judge of the text a tool call will publish. `hooks/judge/judge_text.py` calls it from code before the call runs.
+PUBLISH_JUDGE = {
+    "surface": "every commit message, pull request, issue, release, comment and document the agent publishes",
+    "target": ("the text this tool call will publish: the commit, merge or tag message, the pull request's, issue's "
+               "or release's title and body, or the comment's or document's text in `tool_input`"),
+    "sources": [WRITING],
+    "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. A call that publishes no prose: "
+              "return {\"ok\": true}. " + LISTED_VIOLATIONS),
+    "fix": "rewrite the text, then call the tool again: ...",
+}
+
+def without_frontmatter(text: str) -> str:
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end != -1:
+            return text[end + 5:]
+    return text
+
+
+def source_text(source: str) -> str:
+    """The file's text without frontmatter, or only the section whose heading the source names after `#`, up to the
+    next heading of the same or a higher level."""
+    path, _, section = source.partition("#")
+    text = without_frontmatter((ROOT / path).read_text(encoding="utf-8")).strip()
+    if section:
+        heading = re.search(rf"^(#+) {re.escape(section)}$", text, re.M)
+        if not heading:
+            return ""
+        level = len(heading.group(1))
+        following = re.compile(rf"^#{{1,{level}}} ", re.M).search(text, heading.end())
+        text = text[heading.start():following.start() if following else len(text)].strip()
+    return text
+
+
+def judge_prompt(judge: dict) -> str:
+    """The judge's prompt with its rules filled in; `$ARGUMENTS` stays for the hook input."""
+    rules = "\n\n".join(source_text(source) for source in judge["sources"])
+    return FRAME.format(rules=rules, **judge)

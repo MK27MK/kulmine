@@ -11,7 +11,8 @@ on GitHub without depending on anyone's clone:
    the copy is behind;
 2. rewrites kulmine's hooks into the project's `.claude/settings.json` from the
    vendored `hooks/hooks.json`, so a new hook needs no registering by hand, and
-   relinks the output style; commits that too.
+   removes the link to the output style kulmine used to ship, with the
+   `outputStyle` setting that named it; commits that too.
 
     vendor.py [--source URL] [--root DIR]
 """
@@ -29,6 +30,7 @@ PREFIX = "vendor/kulmine"
 BRANCH = "main"
 SOURCE = "https://github.com/MK27MK/kulmine.git"
 SETTINGS = ".claude/settings.json"
+# The output style kulmine used to ship: its rules now live in the hooks that check them.
 STYLE = ".claude/output-styles/kulmine.md"
 # kulmine's hooks are needed only where the plugin is missing: cloud sessions.
 CLOUD_ONLY = '[ "$CLAUDE_CODE_REMOTE" != true ] || '
@@ -110,8 +112,10 @@ def update(consumer: Path, source: str = SOURCE) -> str | None:
     pulled = pull(source, consumer)
     registered = register(consumer)
     if registered:
-        git(consumer, "add", "--", SETTINGS, STYLE)
-        result = git(consumer, "commit", "-m", "Register kulmine's hooks", "--", SETTINGS, STYLE)
+        paths = [path for path in (SETTINGS, STYLE)
+                 if (consumer / path).exists() or git(consumer, "ls-files", "--", path).stdout.strip()]
+        git(consumer, "add", "--", *paths)
+        result = git(consumer, "commit", "-m", "Register kulmine's hooks", "--", *paths)
         if result.returncode != 0:
             raise RuntimeError((result.stderr or result.stdout).strip() or "git commit failed")
     done = [message for message in (pulled, registered) if message]
@@ -134,6 +138,7 @@ def kulmine_hooks(consumer: Path) -> dict[str, list[dict]] | None:
         events.setdefault(event, [])
         for entry in entries:
             rewritten = {key: value for key, value in entry.items() if key != "hooks"}
+            # A prompt hook cannot be limited to cloud sessions, so locally it would judge twice beside the plugin.
             rewritten["hooks"] = [
                 {
                     **hook,
@@ -143,13 +148,15 @@ def kulmine_hooks(consumer: Path) -> dict[str, list[dict]] | None:
                     ),
                 }
                 for hook in entry["hooks"]
+                if hook.get("type") == "command"
             ]
-            events[event].append(rewritten)
+            if rewritten["hooks"]:
+                events[event].append(rewritten)
     return events
 
 
 def register(consumer: Path) -> str | None:
-    """Bring kulmine's hooks in the project's `settings.json` and the style link up to date."""
+    """Bring kulmine's hooks in the project's `settings.json` up to date and remove the old style link."""
     generated = kulmine_hooks(consumer)
     if generated is None:
         return None
@@ -168,18 +175,16 @@ def register(consumer: Path) -> str | None:
         hooks[event] = hooks.get(event, []) + entries
     if not hooks:
         settings.pop("hooks", None)
+    if settings.get("outputStyle") in ("kulmine", "kulmine:kulmine"):
+        del settings["outputStyle"]
     if json.dumps(settings, sort_keys=True) != before:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n")
         changed.append(SETTINGS)
 
     style = consumer / STYLE
-    target = Path("../../") / PREFIX / "output-styles" / "kulmine.md"
-    if not style.is_symlink() or Path(os.readlink(style)) != target:
-        style.parent.mkdir(parents=True, exist_ok=True)
-        if style.is_symlink() or style.exists():
-            style.unlink()
-        style.symlink_to(target)
+    if style.is_symlink() and PREFIX in os.readlink(style):
+        style.unlink()
         changed.append(STYLE)
 
     if not changed:

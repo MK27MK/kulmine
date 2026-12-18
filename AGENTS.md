@@ -2,7 +2,8 @@
 
 ## Rules
 
-- Put a behavior at the highest level whose mechanism can decide when it kicks in: type, test, lint, hook, path rule (`.claude/rules/` with `paths:`), skill, kulmine rule (`rules/`, injected into every session and subagent), `CLAUDE.md` or output style, memory. Code decides what it can compute; a model decides the meaning of a sentence.
+- Put a behavior at the highest level whose mechanism can decide when it kicks in: type, test, lint, hook (its rules in `hooks/<hook>/rules.md`, met by the agent only as the hook's feedback), path rule (`.claude/rules/` with `paths:`), skill, kulmine guide (`rules/`, injected into every session and subagent), `CLAUDE.md`, memory. Code decides what it can compute; a model decides the meaning of a sentence.
+- Keep in `rules/` only what no hook can check: a rule a hook checks lives in that hook's `rules.md`.
 - Build a skill with `anthropic-skills:skill-creator`, a hook in `hooks/hooks.json` with every field checked by `claude-code-guide`, a mod with `plugin-authoring`, and a setting, permission or project hook with `update-config`.
 - Edit the git checkout (where `~/.claude/skills/kulmine` points, or the clone the user names), never the installed copy: it is a cache the next update overwrites.
 - A subagent only if it differs from the main agent in information, tools, memory or judge, because it costs a whole run on every use.
