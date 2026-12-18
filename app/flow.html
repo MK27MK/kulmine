@@ -162,7 +162,7 @@ const FLOW = [
         ["pages", "skill", "", ["skills/pages/SKILL.md", "component.html", "scripts/pages.py", "scripts/check.js"], ["Writes .kulmine/pages/<type>/<name>.html with the shared component and opens it in the web app.", "The answer format for anything long or interactive.", "check.js lints the page at 390 and 720 px."]],
         ["interviewing", "skill", "", ["skills/interviewing/SKILL.md"], ["Interviews the user until nothing ambiguous is left; the finished interview is the spec.", "Where limit_questions.py sends two or more questions."]],
         ["prototyping", "skill", "", ["skills/prototyping/SKILL.md"], ["Side-by-side options, mockups, throwaway editors; the user's choices come back as page data."]],
-        ["domain-expansion", "skill", "", ["skills/domain-expansion/SKILL.md", "skills/domain-expansion/notes.md", "skills/domain-expansion/page.md", "skills/domain-expansion/linting.md", "app/terms.js"], ["Builds on the vault notes the hook lists, in the user's words, and proposes a note for each thing the user learns or decides.", "A page that surfaces the user's unknown unknowns; terms.js links each term to its vault note, editable in place.", "Lints a role's notes with `kulmine vault lint ROLE`."]],
+        ["domain-expansion", "skill", "", ["skills/domain-expansion/SKILL.md", "skills/domain-expansion/notes.md", "skills/domain-expansion/page.md", "skills/domain-expansion/linting.md", "app/terms.js"], ["Builds on the vault notes the hook lists, in the user's words, and proposes a note for each thing the user learns or decides.", "A page that surfaces the user's unknown unknowns; terms.js links each term to its vault note, editable in place.", "Lints the notes of the vault, or of one folder, with `kulmine vault lint [FOLDER]`."]],
         ["researching", "skill", "", ["skills/researching/SKILL.md"], ["Primary sources only; findings as a page in the repo; can run in a background agent."]],
         ["tracking", "skill", "", ["skills/tracking/SKILL.md", "linear-configuration.md", "scripts/linear.py"], ["Work lives in Linear through linear-kulmine; work pages go inside issues."]],
         ["context-review", "skill", "", ["skills/context-review/SKILL.md", "scripts/review.py", "scripts/approvals.py", "scripts/review.html"], ["Opens /review: approve, compare, comment per markdown section.", "Answers comments with `kulmine review reply`."]],
@@ -236,7 +236,7 @@ const OUTSIDE = [
   ["Web app", [
     ["webapp.py", "app", "kulmine open", ["app/webapp.py", "app/nav.js", "app/home.html", "app/flow.html"], ["Screens: /, /review, /glossary, /vault, /flow, /pages/<path>.", "One server per repo, port from 41000 to 48999 derived from its root; stops after 30 min idle."]],
     ["page store", "app", "/api/page-data", ["app/page_data.py"], ["What the user saves on a page: replies, comments.", "Under $KULMINE_APP_HOME, never in git; the agent reads it with `kulmine page data`."]],
-    ["vault", "app", "/vault", ["app/vault.py", "app/vault.html", "app/terms.js"], ["Connects the Obsidian vault and its roles; path in ~/.config/kulmine/config.json."]],
+    ["vault", "app", "/vault", ["app/vault.py", "app/vault.html", "app/terms.js"], ["Connects the Obsidian vault and the folders kulmine skips; path in ~/.config/kulmine/config.json."]],
   ]],
   ["Project state", [
     ["approvals.json", "app", ".kulmine/", [".kulmine/approvals.json"], ["Approvals and comments per section and term; written only by the review and glossary pages."]],

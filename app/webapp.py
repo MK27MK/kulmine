@@ -142,10 +142,8 @@ class Handler(review.Handler):
                 if self.path == "/api/vault/note":
                     return self.json(200, vault.save_note(connected_vault, body.get("path") or "", str(body.get("content") or ""),
                                                           body.get("base"), str(body.get("from") or "")))
-                if self.path == "/api/vault/role":
-                    vault.save_role(connected_vault, body.get("name") or "", body.get("folders") or [], body.get("old") or "")
-                elif self.path == "/api/vault/role-delete":
-                    vault.delete_role(connected_vault, body.get("slug") or "")
+                if self.path == "/api/vault/excluded":
+                    vault.save_excluded(connected_vault, [str(folder) for folder in body.get("folders") or []])
                 else:
                     return self.send(404, b"not found", "text/plain")
         except vault.Changed as error:
