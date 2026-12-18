@@ -73,7 +73,6 @@ function showPages() {
   $("#pages").innerHTML = shown.map(p => `<li>
     <span class="badge">${esc(p.type || "page")}</span>
     <a class="title" href="/pages/${p.path.split("/").map(encodeURIComponent).join("/")}" target="_blank" rel="noopener">${esc(p.title)}</a>
-    ${p.artifact ? `<a class="meta" href="${esc(p.artifact)}" target="_blank" rel="noopener">Artifact</a>` : ""}
     <span class="meta">${new Date(p.modified * 1000).toLocaleDateString()}</span></li>`).join("");
 }
 $("#types").addEventListener("click", e => {

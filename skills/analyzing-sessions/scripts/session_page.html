@@ -1,6 +1,5 @@
 <meta charset="utf-8">
 <title>Session review</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
 /* A chat: the user's bubbles on the right, the agent's on the left; comments sit under the bubble they quote. */
@@ -126,7 +125,11 @@ let comments = [];   // saved comments: {key, msg, n, quote, text, at, reply?}
 let replies = [];    // later turns of each thread: {key, comment, role: "user" | "agent", text, at}
 let draft = null;    // {msg, quote, key?, text}: the comment being written or edited
 const replyDrafts = {};   // unsent reply text by comment key, kept across re-renders
-let db = null;
+// kulmine's web app serves the page at /pages/<path> and keeps its comments in that page's store (`kulmine page data`).
+const STORE = location.protocol.startsWith("http") && location.pathname.startsWith("/pages/")
+  ? decodeURIComponent(location.pathname.slice("/pages/".length)) : null;
+let online = false;   // the store has answered
+let stored = "";      // the store's last answer as text, so an unchanged poll draws nothing
 
 const when = iso => iso ? new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : "";
 const excerpt = item => (item.role === "tool" ? `${item.tool} ${item.input}` : item.text).slice(0, 300);
@@ -234,7 +237,7 @@ function render() {
     if (draft && draft.msg === section.dataset.id) quotes.push(draft.quote);
     if (quotes.length) highlight(section, quotes);
   }
-  if (db) $("#status").textContent = comments.length ? `${comments.length} comment${comments.length === 1 ? "" : "s"} saved` : "Select text in a message to comment on it";
+  if (online) $("#status").textContent = comments.length ? `${comments.length} comment${comments.length === 1 ? "" : "s"} saved` : "Select text in a message to comment on it";
   const typing = focusedReply && list.querySelector(`textarea[data-reply="${CSS.escape(focusedReply)}"]`);
   if (typing) { typing.focus(); typing.setSelectionRange(typing.value.length, typing.value.length); }
   else $("#draft")?.focus();
@@ -254,7 +257,7 @@ function selectionTarget() {
   return { msg: start.closest(".msg").dataset.id, quote, rect: range.getBoundingClientRect() };
 }
 function placePop() {
-  const target = db && !draft && selectionTarget();
+  const target = online && !draft && selectionTarget();
   if (!target) { pop.hidden = true; return; }
   pop.hidden = false;
   const top = target.rect.top - pop.offsetHeight - 8;
@@ -288,21 +291,21 @@ $("#list").addEventListener("click", async event => {
       if (!text) { draft = null; render(); return; }
       button.disabled = true;
       const item = byId[draft.msg];
-      if (draft.key) await db.collection("comments").doc(draft.key).update({ text });
-      else await db.collection("comments").add({ msg: item.id, n: item.n, role: item.role, excerpt: excerpt(item), quote: draft.quote, text, at: new Date().toISOString() });
+      if (draft.key) await save("comments", "update", draft.key, { text });
+      else await save("comments", "add", null, { msg: item.id, n: item.n, role: item.role, excerpt: excerpt(item), quote: draft.quote, text, at: new Date().toISOString() });
       draft = null;
     } else if (act === "reply") {
       const text = (replyDrafts[key] || "").trim();
       if (!text) return;
       button.disabled = true;
-      await db.collection("replies").add({ comment: key, role: "user", text, at: new Date().toISOString() });
+      await save("replies", "add", null, { comment: key, role: "user", text, at: new Date().toISOString() });
       delete replyDrafts[key];
     } else if (act === "delete") {
-      for (const r of replies.filter(r => r.comment === key)) await db.collection("replies").doc(r.key).delete();
-      await db.collection("comments").doc(key).delete();
+      for (const r of replies.filter(r => r.comment === key)) await save("replies", "delete", r.key, null);
+      await save("comments", "delete", key, null);
     }
   } catch (e) {
-    $("#status").innerHTML = `<span class="offline">Not saved: ${esc(e.message || e.code)}. Try again.</span>`;
+    $("#status").innerHTML = `<span class="offline">Not saved: ${esc(e.message)}. Try again.</span>`;
     button.disabled = false;
     return;
   }
@@ -335,17 +338,39 @@ const users = SESSION.items.filter(i => i.role === "user").length;
 $("#counts").textContent = `${SESSION.items.length} messages, ${users} yours`;
 render();
 
-(async () => {
-  db = await window.claude?.use?.("db");
-  if (!db) { $("#status").innerHTML = `<span class="offline">The comment store is unavailable: open the page on claude.ai while signed in.</span>`; return; }
-  db.collection("comments").orderBy("at").onSnapshot(snap => {
-    comments = snap.docs.map(doc => ({ key: doc.id, ...doc.data() }));
-    render();
-  }, e => { $("#status").innerHTML = `<span class="offline">Comments stopped syncing (${esc(e.code)}). Reload the page.</span>`; });
-  db.collection("replies").onSnapshot(snap => {
-    replies = snap.docs.map(doc => ({ key: doc.id, ...doc.data() }));
-    render();
-  }, e => { $("#status").innerHTML = `<span class="offline">Replies stopped syncing (${esc(e.code)}). Reload the page.</span>`; });
+// The store's documents become the comments and the replies; the agent's answers arrive by polling while the page shows.
+function apply(collections) {
+  const text = JSON.stringify(collections);
+  if (text === stored) return;
+  stored = text;
+  const documents = name => Object.entries(collections[name] || {}).map(([key, doc]) => ({ key, ...doc }));
+  comments = documents("comments").sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  replies = documents("replies");
   render();
-})();
+}
+async function save(collection, operation, id, doc) {
+  const response = await fetch("/api/page-data", { method: "POST",
+    headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" },
+    body: JSON.stringify({ page: STORE, collection, operation, id, doc }) });
+  if (!response.ok) throw new Error(`the web app answered ${response.status}`);
+  apply((await response.json()).collections);
+}
+async function poll() {
+  try {
+    const response = await fetch(`/api/page-data?page=${encodeURIComponent(STORE)}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(String(response.status));
+    const first = !online;
+    online = true;
+    apply((await response.json()).collections);
+    if (first) render();
+  } catch {
+    online = false;
+    $("#status").innerHTML = `<span class="offline">Comments stopped syncing: run <code>kulmine open</code> again and reload the page.</span>`;
+  }
+}
+if (!STORE) $("#status").innerHTML = `<span class="offline">The comment store is unavailable: open the page with <code>kulmine open</code>.</span>`;
+else {
+  poll();
+  setInterval(() => { if (document.visibilityState === "visible") poll(); }, 3000);
+}
 </script>
