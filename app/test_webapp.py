@@ -12,11 +12,13 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import page_data  # noqa: E402
 import webapp  # noqa: E402
 import vault  # noqa: E402
 
@@ -29,8 +31,8 @@ class WebApp(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         (self.root / ".kulmine" / "pages" / "plan").mkdir(parents=True)
         (self.root / ".kulmine" / "pages" / "plan" / "checkout.html").write_text(
-            '<!doctype html><title>Ship the new checkout</title>'
-            '<meta name="kulmine:artifact" content="https://claude.ai/artifact/abc">')
+            '<!doctype html><title>Ship the new checkout</title>')
+        webapp.page_data.HOME = base / "state"
         self.vault = base / "Notes"
         (self.vault / "Finance" / "Quant").mkdir(parents=True)
         (self.vault / "Finance" / "Quant" / "Sharpe ratio.md").write_text("Return over volatility.")
@@ -69,7 +71,7 @@ class WebApp(unittest.TestCase):
 
     def test_every_screen_is_served_with_the_navigation(self) -> None:
         for screen, title in [("/", "kulmine"), ("/review", "Context review"), ("/glossary", "Glossary"),
-                              ("/vault", "Obsidian vault")]:
+                              ("/vault", "Obsidian vault"), ("/flow", "Flow")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
@@ -78,10 +80,42 @@ class WebApp(unittest.TestCase):
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
         pages = json.loads(self.get("/api/pages")[1])["pages"]
-        self.assertEqual([(p["path"], p["type"], p["title"], p["artifact"]) for p in pages],
-                         [("plan/checkout.html", "plan", "Ship the new checkout", "https://claude.ai/artifact/abc")])
+        self.assertEqual([(p["path"], p["type"], p["title"]) for p in pages],
+                         [("plan/checkout.html", "plan", "Ship the new checkout")])
         self.assertIn("Ship the new checkout", self.get("/pages/plan/checkout.html")[1])
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
+
+    def test_a_page_saves_its_reply_for_the_agent(self) -> None:
+        reply = {"page": "plan/checkout.html", "collection": "replies", "id": "latest", "operation": "set",
+                 "doc": {"text": "- Payment: keep"}}
+        status, answer = self.post("/api/page-data", reply)
+        self.assertEqual((status, answer["collections"]), (200, {"replies": {"latest": {"text": "- Payment: keep"}}}))
+        status, answer = self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments",
+                                                      "operation": "add", "doc": {"text": "why?"}})
+        comment_id = answer["id"]
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "id": comment_id,
+                                     "operation": "update", "doc": {"n": 3}})
+        stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])["collections"]
+        self.assertEqual(stored["comments"], {comment_id: {"text": "why?", "n": 3}})
+        self.assertEqual(self.post("/api/page-data", {**reply, "page": "../../.git/config.html"})[0], 404)
+        self.assertEqual(self.get("/api/page-data?page=plan/missing.html")[0], 404)
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        self.assertEqual(page_data.read(page)["replies"]["latest"]["text"], "- Payment: keep")
+        forged = urllib.request.Request(self.url + "/api/page-data", json.dumps(reply).encode(), method="POST",
+                                        headers={"Content-Type": "application/json"})
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(forged)
+        self.assertEqual(refused.exception.code, 403)
+
+    def test_the_agent_reads_and_answers_a_page_from_the_command_line(self) -> None:
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        env = {**os.environ, "KULMINE_APP_HOME": str(webapp.page_data.HOME)}
+        command = [sys.executable, str(HERE / "page_data.py")]
+        put = subprocess.run([*command, "put", str(page), "replies", "-", '{"role": "agent", "text": "Done."}'],
+                             env=env, capture_output=True, text=True, check=True)
+        printed = subprocess.run([*command, "data", str(page), "replies"], env=env, capture_output=True, text=True,
+                                 check=True)
+        self.assertEqual(json.loads(printed.stdout), {put.stdout.strip(): {"role": "agent", "text": "Done."}})
 
     def test_a_connected_vault_keeps_roles_and_lists_their_notes(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
@@ -102,6 +136,8 @@ class WebApp(unittest.TestCase):
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
+        self.assertIn("export function createNoteEditor", self.get("/note_editor.js")[1])
+        self.assertIn("export function openFolderPicker", self.get("/folder_picker.js")[1])
         terms = {"terms": [{"name": "Sharpe Ratio", "folder": "Finance"},
                            {"name": "Sortino ratio", "aliases": ["Sortino"], "folder": "Finance/Quant"},
                            {"name": "Drawdown", "folder": "../outside"}]}
@@ -110,7 +146,7 @@ class WebApp(unittest.TestCase):
         sharpe, sortino, drawdown = self.post("/api/vault/terms", terms)[1]["terms"]
         self.assertEqual((sharpe["exists"], sharpe["path"], sharpe["content"]),
                          (True, "Finance/Quant/Sharpe ratio.md", "Return over volatility."))
-        self.assertEqual(sharpe["breadcrumb"], ["Notes", "Finance", "Quant", "Sharpe ratio"])
+        self.assertEqual(sharpe["breadcrumb"], ["Finance", "Quant", "Sharpe ratio"])
         self.assertEqual((sortino["exists"], sortino["path"], sortino["url"]), (False, "Finance/Quant/Sortino ratio.md", None))
         self.assertEqual(drawdown["path"], "Drawdown.md")
 
@@ -124,6 +160,96 @@ class WebApp(unittest.TestCase):
         self.assertEqual((self.vault / sharpe["path"]).read_text(), "Excess return over volatility.")
         for path in ["../escape.md", ".obsidian/app.md", "Finance/notes.txt", ""]:
             self.assertEqual(self.post("/api/vault/note", {"path": path, "content": "x", "base": None})[0], 400, path)
+
+    def test_the_vault_answer_lists_its_folders_for_the_folder_picker(self) -> None:
+        vault.connect(str(self.vault))
+        answer = self.post("/api/vault/terms", {"terms": [{"name": "Kelly", "folder": "Finance"}]})[1]
+        self.assertEqual((answer["name"], answer["folders"]), ("Notes", ["Finance", "Finance/Quant"]))
+
+    def test_a_note_moves_to_another_folder_only_when_saved(self) -> None:
+        vault.connect(str(self.vault))
+        old = "Finance/Quant/Sharpe ratio.md"
+        moved = {"path": "Finance/Risk/Sharpe ratio.md", "content": "Return over volatility.",
+                 "base": "Return over volatility.", "from": old}
+        status, saved = self.post("/api/vault/note", moved)
+        self.assertEqual((status, saved["path"]), (200, "Finance/Risk/Sharpe ratio.md"))
+        self.assertFalse((self.vault / old).exists())
+        self.assertEqual((self.vault / "Finance" / "Risk" / "Sharpe ratio.md").read_text(), "Return over volatility.")
+        self.assertRegex(vault.log_entries(self.vault, 1)[0], r"\] move \| Finance/Risk/Sharpe ratio$")
+        # The old path is gone now, and a new note never overwrites one already in the vault.
+        self.assertEqual(self.post("/api/vault/note", moved)[0], 409)
+        self.assertEqual(self.post("/api/vault/note", {"path": "Finance/Risk/Sharpe ratio.md", "content": "x",
+                                                       "base": None})[0], 409)
+        self.assertEqual(self.post("/api/vault/note", {**moved, "from": "../escape.md"})[0], 400)
+
+    def test_the_app_serves_an_image_a_note_embeds_as_obsidian_finds_it(self) -> None:
+        vault.connect(str(self.vault))
+        (self.vault / ".obsidian" / "app.json").write_text(json.dumps({"attachmentFolderPath": "0-resources"}))
+        (self.vault / "0-resources").mkdir()
+        (self.vault / "0-resources" / "Screenshot 1.png").write_bytes(b"\x89PNG attached")
+        (self.vault / "Finance" / "Quant" / "curve.svg").write_bytes(b"<svg/>")
+        (self.vault / "Finance" / "chart.png").write_bytes(b"\x89PNG named")
+        (self.vault / ".obsidian" / "hidden.png").write_bytes(b"\x89PNG hidden")
+        (self.vault / "Finance" / "notes.txt").write_text("not an image")
+        note = urllib.parse.quote("Finance/Quant/Sharpe ratio.md")
+
+        def image(target: str) -> tuple[int, str, bytes]:
+            try:
+                with urllib.request.urlopen(f"{self.url}/api/vault/file?note={note}&target={urllib.parse.quote(target)}") as response:
+                    return response.status, response.headers["Content-Type"], response.read()
+            except urllib.error.HTTPError as error:
+                return error.code, "", b""
+
+        self.assertEqual(image("Screenshot 1.png"), (200, "image/png", b"\x89PNG attached"))
+        self.assertEqual(image("curve.svg"), (200, "image/svg+xml", b"<svg/>"))
+        self.assertEqual(image("chart.png|300"), (200, "image/png", b"\x89PNG named"))
+        self.assertEqual(image("0-resources/Screenshot%201.png")[0], 200)
+        for refused in ("../../config/config.json", "../hidden.png", ".obsidian/hidden.png", "hidden.png",
+                        "Finance/notes.txt", "missing.png", "/etc/hosts"):
+            self.assertEqual(image(refused), (204, "text/plain; charset=utf-8", b""), refused)
+
+    def test_saving_a_note_logs_it(self) -> None:
+        vault.connect(str(self.vault))
+        self.post("/api/vault/note", {"path": "Finance/Quant/Sortino ratio.md", "content": "Downside only.", "base": None})
+        self.post("/api/vault/note", {"path": "Finance/Quant/Sharpe ratio.md", "content": "Excess return.",
+                                      "base": "Return over volatility."})
+        entries = vault.log_entries(self.vault, 5)
+        self.assertRegex(entries[0], r"^## \[\d{4}-\d{2}-\d{2}\] learn \| Finance/Quant/Sortino ratio$")
+        self.assertRegex(entries[1], r"\] revise \| Finance/Quant/Sharpe ratio$")
+
+    def test_search_ranks_the_notes_on_the_query_and_skips_stray_matches(self) -> None:
+        vault.save_role(self.vault, "Quant", ["Finance"])
+        (self.vault / "Finance" / "Sortino ratio.md").write_text("Return over downside volatility, unlike the Sharpe ratio.")
+        (self.vault / "Finance" / "Risk.md").write_text("Never risk over 2% of the account on a trade.")
+        (self.vault / "Finance" / "Journal.md").write_text("Wrote about volatility today.")
+        found_notes = [match["path"] for match in vault.search(self.vault, "what is the sortino ratio?")]
+        self.assertEqual(found_notes, ["Finance/Sortino ratio.md"])
+        self.assertEqual([match["path"] for match in vault.search(self.vault, "sharpe or sortino ratio")],
+                         ["Finance/Sortino ratio.md", "Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(vault.search(self.vault, "volatility"), [])
+        self.assertEqual(vault.search(self.vault, "the and of"), [])
+
+    def test_a_proposed_note_goes_into_the_vault_folder_its_term_names(self) -> None:
+        vault.connect(str(self.vault))
+        terms = {"terms": [{"name": "Kelly", "folder": "Notes/Finance/Quant"}, {"name": "Beta", "folder": "Quant"},
+                           {"name": "Kappa", "folder": "Finance/Quant/Finance/Quant"},
+                           {"name": "Greeks", "folder": "Finance/Options"}]}
+        kelly, beta, kappa, greeks = self.post("/api/vault/terms", terms)[1]["terms"]
+        self.assertEqual([kelly["path"], beta["path"], kappa["path"], greeks["path"]],
+                         ["Finance/Quant/Kelly.md", "Finance/Quant/Beta.md", "Finance/Quant/Kappa.md",
+                          "Finance/Options/Greeks.md"])
+
+    def test_lint_finds_links_to_missing_notes_and_stubs(self) -> None:
+        vault.connect(str(self.vault))
+        vault.save_role(self.vault, "Quant", ["Finance"])
+        (self.vault / "Finance" / "Volatility.md").write_text(
+            "Standard deviation of returns, annualised with the square root of time. See [[Sharpe ratio]], "
+            "[[Sortino ratio|Sortino]], [[sortino ratio]], [[GARCH#fit]] and ![[chart.png]]. Also [[Quant/Sharpe ratio]], "
+            "[[./Quant/sharpe ratio]], [[../Finance/Quant/Sharpe ratio]] and `[[Code]]`. " * 2)
+        report = vault.lint(self.vault, "quant")
+        self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
+                                                "Sortino ratio": ["Finance/Volatility.md"]})
+        self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
 
     def test_the_agent_reads_a_role_notes_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))

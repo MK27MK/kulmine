@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow</title>
+<style>
+:root {
+  --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
+  --serif: "Times New Roman", Times, serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --cmd: #2f6fdf; --judge: #8a4fd8; --guide: #2f9e6a; --skill: #c7811d; --agent: #148f8f; --module: #d0487f; --app: #7d7d7d;
+  --turn: #4a86d8; --loop: #d08a3c; --back: #9a9a9a;
+  --gutter: 76px; --node: 200px;
+  --fast: 125ms; --enter: cubic-bezier(0.32, 0.72, 0, 1);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
+  --cmd: #6f9cf0; --judge: #ad86ec; --guide: #5cc193; --skill: #e2a64a; --agent: #4cc4c4; --module: #ea7aa6; --app: #9a9a9a;
+  --back: #6a6a6a;
+  color-scheme: dark } }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+button { font: inherit; color: inherit; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 96px; }
+h1 { font: 400 40px/1.1 var(--serif); margin: 0 0 8px; }
+h2 { font: 400 26px/1.2 var(--serif); margin: 48px 0 12px; }
+.lead { color: var(--muted); margin: 0 0 20px; }
+code { font: 12.5px/1.4 var(--mono); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 24px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--kind); }
+.legend .swatch { width: 20px; height: 0; border-top: 2px dashed var(--kind); }
+
+.diagram { position: relative; }
+.diagram svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.wires .hit { pointer-events: stroke; cursor: help; }
+.boxlabel { height: 32px; padding-left: calc(var(--gutter) - 12px); display: flex; align-items: flex-end;
+  font: 600 11.5px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--box); }
+.boxlabel.loop { padding-left: calc(var(--gutter) - 4px); }
+.boxend { height: 16px; }
+.row { display: grid; grid-template-columns: var(--node) 1fr; gap: 12px 20px; align-items: start;
+  padding: 0 24px 0 var(--gutter); margin-bottom: 28px; }
+.boxlabel + .row { margin-top: 12px; }
+
+.node { width: var(--node); min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid transparent;
+  background: var(--fg); color: var(--bg); font: 600 14px/1.2 var(--sans); text-align: center; cursor: help; }
+.node small { display: block; margin-top: 4px; font: 400 11.5px/1.2 var(--sans); opacity: 0.7; }
+.node.tool { background: var(--cmd); color: #fff; }
+.node.dim { background: transparent; color: var(--muted); border: 1px dashed var(--faint); }
+
+.chips { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.group > .label { width: 100%; font-size: 12px; color: var(--muted); }
+.chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; line-height: 1;
+  cursor: help; white-space: nowrap; }
+.chip .match { font: 11.5px/1 var(--mono); color: var(--muted); }
+.chip:focus-visible, .node:focus-visible { outline: 2px solid var(--cmd); outline-offset: 2px; }
+@media (hover: hover) { .chip:hover { border-color: var(--kind); } }
+
+.outside { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 12px 16px 16px; }
+.card h3 { font: 400 20px/1.25 var(--serif); margin: 0 0 8px; }
+
+.tip { position: fixed; z-index: 10; max-width: 380px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); font-size: 13px; line-height: 1.45;
+  pointer-events: none; opacity: 0; transform: scale(0.97); transform-origin: top left; }
+.tip.on { opacity: 1; transform: none; }
+.tip.animate { transition: opacity var(--fast) var(--enter), transform var(--fast) var(--enter); }
+.tip .kind { display: flex; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.tip h4 { margin: 4px 0 4px; font: 600 15px/1.3 var(--sans); }
+.tip .when { font: 12px/1.4 var(--mono); color: var(--muted); margin: 0 0 8px; overflow-wrap: anywhere; }
+.tip ul { margin: 0; padding-left: 16px; }
+.tip li + li { margin-top: 4px; }
+.tip .files { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
+
+@media (max-width: 720px) {
+  :root { --node: 100%; }
+  .row { grid-template-columns: 1fr; }
+  .node { width: 100%; }
+  .chip { height: auto; min-height: 32px; padding-top: 8px; padding-bottom: 8px; white-space: normal; flex-wrap: wrap; text-align: left; }
+  .chip .match { overflow-wrap: anywhere; }
+}
+</style>
+</head>
+<body>
+<script src="/nav.js"></script>
+<main>
+  <h1>Flow</h1>
+  <p class="lead">Where each piece of kulmine enters Claude Code's agentic loop. Hover or focus any box.</p>
+  <ul class="legend" id="legend"></ul>
+  <div class="diagram" id="diagram"><svg class="wires" id="wires" aria-hidden="true"></svg></div>
+  <h2>Outside the loop</h2>
+  <div class="outside" id="outside"></div>
+</main>
+<div class="tip" id="tip" role="tooltip" hidden></div>
+<script>
+{
+const KINDS = {
+  cmd: "Hook, code", judge: "Hook, model judge", guide: "Guide", skill: "Skill", agent: "Subagent",
+  module: "UI module", app: "App, CLI, state", event: "Claude Code event", edge: "Loop edge",
+};
+
+// A chip: [name, kind, matcher, files, lines].
+const FLOW = [
+  { node: "Plugin load", sub: "install, every session", dim: true,
+    tip: ["Claude Code reads the plugin's manifest and registers its parts.", "Skill names and descriptions enter context; bodies load only when invoked."],
+    files: [".claude-plugin/plugin.json"],
+    chips: [
+      ["hooks.json", "cmd", "", ["hooks/hooks.json"], ["Every hook below, by event and matcher.", "Registers the UI module chat/hide_text_between_tools.tsx under `modules`."]],
+      ["judges.py", "judge", "rules for the model", ["hooks/judge/judges.py", "hooks/judge/call_judge.py"], ["Defines the chat, edit and publishing judges and builds each prompt from the current rules.md files.", "No judge is a prompt hook: end_turn.py and judge_text.py call them with claude -p and keep their findings per turn."]],
+      ["linear-kulmine", "app", ".mcp.json", [".mcp.json", "skills/tracking/scripts/linear_headers.py"], ["HTTP MCP server for this project's own Linear workspace.", "Auth from ~/.config/kulmine/linear.json via headersHelper."]],
+      ["types", "module", "plugin.json types", ["types/index.d.ts"], ["Types the module's state atoms: hiddenReplies, acceptedReplies."]],
+    ] },
+  { node: "SessionStart", sub: "startup, resume, compact", id: "start",
+    tip: ["Fires when a session opens and again after a compaction.", "Hook stdout becomes additionalContext."],
+    chips: [
+      ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py"], ["Injects the guides in rules/: what no hook can check.", "Cloud session (CLAUDE_CODE_REMOTE): also injects the judged rules, since prompt judges don't run there.", "Off: KULMINE_STYLE=off."]],
+      ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["Names the Linear tools that reach this project's workspace, or says to run `kulmine linear`."]],
+      ["rules/", "guide", "injected", ["rules/behavior.md", "rules/context.md"], ["behavior.md: how the agent works and decides.", "context.md: unreviewed context is a proposal; check it against code.", "Only what no hook can check lives here."]],
+      ["suggest_vault_connect.py", "cmd", "", ["hooks/vault/suggest_vault_connect.py"], ["With no vault connected, tells the user once to run `kulmine vault connect`."]],
+      ["require_verification.py", "cmd", "", ["hooks/verify/require_verification.py"], ["Records the start commit and code already changed.", "State in $CLAUDE_PLUGIN_DATA/verify/, one file per session."]],
+    ] },
+  { box: "turn", label: "Each turn" },
+  { node: "UserPromptSubmit", id: "prompt",
+    tip: ["Fires on every user message, before the model reads it.", "A slash command expands into the prompt here."],
+    groups: [
+      ["Hooks", [
+        ["inject_languages.py", "cmd", "", ["hooks/guides/inject_languages.py", "skills/pages/scripts/pages.py"], ["Adds the three languages from .kulmine/config.json: tracker, work, chat."]],
+        ["find_vault_notes.py", "cmd", "", ["hooks/vault/find_vault_notes.py", "app/vault.py"], ["Searches the Obsidian vault for the message (`kulmine vault search`, BM25 ranking, a keyword score that rises with the query words a note holds, over titles and text) and lists the best notes for the agent to read first.", "Silent with no vault connected or no note on the subject."]],
+        ["require_verification.py", "cmd", "", ["hooks/verify/require_verification.py"], ["Snapshots the content of changed code files as the turn starts.", "Stop compares the turn's code against it."]],
+      ]],
+      ["User-only skills (slash command, disable-model-invocation)", [
+        ["analyzing-sessions", "skill", "/kulmine:analyzing-sessions", ["skills/analyzing-sessions/SKILL.md", "scripts/turns.py", "scripts/count.py", "scripts/session_page.py", "docs/common-ai-errors.md"], ["Count: labels the user's corrections with an error type, confirmed on a page, written to ~/.kulmine/corrections/.", "Session page: a past transcript the user comments on message by message; the agent acts on each comment."]],
+        ["critique", "skill", "/kulmine:critique", ["skills/critique/SKILL.md"], ["Honest opinion on the user's last idea: what they missed or got wrong."]],
+        ["orchestrate", "skill", "/kulmine:orchestrate", ["skills/orchestrate/SKILL.md"], ["Splits a large task across subagents and sub-sessions."]],
+        ["wait-what", "skill", "/kulmine:wait-what", ["skills/wait-what/SKILL.md"], ["Restates the last message in short sentences, one idea each."]],
+      ]],
+    ] },
+  { box: "loop", label: "Agentic loop" },
+  { node: "PreToolUse", id: "pre",
+    tip: ["Fires before each tool call.", "A deny sends its reason to the agent instead of running the tool."],
+    chips: [
+      ["read_claude_docs.py", "cmd", "Edit|Write|Bash", ["hooks/docs/read_claude_docs.py"], ["Denies edits to Claude Code config (.claude/, hooks.json, .mcp.json, CLAUDE.md, SKILL.md, agents/*.md, plugin.json) until the session has read code.claude.com docs.", "Unlocked by mark_claude_docs_read.py."]],
+      ["deny_approval_writes.py", "cmd", "Edit|Write|Bash", ["hooks/context/deny_approval_writes.py", "hooks/context/rules.md"], ["Denies writes to .kulmine/approvals.json and calls to the approve endpoints: only a person approves."]],
+      ["deny_vault_writes.py", "cmd", "Edit|Write|NotebookEdit|Bash", ["hooks/vault/deny_vault_writes.py"], ["Denies writes into the Obsidian vault: the agent proposes a note in a `kulmine-terms` block and the user saves it."]],
+      ["deny_unchecked_shell_writes.py", "cmd", "Bash", ["hooks/writing/deny_unchecked_shell_writes.py", "hooks/shell.py"], ["Denies shell writes to project prose or code (redirect, tee, sed -i, cp, mv): Edit and Write keep them under the checks.", "Denies publishing forms the judges' `if` misses, and commit, PR or issue text with an em dash."]],
+      ["require_user_sources.py", "cmd", "Edit|Write|NotebookEdit", ["hooks/sources/require_user_sources.py", "hooks/sources/rules.md"], ["Denies edits while a link or file the user gave this turn failed to open."]],
+      ["limit_questions.py", "cmd", "AskUserQuestion", ["hooks/chat/limit_questions.py"], ["Denies two or more questions: they go to an interview (kulmine:interviewing)."]],
+      ["judge_text.py", "judge", "git commit|merge|tag, gh pr|issue|release, mcp save_*", ["hooks/judge/judge_text.py", "hooks/writing/rules.md"], ["A model checks the text about to be published against the writing rules, once per kind of call and turn.", "Code checks each retry: only the quoted words still in it are denied again.", "At most 2 denials per kind of call per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
+      ["shell.py", "app", "helper", ["hooks/shell.py"], ["Which files a shell command reads and writes, so the docs, approval, vault and shell-write hooks see Bash as well as file tools.", "Heredoc bodies are skipped."]],
+      ["transcript.py", "app", "helper", ["hooks/transcript.py"], ["Reads the current turn from the transcript: the user's messages and the tool calls, for the Stop and PostToolUse hooks."]],
+    ] },
+  { node: "Tool runs", tool: true, id: "tool",
+    tip: ["The tool executes. kulmine enters through four tools."],
+    groups: [
+      ["Skill tool (model-invoked)", [
+        ["pages", "skill", "", ["skills/pages/SKILL.md", "component.html", "scripts/pages.py", "scripts/check.js"], ["Writes .kulmine/pages/<type>/<name>.html with the shared component and opens it in the web app.", "The answer format for anything long or interactive.", "check.js lints the page at 390 and 720 px."]],
+        ["interviewing", "skill", "", ["skills/interviewing/SKILL.md"], ["Interviews the user until nothing ambiguous is left; the finished interview is the spec.", "Where limit_questions.py sends two or more questions."]],
+        ["prototyping", "skill", "", ["skills/prototyping/SKILL.md"], ["Side-by-side options, mockups, throwaway editors; the user's choices come back as page data."]],
+        ["domain-expansion", "skill", "", ["skills/domain-expansion/SKILL.md", "skills/domain-expansion/notes.md", "skills/domain-expansion/page.md", "skills/domain-expansion/linting.md", "app/terms.js"], ["Builds on the vault notes the hook lists, in the user's words, and proposes a note for each thing the user learns or decides.", "A page that surfaces the user's unknown unknowns; terms.js links each term to its vault note, editable in place.", "Lints a role's notes with `kulmine vault lint ROLE`."]],
+        ["researching", "skill", "", ["skills/researching/SKILL.md"], ["Primary sources only; findings as a page in the repo; can run in a background agent."]],
+        ["tracking", "skill", "", ["skills/tracking/SKILL.md", "linear-configuration.md", "scripts/linear.py"], ["Work lives in Linear through linear-kulmine; work pages go inside issues."]],
+        ["context-review", "skill", "", ["skills/context-review/SKILL.md", "scripts/review.py", "scripts/approvals.py", "scripts/review.html"], ["Opens /review: approve, compare, comment per markdown section.", "Answers comments with `kulmine review reply`."]],
+        ["domain-modeling", "skill", "", ["skills/domain-modeling/SKILL.md", "GLOSSARY-FORMAT.md", "scripts/glossary.py", "scripts/glossary.html"], ["Builds GLOSSARY.md; /glossary edits, approves and comments term by term."]],
+        ["handoff", "skill", "", ["skills/handoff/SKILL.md"], ["A very short brief for the next session, as a page."]],
+        ["ui-ux-design", "skill", "", ["skills/ui-ux-design/SKILL.md", "scripts/layout.js", "scripts/motion.js"], ["Spacing, type and motion rules; browser scripts measure them instead of the eye."]],
+      ]],
+      ["Agent tool", [
+        ["kulmine:verifier", "agent", "started when Stop asks", ["agents/verifier.md", ".claude/skills/verify/SKILL.md"], ["Runs the app and uses it as the user would; gets the request and the project's verify skill, never the diff.", "No Edit, Write or NotebookEdit.", "Ends with `Verdict: PASS` or `FAIL`."]],
+      ]],
+      ["Bash", [
+        ["kulmine CLI", "app", "bin/kulmine", ["bin/kulmine"], ["open, page data|put, review, glossary, vault, linear.", "Dispatches to app/webapp.py, app/page_data.py, app/vault.py, review.py, glossary.py, linear.py."]],
+      ]],
+      ["MCP", [
+        ["linear-kulmine", "app", "mcp__linear-kulmine__*", [".mcp.json", "skills/tracking/scripts/linear.py"], ["The project's own Linear workspace, written into .mcp.json by `kulmine linear`."]],
+      ]],
+    ] },
+  { node: "PostToolUse", id: "post",
+    tip: ["Fires after a tool returns.", "Feedback reaches the agent with the tool's output."],
+    chips: [
+      ["check_written_text.py", "cmd", "Edit|Write", ["hooks/writing/check_written_text.py", "hooks/writing/rules.md"], ["Sends back an em dash in prose or comments, and a forbidden or one-letter variable name in code.", "Text the user typed this turn passes."]],
+      ["require_page_terms.py", "cmd", "Edit|Write", ["hooks/vault/require_page_terms.py"], ["With a vault connected, sends back a domain-expansion page with no `kulmine-terms` block or no terms.js script."]],
+      ["judge_text.py", "judge", "Edit|Write", ["hooks/judge/judge_text.py", "hooks/judge/call_judge.py", "hooks/writing/rules.md", "hooks/chat/rules.md"], ["A model judges the added text against the writing, coding and page rules, chosen by file type, once per file while its findings are open.", "Code checks each fix: only the quoted words still in the file go back.", "At most 2 blocks per file per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
+      ["mark_unapproved_context.py", "cmd", "Read|Bash, linear get_issue", ["hooks/context/mark_unapproved_context.py", "skills/context-review/scripts/approvals.py"], ["Names the sections of the file just read that no person approved, with the approved text of changed ones.", "On a Linear issue: whether the agent's own user wrote it with no person's edit since."]],
+      ["mark_claude_docs_read.py", "cmd", "WebFetch|Bash|Agent", ["hooks/docs/mark_claude_docs_read.py"], ["Marks the session as having read code.claude.com docs (a fetch, a curl, a finished claude-code-guide).", "Lifts the read_claude_docs.py block."]],
+    ] },
+  { node: "SubagentStart", id: "substart",
+    tip: ["Fires when a subagent starts, with its own system prompt."],
+    chips: [
+      ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py", "rules/"], ["The guides, into every subagent."]],
+      ["inject_languages.py", "cmd", "", ["hooks/guides/inject_languages.py"], ["The three languages, into every subagent."]],
+      ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["The Linear tools, into every subagent."]],
+      ["require_verification.py", "cmd", "^kulmine:verifier$", ["hooks/verify/require_verification.py"], ["Quotes the user's latest requests into the verifier, so the author's prompt cannot narrow what it checks."]],
+    ] },
+  { node: "SubagentStop", id: "substop",
+    tip: ["Fires when a subagent finishes."],
+    chips: [
+      ["require_verification.py", "cmd", "^kulmine:verifier$", ["hooks/verify/require_verification.py"], ["Records the verdict against the current code content.", "Sends back a report with no verdict line."]],
+      ["mark_claude_docs_read.py", "cmd", "claude-code-guide", ["hooks/docs/mark_claude_docs_read.py"], ["Marks docs as read when a background guide run finishes."]],
+    ] },
+  { boxend: "loop" },
+  { node: "Stop", id: "stop",
+    tip: ["Fires when the agent wants to end the turn.", "kulmine's only Stop hook is end_turn.py: it runs the checks below in order and keeps state per turn.", "A block sends the reasons back in one message and the loop goes on."],
+    chips: [
+      ["end_turn.py", "cmd", "", ["hooks/stop/end_turn.py", "hooks/run_hook.py"], ["Runs the verifier check first; while it asks for kulmine:verifier, nothing else is checked.", "Then the message checks and the judge, merged into one block.", "Limits per turn: 2 message blocks, 6 blocks in all; past them the turn ends and the problems left go to the user and to ~/.kulmine/stop-unresolved.jsonl."]],
+      ["require_verification.py", "cmd", "via end_turn.py", ["hooks/verify/require_verification.py"], ["Blocks while the code this session wrote in the turn has no `Verdict: PASS` for its current content: the agent starts kulmine:verifier.", "Lets go with background work pending, or after 3 failed verdicts.", "Asks once for .claude/skills/verify/SKILL.md."]],
+      ["check_final_message.py", "cmd", "via end_turn.py", ["hooks/chat/check_final_message.py", "hooks/chat/rules.md"], ["Page link: the link and one sentence, at most 200 chars.", "Report of finished work: result and next step, at most 300.", "Answer: at most 1500, else a page.", "Always: code block over 12 lines, em dash, misquote, two questions."]],
+      ["require_user_sources.py", "cmd", "via end_turn.py", ["hooks/sources/require_user_sources.py"], ["A failed source must be named in the final message.", "A link never opened is sent back once."]],
+      ["chat judge", "judge", "via end_turn.py, claude -p", ["hooks/chat/rules.md", "hooks/writing/rules.md", "hooks/judge/judges.py"], ["A model judges the turn's first final message against the chat and writing rules, with the user's request.", "On a rewrite it checks only its first findings and raises nothing new.", "A judge that fails lets the message pass."]],
+      ["hide_text_between_tools.tsx", "module", "classic.Stop", ["hooks/chat/hide_text_between_tools.tsx"], ["Records each reply a Stop hook blocked (hiddenReplies) and each one it let through (acceptedReplies)."]],
+    ] },
+  { node: "Message render", sub: "UI", dim: true,
+    tip: ["Claude Code draws each assistant message."],
+    chips: [
+      ["hide_text_between_tools.tsx", "module", "turn.step, ui.render", ["hooks/chat/hide_text_between_tools.tsx", "types/index.d.ts"], ["turn.step: remembers text written between tool calls.", "ui.render AssistantMessage: hides it and the blocked replies; an accepted reply always shows."]],
+    ] },
+  { boxend: "turn" },
+  { node: "Compaction", sub: "PreCompact, PostCompact", dim: true, id: "compact",
+    tip: ["Context is summarized.", "No kulmine hook: SessionStart fires again with source compact and re-injects the guides."], chips: [] },
+  { node: "SessionEnd", dim: true, tip: ["No kulmine hook."], chips: [] },
+];
+
+const EDGES = [
+  { from: "substop", to: "pre", lane: 40, color: "--loop", name: "Next tool call", lines: ["The agent calls another tool: PreToolUse runs again."] },
+  { from: "stop", to: "pre", lane: 28, color: "--judge", name: "Stop blocked", lines: ["A Stop hook or judge sends a reason back: the agent keeps working in the loop."] },
+  { from: "stop", to: "prompt", lane: 16, color: "--turn", name: "Next prompt", lines: ["The user writes again: a new turn."] },
+  { from: "compact", to: "start", lane: 4, color: "--back", name: "Compaction", lines: ["SessionStart fires again with source compact."] },
+];
+
+const OUTSIDE = [
+  ["Web app", [
+    ["webapp.py", "app", "kulmine open", ["app/webapp.py", "app/nav.js", "app/home.html", "app/flow.html"], ["Screens: /, /review, /glossary, /vault, /flow, /pages/<path>.", "One server per repo, port from 41000 to 48999 derived from its root; stops after 30 min idle."]],
+    ["page store", "app", "/api/page-data", ["app/page_data.py"], ["What the user saves on a page: replies, comments.", "Under $KULMINE_APP_HOME, never in git; the agent reads it with `kulmine page data`."]],
+    ["vault", "app", "/vault", ["app/vault.py", "app/vault.html", "app/terms.js"], ["Connects the Obsidian vault and its roles; path in ~/.config/kulmine/config.json."]],
+  ]],
+  ["Project state", [
+    ["approvals.json", "app", ".kulmine/", [".kulmine/approvals.json"], ["Approvals and comments per section and term; written only by the review and glossary pages."]],
+    ["pages", "app", ".kulmine/pages/", [".kulmine/pages/<type>/<name>.html"], ["Every page the agent wrote, listed on the home screen."]],
+    ["config.json", "app", ".kulmine/", [".kulmine/config.json"], ["Languages and tracker team."]],
+  ]],
+  ["Cloud and upkeep", [
+    ["vendor.py", "app", "GitHub Actions", ["hooks/vendor/vendor.py", "hooks/vendor/consumer-workflow.yml", ".github/workflows/consumers.yml"], ["Cloud sessions load no plugins: projects keep kulmine as a subtree in vendor/kulmine.", "Pulls main and rewrites the hooks into the project's .claude/settings.json."]],
+    ["common-ai-errors.md", "guide", "docs/", ["docs/common-ai-errors.md"], ["The error types: commit messages and correction counts name one."]],
+    ["evals", "app", "evals/", ["evals/coined-term/"], ["skill-creator eval cases and results."]],
+  ]],
+];
+
+const tip = document.getElementById("tip");
+const diagram = document.getElementById("diagram");
+const wires = document.getElementById("wires");
+const esc = text => String(text).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const inline = text => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+const tips = new Map();
+let serial = 0;
+
+function chipHtml([name, kind, matcher, files, lines]) {
+  const key = "t" + serial++;
+  tips.set(key, { kind, name, matcher, files, lines });
+  return `<button type="button" class="chip" style="--kind: var(--${kind})" data-tip="${key}">
+    <span class="dot"></span>${esc(name)}${matcher ? `<span class="match">${esc(matcher)}</span>` : ""}</button>`;
+}
+
+function render() {
+  document.getElementById("legend").innerHTML =
+    ["cmd", "judge", "guide", "skill", "agent", "module", "app"].map(kind =>
+      `<li><span class="dot" style="--kind: var(--${kind})"></span>${KINDS[kind]}</li>`).join("") +
+    `<li><span class="swatch" style="--kind: var(--loop)"></span>Agentic loop</li>` +
+    `<li><span class="swatch" style="--kind: var(--turn)"></span>Turn, session</li>`;
+  let html = "";
+  for (const step of FLOW) {
+    if (step.box) { html += `<div class="boxlabel ${step.box}" data-box="${step.box}" style="--box: var(--${step.box})">${esc(step.label)}</div>`; continue; }
+    if (step.boxend) { html += `<div class="boxend" data-boxend="${step.boxend}"></div>`; continue; }
+    const key = "t" + serial++;
+    tips.set(key, { kind: "event", name: step.node, matcher: step.sub || "", files: step.files || [], lines: step.tip });
+    const groups = step.groups || [["", step.chips]];
+    html += `<div class="row"><button type="button" class="node${step.dim ? " dim" : ""}${step.tool ? " tool" : ""}"
+      ${step.id ? `data-id="${step.id}"` : ""} data-tip="${key}">${esc(step.node)}${step.sub ? `<small>${esc(step.sub)}</small>` : ""}</button>
+      <div class="chips">${groups.filter(([, chips]) => chips.length).map(([label, chips]) =>
+        `<div class="group">${label ? `<span class="label">${esc(label)}</span>` : ""}${chips.map(chipHtml).join("")}</div>`).join("")}</div></div>`;
+  }
+  diagram.insertAdjacentHTML("beforeend", html);
+  document.getElementById("outside").innerHTML = OUTSIDE.map(([title, chips]) =>
+    `<section class="card"><h3>${esc(title)}</h3><div class="group">${chips.map(chipHtml).join("")}</div></section>`).join("");
+  for (const edge of EDGES) tips.set("e-" + edge.from + edge.to, { kind: "edge", name: edge.name, matcher: "", files: [], lines: edge.lines });
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function draw() {
+  wires.replaceChildren();
+  const origin = diagram.getBoundingClientRect();
+  const rect = el => { const box = el.getBoundingClientRect(); return { left: box.left - origin.left, right: box.right - origin.left, top: box.top - origin.top, bottom: box.bottom - origin.top }; };
+  const add = (tag, attrs) => { const el = document.createElementNS(SVG, tag); for (const name in attrs) el.setAttribute(name, attrs[name]); wires.append(el); return el; };
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const width = diagram.clientWidth;
+
+  // Group boxes: from each label down to the matching end marker.
+  const insets = { turn: 52, loop: 62 };
+  const ends = { turn: [...diagram.querySelectorAll('[data-boxend="turn"]')], loop: [...diagram.querySelectorAll('[data-boxend="loop"]')] };
+  for (const label of diagram.querySelectorAll("[data-box]")) {
+    const box = label.dataset.box, start = rect(label);
+    const end = ends[box].map(rect).find(mark => mark.top > start.top);
+    if (!end) continue;
+    const left = insets[box], right = box === "turn" ? 8 : 16;
+    add("rect", { x: left, y: start.top + 4, width: width - left - right, height: end.top - start.top - 4, rx: 12,
+      fill: "none", stroke: css("--" + box), "stroke-width": 1.5, "stroke-dasharray": "6 5", opacity: 0.8 });
+  }
+
+  // Spine: an arrow from each node to the next one, only while the chips sit beside the nodes and leave its column free.
+  const nodes = [...diagram.querySelectorAll(".node")].map(rect);
+  const isStacked = matchMedia("(max-width: 720px)").matches;
+  for (let index = 1; index < nodes.length && !isStacked; index++) {
+    const above = nodes[index - 1], below = nodes[index], center = (below.left + below.right) / 2;
+    add("line", { x1: center, y1: above.bottom + 2, x2: center, y2: below.top - 3, stroke: css("--faint"), "stroke-width": 1.5 });
+    add("path", { d: `M${center - 5} ${below.top - 10} L${center} ${below.top - 3} L${center + 5} ${below.top - 10}`, fill: "none", stroke: css("--faint"), "stroke-width": 1.5 });
+  }
+
+  // Back edges in the left gutter, each in its own lane.
+  for (const edge of EDGES) {
+    const from = rect(diagram.querySelector(`[data-id="${edge.from}"]`)), to = rect(diagram.querySelector(`[data-id="${edge.to}"]`));
+    const fromY = (from.top + from.bottom) / 2 + 6, toY = (to.top + to.bottom) / 2 + 6, color = css(edge.color);
+    const path = `M${from.left} ${fromY} H${edge.lane} V${toY} H${to.left - 2}`;
+    add("path", { d: path, fill: "none", stroke: color, "stroke-width": 1.5, "stroke-dasharray": "5 4" });
+    add("path", { d: `M${to.left - 9} ${toY - 5} L${to.left - 2} ${toY} L${to.left - 9} ${toY + 5}`, fill: "none", stroke: color, "stroke-width": 1.5 });
+    const hit = add("path", { d: path, fill: "none", stroke: "transparent", "stroke-width": 12, class: "hit" });
+    hit.dataset.tip = "e-" + edge.from + edge.to;
+  }
+}
+
+// Tooltip: the first one waits and fades in; a neighbour shows at once while one is open.
+let shown = null, timer = 0;
+function place(target) {
+  const anchor = target.getBoundingClientRect(), margin = 8;
+  tip.hidden = false;
+  const box = tip.getBoundingClientRect();
+  let left = anchor.left, top = anchor.bottom + margin;
+  if (target.classList.contains("hit")) { left = anchor.right + margin; top = anchor.top; }
+  if (top + box.height > innerHeight - margin) top = Math.max(margin, anchor.top - box.height - margin);
+  tip.style.left = Math.max(margin, Math.min(left, innerWidth - box.width - margin)) + "px";
+  tip.style.top = top + "px";
+}
+function open(target) {
+  const entry = tips.get(target.dataset.tip);
+  if (!entry) return;
+  clearTimeout(timer);
+  const first = !shown;
+  tip.innerHTML = `<div class="kind"><span class="dot" style="--kind: var(--${entry.kind === "event" || entry.kind === "edge" ? "fg" : entry.kind})"></span>${KINDS[entry.kind]}</div>
+    <h4>${esc(entry.name)}</h4>${entry.matcher ? `<p class="when">${esc(entry.matcher)}</p>` : ""}
+    <ul>${entry.lines.map(line => `<li>${inline(line)}</li>`).join("")}</ul>
+    ${entry.files.length ? `<div class="files">${entry.files.map(file => `<code>${esc(file)}</code>`).join("")}</div>` : ""}`;
+  const reveal = () => {
+    tip.classList.toggle("animate", first);
+    tip.classList.remove("on");
+    place(target);
+    requestAnimationFrame(() => tip.classList.add("on"));
+    shown = target;
+  };
+  if (first) timer = setTimeout(reveal, 150); else { tip.classList.remove("animate"); place(target); tip.classList.add("on"); shown = target; }
+}
+function close() { clearTimeout(timer); timer = setTimeout(() => { tip.classList.remove("on", "animate"); tip.hidden = true; shown = null; }, 60); }
+
+render();
+draw();
+new ResizeObserver(draw).observe(diagram);
+document.addEventListener("pointerover", event => { const target = event.target.closest("[data-tip]"); if (target) open(target); });
+document.addEventListener("pointerout", event => { const target = event.target.closest("[data-tip]"); if (target && !target.contains(event.relatedTarget)) close(); });
+document.addEventListener("focusin", event => { const target = event.target.closest("[data-tip]"); if (target) open(target); });
+document.addEventListener("focusout", close);
+document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
+addEventListener("scroll", () => { if (shown) place(shown); }, { passive: true });
+}
+</script>
+</body>
+</html>

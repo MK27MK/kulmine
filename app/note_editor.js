@@ -1,0 +1,602 @@
+// A markdown editor that works like Obsidian's Live Preview: every line shows formatted, and only the lines the
+// cursor is on show their markdown. Math goes between `$…$` (inline) and `$$…$$` (display) and renders with KaTeX.
+// Built on CodeMirror 6 and the Lezer markdown parser, loaded from esm.sh; terms.js falls back to a plain textarea
+// when they cannot load.
+const ESM = "https://esm.sh/";
+const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
+const [{EditorState, StateField, StateEffect, EditorSelection, Facet}, {EditorView, Decoration, WidgetType, keymap},
+  {history, historyKeymap, defaultKeymap, indentWithTab}, {parser: markdownParser, GFM}] = await Promise.all([
+  import(`${ESM}@codemirror/state@6.7.6`),
+  import(`${ESM}@codemirror/view@6.44.3${PINS}`),
+  import(`${ESM}@codemirror/commands@6.11.2${PINS}`),
+  import(`${ESM}@lezer/markdown@1.8.3${PINS}`),
+]);
+
+const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/";
+const parser = markdownParser.configure(GFM);
+
+// ---- KaTeX: the page's own copy when it has one, else one loaded here.
+let katexReady = null;
+function loadKatex() {
+  if (window.katex) return Promise.resolve();
+  if (katexReady) return katexReady;
+  katexReady = new Promise((resolve, reject) => {
+    const pageScript = [...document.scripts].find(script => /katex(\.min)?\.js/.test(script.src));
+    if (pageScript) {
+      // A deferred script of the page may still be on its way.
+      pageScript.addEventListener("load", () => resolve());
+      pageScript.addEventListener("error", reject);
+      setTimeout(() => window.katex ? resolve() : null, 0);
+      return;
+    }
+    if (![...document.styleSheets].some(sheet => /katex/.test(sheet.href || ""))) {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = `${KATEX}katex.min.css`;
+      document.head.append(css);
+    }
+    const script = document.createElement("script");
+    script.src = `${KATEX}katex.min.js`;
+    script.onload = () => resolve();
+    script.onerror = reject;
+    document.head.append(script);
+  });
+  return katexReady;
+}
+
+function renderMath(element, tex, display) {
+  // KaTeX sets its own sizes and spacing for typesetting, off the interface's scales on purpose.
+  element.dataset.uiIgnore = "grid same-class gap type baseline edge";
+  if (window.katex) {
+    window.katex.render(tex, element, {displayMode: display, throwOnError: false, output: "htmlAndMathml"});
+  } else {
+    element.textContent = display ? `$$${tex}$$` : `$${tex}$`;
+    element.classList.add("k-md-math-source");
+  }
+}
+
+// ---- Where the math is: `$$…$$` first, then `$…$`, never inside code. Obsidian's rule for inline math: no space
+// right inside either `$`, and no digit right after the closing one, so "$5 and $10" stays text.
+const DISPLAY_MATH = /\$\$([\s\S]+?)\$\$/g;
+const INLINE_MATH = /(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?![\d$])/g;
+const WIKILINK = /!?\[\[([^\]|#^\n]+)(?:[#^][^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g;
+const HIGHLIGHT = /==(?![\s=])([^=\n]+?)(?<!\s)==/g;
+
+function codeRanges(tree) {
+  const ranges = [];
+  tree.iterate({enter: node => {
+    if (["FencedCode", "CodeBlock", "InlineCode", "HTMLBlock", "CommentBlock"].includes(node.name)) {
+      ranges.push([node.from, node.to]);
+      return false;
+    }
+  }});
+  return ranges;
+}
+
+function outside(ranges, from, to) {
+  return !ranges.some(([start, end]) => from < end && to > start);
+}
+
+function findAll(pattern, text, blocked, map) {
+  const found = [];
+  for (const match of text.matchAll(pattern)) {
+    const from = match.index;
+    const to = from + match[0].length;
+    if (outside(blocked, from, to)) found.push(map(match, from, to));
+  }
+  return found;
+}
+
+// The document parsed twice: once to find the code, where nothing is math, and once with the math blanked out, so
+// markdown never reads a `_` or `*` inside a formula as emphasis. Blanking keeps every position where it was.
+function analyze(text) {
+  const code = codeRanges(parser.parse(text));
+  const display = findAll(DISPLAY_MATH, text, code, (match, from, to) => ({from, to, tex: match[1].trim(), display: true}));
+  const inline = findAll(INLINE_MATH, text, [...code, ...display.map(formula => [formula.from, formula.to])],
+    (match, from, to) => ({from, to, tex: match[1], display: false}));
+  const math = [...display, ...inline].sort((first, second) => first.from - second.from);
+  let masked = text;
+  for (const {from, to} of math) {
+    masked = masked.slice(0, from + 1) + masked.slice(from + 1, to - 1).replace(/[^\n]/g, "x") + masked.slice(to - 1);
+  }
+  const blocked = [...code, ...math.map(formula => [formula.from, formula.to])];
+  const wikilinks = findAll(WIKILINK, masked, blocked,
+    (match, from, to) => ({from, to, target: match[1].trim(), label: (match[2] || match[1]).trim(),
+      alias: (match[2] || "").trim(), embed: match[0].startsWith("!")}));
+  const highlights = findAll(HIGHLIGHT, masked, [...blocked, ...wikilinks.map(link => [link.from, link.to])],
+    (match, from, to) => ({from, to}));
+  return {tree: parser.parse(masked), math, wikilinks, highlights};
+}
+
+// ---- Widgets: the text a line shows in place of its markdown when the cursor is elsewhere.
+class MathWidget extends WidgetType {
+  constructor(tex, display, block) { super(); Object.assign(this, {tex, display, block}); }
+  eq(other) { return other.tex === this.tex && other.display === this.display && other.block === this.block; }
+  toDOM() {
+    const element = document.createElement(this.block ? "div" : "span");
+    element.className = this.display ? "k-md-math k-md-math-display" : "k-md-math";
+    renderMath(element, this.tex, this.display);
+    return element;
+  }
+  ignoreEvent() { return false; }
+}
+
+class TextWidget extends WidgetType {
+  constructor(text, className, tag = "span", href = "") { super(); Object.assign(this, {text, className, tag, href}); }
+  eq(other) { return other.text === this.text && other.className === this.className && other.href === this.href; }
+  toDOM() {
+    const element = document.createElement(this.tag);
+    element.className = this.className;
+    element.textContent = this.text;
+    if (this.href) element.dataset.href = this.href;
+    // A list's bullet marks an item; it joins no facts on one line.
+    if (this.className === "k-md-bullet") element.dataset.uiIgnore = "separator";
+    return element;
+  }
+  ignoreEvent() { return false; }
+}
+
+// ---- Images: `![[file.png]]` and `![[file.png|300]]` as Obsidian writes them, `![alt](path)` as markdown does.
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const IMAGE_SIZE = /^(\d+)(?:x(\d+))?$/;
+
+// The width and height an alias such as `300` or `300x200` asks for, or none for an alias that is a caption.
+function imageSize(alias) {
+  const size = IMAGE_SIZE.exec(alias.trim());
+  return size ? {width: Number(size[1]), height: size[2] ? Number(size[2]) : 0} : {width: 0, height: 0};
+}
+
+class ImageWidget extends WidgetType {
+  constructor(src, alt, size, block) { super(); Object.assign(this, {src, alt, size, block}); }
+  eq(other) {
+    return other.src === this.src && other.alt === this.alt && other.block === this.block
+      && other.size.width === this.size.width && other.size.height === this.size.height;
+  }
+  toDOM(view) {
+    const wrapper = document.createElement(this.block ? "div" : "span");
+    wrapper.className = this.block ? "k-md-image k-md-image-block" : "k-md-image";
+    const image = document.createElement("img");
+    image.src = this.src;
+    image.alt = this.alt;
+    image.decoding = "async";
+    if (this.size.width) image.width = this.size.width;
+    if (this.size.height) image.height = this.size.height;
+    // The image's height is known only once it loads: the editor measures its lines again then.
+    image.addEventListener("load", () => view.requestMeasure());
+    image.addEventListener("error", () => {
+      const missing = document.createElement("span");
+      missing.className = "k-md-link k-md-image-missing";
+      missing.textContent = this.alt;
+      image.replaceWith(missing);
+      view.requestMeasure();
+    });
+    wrapper.append(image);
+    return wrapper;
+  }
+  ignoreEvent() { return false; }
+}
+
+class RuleWidget extends WidgetType {
+  eq() { return true; }
+  toDOM() {
+    const element = document.createElement("span");
+    element.className = "k-md-hr";
+    return element;
+  }
+  ignoreEvent() { return false; }
+}
+
+class CheckboxWidget extends WidgetType {
+  constructor(checked, at) { super(); Object.assign(this, {checked, at}); }
+  eq(other) { return other.checked === this.checked && other.at === this.at; }
+  toDOM(view) {
+    // The box sits in a wrapper whose pseudo-element gives it a 24 px hit area, the most a line of text leaves.
+    const wrapper = document.createElement("span");
+    wrapper.className = "k-md-task";
+    wrapper.dataset.uiIgnore = "hit";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = this.checked;
+    box.setAttribute("aria-label", this.checked ? "Done" : "To do");
+    wrapper.append(box);
+    wrapper.addEventListener("mousedown", event => event.preventDefault());
+    wrapper.addEventListener("click", event => {
+      event.preventDefault();
+      view.dispatch({changes: {from: this.at + 1, to: this.at + 2, insert: this.checked ? " " : "x"}});
+    });
+    return wrapper;
+  }
+  ignoreEvent() { return true; }
+}
+
+class BlockWidget extends WidgetType {
+  constructor(kind, data) { super(); Object.assign(this, {kind, data, key: JSON.stringify(data)}); }
+  eq(other) { return other.kind === this.kind && other.key === this.key; }
+  toDOM() {
+    if (this.kind === "code") {
+      const pre = document.createElement("pre");
+      pre.className = "k-md-pre";
+      const code = document.createElement("code");
+      code.textContent = this.data.code;
+      pre.append(code);
+      return pre;
+    }
+    const wrap = document.createElement("div");
+    wrap.className = "k-md-table-wrap";
+    const table = document.createElement("table");
+    table.className = "k-md-table";
+    this.data.rows.forEach((row, index) => {
+      const tr = table.insertRow();
+      for (const [column, cell] of row.entries()) {
+        const td = document.createElement(index === 0 ? "th" : "td");
+        if (this.data.align[column]) td.style.textAlign = this.data.align[column];
+        renderInline(td, cell);
+        tr.append(td);
+      }
+    });
+    wrap.append(table);
+    return wrap;
+  }
+  ignoreEvent() { return false; }
+}
+
+// A table cell's markdown, as text with its math, code, bold and italic rendered.
+function renderInline(parent, text) {
+  const token = /(\$[^$\n]+?\$)|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*|_[^_]+_)/g;
+  let last = 0;
+  for (const match of text.matchAll(token)) {
+    parent.append(text.slice(last, match.index));
+    const [whole] = match;
+    let element;
+    if (match[1]) {
+      element = document.createElement("span");
+      renderMath(element, whole.slice(1, -1), false);
+    } else {
+      element = document.createElement(match[2] ? "code" : match[3] ? "strong" : "em");
+      element.textContent = whole.slice(match[3] ? 2 : 1, match[3] ? -2 : -1);
+    }
+    parent.append(element);
+    last = match.index + whole.length;
+  }
+  parent.append(text.slice(last));
+}
+
+function tableData(text) {
+  const split = line => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim());
+  const lines = text.split("\n").filter(line => line.trim());
+  const align = (lines[1] ? split(lines[1]) : []).map(cell =>
+    cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : cell.startsWith(":") ? "left" : "");
+  return {rows: [lines[0], ...lines.slice(2)].filter(Boolean).map(split), align};
+}
+
+// ---- The decorations, rebuilt from the document, the selection and the focus on every change.
+const setFocus = StateEffect.define();
+const katexLoaded = StateEffect.define();
+const refreshImages = StateEffect.define();
+
+// The address of an image a note embeds, from the embed's target; empty when the image cannot be shown.
+const imageResolver = Facet.define({combine: resolvers => resolvers[0] || (() => "")});
+
+const focused = StateField.define({
+  create: () => false,
+  update: (hasFocus, transaction) => {
+    for (const effect of transaction.effects) if (effect.is(setFocus)) hasFocus = effect.value;
+    return hasFocus;
+  },
+});
+
+function buildDecorations(state) {
+  const text = state.doc.toString();
+  const resolveImage = state.facet(imageResolver);
+  const {tree, math, wikilinks, highlights} = analyze(text);
+  const active = new Set();
+  if (state.field(focused)) {
+    for (const range of state.selection.ranges) {
+      const first = state.doc.lineAt(range.from).number;
+      const last = state.doc.lineAt(range.to).number;
+      for (let line = first; line <= last; line++) active.add(line);
+    }
+  }
+  const lineOf = pos => state.doc.lineAt(pos).number;
+  // An element shows its markdown when the cursor is on any of its lines.
+  const editing = (from, to) => {
+    for (let line = lineOf(from); line <= lineOf(to); line++) if (active.has(line)) return true;
+    return false;
+  };
+  // Marks and line classes go to `ranges`; replacements to `replacements`, which must not overlap.
+  const ranges = [];
+  const replacements = [];
+  const replace = (from, to, spec = {}) => replacements.push(Decoration.replace(spec).range(from, to));
+  const hide = (from, to) => { if (to > from) replace(from, to); };
+  const mark = (from, to, className) => { if (to > from) ranges.push(Decoration.mark({class: className}).range(from, to)); };
+  const lineClass = (pos, className) => ranges.push(Decoration.line({class: className}).range(state.doc.lineAt(pos).from));
+  const wholeLines = (from, to) => state.doc.lineAt(from).from === from && state.doc.lineAt(to).to === to;
+  const blockReplace = (from, to, widget) => replace(from, to, {widget, block: true});
+  const after = (pos, char) => text[pos] === char ? pos + 1 : pos;
+  // An image shows in place of its markdown; while the cursor is on its line, the markdown shows with the image under
+  // the line, as in Obsidian.
+  const showImage = (from, to, src, alt, size) => {
+    if (editing(from, to)) {
+      const widget = new ImageWidget(src, alt, size, true);
+      ranges.push(Decoration.widget({widget, block: true, side: 1}).range(state.doc.lineAt(to).to));
+      return;
+    }
+    const block = wholeLines(from, to);
+    replace(from, to, {widget: new ImageWidget(src, alt, size, block), block});
+  };
+
+  tree.iterate({enter: node => {
+    const {name, from, to} = node;
+    const heading = /^ATXHeading(\d)$/.exec(name);
+    if (heading) {
+      lineClass(from, `k-md-h k-md-h${heading[1]}`);
+      const headerMark = node.node.getChild("HeaderMark");
+      if (headerMark && !editing(from, to)) hide(headerMark.from, after(headerMark.to, " "));
+      else if (headerMark) mark(headerMark.from, headerMark.to, "k-md-syntax");
+      return;
+    }
+    if (name === "FencedCode" || name === "Table") {
+      if (editing(from, to)) {
+        for (let line = lineOf(from); line <= lineOf(to); line++) {
+          ranges.push(Decoration.line({class: name === "Table" ? "k-md-source-table" : "k-md-source-code"})
+            .range(state.doc.line(line).from));
+        }
+        return false;
+      }
+      const source = state.doc.sliceString(from, to);
+      const widget = name === "Table" ? new BlockWidget("table", tableData(source))
+        : new BlockWidget("code", {code: source.split("\n").slice(1, /^\s*(`{3,}|~{3,})\s*$/.test(source.split("\n").at(-1)) ? -1 : undefined).join("\n")});
+      if (wholeLines(from, to)) blockReplace(from, to, widget);
+      return false;
+    }
+    if (name === "Blockquote") {
+      for (let line = lineOf(from); line <= lineOf(to); line++) lineClass(state.doc.line(line).from, "k-md-quote");
+      return;
+    }
+    if (name === "QuoteMark") {
+      if (!editing(from, to)) hide(from, after(to, " "));
+      else mark(from, to, "k-md-syntax");
+      return;
+    }
+    if (name === "HorizontalRule") {
+      if (!editing(from, to)) replace(from, to, {widget: new RuleWidget()});
+      return;
+    }
+    if (name === "ListMark") {
+      const item = node.node.parent;
+      const task = item && item.getChild("Task");
+      if (editing(from, to)) { mark(from, to, "k-md-syntax"); return; }
+      if (task) hide(from, after(to, " "));
+      else if (/^[-*+]$/.test(state.doc.sliceString(from, to))) {
+        replace(from, to, {widget: new TextWidget("•", "k-md-bullet")});
+      }
+      return;
+    }
+    if (name === "TaskMarker") {
+      const checked = /x/i.test(state.doc.sliceString(from, to));
+      if (checked) {
+        const line = state.doc.lineAt(from);
+        mark(to, line.to, "k-md-done");
+      }
+      if (!editing(from, to)) {
+        replace(from, to, {widget: new CheckboxWidget(checked, from)});
+      } else mark(from, to, "k-md-syntax");
+      return;
+    }
+    const inlineMarks = {Emphasis: ["k-md-em", "EmphasisMark"], StrongEmphasis: ["k-md-strong", "EmphasisMark"],
+      Strikethrough: ["k-md-strike", "StrikethroughMark"], InlineCode: ["k-md-code", "CodeMark"]};
+    if (inlineMarks[name]) {
+      const [className, markName] = inlineMarks[name];
+      mark(from, to, className);
+      const shown = editing(from, to);
+      for (const child of node.node.getChildren(markName)) {
+        if (shown) mark(child.from, child.to, "k-md-syntax");
+        else hide(child.from, child.to);
+      }
+      return name === "InlineCode" ? false : undefined;
+    }
+    if (name === "Link") {
+      const linkMarks = node.node.getChildren("LinkMark");
+      const url = node.node.getChild("URL");
+      if (linkMarks.length < 2) return;
+      const labelFrom = linkMarks[0].to;
+      const labelTo = linkMarks[1].from;
+      if (editing(from, to)) {
+        mark(labelFrom, labelTo, "k-md-link");
+        mark(linkMarks[1].from, to, "k-md-syntax");
+        mark(from, labelFrom, "k-md-syntax");
+        return false;
+      }
+      hide(from, labelFrom);
+      ranges.push(Decoration.mark({class: "k-md-link", attributes: url ? {"data-href": state.doc.sliceString(url.from, url.to)} : {}})
+        .range(labelFrom, labelTo));
+      hide(labelTo, to);
+      return false;
+    }
+    if (name === "Image") {
+      const linkMarks = node.node.getChildren("LinkMark");
+      const url = node.node.getChild("URL");
+      if (linkMarks.length < 2 || !url) return false;
+      const [alt, alias] = state.doc.sliceString(linkMarks[0].to, linkMarks[1].from).split("|");
+      const path = state.doc.sliceString(url.from, url.to).replace(/^<|>$/g, "");
+      const src = /^(https?:|data:image\/)/i.test(path) ? path : resolveImage(path);
+      if (src) showImage(from, to, src, alt.trim() || path, imageSize(alias || ""));
+      return false;
+    }
+    if (name === "URL" && node.node.parent && !["Link", "Image"].includes(node.node.parent.name)) {
+      ranges.push(Decoration.mark({class: "k-md-link", attributes: {"data-href": state.doc.sliceString(from, to)}}).range(from, to));
+      return;
+    }
+    if (name === "Escape" && !editing(from, to)) hide(from, from + 1);
+  }});
+
+  for (const formula of math) {
+    if (editing(formula.from, formula.to)) {
+      mark(formula.from, formula.to, "k-md-math-source");
+      continue;
+    }
+    const block = formula.display && wholeLines(formula.from, formula.to);
+    replace(formula.from, formula.to, {widget: new MathWidget(formula.tex, formula.display, block), block});
+  }
+  for (const link of wikilinks) {
+    const src = link.embed && IMAGE_FILE.test(link.target) ? resolveImage(link.target) : "";
+    if (src) {
+      if (editing(link.from, link.to)) mark(link.from, link.to, "k-md-link");
+      const size = imageSize(link.alias);
+      showImage(link.from, link.to, src, link.alias && !size.width ? link.alias : link.target, size);
+      continue;
+    }
+    if (editing(link.from, link.to)) {
+      mark(link.from, link.to, "k-md-link");
+      continue;
+    }
+    replace(link.from, link.to, {widget: new TextWidget(link.label, "k-md-link k-md-wikilink", "span", link.target)});
+  }
+  for (const {from, to} of highlights) {
+    mark(from, to, "k-md-hl");
+    if (!editing(from, to)) {
+      hide(from, from + 2);
+      hide(to - 2, to);
+    } else {
+      mark(from, from + 2, "k-md-syntax");
+      mark(to - 2, to, "k-md-syntax");
+    }
+  }
+  return Decoration.set([...ranges, ...outermost(replacements)], true);
+}
+
+// Replacements may not overlap: of two that do, the one starting first, or else the longer one, stays.
+function outermost(replacements) {
+  const sorted = replacements.sort((first, second) => first.from - second.from || second.to - first.to);
+  const kept = [];
+  let end = -1;
+  for (const replacement of sorted) {
+    if (replacement.from < end) continue;
+    kept.push(replacement);
+    end = replacement.to;
+  }
+  return kept;
+}
+
+const livePreview = StateField.define({
+  create: state => buildDecorations(state),
+  update: (decorations, transaction) =>
+    transaction.docChanged || transaction.selection || transaction.effects.some(e => e.is(setFocus) || e.is(katexLoaded) || e.is(refreshImages))
+      ? buildDecorations(transaction.state) : decorations,
+  provide: field => EditorView.decorations.from(field),
+});
+
+// ---- The look: the page's tokens when it has them, the text in the page's font like Obsidian, not monospace.
+const theme = EditorView.theme({
+  "&": {fontSize: "14px", color: "inherit", backgroundColor: "transparent"},
+  "&.cm-focused": {outline: "none"},
+  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.55", overflow: "auto"},
+  ".cm-content": {padding: "0", caretColor: "currentColor"},
+  ".cm-line": {padding: "0"},
+  ".cm-cursor": {borderLeftColor: "currentColor"},
+  ".k-md-h": {fontWeight: "650", lineHeight: "1.3"},
+  ".k-md-h1": {fontSize: "1.4em", paddingBottom: "4px"},
+  ".k-md-h2": {fontSize: "1.2em", paddingBottom: "2px"},
+  ".k-md-syntax": {color: "var(--muted, #8a8a8a)"},
+  ".k-md-em": {fontStyle: "italic"},
+  ".k-md-strong": {fontWeight: "650"},
+  ".k-md-strike, .k-md-done": {textDecoration: "line-through", color: "var(--muted, #6b6b6b)"},
+  ".k-md-hl": {backgroundColor: "color-mix(in srgb, #facc15 35%, transparent)", borderRadius: "2px"},
+  ".k-md-code": {fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px",
+    backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)", borderRadius: "4px", padding: "1px 4px"},
+  ".k-md-link": {color: "var(--accent, #2563eb)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
+  ".k-md-wikilink": {textDecoration: "none"},
+  ".k-md-bullet": {display: "inline-block", width: "1ch", color: "var(--muted, #6b6b6b)"},
+  ".k-md-task": {position: "relative", display: "inline-grid", placeItems: "center", marginRight: "8px",
+    verticalAlign: "-3px", cursor: "pointer"},
+  ".k-md-task::before": {content: '""', position: "absolute", left: "50%", top: "50%", width: "24px", height: "24px",
+    transform: "translate(-50%, -50%)"},
+  ".k-md-task input": {width: "16px", height: "16px", margin: "0", cursor: "pointer", pointerEvents: "none"},
+  ".k-md-quote": {borderLeft: "2px solid var(--line, #ddd)", paddingLeft: "12px !important", color: "var(--muted, #555)"},
+  ".k-md-image img": {maxWidth: "100%", height: "auto", verticalAlign: "bottom", borderRadius: "4px"},
+  ".k-md-image-block": {display: "block", padding: "4px 0"},
+  ".k-md-hr": {display: "inline-block", width: "100%", height: "0", borderTop: "1px solid var(--line, #ddd)",
+    verticalAlign: "middle"},
+  ".k-md-math-source, .k-md-source-code, .k-md-source-table": {
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px"},
+  ".k-md-math-display": {display: "block", overflowX: "auto", overflowY: "hidden", padding: "4px 0"},
+  ".k-md-math .katex-display": {margin: "0"},
+  ".k-md-pre": {margin: "0", padding: "8px", borderRadius: "6px", overflowX: "auto",
+    backgroundColor: "color-mix(in srgb, currentColor 6%, transparent)",
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", lineHeight: "1.5"},
+  ".k-md-table-wrap": {overflowX: "auto", padding: "4px 0"},
+  ".k-md-table": {borderCollapse: "collapse", fontSize: "13px"},
+  ".k-md-table th, .k-md-table td": {border: "1px solid var(--line, #ddd)", padding: "4px 8px", textAlign: "left"},
+});
+
+// The arrow keys step into a block shown rendered (display math, a table, a code block) instead of jumping past it:
+// the cursor lands on the block's first or last line, which shows its markdown.
+function enterBlock(forward) {
+  return view => {
+    const {state} = view;
+    const range = state.selection.main;
+    if (!range.empty) return false;
+    const line = state.doc.lineAt(range.head);
+    const nextNumber = line.number + (forward ? 1 : -1);
+    if (nextNumber < 1 || nextNumber > state.doc.lines) return false;
+    const next = state.doc.line(nextNumber);
+    let target = null;
+    state.field(livePreview).between(next.from, next.to, (from, to, decoration) => {
+      if (!decoration.spec.block) return;
+      if (forward && from === next.from) target = from;
+      if (!forward && to === next.to) target = to;
+    });
+    if (target === null) return false;
+    view.dispatch({selection: EditorSelection.cursor(target), scrollIntoView: true});
+    return true;
+  };
+}
+
+/** Open an editor in `parent`. `onChange(text)` follows every edit, `onSave()` answers ⌘S, and
+ * `resolveImage(target)` gives the address of an image the shown note embeds. */
+export function createNoteEditor({parent, label, onChange, onSave, resolveImage = () => ""}) {
+  const extensions = [
+    imageResolver.of(target => resolveImage(target)),
+    focused, livePreview, theme, history(), EditorView.lineWrapping,
+    EditorView.contentAttributes.of({"aria-label": label, spellcheck: "true", autocorrect: "on", autocapitalize: "sentences"}),
+    EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
+    keymap.of([{key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; }},
+      {key: "ArrowDown", run: enterBlock(true)}, {key: "ArrowUp", run: enterBlock(false)},
+      ...defaultKeymap, ...historyKeymap, indentWithTab]),
+    EditorView.updateListener.of(update => { if (update.docChanged) onChange(update.state.doc.toString()); }),
+    // ⌘-click opens a link, as in Obsidian; a plain click puts the cursor there to edit it.
+    EditorView.domEventHandlers({mousedown: (event) => {
+      const link = event.target.closest && event.target.closest("[data-href]");
+      if (!link || !(event.metaKey || event.ctrlKey) || link.classList.contains("k-md-wikilink")) return false;
+      event.preventDefault();
+      open(link.dataset.href, "_blank", "noopener");
+      return true;
+    }}),
+  ];
+  const view = new EditorView({parent, state: EditorState.create({doc: "", extensions})});
+  const states = new Map();
+  let key = null;
+  loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
+  return {
+    view,
+    /** Show the note of `id`, keeping each note's own undo history and cursor. */
+    show(id, text) {
+      if (key !== null) states.set(key, view.state);
+      key = id;
+      const saved = states.get(id);
+      view.setState(saved && saved.doc.toString() === text ? saved : EditorState.create({doc: text, extensions}));
+    },
+    /** Replace the text of the shown note, as when the vault's copy arrives. */
+    replace(text) {
+      if (view.state.doc.toString() !== text) view.setState(EditorState.create({doc: text, extensions}));
+    },
+    /** Find the shown note's images again, as after the note moves to another folder. */
+    refresh() {
+      view.dispatch({effects: refreshImages.of(null)});
+    },
+    focus(at = "end") {
+      view.focus();
+      if (at === "end") view.dispatch({selection: EditorSelection.cursor(view.state.doc.length)});
+    },
+  };
+}

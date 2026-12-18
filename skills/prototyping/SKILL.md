@@ -19,4 +19,4 @@ When the prototype shows an interface of the project, existing or new:
 - Build it from the project's real code: its components, styles, design tokens, fonts and icons, bundled into the page from the source, never redrawn by hand. A hand-drawn copy looks nothing like the product, so the user's choice on it says nothing about the product.
 - Express each variant as a change to that code (a prop, a CSS rule, a swapped component), so the chosen variant is the diff to apply.
 - Fill it with the project's real data (fixtures, a store, a saved API response) when there is some; invent data only when there is none.
-- Before publishing, compare a screenshot of the prototype with one of the running app, and fix every difference that is not part of a variant.
+- Before opening the prototype for the user, compare a screenshot of the prototype with one of the running app, and fix every difference that is not part of a variant.

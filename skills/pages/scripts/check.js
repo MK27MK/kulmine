@@ -23,5 +23,12 @@ for (let node; (node = textNodes.nextNode());)
 const sectionsByNumber = {};
 document.querySelectorAll('main > *').forEach((section, i) => new Set(section.innerText.match(/\d[\d.,]*\d/g)).forEach(n => !/^(19|20)\d\d$/.test(n) && n.replace(/\D/g, '').length > 2 && (sectionsByNumber[n] ??= new Set()).add(i)));
 Object.entries(sectionsByNumber).forEach(([n, sections]) => sections.size > 1 && issues.push(`${n} appears in ${sections.size} sections`));
+// Effort budget of a teaching page: its prose, without the references and the formulas.
+if (location.pathname.includes('/domain-expansion/')) {
+  const main = document.querySelector('main') || document.body, prose = main.cloneNode(true);
+  prose.querySelectorAll('script, style, .katex, #references, [id^="ref-"], .refs').forEach(e => e.remove());
+  const n_of_words = prose.textContent.split(/\s+/).filter(Boolean).length;
+  if (n_of_words > 500) issues.push(`teaching page runs ${n_of_words} words: keep the answer and the blocks it needs (500 at most)`);
+}
 issues;
 }

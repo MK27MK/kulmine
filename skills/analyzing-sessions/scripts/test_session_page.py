@@ -59,6 +59,12 @@ class SessionPage(unittest.TestCase):
         self.assertIn('summary: "Compaction summary"', self.out.read_text())
         self.assertNotIn("<task-notification>done", json.dumps(items))
 
+    def test_a_page_in_the_pages_folder_stays_out_of_git(self) -> None:
+        self.out = self.home / "shop" / ".kulmine" / "pages" / "session" / "contact-form.html"
+        self.build(str(FIXTURE))
+        self.assertEqual((self.out.parent / ".gitignore").read_text(), "*\n")
+        self.assertIn('fetch("/api/page-data"', self.out.read_text())
+
     def test_project_and_grep_find_the_transcript(self) -> None:
         project = self.home / ".claude" / "projects" / "-work-shop"
         project.mkdir(parents=True)
