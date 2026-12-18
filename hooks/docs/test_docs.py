@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""When `docs.py` blocks an edit to the configuration and when `docs_seen.py` lifts it. Run with `python3 -I -m unittest discover -s hooks/docs`."""
+"""When `read_claude_docs.py` blocks an edit to the configuration and when `mark_claude_docs_read.py` lifts it. Run with `python3 -I -m unittest discover -s hooks/docs`."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOKS))
-import docs  # noqa: E402
+import read_claude_docs as docs  # noqa: E402
 
 REPO = "/repo"
 
@@ -63,7 +63,7 @@ class Gate(unittest.TestCase):
         return done.stdout
 
     def edit_skill(self) -> str:
-        return self.run_hook("docs.py", {"tool_name": "Edit", "tool_input": {"file_path": "/repo/skills/a/SKILL.md"}})
+        return self.run_hook("read_claude_docs.py", {"tool_name": "Edit", "tool_input": {"file_path": "/repo/skills/a/SKILL.md"}})
 
     def test_an_edit_is_denied_with_the_three_ways_to_read(self) -> None:
         out = json.loads(self.edit_skill())["hookSpecificOutput"]
@@ -71,9 +71,21 @@ class Gate(unittest.TestCase):
         for way in ("WebFetch", "`curl` in Bash", "claude-code-guide"):
             self.assertIn(way, out["permissionDecisionReason"])
 
+    def test_a_shell_write_to_the_configuration_is_denied(self) -> None:
+        for command in ("jq . new.json > .claude/settings.json", "sed -i '' 's/a/b/' skills/a/SKILL.md",
+                        "echo '{}' | tee .mcp.json", "jq . s.json > t.json && mv t.json .claude/settings.json",
+                        "cp draft.md CLAUDE.md"):
+            bash = {"tool_name": "Bash", "tool_input": {"command": command}}
+            self.assertEqual(json.loads(self.run_hook("read_claude_docs.py", bash))["hookSpecificOutput"]["permissionDecision"],
+                             "deny", command)
+
+    def test_a_shell_read_of_the_configuration_passes(self) -> None:
+        bash = {"tool_name": "Bash", "tool_input": {"command": "cat .claude/settings.json > /tmp/copy.json"}}
+        self.assertEqual(self.run_hook("read_claude_docs.py", bash), "")
+
     def test_another_tools_settings_pass(self) -> None:
         edit = {"tool_name": "Edit", "tool_input": {"file_path": "/repo/.vscode/settings.json"}}
-        self.assertEqual(self.run_hook("docs.py", edit), "")
+        self.assertEqual(self.run_hook("read_claude_docs.py", edit), "")
 
     def test_each_way_the_denial_names_lifts_it(self) -> None:
         ways = [
@@ -85,26 +97,26 @@ class Gate(unittest.TestCase):
         ]
         for n, way in enumerate(ways):
             session = {"session_id": f"s{n}"}
-            denied = self.run_hook("docs.py", {**session, "tool_name": "Write", "tool_input": {"file_path": "/r/SKILL.md"}})
+            denied = self.run_hook("read_claude_docs.py", {**session, "tool_name": "Write", "tool_input": {"file_path": "/r/SKILL.md"}})
             self.assertIn("deny", denied)
-            self.run_hook("docs_seen.py", {**session, **way})
-            self.assertEqual(self.run_hook("docs.py", {**session, "tool_name": "Write",
+            self.run_hook("mark_claude_docs_read.py", {**session, **way})
+            self.assertEqual(self.run_hook("read_claude_docs.py", {**session, "tool_name": "Write",
                                                        "tool_input": {"file_path": "/r/SKILL.md"}}), "", way)
 
     def test_another_tool_call_does_not_lift_it(self) -> None:
-        self.run_hook("docs_seen.py", {"tool_name": "Agent", "tool_input": {"subagent_type": "Explore"},
+        self.run_hook("mark_claude_docs_read.py", {"tool_name": "Agent", "tool_input": {"subagent_type": "Explore"},
                                        "tool_response": {"status": "completed"}})
-        self.run_hook("docs_seen.py", {"hook_event_name": "SubagentStop", "agent_type": "Explore"})
-        self.run_hook("docs_seen.py", {"tool_name": "Bash", "tool_input": {"command": "cat README.md"}})
+        self.run_hook("mark_claude_docs_read.py", {"hook_event_name": "SubagentStop", "agent_type": "Explore"})
+        self.run_hook("mark_claude_docs_read.py", {"tool_name": "Bash", "tool_input": {"command": "cat README.md"}})
         self.assertIn("deny", self.edit_skill())
 
     def test_the_guide_sent_to_the_background_does_not_lift_it_before_it_finishes(self) -> None:
         launched = {"status": "async_launched", "agentId": "a1", "description": "x", "prompt": "x", "outputFile": "/tmp/a1"}
-        self.run_hook("docs_seen.py", {"hook_event_name": "PostToolUse", "tool_name": "Agent",
+        self.run_hook("mark_claude_docs_read.py", {"hook_event_name": "PostToolUse", "tool_name": "Agent",
                                        "tool_input": {"subagent_type": "claude-code-guide", "prompt": "x"},
                                        "tool_response": launched})
         self.assertIn("deny", self.edit_skill())
-        self.run_hook("docs_seen.py", {"hook_event_name": "SubagentStop", "agent_type": "claude-code-guide", "agent_id": "a1"})
+        self.run_hook("mark_claude_docs_read.py", {"hook_event_name": "SubagentStop", "agent_type": "claude-code-guide", "agent_id": "a1"})
         self.assertEqual(self.edit_skill(), "")
 
 

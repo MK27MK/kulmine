@@ -2,15 +2,16 @@
 """Tell the agent which context no person has approved, when it reads it.
 
 Context and its review status come from `skills/context-review/scripts/approvals.py`: the sections of the project's
-markdown files and the terms of its glossary, each approved by a person on the review page or not. The rule that
-unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, chosen by
-`hook_event_name`:
+markdown files and the terms of its glossary, each approved by a person on the review page or not. The guide that
+unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
+`deny_approval_writes.py` keeps the agent from approving. `PostToolUse`:
 
-- `PostToolUse` on `Read`: the unreviewed sections of the file just read, with the approved text of the changed ones.
-- `PostToolUse` on a Linear `get_issue`: when the agent acts in Linear as its own user (`kulmine linear --agent`),
-  whether that user wrote the issue with no person's edit since (`skills/tracking/scripts/linear.py`).
+- on `Read`, and on `Bash` for each file a command prints (`cat`, `head`, `sed -n`, as `hooks/shell.py` reads
+  them): the unreviewed sections of the file just read, with the approved text of the changed ones.
+- on a Linear `get_issue`: when the agent acts in Linear as its own user (`kulmine linear --agent`), whether that
+  user wrote the issue with no person's edit since (`skills/tracking/scripts/linear.py`).
 
-Context read through Bash or Grep is not seen. Silent with `KULMINE_CONTEXT=off`.
+Context read through Grep is not seen. The hook stays silent with `KULMINE_CONTEXT=off`.
 """
 
 from __future__ import annotations
@@ -23,8 +24,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "context-review" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "tracking" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import approvals  # noqa: E402
 import linear  # noqa: E402
+import shell  # noqa: E402
 
 APPROVED_TEXT_LIMIT = 600
 GET_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__get_issue$")
@@ -54,26 +57,31 @@ def output(event: str, text: str) -> None:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_CONTEXT") == "off":
-        return
     try:
         event = json.load(sys.stdin)
     except ValueError:
         return
-    if not isinstance(event, dict) or not event.get("session_id"):
+    if not isinstance(event, dict):
         return
     name = event.get("hook_event_name", "")
+    if os.environ.get("KULMINE_CONTEXT") == "off" or not event.get("session_id"):
+        return
     root = approvals.git_root(Path(event.get("cwd") or os.getcwd()))
     if not (root / ".git").exists():
         return
     store = approvals.Store(root)
     tool_input = event.get("tool_input") or {}
-    if name == "PostToolUse" and event.get("tool_name") == "Read":
-        path = approvals.relative(root, str(tool_input.get("file_path") or ""))
-        if path and (approvals.is_context(path) or path == approvals.GLOSSARY):
-            text = after_read(store, path)
-            if text:
-                output(name, text)
+    if name == "PostToolUse" and event.get("tool_name") in {"Read", "Bash"}:
+        if event["tool_name"] == "Read":
+            file_paths = [str(tool_input.get("file_path") or "")]
+        else:
+            cwd = Path(event.get("cwd") or os.getcwd())
+            file_paths = [str(cwd / name) for name in shell.read_paths(str(tool_input.get("command") or ""))]
+        relative_paths = dict.fromkeys(approvals.relative(root, file_path) for file_path in file_paths)
+        marks = [after_read(store, path) for path in relative_paths
+                 if path and (approvals.is_context(path) or path == approvals.GLOSSARY)]
+        if any(marks):
+            output(name, "\n\n".join(filter(None, marks)))
     elif name == "PostToolUse" and GET_ISSUE.match(str(event.get("tool_name"))):
         issue = str(tool_input.get("id") or "")
         if issue and linear.proposal(GET_ISSUE.match(event["tool_name"])["workspace"], issue):

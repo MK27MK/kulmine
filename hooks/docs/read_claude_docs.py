@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Block edits to Claude Code's configuration until this session has read Claude Code's documentation.
 
-`PreToolUse` on `Edit|Write`: an edit to Claude Code's configuration is denied until `hooks/docs/docs_seen.py` has
+`PreToolUse` on `Edit|Write`: an edit to Claude Code's configuration is denied until `mark_claude_docs_read.py` has
 marked the session as one that read the documentation. Configuration is recognized by its path after resolving
 symlinks: `.md` and `.json` files under `.claude/`, `.json` files under `.claude-plugin/`, `hooks/hooks.json`,
 `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `SKILL.md`, and `.md` files in an `agents/` or `output-styles/` folder.
-A `settings.json` or `plugin.json` elsewhere belongs to another tool. A file written by Bash is not checked.
+A `settings.json` or `plugin.json` elsewhere belongs to another tool. `PreToolUse` on `Bash`
+denies a command that writes such a file (a redirect, `tee`, `sed -i`, `cp`, `mv`, as `hooks/shell.py` reads them).
 
 Once the documentation has been read, every edit in the session passes: the check is that a page was read, not which
 one.
@@ -16,6 +17,9 @@ import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import shell  # noqa: E402
 
 STATE = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine") / "docs-read"
 DOCS = "code.claude.com/docs"
@@ -59,13 +63,24 @@ def main() -> None:
     event = json.load(sys.stdin)
     if marker(event["session_id"]).exists():
         return
-    file_path = str((event.get("tool_input") or {}).get("file_path", ""))
-    if file_path and is_config(file_path):
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": DENY.format(name=Path(file_path).name),
-        }}))
+    tool_input = event.get("tool_input") or {}
+    cwd = Path(event.get("cwd") or os.getcwd())
+    if event.get("tool_name") == "Bash":
+        command = str(tool_input.get("command") or "")
+        file_paths = [str(cwd / Path(name).expanduser()) for name in shell.written_paths(command, str(cwd))]
+        for sources, destination in shell.copies(command):
+            target = cwd / Path(destination).expanduser()
+            file_paths += [str(target / Path(source).name) if target.is_dir() else str(target) for source in sources]
+    else:
+        file_paths = [str(tool_input.get("file_path", ""))]
+    for file_path in file_paths:
+        if file_path and is_config(file_path):
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": DENY.format(name=Path(file_path).name),
+            }}))
+            return
 
 
 if __name__ == "__main__":
