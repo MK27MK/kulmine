@@ -1,6 +1,6 @@
 ---
-name: interview-me
-description: Interviews the user with an HTML page, one question at a time, until nothing ambiguous is left; the finished page is the spec. Use it when you have two or more questions for the user, before implementing something ambiguous, and when the user asks to be interviewed.
+name: interviewing
+description: Interviews the user until nothing ambiguous is left; the finished interview is the spec. Use it when you have two or more questions for the user, before implementing something ambiguous, and when the user asks to be interviewed.
 ---
 
 # Interview
