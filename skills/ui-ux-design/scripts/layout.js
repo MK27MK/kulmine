@@ -107,7 +107,7 @@ const surfaceKeys = new Map(), keyOf = (surface, kind) => { if (!surfaceKeys.has
 // A text or a box counts only when it leads its line: no earlier sibling sits to its left on the same line.
 // For text, only a sibling with text counts: an icon before it is fine.
 const leadsItsLine = (el, isText) => { const r = rectOf(el); for (let sibling = el.previousElementSibling; sibling; sibling = sibling.previousElementSibling) { const s = rectOf(sibling); if (isText && !sibling.innerText?.trim() && !sibling.value) continue; if (s.width && s.right <= r.left + 1 && s.bottom > r.top && s.top < r.bottom) return false; } return true; };
-for (const ink of inks) if (ink.isLineStart && leadsItsLine(ink.el, true)) addEdge(keyOf(surfaceOf(ink.el, true), 'text'), ink.left, `text ${label(ink.el)}`, ink.el);
+for (const ink of inks) if (ink.isLineStart && !ignores(ink.el, 'edge') && leadsItsLine(ink.el, true)) addEdge(keyOf(surfaceOf(ink.el, true), 'text'), ink.left, `text ${label(ink.el)}`, ink.el);
 for (const el of surfaces) { const r = rectOf(el); if (r.width >= 40 && r.height >= 20 && !isTransformed(el) && leadsItsLine(el)) addEdge(keyOf(surfaceOf(el, false), 'box'), r.left, `box ${label(el)}`, el); }
 const edgesBySurface = edgesByGroup;
 for (const edges of edgesBySurface.values()) {
@@ -316,7 +316,7 @@ for (const rule of focusRules) {
 
 // text: headings that can wrap without text-wrap balance, body text over 75 characters a line, and tracking off its size.
 for (const el of new Set(inks.map(ink => ink.el))) {
-  const s = style(el), size = px(s.fontSize), tracking = s.letterSpacing === 'normal' ? 0 : px(s.letterSpacing) / size, text = el.innerText.trim();
+  const s = style(el), size = px(s.fontSize), tracking = s.letterSpacing === 'normal' ? 0 : px(s.letterSpacing) / size, text = (el.innerText ?? el.textContent).trim();
   const wrap = s.textWrapStyle ?? s.textWrap ?? '', canWrap = s.textWrapMode !== 'nowrap' && !/^(nowrap|pre)$/.test(s.whiteSpace);
   if (el.matches('h1, h2, h3, h4') && canWrap && !/balance/.test(wrap)) report('text', el, `${label(el)} wraps without text-wrap: balance`);
   const lineHeight = px(s.lineHeight) || size * 1.2, contentHeight = rectOf(el).height - px(s.paddingTop) - px(s.paddingBottom) - px(s.borderTopWidth) - px(s.borderBottomWidth), lines = Math.round(contentHeight / lineHeight);
