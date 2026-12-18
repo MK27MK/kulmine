@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+import os as _os
+import tempfile as _tempfile
+
+# No test reaches the user's embedding server or model: kulmine's cache points to an empty folder.
+_os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
+
 import http.server
 import json
 import os

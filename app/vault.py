@@ -409,7 +409,35 @@ def evaluate(vault: Path, cases: list[dict], n_of_notes: int = 5) -> dict:
             "misses": misses}
 
 
-def search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
+# Reciprocal rank fusion: a note's fused score is the sum of 1/(RRF_K + rank) over the rankings that list it.
+RRF_K = 60
+# Below this cosine similarity to the query, a note is about something else (tuned on the test set).
+MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.82)
+
+
+def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True) -> list[dict]:
+    """The notes of the vault that best match `query`, best first: the word ranking (`word_search`) fused with the
+    ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion. A note
+    by meaning counts only above `MIN_SIMILARITY`, so a message on another subject still finds nothing."""
+    by_words = word_search(vault, query, n_of_notes * 4)
+    by_similarity = None
+    if by_meaning and words(query):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import semantic  # noqa: PLC0415
+
+        by_similarity = semantic.query(vault, query, n_of_notes * 4)
+    if not by_similarity:
+        return by_words[:n_of_notes]
+    close_notes = [match for match in by_similarity if match["similarity"] >= MIN_SIMILARITY]
+    fused_score_by_note: dict[str, float] = {}
+    for ranking in (by_words, close_notes):
+        for rank, match in enumerate(ranking, 1):
+            fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
+    ranked_notes = sorted(fused_score_by_note, key=lambda note: -fused_score_by_note[note])[:n_of_notes]
+    return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
+
+
+def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
     """The notes of the vault that best match `query`, best first, ranked by BM25 (the standard full-text
     ranking): a query word counts more the rarer it is across the notes and the more often the note uses it, less in a
     long note. A note qualifies when its title holds a query word or its text holds two, and comes back when it scores

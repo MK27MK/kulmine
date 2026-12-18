@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """The hooks that tie a session to the user's Obsidian vault. Run with `python3 -I -m unittest discover -s hooks/vault`."""
 
+import os as _os
+import tempfile as _tempfile
+
+# No test reaches the user's embedding server or model: kulmine's cache points to an empty folder.
+_os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
+
 import json
 import os
 import subprocess

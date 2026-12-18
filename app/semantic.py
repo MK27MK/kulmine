@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Rank the vault's notes by meaning with a local multilingual embedding model.
+
+`semantic.py serve` keeps the model and the index of the connected vault loaded and answers on a unix socket;
+`semantic.py search QUERY` asks it (or ranks in-process when no server runs); `semantic.py index` rebuilds the index.
+`vault.search` calls `query`. It answers in a fraction of a second when the server runs; otherwise it returns None and starts the
+server in the background for the next message, so the hook never waits for a model to load.
+
+The model runs in kulmine's own environment, `$KULMINE_CACHE/venv` (default `~/.cache/kulmine/venv`), which
+`semantic.py install` creates with uv and fastembed (ONNX, no PyTorch). Without it, every function here returns None
+and the search keeps to its word ranking. The index lives in `$KULMINE_CACHE/semantic/`, outside the vault: one
+vector per section of each note (the note's title plus the section's heading and text), recomputed only for notes with
+a changed modification time.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import socket
+import sqlite3
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CACHE = Path(os.environ.get("KULMINE_CACHE") or Path.home() / ".cache" / "kulmine")
+VENV_PYTHON = CACHE / "venv" / "bin" / "python"
+MODEL = os.environ.get("KULMINE_EMBEDDING_MODEL") or "intfloat/multilingual-e5-small"
+# e5 models expect these prefixes on queries and on passages.
+QUERY_PREFIX, PASSAGE_PREFIX = "query: ", "passage: "
+SECTION = re.compile(r"(?m)^(?=#{1,6}\s)")
+MAX_SECTION_CHARS = 1500
+QUERY_TIMEOUT = 0.8
+
+
+def socket_path(vault: Path) -> Path:
+    return CACHE / "semantic" / f"{hashlib.sha1(str(vault).encode()).hexdigest()[:12]}.sock"
+
+
+def index_path(vault: Path) -> Path:
+    return CACHE / "semantic" / f"{hashlib.sha1(str(vault).encode()).hexdigest()[:12]}.sqlite"
+
+
+def sections(note: str, text: str) -> list[str]:
+    """The passages the index embeds from a note: each section under a heading, prefixed with the note's title so a section
+    keeps its subject. A note with no heading is one passage."""
+    sys.path.insert(0, str(HERE))
+    import vault  # noqa: PLC0415
+
+    title = " / ".join(Path(note).with_suffix("").parts)
+    fields = vault.frontmatter(text)
+    head = " ".join(filter(None, [title, " ".join(fields.get("aliases") or []), str(fields.get("summary") or "")]))  # type: ignore[arg-type]
+    body = vault.FRONTMATTER.sub("", text)
+    parts = [part.strip() for part in SECTION.split(body) if part.strip()] or [""]
+    return [f"{head}\n{part[:MAX_SECTION_CHARS]}" for part in parts]
+
+
+class Index:
+    """The vectors of the vault's sections, kept in SQLite and updated by modification time."""
+
+    def __init__(self, vault: Path, embed) -> None:
+        self.vault, self.embed = vault, embed
+        index_path(vault).parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(index_path(vault))
+        self.db.execute("CREATE TABLE IF NOT EXISTS sections (note TEXT, mtime REAL, model TEXT, vector BLOB)")
+        self.vectors: list[tuple[str, list[float]]] = []
+
+    def update(self) -> int:
+        """Embed the notes added or changed since the last update and forget the removed ones; returns how many notes
+        it embedded."""
+        sys.path.insert(0, str(HERE))
+        import vault as vault_module  # noqa: PLC0415
+
+        current_mtime_by_note = {note: (self.vault / note).stat().st_mtime for note in vault_module.notes(self.vault)}
+        stored_mtime_by_note = dict(self.db.execute("SELECT note, MAX(mtime) FROM sections WHERE model = ? GROUP BY note", (MODEL,)))
+        stale_notes = [note for note, mtime in current_mtime_by_note.items() if stored_mtime_by_note.get(note) != mtime]
+        gone_notes = [note for note in stored_mtime_by_note if note not in current_mtime_by_note]
+        for note in gone_notes + stale_notes:
+            self.db.execute("DELETE FROM sections WHERE note = ?", (note,))
+        self.db.execute("DELETE FROM sections WHERE model != ?", (MODEL,))
+        for start in range(0, len(stale_notes), 32):
+            batch = stale_notes[start:start + 32]
+            passages, owners = [], []
+            for note in batch:
+                try:
+                    text = (self.vault / note).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                for passage in sections(note, text):
+                    passages.append(PASSAGE_PREFIX + passage)
+                    owners.append(note)
+            for note, vector in zip(owners, self.embed(passages)):
+                self.db.execute("INSERT INTO sections VALUES (?, ?, ?, ?)",
+                                (note, current_mtime_by_note[note], MODEL, struct.pack(f"{len(vector)}f", *vector)))
+        self.db.commit()
+        self.vectors = [(note, list(struct.unpack(f"{len(blob) // 4}f", blob)))
+                        for note, blob in self.db.execute("SELECT note, vector FROM sections")]
+        return len(stale_notes)
+
+    def search(self, query: str, n_of_notes: int) -> list[dict]:
+        """The notes whose best section is closest to `query` by cosine similarity, best first."""
+        if not self.vectors:
+            return []
+        query_vector = normalized(self.embed([QUERY_PREFIX + query])[0])
+        similarity_by_note: dict[str, float] = {}
+        for note, vector in self.vectors:
+            similarity = sum(a * b for a, b in zip(query_vector, vector))
+            if similarity > similarity_by_note.get(note, -1.0):
+                similarity_by_note[note] = similarity
+        ranked = sorted(similarity_by_note.items(), key=lambda pair: -pair[1])[:n_of_notes]
+        return [{"path": note, "similarity": round(similarity, 4)} for note, similarity in ranked]
+
+
+def normalized(vector) -> list[float]:
+    norm = math.sqrt(sum(x * x for x in vector)) or 1.0
+    return [x / norm for x in vector]
+
+
+def load_model():
+    """The embedding function of the local model, vectors normalized; None when fastembed is missing."""
+    try:
+        from fastembed import TextEmbedding  # noqa: PLC0415
+    except ImportError:
+        return None
+    model = TextEmbedding(MODEL, cache_dir=str(CACHE / "models"))
+    return lambda texts: [normalized(vector.tolist()) for vector in model.embed(texts)]
+
+
+def serve(vault: Path) -> None:
+    """Keep the model and the index loaded, and answer `{"query", "n"}` lines on the vault's socket."""
+    embed = load_model()
+    if embed is None:
+        sys.exit("fastembed is missing: run `semantic.py install`")
+    index = Index(vault, embed)
+    index.update()
+    path = socket_path(vault)
+    path.unlink(missing_ok=True)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(str(path))
+    server.listen()
+    while True:
+        connection, _ = server.accept()
+        with connection:
+            try:
+                request = json.loads(connection.makefile().readline())
+                index.update()
+                answer = index.search(str(request["query"]), int(request.get("n") or 10))
+            except (ValueError, KeyError, OSError) as error:
+                answer = {"error": str(error)}
+            connection.sendall((json.dumps(answer) + "\n").encode())
+
+
+def start_server(vault: Path) -> None:
+    """Start the server in the background, detached from the hook that asked."""
+    if not VENV_PYTHON.exists():
+        return
+    log = CACHE / "semantic" / "server.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.Popen([str(VENV_PYTHON), str(Path(__file__).resolve()), "serve", str(vault)], stdin=subprocess.DEVNULL,
+                     stdout=log.open("a"), stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def query(vault: Path, text: str, n_of_notes: int = 10) -> list[dict] | None:
+    """The notes closest to `text` by meaning, from the running server; None when no server answers in time, in
+    which case it starts one for the next message."""
+    if not VENV_PYTHON.exists():
+        return None
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(QUERY_TIMEOUT)
+    try:
+        client.connect(str(socket_path(vault)))
+        client.sendall((json.dumps({"query": text, "n": n_of_notes}) + "\n").encode())
+        answer = json.loads(client.makefile().readline())
+        return answer if isinstance(answer, list) else None
+    except (OSError, ValueError):
+        if not isinstance(sys.exc_info()[1], socket.timeout):
+            start_server(vault)
+        return None
+    finally:
+        client.close()
+
+
+def install() -> int:
+    """Create kulmine's environment with fastembed, then download the model by indexing the connected vault."""
+    venv = VENV_PYTHON.parent.parent
+    subprocess.run(["uv", "venv", "--python", "3.12", str(venv)], check=True)
+    subprocess.run(["uv", "pip", "install", "--python", str(VENV_PYTHON), "fastembed"], check=True)
+    return subprocess.run([str(VENV_PYTHON), str(Path(__file__).resolve()), "index"]).returncode
+
+
+def main(argv: list[str]) -> int:
+    sys.path.insert(0, str(HERE))
+    import vault as vault_module  # noqa: PLC0415
+
+    command = argv[0] if argv else ""
+    if command == "install":
+        return install()
+    connected = Path(argv[1]) if command == "serve" and len(argv) > 1 else vault_module.connected()
+    if connected is None:
+        print("No Obsidian vault connected: run `kulmine vault connect PATH`.", file=sys.stderr)
+        return 1
+    if command == "serve":
+        serve(connected)
+        return 0
+    embed = load_model()
+    if embed is None:
+        print("fastembed is missing: run `semantic.py install`.", file=sys.stderr)
+        return 1
+    index = Index(connected, embed)
+    n_of_notes_updated = index.update()
+    if command == "index":
+        print(f"Embedded {n_of_notes_updated} notes; {len(index.vectors)} sections in {index_path(connected)}.")
+        return 0
+    if command == "search" and len(argv) > 1:
+        for match in index.search(" ".join(argv[1:]), 5):
+            print(f"{match['similarity']:.3f}  {connected / match['path']}")
+        return 0
+    print("usage: semantic.py install | index | search QUERY | serve [VAULT]", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
