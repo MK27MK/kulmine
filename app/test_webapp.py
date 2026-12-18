@@ -234,6 +234,27 @@ class WebApp(unittest.TestCase):
         self.assertEqual(vault.search(self.vault, "volatility"), [])
         self.assertEqual(vault.search(self.vault, "the and of"), [])
 
+    def test_search_finds_a_note_by_its_aliases_and_summary(self) -> None:
+        (self.vault / "Finance" / "Sortino ratio.md").write_text(
+            "---\naliases: [downside deviation ratio, rapporto di Sortino]\nsummary: Return over the volatility of losses only.\n"
+            "tags: [risk]\n---\nDefinizione con la formula.")
+        (self.vault / "Finance" / "Kelly.md").write_text("---\naliases:\n  - criterio di Kelly\n  - 'bet sizing'\n---\nf* = p - q/b")
+        self.assertEqual(vault.frontmatter((self.vault / "Finance" / "Kelly.md").read_text()),
+                         {"aliases": ["criterio di Kelly", "bet sizing"]})
+        self.assertEqual(vault.summary(self.vault, "Finance/Sortino ratio.md"), "Return over the volatility of losses only.")
+        self.assertEqual(vault.summary(self.vault, "Finance/Kelly.md"), "")
+        self.assertEqual(vault.search(self.vault, "rapporto di sortino")[0]["path"], "Finance/Sortino ratio.md")
+        self.assertEqual(vault.search(self.vault, "how much to bet: bet sizing")[0]["path"], "Finance/Kelly.md")
+
+    def test_eval_measures_the_search_on_a_test_set(self) -> None:
+        cases = [{"query": "sharpe ratio", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "title"},
+                 {"query": "reward per unit of risk", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "paraphrase"},
+                 {"query": "fix the failing test", "expected": [], "kind": "negative"}]
+        report = vault.evaluate(self.vault, cases)
+        self.assertEqual((report["n_of_cases"], report["recall"]), (3, 0.667))
+        self.assertEqual(report["recall_by_kind"], {"negative": 1.0, "paraphrase": 0.0, "title": 1.0})
+        self.assertEqual([miss["query"] for miss in report["misses"]], ["reward per unit of risk"])
+
     def test_a_proposed_note_goes_into_the_vault_folder_its_term_names(self) -> None:
         vault.connect(str(self.vault))
         terms = {"terms": [{"name": "Kelly", "folder": "Notes/Finance/Quant"}, {"name": "Beta", "folder": "Quant"},

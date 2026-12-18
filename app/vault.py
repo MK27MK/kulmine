@@ -30,6 +30,7 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
 EXCLUDED = Path(".kulmine") / "excluded.json"
+EVAL = Path(".kulmine") / "search-eval.json"
 # Obsidian's own list of the vaults it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
                     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
@@ -314,7 +315,9 @@ al alla alle allo agli che chi con come cosa da dal dalla dei del della delle di
 nel nella non per perché più quando quello questa questo se si sono su sul sulla tra un una uno voglio vorrei
 anche ancora avere essere fare usare posso devo dove ogni solo tutto tutti così
 """.split())
-TITLE_WEIGHT = 3
+# How many times a word of each part of a note counts: the title, the aliases and the summary say what a note is about.
+FIELD_WEIGHTS = {"title": 3, "aliases": 3, "summary": 2, "headings": 2, "body": 1}
+HEADING = re.compile(r"(?m)^#{1,6}\s+(.*)$")
 BM25_K1 = 1.2
 BM25_B = 0.75
 # A match below this share of the best score is about something else.
@@ -331,10 +334,79 @@ def title_words(note: str) -> list[str]:
     return words(" ".join(Path(note).with_suffix("").parts))
 
 
+def frontmatter(text: str) -> dict[str, object]:
+    """The note's frontmatter fields kulmine reads: `summary`, a string, and `aliases`, a list of strings, written
+    inline (`aliases: [a, b]`) or as a YAML list. Other fields and other YAML forms are ignored."""
+    match = FRONTMATTER.match(text)
+    fields: dict[str, object] = {}
+    if not match:
+        return fields
+    key = ""
+    for line in match.group(1).splitlines():
+        item = re.match(r"^\s+-\s*(.*)$", line)
+        if item and key == "aliases":
+            fields.setdefault("aliases", []).append(item.group(1).strip().strip("'\""))  # type: ignore[union-attr]
+            continue
+        field = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
+        if not field:
+            continue
+        key, value = field.group(1).casefold(), field.group(2).strip()
+        if key == "summary":
+            fields["summary"] = value.strip("'\"")
+        elif key == "aliases":
+            inline = value.strip("[]")
+            fields["aliases"] = [alias.strip().strip("'\"") for alias in inline.split(",") if alias.strip()]
+    return fields
+
+
+def note_fields(text: str) -> dict[str, str]:
+    """The note's text split into the parts `FIELD_WEIGHTS` weighs, the title aside."""
+    fields = frontmatter(text)
+    body = FRONTMATTER.sub("", text)
+    return {"aliases": " ".join(fields.get("aliases") or []), "summary": str(fields.get("summary") or ""),  # type: ignore[arg-type]
+            "headings": " ".join(HEADING.findall(body)), "body": body}
+
+
 def note_words(vault: Path, note: str) -> list[str]:
-    """The note's words, its title counted `TITLE_WEIGHT` times: a note is about the words in its title."""
+    """The note's words, each repeated as often as its part of the note weighs (`FIELD_WEIGHTS`)."""
     text = (vault / note).read_text(encoding="utf-8", errors="replace")
-    return title_words(note) * TITLE_WEIGHT + words(FRONTMATTER.sub("", text))
+    found = title_words(note) * FIELD_WEIGHTS["title"]
+    for field, field_text in note_fields(text).items():
+        found += words(field_text) * FIELD_WEIGHTS[field]
+    return found
+
+
+def summary(vault: Path, note: str) -> str:
+    """The note's one-line summary from its frontmatter, or "" when it has none."""
+    try:
+        return str(frontmatter((vault / note).read_text(encoding="utf-8", errors="replace")).get("summary") or "")
+    except OSError:
+        return ""
+
+
+def evaluate(vault: Path, cases: list[dict], n_of_notes: int = 5) -> dict:
+    """How well `search` finds the expected notes of each case `{query, expected, kind}`: `recall` is the share of
+    cases whose first expected note is among the first `n_of_notes` results (a case expecting none passes when search
+    returns none), `mrr` the mean of 1/rank of that note. `misses` lists the failed cases with what search returned."""
+    hits, reciprocal_ranks, misses = 0, [], []
+    by_kind: dict[str, list[int]] = {}
+    for case in cases:
+        found = [match["path"] for match in search(vault, case["query"], n_of_notes)]
+        expected = case.get("expected") or []
+        if expected:
+            rank = next((i + 1 for i, path in enumerate(found) if path in expected), 0)
+        else:
+            rank = 0 if found else 1
+        hits += bool(rank)
+        reciprocal_ranks.append(1 / rank if rank else 0)
+        by_kind.setdefault(case.get("kind") or "other", []).append(bool(rank))
+        if not rank:
+            misses.append({"query": case["query"], "expected": expected, "found": found})
+    n_of_cases = max(len(cases), 1)
+    return {"n_of_cases": len(cases), "recall": round(hits / n_of_cases, 3),
+            "mrr": round(sum(reciprocal_ranks) / n_of_cases, 3),
+            "recall_by_kind": {kind: round(sum(passed) / len(passed), 3) for kind, passed in sorted(by_kind.items())},
+            "misses": misses}
 
 
 def search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
@@ -458,7 +530,7 @@ def pick(known_vaults: list[str]) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine vault", description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include}")
+    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,eval}")
     commands.add_parser("show", help="print the connected vault, the folders kulmine skips and the number of notes as "
                                      "JSON (default)")
     connecting = commands.add_parser("connect", help="connect the Obsidian vault at PATH")
@@ -477,6 +549,9 @@ def main(argv: list[str]) -> int:
     excluding.add_argument("folder", nargs="+")
     including = commands.add_parser("include", help="remove FOLDER from the folders kulmine skips")
     including.add_argument("folder", nargs="+")
+    evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
+                                                  "(default: .kulmine/search-eval.json in the vault)")
+    evaluating.add_argument("cases", nargs="?", default="")
     options = parser.parse_args(argv)
     try:
         if options.command == "connect":
@@ -499,6 +574,11 @@ def main(argv: list[str]) -> int:
                 return 1
             entries = log_entries(vault, options.n)
             print("\n".join(entries) if entries else f"No change logged yet in {vault / LOG}.")
+            return 0
+        if options.command == "eval":
+            cases_file = Path(options.cases) if options.cases else vault / EVAL
+            cases = json.loads(cases_file.read_text(encoding="utf-8"))
+            print(json.dumps(evaluate(vault, cases), ensure_ascii=False, indent=2))
             return 0
         if options.command == "lint":
             print(json.dumps(lint(vault, options.folder.strip("/")), ensure_ascii=False, indent=2))

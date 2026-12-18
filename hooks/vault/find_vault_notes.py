@@ -15,8 +15,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import vault  # noqa: E402
 
-CONTEXT = ("The user's Obsidian notes on this message, best match first (`kulmine vault search`). Read them before "
-           "you answer: build on what they show the user knows, call each thing by the user's word for it, and link "
+CONTEXT = ("The user's Obsidian notes on this message, best match first (`kulmine vault search`), each with its summary "
+           "when it has one. Read the ones on the subject before you answer: build on what they show the user knows, call each thing by the user's word for it, and link "
            "the note instead of re-explaining it.\n{paths}")
 
 
@@ -24,7 +24,11 @@ def context(connected_vault: Path, prompt: str) -> str:
     matches = vault.search(connected_vault, prompt)
     if not matches:
         return ""
-    return CONTEXT.format(paths="\n".join(f"- {connected_vault / match['path']}" for match in matches))
+    lines = []
+    for match in matches:
+        note_summary = vault.summary(connected_vault, match["path"])
+        lines.append(f"- {connected_vault / match['path']}" + (f": {note_summary}" if note_summary else ""))
+    return CONTEXT.format(paths="\n".join(lines))
 
 
 def main() -> None:

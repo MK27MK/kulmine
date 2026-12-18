@@ -19,7 +19,7 @@ class VaultHooks(unittest.TestCase):
         self.vault = self.base / "Notes"
         (self.vault / "Svelte" / "state").mkdir(parents=True)
         (self.vault / "Svelte" / "state" / "state.raw vs state.md").write_text(
-            "`$state.raw` keeps a value without deep reactivity; reassign it to update.")
+            "---\nsummary: $state.raw skips deep reactivity.\n---\n`$state.raw` keeps a value without deep reactivity; reassign it to update.")
         (self.vault / "Svelte" / "Bindings.md").write_text("bind:value ties an input to a variable.")
         (self.vault / "Health").mkdir()
         (self.vault / "Health" / "Svelte state of mind.md").write_text("Private: state.raw and state in svelte.")
@@ -43,7 +43,8 @@ class VaultHooks(unittest.TestCase):
         self.assertEqual(self.run_hook("find_vault_notes.py", prompt), "")
         self.connect()
         context = json.loads(self.run_hook("find_vault_notes.py", prompt))["hookSpecificOutput"]["additionalContext"]
-        self.assertIn(str(self.vault / "Svelte" / "state" / "state.raw vs state.md"), context)
+        self.assertIn(str(self.vault / "Svelte" / "state" / "state.raw vs state.md") + ": $state.raw skips deep reactivity.",
+                      context)
         self.assertNotIn("Bindings.md", context)
         self.assertNotIn("Health", context)
         unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
