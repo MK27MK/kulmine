@@ -106,7 +106,7 @@ function show() {
     || '<span class="muted">No folder excluded: kulmine reads every note.</span>';
   const free = vault.folders.filter(f => !vault.excluded.some(x => f === x || f.startsWith(x + "/")));
   $("#folder").innerHTML = free.map(f => `<option>${esc(f)}</option>`).join("");
-  $("#exclude-form button").disabled = !free.length;
+  $("#exclude-form").hidden = !free.length;
 }
 
 $("#connect-form").addEventListener("submit", e => { e.preventDefault(); act("/api/vault/connect", { path: $("#path").value.trim() }); });
