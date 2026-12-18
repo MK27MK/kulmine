@@ -117,22 +117,23 @@ class WebApp(unittest.TestCase):
                                  check=True)
         self.assertEqual(json.loads(printed.stdout), {put.stdout.strip(): {"role": "agent", "text": "Done."}})
 
-    def test_a_connected_vault_keeps_roles_and_lists_their_notes(self) -> None:
+    def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
         self.assertIsNone(unconnected["vault"])
         self.assertEqual(unconnected["obsidian_vaults"], [str(self.vault)])
+        (self.vault / "Health").mkdir()
+        (self.vault / "Health" / "Blood test.md").write_text("Private.")
         status, snapshot = self.post("/api/vault/connect", {"path": str(self.vault)})
         self.assertEqual(status, 200)
-        self.assertTrue((self.vault / ".kulmine" / "roles").is_dir())
-        self.assertEqual(snapshot["folders"], ["Finance", "Finance/Quant"])
-        status, snapshot = self.post("/api/vault/role", {"name": "Quant", "folders": ["Finance/Quant"]})
-        self.assertEqual(status, 200)
-        role = snapshot["roles"][0]
-        self.assertEqual((role["slug"], role["folders"]), ("quant", ["Finance/Quant"]))
-        self.assertEqual(role["notes"], [{"path": "Finance/Quant/Sharpe ratio.md",
-                                          "url": "obsidian://open?vault=Notes&file=Finance%2FQuant%2FSharpe%20ratio"}])
-        self.assertEqual(self.post("/api/vault/role", {"name": "Quant", "folders": ["../etc"]})[0], 400)
-        self.assertEqual(self.post("/api/vault/role-delete", {"slug": "quant"})[1]["roles"], [])
+        self.assertEqual((snapshot["folders"], snapshot["excluded"], snapshot["n_of_notes"]),
+                         (["Finance", "Finance/Quant", "Health"], [], 2))
+        status, snapshot = self.post("/api/vault/excluded", {"folders": ["Health"]})
+        self.assertEqual((status, snapshot["excluded"], snapshot["n_of_notes"]), (200, ["Health"], 1))
+        self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(vault.search(self.vault, "blood test"), [])
+        for refused in (["../etc"], [".obsidian"], ["Missing"]):
+            self.assertEqual(self.post("/api/vault/excluded", {"folders": refused})[0], 400, refused)
+        self.assertEqual(self.post("/api/vault/excluded", {"folders": []})[1]["n_of_notes"], 2)
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
@@ -218,7 +219,6 @@ class WebApp(unittest.TestCase):
         self.assertRegex(entries[1], r"\] revise \| Finance/Quant/Sharpe ratio$")
 
     def test_search_ranks_the_notes_on_the_query_and_skips_stray_matches(self) -> None:
-        vault.save_role(self.vault, "Quant", ["Finance"])
         (self.vault / "Finance" / "Sortino ratio.md").write_text("Return over downside volatility, unlike the Sharpe ratio.")
         (self.vault / "Finance" / "Risk.md").write_text("Never risk over 2% of the account on a trade.")
         (self.vault / "Finance" / "Journal.md").write_text("Wrote about volatility today.")
@@ -241,23 +241,31 @@ class WebApp(unittest.TestCase):
 
     def test_lint_finds_links_to_missing_notes_and_stubs(self) -> None:
         vault.connect(str(self.vault))
-        vault.save_role(self.vault, "Quant", ["Finance"])
         (self.vault / "Finance" / "Volatility.md").write_text(
             "Standard deviation of returns, annualised with the square root of time. See [[Sharpe ratio]], "
             "[[Sortino ratio|Sortino]], [[sortino ratio]], [[GARCH#fit]] and ![[chart.png]]. Also [[Quant/Sharpe ratio]], "
             "[[./Quant/sharpe ratio]], [[../Finance/Quant/Sharpe ratio]] and `[[Code]]`. " * 2)
-        report = vault.lint(self.vault, "quant")
+        self.assertEqual(vault.lint(self.vault)["n_of_notes"], 2)
+        report = vault.lint(self.vault, "Finance")
         self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
                                                 "Sortino ratio": ["Finance/Volatility.md"]})
         self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
 
-    def test_the_agent_reads_a_role_notes_from_the_command_line(self) -> None:
+    def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))
-        vault.save_role(self.vault, "Quant", ["Finance"])
+        (self.vault / "Journal").mkdir()
+        (self.vault / "Journal" / "Monday.md").write_text("Dear diary.")
         env = {**os.environ, "KULMINE_CONFIG_HOME": str(vault.CONFIG.parent)}
-        notes = subprocess.run([sys.executable, "-I", str(HERE / "vault.py"), "notes", "quant"], env=env,
-                               capture_output=True, text=True, check=True).stdout
+
+        def run(*args: str) -> str:
+            return subprocess.run([sys.executable, "-I", str(HERE / "vault.py"), *args], env=env, capture_output=True,
+                                  text=True, check=True).stdout
+
+        notes = run("notes", "Finance")
         self.assertEqual(notes.strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
+        self.assertEqual(json.loads(run("exclude", "Journal/"))["excluded"], ["Journal"])
+        self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
+        self.assertEqual(json.loads(run("include", "Journal"))["n_of_notes"], 2)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hand the agent the user's Obsidian notes on the subject of each message.
 
-`UserPromptSubmit`: searches the notes of the connected vault's roles for the words the user typed
+`UserPromptSubmit`: searches the notes of the connected vault, outside the folders it skips, for the words the user typed
 (`vault.search`, which ranks each note's title and text with BM25, the standard full-text relevance formula) and puts the paths of the best matches in the context, with the
 instruction to read them before answering. A message whose words match no note adds nothing. Silent with no vault
 connected or with `KULMINE_STYLE=off`.

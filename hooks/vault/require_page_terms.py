@@ -22,7 +22,7 @@ TERMS_BLOCK = 'id="kulmine-terms"'
 TERMS_SCRIPT = '<script src="/terms.js"></script>'
 REASON = ("kulmine: {name} has no {missing}. List the page's technical terms from the simplest to the most advanced "
           'in `<script type="application/json" id="kulmine-terms">`, each `{{"name", "aliases", "folder", "note"}}`: '
-          "`note` is the markdown note you propose, `folder` the role's folder it belongs in. End the body with "
+          "`note` is the markdown note you propose, `folder` the vault folder it belongs in. End the body with "
           f"`{TERMS_SCRIPT}`.")
 
 

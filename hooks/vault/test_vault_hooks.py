@@ -21,8 +21,10 @@ class VaultHooks(unittest.TestCase):
         (self.vault / "Svelte" / "state" / "state.raw vs state.md").write_text(
             "`$state.raw` keeps a value without deep reactivity; reassign it to update.")
         (self.vault / "Svelte" / "Bindings.md").write_text("bind:value ties an input to a variable.")
-        (self.vault / ".kulmine" / "roles").mkdir(parents=True)
-        (self.vault / ".kulmine" / "roles" / "web.json").write_text('{"name": "Web", "folders": ["Svelte"]}')
+        (self.vault / "Health").mkdir()
+        (self.vault / "Health" / "Svelte state of mind.md").write_text("Private: state.raw and state in svelte.")
+        (self.vault / ".kulmine").mkdir()
+        (self.vault / ".kulmine" / "excluded.json").write_text('{"folders": ["Health"]}')
 
     def tearDown(self):
         self.folder.cleanup()
@@ -43,6 +45,7 @@ class VaultHooks(unittest.TestCase):
         context = json.loads(self.run_hook("find_vault_notes.py", prompt))["hookSpecificOutput"]["additionalContext"]
         self.assertIn(str(self.vault / "Svelte" / "state" / "state.raw vs state.md"), context)
         self.assertNotIn("Bindings.md", context)
+        self.assertNotIn("Health", context)
         unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
         self.assertEqual(self.run_hook("find_vault_notes.py", unrelated), "")
 
