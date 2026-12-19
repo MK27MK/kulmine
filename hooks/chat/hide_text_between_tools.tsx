@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Rejected } from '../../types'
+import type { MessageByBlock, Rejected } from '../../types'
 
 // Normalized texts of the replies a Stop hook blocked and sent back to the model.
 const rejected = atom({ plugin: 'kulmine', key: 'hiddenReplies' } as const, [] as Rejected)
@@ -18,6 +18,9 @@ const turnRunning = atom({ plugin: 'kulmine', key: 'turnRunning' } as const, fal
 // The text the model has streamed in the main session's running turn: a block hides while the turn runs only when it
 // is part of this text, so the replies of earlier turns stay on screen, after a resume too.
 const turnText = atom({ plugin: 'kulmine', key: 'turnText' } as const, '')
+
+// For each block both rejected and accepted, the id of the first message drawn with it: the one message that shows it.
+const firstMessageByBlock = atom({ plugin: 'kulmine', key: 'firstMessageByBlock' } as const, {} as MessageByBlock)
 
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 
@@ -88,12 +91,22 @@ export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const block = normalize(e.props.text)
     if (!block) return next(e)
-    if (isPartOf(block, await read($, accepted))) return next(e)
-    const isFromThisTurn = (await read($, turnRunning)) && normalize(await read($, turnText)).includes(block)
-    if (isFromThisTurn || isPartOf(block, await read($, rejected))) {
-      const { Box } = $.ui.resolve(e)
-      return <Box />
+    const { Box } = $.ui.resolve(e)
+    if (isPartOf(block, await read($, accepted))) {
+      // A reply sent back and then resent word for word is accepted and rejected at once: the transcript holds it
+      // twice, and only the first message drawn with that text shows it.
+      if (!isPartOf(block, await read($, rejected))) return next(e)
+      const messageByBlock = await read($, firstMessageByBlock)
+      const firstRequestId = messageByBlock[block]
+      if (firstRequestId === undefined) {
+        await update($, firstMessageByBlock, requestIdByBlock => ({ ...requestIdByBlock, [block]: e.requestId }))
+          .catch(() => undefined)
+        return next(e)
+      }
+      return firstRequestId === e.requestId ? next(e) : <Box />
     }
+    const isFromThisTurn = (await read($, turnRunning)) && normalize(await read($, turnText)).includes(block)
+    if (isFromThisTurn || isPartOf(block, await read($, rejected))) return <Box />
     return next(e)
   })
 }
