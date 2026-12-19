@@ -61,11 +61,14 @@ class Problems(unittest.TestCase):
         self.assertEqual(problems("Done.", is_report=True), [])
         self.assertEqual(problems("The slider is in the Shape panel: https://example.com/v17", is_report=True), [])
 
-    def test_report_with_list_or_length_is_sent_back(self):
+    def test_report_over_the_length_is_sent_back(self):
         found = problems(LONG_REPORT, is_report=True)
-        self.assertTrue(any("list" in problem for problem in found), found)
         self.assertTrue(any("characters" in problem for problem in found), found)
         self.assertTrue(problems("word " * (MAX_REPORT_CHARS // 4), is_report=True))
+
+    def test_report_may_list_the_steps_the_user_takes(self):
+        steps = "Two steps are left:\n\n1. Reopen the editor.\n2. Review the branch:\n\n```bash\ngit diff main --stat\n```"
+        self.assertEqual(problems(steps, is_report=True), [])
 
     def test_answer_may_use_markdown(self):
         self.assertEqual(problems("Two causes:\n\n- the path was deleted\n- the library is one major behind", False), [])

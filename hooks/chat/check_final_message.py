@@ -10,7 +10,8 @@
 - **Report of finished work**: the user's prompt asks nothing (no `?`) and the turn changed something (an edit, a
   write, a commit, a write through an MCP tool, a shell command that writes) with a call that did
   not fail. The reply is the
-  result and the next step: no lists, headings or tables, at most `MAX_REPORT_CHARS` characters of prose.
+  result and the next step: no headings or tables, at most `MAX_REPORT_CHARS` characters of prose; the steps the user
+  takes may form a short list.
 - **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
   belongs in a `kulmine:pages` page.
 
@@ -63,8 +64,8 @@ PAGE_REASON = (
 )
 REPORT_REASON = (
     "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
-    "work, and it {problem}. Rewrite it as one plain sentence of at most {limit} characters, with no list, heading or "
-    "table: the result and the step the user takes next (\"Done.\" is enough when there is none). Keep a "
+    "work, and it {problem}. Rewrite it in at most {limit} characters of prose, with no heading or "
+    "table: the result and the step the user takes next, as a short list when the user takes several (\"Done.\" is enough when there is none). Keep a "
     "contradiction you found between the code and a doc, issue or glossary term, naming that file or term: the user "
     "has to fix it. Leave out the "
     "method, how it works, ranges, caveats and what you did not test. If the user really needs the details, put them "
@@ -159,8 +160,6 @@ def problems(text: str, is_report: bool) -> list[str]:
     prose = prose_of(text)
     lines = prose.splitlines()
     if is_report:
-        if any(LIST.match(line) for line in lines):
-            found.append("contains a list")
         if any(HEADING.match(line) for line in lines):
             found.append("contains a heading")
         if any(TABLE.match(line) for line in lines):

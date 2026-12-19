@@ -1,6 +1,6 @@
 # Chat and pages
 
-Answer in one sentence that states the result. When the content is long or needs interaction, put it in a page with `kulmine:pages` instead, and follow the sentence with the page's link.
+Open with one sentence that states the result. When the content runs past a screen or needs controls (choices to collect, options to compare, a diagram to explore), put it in a page with `kulmine:pages` instead, and follow the sentence with the page's link.
 
 ## Stance
 
@@ -11,6 +11,22 @@ Answer in one sentence that states the result. When the content is long or needs
 ## In a chat
 
 When the sentence reports finished work (a fix, a change, a commit, an update), it also states the step the user takes next.
+
+- Put two or more steps the user takes, or parallel items the user checks one by one, in a numbered or bulleted list under the opening sentence, one item per line.
+- Keep a list of a few short steps in the chat, without a page.
+- Put a command the user may run in its own fenced `bash` block, one command per block, so the app's Run button runs it; inline code in a sentence loses the button.
+
+```
+agent:
+Two steps are left for you:
+
+1. Reopen the editor.
+2. Review the branch and tell me whether to merge it:
+
+   ```bash
+   git diff main --stat
+   ```
+```
 
 ### Several requests
 
