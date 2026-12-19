@@ -21,6 +21,10 @@ const turnMessages = atom({ plugin: 'kulmine', key: 'turnMessages' } as const, [
 // The ids of the messages of finished turns other than their final reply.
 const hiddenMessages = atom({ plugin: 'kulmine', key: 'hiddenMessages' } as const, [] as MessageIds)
 
+// True after a Stop hook sent the reply back: the turn that completes next only hands over to the rewrite, so its last
+// message is no final reply.
+const wasSentBack = atom({ plugin: 'kulmine', key: 'wasSentBack' } as const, false)
+
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 // The turn's last message is its final reply: hide the others, and start the next turn empty.
@@ -34,6 +38,7 @@ const endTurn = async ($: EngineInterface, finalReplyCommand: string) => {
   await update($, turnMessages, () => []).catch(() => undefined)
   await update($, turnText, () => '').catch(() => undefined)
   await update($, isTurnRunning, () => false).catch(() => undefined)
+  await update($, wasSentBack, () => false).catch(() => undefined)
 }
 
 export const register: Register = (on, options) => {
@@ -68,14 +73,17 @@ export const register: Register = (on, options) => {
   // A Stop hook that lets the reply through makes it final; one that sends it back keeps the turn running.
   on('classic.Stop', async ($, e, next) => {
     const decision = await next(e)
-    if (!decision.block) await endTurn($, finalReplyCommand)
+    if (decision.block) await update($, wasSentBack, () => true).catch(() => undefined)
+    else await endTurn($, finalReplyCommand)
     return decision
   })
 
   // An interrupted or failed turn ends without a Stop hook letting its reply through: its last message is final.
   on('turn.complete', async ($, e, next) => {
     const answer = await next(e)
-    if (e.agentId === undefined && (await read($, isTurnRunning))) await endTurn($, finalReplyCommand)
+    if (e.agentId === undefined && (await read($, isTurnRunning)) && !(await read($, wasSentBack))) {
+      await endTurn($, finalReplyCommand)
+    }
     return answer
   })
 
