@@ -20,6 +20,7 @@ PICKED_TRAILER = "cherry picked from commit"
 FIELD = "\x1f"
 RECORD = "\x1e"
 N_OF_MERGES = 10
+REDO = "Discard the branch and ask the agent to redo the change on your current notes."
 
 
 class Invalid(Exception):
@@ -34,9 +35,23 @@ def git(repository: Path, *arguments: str) -> str:
     return completed.stdout
 
 
-def abort(repository: Path, operation: str) -> None:
-    """Undo a merge, cherry-pick or revert that stopped on a conflict, so the vault is as it was."""
-    subprocess.run(["git", "-C", str(repository), operation, "--abort"], capture_output=True)
+def refusal(vault: Path, operation: str, error: Invalid, change: str, conflict_step: str) -> Invalid:
+    """Undo a merge, cherry-pick or revert that git stopped, so the vault is as it was, and say in the user's terms
+    which notes stopped it and the user's next step."""
+    conflicting_paths = subprocess.run(["git", "-C", str(vault), "diff", "--name-only", "--diff-filter=U"],
+                                       capture_output=True, text=True).stdout.split("\n")
+    subprocess.run(["git", "-C", str(vault), operation, "--abort"], capture_output=True)
+    message = str(error)
+    unsaved_paths = re.findall(r"(?m)^\t(.+)$", message)
+    if "would be overwritten" in message and unsaved_paths:
+        return Invalid(f"{change} changes notes you edited after the last commit of your vault "
+                       f"({', '.join(unsaved_paths)}): commit them, or wait for Obsidian Git's next backup, then "
+                       "try again.")
+    named_paths = [path for path in conflicting_paths if path]
+    if named_paths:
+        return Invalid(f"{change} and your own edits change the same lines of {', '.join(named_paths)}, so your "
+                       f"vault stays as it was. {conflict_step}")
+    return Invalid(f"git refused {change}, and your vault is unchanged: {message}")
 
 
 def is_repository(vault: Path) -> bool:
@@ -153,9 +168,8 @@ def status(vault: Path) -> dict:
     checked_out = git(copy, "branch", "--show-current").strip() if has_copy else ""
     branches = []
     for name in ai_branches(vault):
-        changed_paths = git(vault, "diff", "--name-only", f"{branch}...{name}").splitlines()
         branches.append({"branch": name, "commits": pending_commits(vault, name),
-                         "n_of_files": len(changed_paths), "checked_out": name == checked_out})
+                         "n_of_files": len(changed_files(vault, name)), "checked_out": name == checked_out})
     return {"repository": True, "vault_branch": branch, "copy": str(copy) if has_copy else None,
             "branches": branches, "merges": merges(vault)}
 
@@ -167,29 +181,37 @@ def checked_commit(vault: Path, branch: str, commit: str) -> str:
     return commit
 
 
-def changed_files(vault: Path, branch: str, commit: str = "") -> list[dict]:
-    """The notes a branch, or one of its commits, changes, with the lines added and removed in each."""
-    checked_branch(vault, branch)
-    if commit:
-        checked_commit(vault, branch, commit)
-        numstat = git(vault, "show", "--numstat", "--format=", commit)
-    else:
-        numstat = git(vault, "diff", "--numstat", f"{vault_branch(vault)}...{branch}")
+def commit_files(vault: Path, commit: str) -> list[dict]:
+    """The notes one commit changes, with the lines added and removed in each."""
     files = []
-    for line in numstat.splitlines():
+    for line in git(vault, "show", "--numstat", "--format=", commit).splitlines():
         added, removed, path = line.split("\t", 2)
         files.append({"path": path, "added": int(added) if added.isdigit() else 0,
                       "removed": int(removed) if removed.isdigit() else 0})
     return files
 
 
-def patch(vault: Path, branch: str, path: str, commit: str = "") -> str:
-    """The unified diff of one note in a branch, or in one of its commits."""
+def changed_files(vault: Path, branch: str, commit: str = "") -> list[dict]:
+    """The notes a branch's commits still to merge, or one of them, change, with the lines added and removed."""
     checked_branch(vault, branch)
     if commit:
-        checked_commit(vault, branch, commit)
-        return git(vault, "show", "--format=", commit, "--", path)
-    return git(vault, "diff", f"{vault_branch(vault)}...{branch}", "--", path)
+        return commit_files(vault, checked_commit(vault, branch, commit))
+    file_by_path: dict[str, dict] = {}
+    for entry in pending_commits(vault, branch):
+        for file in commit_files(vault, entry["commit"]):
+            total = file_by_path.setdefault(file["path"], {"path": file["path"], "added": 0, "removed": 0})
+            total["added"] += file["added"]
+            total["removed"] += file["removed"]
+    return sorted(file_by_path.values(), key=lambda file: file["path"])
+
+
+def patch(vault: Path, branch: str, path: str, commit: str = "") -> str:
+    """The unified diff of one note in a branch's commits still to merge, or in one of them, commit by commit."""
+    checked_branch(vault, branch)
+    if commit:
+        return git(vault, "show", "--format=", checked_commit(vault, branch, commit), "--", path)
+    return "".join(git(vault, "show", "--format=", entry["commit"], "--", path)
+                   for entry in pending_commits(vault, branch))
 
 
 def merge(vault: Path, branch: str, chosen_commits: list[str] | None = None) -> dict:
@@ -201,18 +223,20 @@ def merge(vault: Path, branch: str, chosen_commits: list[str] | None = None) -> 
         pending = [entry["commit"] for entry in pending_commits(vault, branch)]
         for commit in chosen_commits:
             checked_commit(vault, branch, commit)
+        head_before = git(vault, "rev-parse", "HEAD").strip()
         for commit in sorted(chosen_commits, key=pending.index):
             try:
                 git(vault, "cherry-pick", "-x", commit)
             except Invalid as error:
-                abort(vault, "cherry-pick")
-                raise Invalid(f"{commit[:7]} conflicts with the notes in the vault: {error}") from error
+                refused = refusal(vault, "cherry-pick", error, f"The change {commit[:7]}", REDO)
+                # The commits picked before this one go too: `--keep` keeps the user's unsaved edits.
+                git(vault, "reset", "-q", "--keep", head_before)
+                raise refused from error
     else:
         try:
             git(vault, "merge", "--no-ff", "-m", MERGE_SUBJECT + branch, branch)
         except Invalid as error:
-            abort(vault, "merge")
-            raise Invalid(f"{branch} conflicts with the notes in the vault: {error}") from error
+            raise refusal(vault, "merge", error, f"The branch {branch}", REDO) from error
     if not chosen_commits or not pending_commits(vault, branch):
         return discard(vault, branch)
     return status(vault)
@@ -236,6 +260,6 @@ def revert(vault: Path, commit: str) -> dict:
     try:
         git(vault, "revert", "--no-edit", *(["-m", "1"] if len(parents) > 1 else []), commit)
     except Invalid as error:
-        abort(vault, "revert")
-        raise Invalid(f"undoing {commit[:7]} conflicts with later edits: {error}") from error
+        raise refusal(vault, "revert", error, "Undoing this change",
+                      "Edit those notes back yourself, or ask the agent to.") from error
     return status(vault)

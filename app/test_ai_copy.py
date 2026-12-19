@@ -104,9 +104,40 @@ class AICopy(AppCase):
         run_git(self.vault, "commit", "-q", "-am", "User edit")
         status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai/lint"})
         self.assertEqual(status, 400)
-        self.assertIn("conflicts", ai_state["error"])
+        self.assertIn("change the same lines of Finance/Quant/Sharpe ratio.md", ai_state["error"])
+        self.assertIn("Discard the branch", ai_state["error"])
+        self.assertNotIn("git add", ai_state["error"])
         self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's text.")
         self.assertEqual(run_git(self.vault, "status", "--porcelain"), "")
+
+    def test_a_merge_over_an_unsaved_edit_asks_to_commit_it_first(self) -> None:
+        copy = Path(ai_copy.start(self.vault, "lint")["copy"])
+        self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
+        (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's unsaved text.")
+        status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai/lint"})
+        self.assertEqual(status, 400)
+        self.assertIn("after the last commit of your vault (Finance/Quant/Sharpe ratio.md)", ai_state["error"])
+        self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's unsaved text.")
+
+    def test_a_partial_merge_leaves_only_the_changes_still_to_merge(self) -> None:
+        copy = Path(ai_copy.start(self.vault, "lint")["copy"])
+        first = self.ai_commit(copy, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
+        self.ai_commit(copy, "Finance/Kelly.md", "Bet sizing.", "Write the Kelly note")
+        status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai/lint", "commits": [first]})
+        self.assertEqual(ai_state["branches"][0]["n_of_files"], 1)
+        status, files = self.get_json("/api/vault/ai/diff?branch=ai/lint")
+        self.assertEqual([file["path"] for file in files["files"]], ["Finance/Kelly.md"])
+
+    def test_a_refused_commit_takes_back_the_commits_merged_before_it(self) -> None:
+        copy = Path(ai_copy.start(self.vault, "lint")["copy"])
+        first = self.ai_commit(copy, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
+        second = self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
+        (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
+        run_git(self.vault, "commit", "-q", "-am", "User edit")
+        head = run_git(self.vault, "rev-parse", "HEAD")
+        self.assertEqual(self.post("/api/vault/ai/merge", {"branch": "ai/lint", "commits": [first, second]})[0], 400)
+        self.assertEqual(run_git(self.vault, "rev-parse", "HEAD"), head)
+        self.assertFalse((self.vault / "Finance/Volatility.md").exists())
 
     def test_requests_outside_the_ai_branches_are_refused(self) -> None:
         self.assertEqual(self.post("/api/vault/ai/merge", {"branch": "main"})[0], 400)
