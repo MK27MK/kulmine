@@ -29,7 +29,9 @@ import webapp  # noqa: E402
 import vault  # noqa: E402
 
 
-class WebApp(unittest.TestCase):
+class AppCase(unittest.TestCase):
+    """A running web app on a project and a vault in a temporary folder, for its test cases."""
+
     def setUp(self) -> None:
         self.folder = tempfile.TemporaryDirectory()
         base = Path(self.folder.name).resolve()
@@ -75,6 +77,8 @@ class WebApp(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.load(error)
 
+
+class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
         for screen, title in [("/", "kulmine"), ("/review", "Context review"), ("/glossary", "Glossary"),
                               ("/vault", "Obsidian vault"), ("/flow", "Flow")]:

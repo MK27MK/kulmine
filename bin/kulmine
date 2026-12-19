@@ -37,6 +37,13 @@
                                         note, as JSON
   kulmine vault exclude FOLDER...       adds FOLDER to the folders kulmine skips, like health records or a diary
   kulmine vault include FOLDER...       removes FOLDER from the folders kulmine skips
+  kulmine vault ai                      prints the agent's branches in the AI copy (a git worktree beside the
+                                        vault), with the commits to merge, and the latest merges, as JSON
+  kulmine vault ai start TOPIC          checks out a new ai/TOPIC branch in the AI copy and prints its folder
+  kulmine vault ai diff BRANCH          prints the notes BRANCH changes; --file NOTE prints one note's diff
+  kulmine vault ai merge BRANCH [C...]  merges BRANCH into the vault, or only its commits C
+  kulmine vault ai discard BRANCH       deletes BRANCH and its unmerged commits
+  kulmine vault ai revert C             undoes C, an AI change already merged into the vault
 
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for a personal API key and writes the project's MCP server

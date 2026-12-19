@@ -625,9 +625,38 @@ def pick(known_vaults: list[str]) -> str:
     return known_vaults[int(answer) - 1]
 
 
+def ai_command(vault: Path, options: argparse.Namespace) -> int:
+    """Run a `vault ai` command; prints its JSON, a diff or the AI copy's folder."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ai_copy  # noqa: PLC0415
+
+    try:
+        if options.ai_command == "start":
+            print(ai_copy.start(vault, " ".join(options.topic))["copy"])
+            return 0
+        if options.ai_command == "diff" and options.file:
+            print(ai_copy.patch(vault, options.branch, options.file, options.commit), end="")
+            return 0
+        if options.ai_command == "diff":
+            ai_status: object = ai_copy.changed_files(vault, options.branch, options.commit)
+        elif options.ai_command == "merge":
+            ai_status = ai_copy.merge(vault, options.branch, options.commit)
+        elif options.ai_command == "discard":
+            ai_status = ai_copy.discard(vault, options.branch)
+        elif options.ai_command == "revert":
+            ai_status = ai_copy.revert(vault, options.commit)
+        else:
+            ai_status = ai_copy.status(vault)
+    except ai_copy.Invalid as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(json.dumps(ai_status, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine vault", description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,eval}")
+    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,eval,ai}")
     commands.add_parser("show", help="print the connected vault, the folders kulmine skips and the number of notes as "
                                      "JSON (default)")
     connecting = commands.add_parser("connect", help="connect the Obsidian vault at PATH")
@@ -649,6 +678,24 @@ def main(argv: list[str]) -> int:
     evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
                                                   "(default: .kulmine/search-eval.json in the vault)")
     evaluating.add_argument("cases", nargs="?", default="")
+    ai_parser = commands.add_parser("ai", help="review the agent's changes in the AI copy of the vault (`ai -h`)")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,start,diff,merge,discard,revert}")
+    ai_commands.add_parser("status", help="print the AI copy, its branches with the commits to merge and the latest "
+                                          "merges as JSON (default)")
+    ai_start_parser = ai_commands.add_parser("start", help="check out a new ai/TOPIC branch in the AI copy, from the "
+                                                           "vault as it is now, and print the copy's folder")
+    ai_start_parser.add_argument("topic", nargs="+")
+    ai_diff_parser = ai_commands.add_parser("diff", help="print the notes BRANCH changes, or one note's diff with --file")
+    ai_diff_parser.add_argument("branch")
+    ai_diff_parser.add_argument("--commit", default="", help="only this commit of the branch")
+    ai_diff_parser.add_argument("--file", default="", help="print this note's diff")
+    ai_merge_parser = ai_commands.add_parser("merge", help="merge BRANCH into the vault, or only its COMMITs")
+    ai_merge_parser.add_argument("branch")
+    ai_merge_parser.add_argument("commit", nargs="*")
+    ai_discard_parser = ai_commands.add_parser("discard", help="delete BRANCH and its unmerged commits")
+    ai_discard_parser.add_argument("branch")
+    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already merged into the vault")
+    ai_revert_parser.add_argument("commit")
     options = parser.parse_args(argv)
     try:
         if options.command == "connect":
@@ -661,6 +708,8 @@ def main(argv: list[str]) -> int:
         if vault is None:
             print("No Obsidian vault connected: run `kulmine vault connect PATH`.", file=sys.stderr)
             return 1
+        if options.command == "ai":
+            return ai_command(vault, options)
         if options.command == "search":
             for match in search(vault, " ".join(options.query), options.n):
                 print(vault / match["path"])
