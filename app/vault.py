@@ -5,7 +5,8 @@
 [PATH]` connects the vault at PATH, or asks which of the vaults Obsidian knows to connect; `vault.py notes [FOLDER]`
 prints the path of every note, one per line; `vault.py search QUERY` the notes that best match QUERY, the ones the agent
 reads; `vault.py log` the notes saved last from kulmine's pages; `vault.py lint [FOLDER]` what the links between the
-notes show; `vault.py exclude FOLDER...` and `vault.py include FOLDER...` change the folders kulmine skips.
+notes show; `vault.py exclude FOLDER...` and `vault.py include FOLDER...` change the folders kulmine skips;
+`vault.py lint-skip FOLDER...` and `vault.py lint-include FOLDER...` the folders the lint skips.
 
 The vault is the user's, not a project's: its path is kept in `$KULMINE_CONFIG_HOME/config.json`, by default
 `${XDG_CONFIG_HOME:-~/.config}/kulmine/config.json`. kulmine reads every note of the vault outside the hidden folders
@@ -30,6 +31,8 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
 EXCLUDED = Path(".kulmine") / "excluded.json"
+# The folders the lint skips, the archive of closed courses or projects: search still reads them.
+LINT_SKIPPED = Path(".kulmine") / "lint-skipped.json"
 EVAL = Path(".kulmine") / "search-eval.json"
 # Obsidian's own list of the vaults it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
@@ -95,23 +98,24 @@ def folders(vault: Path) -> list[str]:
     return sorted(found)
 
 
-def excluded(vault: Path) -> list[str]:
-    """The folders kulmine skips, the ones still in the vault."""
+def excluded(vault: Path, listing: Path = EXCLUDED) -> list[str]:
+    """The folders kulmine skips (or, with `listing` set to `LINT_SKIPPED`, the lint skips), the ones still in the
+    vault."""
     try:
-        listed = json.loads((vault / EXCLUDED).read_text(encoding="utf-8")).get("folders") or []
+        listed = json.loads((vault / listing).read_text(encoding="utf-8")).get("folders") or []
     except (OSError, ValueError, AttributeError):
         return []
     return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).exists()})
 
 
-def save_excluded(vault: Path, excluded_folders: list[str]) -> None:
+def save_excluded(vault: Path, excluded_folders: list[str], listing: Path = EXCLUDED) -> None:
     for folder in excluded_folders:
         target = (vault / folder).resolve()
         if (not folder or not (target.is_dir() or target.suffix == ".md" and target.is_file())
                 or not target.is_relative_to(vault.resolve()) or is_hidden(Path(folder))):
             raise Invalid(f"{folder} is not a folder or a note of the vault")
-    (vault / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
-    (vault / EXCLUDED).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
+    (vault / listing).parent.mkdir(parents=True, exist_ok=True)
+    (vault / listing).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
                                   + "\n", encoding="utf-8")
 
 
@@ -529,17 +533,29 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 WIKILINK = re.compile(r"!?\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]")
 STUB_CHARS = 120
+# A name or alias found in more notes than this is a common word ("todo", "range"), not a pointer to one note.
+MAX_NOTES_NAMING = 5
 
 
 def lint(vault: Path, folder: str = "") -> dict:
-    """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show: `unresolved` maps each
-    link to a missing note (a concept the user named and never wrote down) to the notes that name it; `stubs` lists the
-    notes with almost no text; `orphans` the notes no other note links to; `duplicate_names` maps a name several notes
-    share, which makes a link to it ambiguous, to those notes; `without_summary` the notes with no summary in their
-    frontmatter, which the search ranks only by their words."""
+    """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show, outside the folders the
+    lint skips: `unresolved` maps each link to a missing note (a concept the user named and never wrote down) to the
+    notes that name it; `stubs` lists the notes with almost no text; `orphans` maps each note no other note links to,
+    and that another note names in its text, to the notes that name it, where a link to it fits (an orphan nothing
+    names has nowhere to be linked from, and the user finds it by its folder); `duplicate_names` maps a name several
+    notes share and some link uses alone, which makes that link ambiguous, to those notes; `shared_aliases` maps an
+    alias two notes claim, as an alias or as a file name, to those notes; `without_summary` the notes
+    with no summary in their frontmatter, which the search ranks only by their words."""
     if folder and not (vault / folder).is_dir():
         raise Invalid(f"{folder} is not a folder of the vault")
-    linted_notes = notes(vault, folder)
+    lint_skipped = [Path(f).parts for f in excluded(vault, LINT_SKIPPED)]
+
+    def is_lint_skipped(note: str) -> bool:
+        return any(Path(note).parts[:len(parts)] == parts for parts in lint_skipped)
+
+    if folder and is_lint_skipped(folder + "/"):
+        raise Invalid(f"{folder} is in the folders the lint skips: run `kulmine vault lint-include {folder}` first")
+    linted_notes = [note for note in notes(vault, folder) if not is_lint_skipped(note)]
     notes_by_name = note_index(vault, every_folder=True)
 
     every_note = sorted(note for notes in notes_by_name.values() for note in notes)
@@ -558,15 +574,42 @@ def lint(vault: Path, folder: str = "") -> dict:
                     None)
 
     linked_notes: set[str] = set()
+    bare_targets: set[str] = set()
+    plain_texts: dict[str, str] = {}
+    aliases_by_note: dict[str, list[str]] = {}
     for note in notes(vault):
         try:
             text = (vault / note).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for target in WIKILINK.findall(CODE.sub("", text)):
+        if not is_lint_skipped(note):
+            aliases_by_note[note] = [str(alias).strip() for alias in frontmatter(text).get("aliases") or []
+                                if str(alias).strip()]
+        text = CODE.sub("", text)
+        # An archived note is no place to link an orphan from: the user asked the lint to leave it alone.
+        if not is_lint_skipped(note):
+            plain_texts[note] = WIKILINK.sub(" ", FRONTMATTER.sub("", text)).casefold()
+        for target in WIKILINK.findall(text):
+            if "/" not in target:
+                bare_targets.add(target.strip().removesuffix(".md").casefold())
             reached = resolve(target, note)
             if reached and reached != note:
                 linked_notes.add(reached)
+
+    def notes_naming(orphan: str) -> list[str]:
+        """The other notes whose text names the orphan by its name or one of its aliases, as a whole phrase."""
+        names = list(aliases_by_note.get(orphan, []))
+        # A file name several notes share (README, intro) is a folder's convention, not the name of one note.
+        if len(notes_by_name.get(Path(orphan).stem.casefold(), [])) == 1:
+            names.append(Path(orphan).stem)
+        naming: set[str] = set()
+        for name in {name.strip().casefold() for name in names if len(name.strip()) >= 3}:
+            name_pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
+            matching_notes = [note for note, text in plain_texts.items()
+                              if note != orphan and name in text and name_pattern.search(text)]
+            if len(matching_notes) <= MAX_NOTES_NAMING:
+                naming.update(matching_notes)
+        return sorted(naming)
     unresolved: dict[str, list[str]] = {}
     # Obsidian resolves a link whatever its case, so one missing note keeps the first spelling met.
     spellings: dict[str, str] = {}
@@ -584,12 +627,24 @@ def lint(vault: Path, folder: str = "") -> dict:
             stubs.append(note)
         if not frontmatter(text).get("summary"):
             without_summary.append(note)
+    # An alias claimed by two notes, as an alias or as a file name, points the reader and the lint at both.
+    notes_by_claimed_name: dict[str, set[str]] = {}
+    for note, aliases in aliases_by_note.items():
+        for name in {Path(note).stem.casefold(), *(alias.casefold() for alias in aliases)}:
+            notes_by_claimed_name.setdefault(name, set()).add(note)
+    shared_aliases = {alias: sorted(notes_by_claimed_name[alias.casefold()])
+                      for alias in sorted({alias for note in linted_notes for alias in aliases_by_note.get(note, [])},
+                                          key=str.casefold)
+                      if len(notes_by_claimed_name[alias.casefold()]) > 1}
     return {"folder": folder, "n_of_notes": len(linted_notes),
             "unresolved": dict(sorted(unresolved.items(), key=lambda pair: (-len(pair[1]), pair[0].casefold()))),
             "stubs": sorted(stubs),
-            "orphans": sorted(note for note in linted_notes if note not in linked_notes),
+            "orphans": {note: naming for note in linted_notes
+                        if note not in linked_notes and (naming := notes_naming(note))},
             "duplicate_names": {Path(paths[0]).stem: sorted(paths) for name, paths in sorted(note_index(vault).items())
-                                if len(paths) > 1 and any(path in linted_notes for path in paths)},
+                                if len(paths) > 1 and name in bare_targets
+                                and any(path in linted_notes for path in paths)},
+            "shared_aliases": shared_aliases,
             "without_summary": sorted(without_summary)}
 
 
@@ -597,8 +652,8 @@ def snapshot() -> dict:
     vault = connected()
     if vault is None:
         return {"vault": None, "obsidian_vaults": obsidian_vaults()}
-    return {"vault": str(vault), "name": vault.name, "excluded": excluded(vault), "n_of_notes": len(notes(vault)),
-            "folders": folders(vault)}
+    return {"vault": str(vault), "name": vault.name, "excluded": excluded(vault),
+            "lint_skipped": excluded(vault, LINT_SKIPPED), "n_of_notes": len(notes(vault)), "folders": folders(vault)}
 
 
 def pick(known_vaults: list[str]) -> str:
@@ -656,8 +711,8 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine vault", description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,eval,ai}")
-    commands.add_parser("show", help="print the connected vault, the folders kulmine skips and the number of notes as "
+    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,lint-skip,lint-include,eval,ai}")
+    commands.add_parser("show", help="print the connected vault, the folders kulmine and the lint skip and the number of notes as "
                                      "JSON (default)")
     connecting = commands.add_parser("connect", help="connect the Obsidian vault at PATH")
     connecting.add_argument("path", nargs="?", help="the vault's folder (default: pick one of the vaults Obsidian knows)")
@@ -668,13 +723,20 @@ def main(argv: list[str]) -> int:
     searching.add_argument("-n", type=int, default=5, help="at most how many (default 5)")
     logging = commands.add_parser("log", help="print the latest notes saved from kulmine's pages, newest last")
     logging.add_argument("-n", type=int, default=20, help="how many, at least 1 (default 20)")
-    linting = commands.add_parser("lint", help="print the links to missing notes and the stubs, of FOLDER or of every "
-                                               "note, as JSON")
+    linting = commands.add_parser("lint", help="print the gaps with a fix (links to missing notes, stubs, orphans "
+                                               "another note names, duplicate names a link uses, aliases two notes "
+                                               "claim, notes without a summary) of FOLDER or of every note, outside the folders the lint "
+                                               "skips, as JSON")
     linting.add_argument("folder", nargs="?", default="")
     excluding = commands.add_parser("exclude", help="add FOLDER, a folder or a note, to the folders and notes kulmine skips")
     excluding.add_argument("folder", nargs="+")
     including = commands.add_parser("include", help="remove FOLDER from the folders kulmine skips")
     including.add_argument("folder", nargs="+")
+    lint_skipping = commands.add_parser("lint-skip", help="add FOLDER to the folders the lint skips, like an archive; "
+                                                          "search still reads them")
+    lint_skipping.add_argument("folder", nargs="+")
+    lint_including = commands.add_parser("lint-include", help="remove FOLDER from the folders the lint skips")
+    lint_including.add_argument("folder", nargs="+")
     evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
                                                   "(default: .kulmine/search-eval.json in the vault)")
     evaluating.add_argument("cases", nargs="?", default="")
@@ -740,8 +802,15 @@ def main(argv: list[str]) -> int:
             asked = {folder.strip("/") for folder in options.folder}
             current = set(excluded(vault))
             save_excluded(vault, sorted(current | asked if options.command == "exclude" else current - asked))
+        if options.command in ("lint-skip", "lint-include"):
+            asked = {folder.strip("/") for folder in options.folder}
+            current = set(excluded(vault, LINT_SKIPPED))
+            save_excluded(vault, sorted(current | asked if options.command == "lint-skip" else current - asked),
+                          LINT_SKIPPED)
+            print(json.dumps({"lint_skipped": excluded(vault, LINT_SKIPPED)}, ensure_ascii=False, indent=2))
+            return 0
         snapshot_now = snapshot()
-        print(json.dumps({key: snapshot_now[key] for key in ("vault", "excluded", "n_of_notes")}, ensure_ascii=False,
+        print(json.dumps({key: snapshot_now[key] for key in ("vault", "excluded", "lint_skipped", "n_of_notes")}, ensure_ascii=False,
                          indent=2))
         return 0
     except Invalid as error:

@@ -12,6 +12,7 @@ _os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -321,12 +322,41 @@ class WebApp(AppCase):
         self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
                                                 "Sortino ratio": ["Finance/Volatility.md"]})
         self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
-        self.assertEqual(report["orphans"], ["Finance/Volatility.md"])
+        # The Sharpe ratio note names volatility in its text: the place for a link to the orphan.
+        self.assertEqual(report["orphans"], {"Finance/Volatility.md": ["Finance/Quant/Sharpe ratio.md"]})
         self.assertEqual(report["without_summary"], ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
+        (self.vault / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nVolatility is one measure of risk. "
+                                                        "See [[Volatility]].")
+        (self.vault / "Finance" / "Options.md").write_text("---\naliases: [Greeks]\n---\nPriced with implied volatility.")
+        (self.vault / "Finance" / "Hedging.md").write_text("Delta from the greeks. `Options` in code is no mention.")
+        report = vault.lint(self.vault, "Finance")
+        # Hedging names Options by its alias; Risk links Volatility; nothing names Risk or Hedging.
+        self.assertEqual(report["orphans"], {"Finance/Options.md": ["Finance/Hedging.md"]})
         (self.vault / "Finance" / "Volatility copy").mkdir()
         (self.vault / "Finance" / "Volatility copy" / "Volatility.md").write_text("Same name.")
+        (self.vault / "Finance" / "0-TODO.md").write_text("Read Hull.")
+        (self.vault / "Finance" / "Quant" / "0-TODO.md").write_text("Read Kelly.")
+        # Only the name a link uses alone is ambiguous; 0-TODO in every folder is a convention that stays unlinked.
         self.assertEqual(vault.lint(self.vault)["duplicate_names"],
                          {"Volatility": ["Finance/Volatility copy/Volatility.md", "Finance/Volatility.md"]})
+        (self.vault / "Finance" / "Bonds.md").write_text("---\naliases: [Greeks, Fixed income]\n---\nYield.")
+        names_report = vault.lint(self.vault)
+        # Two notes claim the alias Greeks, so a text that says greeks points at both.
+        self.assertEqual(names_report["shared_aliases"], {"Greeks": ["Finance/Bonds.md", "Finance/Options.md"]})
+        # The unlinked copy shares its file name with the linked note: "volatility" in a text names neither.
+        self.assertNotIn("Finance/Volatility copy/Volatility.md", names_report["orphans"])
+        shutil.rmtree(self.vault / "Finance" / "Volatility copy")
+        (self.vault / "Finance" / "Bonds.md").unlink()
+        vault.save_excluded(self.vault, ["Finance/Quant"], vault.LINT_SKIPPED)
+        (self.vault / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nMeasured on returns.")
+        report = vault.lint(self.vault)
+        self.assertNotIn("Finance/Quant/Sharpe ratio.md", report["stubs"] + report["without_summary"])
+        # Volatility is an orphan again, and the archived Sharpe ratio note that names it is no place for its link.
+        self.assertEqual(report["orphans"]["Finance/Volatility.md"], ["Finance/Options.md"])
+        self.assertEqual(vault.snapshot()["lint_skipped"], ["Finance/Quant"])
+        with self.assertRaises(vault.Invalid):
+            vault.lint(self.vault, "Finance/Quant")
+        self.assertIn("Finance/Quant/Sharpe ratio.md", vault.notes(self.vault))
 
     def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))

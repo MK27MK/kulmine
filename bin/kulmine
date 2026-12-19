@@ -26,18 +26,23 @@
                                         each, with the id that reply accepts
   kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
-  kulmine vault                         prints your connected Obsidian vault, the folders kulmine skips and the
-                                        number of notes it reads
+  kulmine vault                         prints your connected Obsidian vault, the folders kulmine skips, the
+                                        folders the lint skips and the number of notes kulmine reads
   kulmine vault connect [PATH]          connects the Obsidian vault at PATH, for every project; without PATH,
                                         asks which of the vaults Obsidian knows to connect
   kulmine vault notes [FOLDER]          prints the path of every note, or of FOLDER's, one per line
   kulmine vault search WORDS [-n N]     prints the paths of the N notes closest to WORDS, best match first: the
                                         notes the agent reads on each of your messages
   kulmine vault log [-n N]              prints the latest N notes saved from kulmine's pages, newest last
-  kulmine vault lint [FOLDER]           prints the links to missing notes and the stubs, of FOLDER or of every
-                                        note, as JSON
+  kulmine vault lint [FOLDER]           prints the gaps with a fix (links to missing notes, stubs, orphans another
+                                        note names, duplicate names a link uses, aliases two notes claim, notes
+                                        without a summary), of
+                                        FOLDER or of every note outside the folders the lint skips, as JSON
   kulmine vault exclude FOLDER...       adds FOLDER to the folders kulmine skips, like health records or a diary
   kulmine vault include FOLDER...       removes FOLDER from the folders kulmine skips
+  kulmine vault lint-skip FOLDER...     adds FOLDER to the folders the lint skips, like an archive; search still
+                                        reads them
+  kulmine vault lint-include FOLDER...  removes FOLDER from the folders the lint skips
   kulmine vault ai                      prints the agent's branches in the AI copy (a git worktree beside the
                                         vault), with the commits to merge, and the latest merges, as JSON
   kulmine vault ai start TOPIC          checks out a new ai/TOPIC branch in the AI copy and prints its folder
