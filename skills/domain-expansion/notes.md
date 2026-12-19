@@ -20,4 +20,4 @@ List the page's technical terms from the simplest to the most advanced in `<scri
 - Write the note's math in LaTeX the way Obsidian reads it: `$…$` inline and `$$…$$` on lines of their own, never `\(…\)`, `\[…\]` or Unicode symbols. In the JSON string, double every backslash: `"$\\sqrt{1-\\rho^2}$"`.
 - `folder`: the folder of the vault it belongs in, one of the folders of the user's notes on the field.
 
-End the body with `<script src="/terms.js"></script>`: the web app links every occurrence of a term to the user's note on it, or else to your proposal, which the user edits and saves into the vault.
+End the body with `<script src="/terms.js"></script>`: the web app links the first mention of each term to the user's note on it, or else to your proposal, which the user edits and saves into the vault.

@@ -1,4 +1,5 @@
-// Links every term of a domain-expansion page to its note in the user's Obsidian vault, wherever the term appears.
+// Links each term of a domain-expansion page to its note in the user's Obsidian vault, at the term's first mention on
+// the page: later mentions stay plain text, so the page doesn't fill up with links.
 // The page lists its terms in <script type="application/json" id="kulmine-terms">, each
 // {"name", "aliases", "folder", "note"}: `folder` is where a new note goes, `note` the markdown the agent proposes.
 // Hovering or tapping a term shows its note in a live-preview editor (note_editor.js). Only the save button or ⌘S
@@ -66,7 +67,7 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
   let vault = {name: "", folders: []};
   const addedFolders = [];
 
-  // ---- Link every occurrence of every term in the page's text.
+  // ---- Link the first occurrence of every term in the page's text, an alias counting as the term.
   const names = [];
   states.forEach((state, index) => {
     for (const name of [state.term.name, ...(state.term.aliases || [])]) {
@@ -91,8 +92,9 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
     let last = 0;
     pattern.lastIndex = 0;
     for (const match of text.data.matchAll(pattern)) {
-      fragment.append(text.data.slice(last, match.index));
       const state = states[indexByName.get(match[0].toLocaleLowerCase())];
+      if (state.links.length) continue;
+      fragment.append(text.data.slice(last, match.index));
       const link = document.createElement("a");
       link.className = "k-term";
       link.textContent = match[0];

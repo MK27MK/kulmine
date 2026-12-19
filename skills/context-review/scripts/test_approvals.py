@@ -152,7 +152,7 @@ class Server(unittest.TestCase):
 
     def test_the_page_lists_files_and_approves_a_section(self) -> None:
         with urllib.request.urlopen(self.url + "/") as response:
-            self.assertIn("<title>Context review</title>", response.read().decode())
+            self.assertIn("<title>Context</title>", response.read().decode())
         with urllib.request.urlopen(self.url + "/api/review/files") as response:
             self.assertEqual(json.load(response)["files"][0]["path"], "README.md")
         with urllib.request.urlopen(self.url + "/api/review/file?path=README.md") as response:

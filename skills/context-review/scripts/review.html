@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Context review</title>
+<title>Context</title>
 <style>
-/* The glossary page's look, for a whole project: files on the left, a file's sections on the right; a section to review carries a bar on its left. */
+/* The Context screen: the project's markdown files and the user's Obsidian vault on the left, the file's sections or the vault's
+   panel (excluded folders, AI changes) on the right; a section to review carries a bar on its left. */
 :root {
   --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
   --del-fg: #b42318; --del-bg: #fde8e7; --ins-fg: #067647; --ins-bg: #e3f6ea;
-  --serif: "Times New Roman", Times, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, Menlo, monospace;
   color-scheme: light;
@@ -28,7 +28,7 @@ button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 120px; }
 header.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 12px; }
-h1 { font: 400 40px/1.1 var(--serif); margin: 0; letter-spacing: -.01em; }
+h1 { font: 600 32px/1.15 var(--sans); margin: 0; letter-spacing: -.01em; }
 .where { color: var(--muted); font-size: 13px; }
 .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--line);
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -69,9 +69,11 @@ kbd { font: 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 4
 .file .count b { color: var(--fg); font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--fg); }
 .dot.done { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
+/* The vault has no sections to review: its panel takes the place of the search and filter bar. */
+body.vault-open .bar { display: none; }
 
 .filehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 12px; }
-.filehead h2 { font: 400 28px/1.15 var(--serif); margin: 0; overflow-wrap: anywhere; margin-right: auto; }
+.filehead h2 { font: 600 22px/1.2 var(--sans); margin: 0; overflow-wrap: anywhere; margin-right: auto; }
 .empty { color: var(--muted); padding: 32px 0; text-align: center; }
 .notice { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13.5px; }
 .notice:empty { display: none; }
@@ -79,7 +81,7 @@ kbd { font: 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 4
 article { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 12px 18px; }
 article.review::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; background: var(--fg); border-radius: 10px 0 0 10px; }
 article .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-article h3 { font: 400 21px/1.25 var(--serif); margin: 0; overflow-wrap: anywhere; }
+article h3 { font: 600 17px/1.3 var(--sans); margin: 0; overflow-wrap: anywhere; }
 article .trail { color: var(--muted); font-size: 12.5px; flex-basis: 100%; order: -1; }
 .badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 .review .badge { background: var(--fg); color: var(--bg); border-color: var(--fg); }
@@ -133,7 +135,7 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
 </head>
 <body>
 <div class="wrap">
-  <header class="top"><h1>Context review</h1><span class="where" id="where"></span></header>
+  <header class="top"><h1>Context</h1><span class="where" id="where"></span></header>
   <div class="bar">
     <label class="searchbox"><svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input class="search" id="search" type="search" placeholder="Search sections" aria-label="Search sections"></label>
@@ -145,8 +147,10 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
     <button type="button" class="ibtn" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled><svg class="icon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
   </div>
   <div class="layout">
-    <nav class="files" id="files" aria-label="Files"></nav>
+    <nav class="files" id="files" aria-label="Files and vault"></nav>
     <main id="view"><p class="empty">Loading…</p></main>
+    <!-- The vault's panel has its own forms and buttons: this element keeps them apart from #view, whose listeners are the review's. -->
+    <section id="vault-view" aria-label="Obsidian vault" hidden></section>
   </div>
 </div>
 <div class="tip" id="tip" role="tooltip"></div>
@@ -164,7 +168,7 @@ const icons = {
   back: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   comment: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>',
 };
-const state = { files: [], file: null, sections: [], lost: [], version: "", only: true, query: "", undo: [], redo: [], placing: null };
+const state = { files: [], file: null, pane: "file", vault: null, sections: [], lost: [], version: "", only: true, query: "", undo: [], redo: [], placing: null };
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? { cache: "no-store" } : {
@@ -184,11 +188,26 @@ function drawFiles() {
   const order = ["Glossary", "Harness files", "Decisions", "Docs"];
   const total = state.files.reduce((n, f) => n + pending(f), 0);
   $("#where").textContent = `${state.project} · ${total} to review in ${state.files.filter(f => pending(f)).length} of ${state.files.length} files`;
-  $("#files").innerHTML = order.filter(g => groups[g]).map(g => `<div class="group"><h2>${g}</h2>${groups[g].map(f => {
+  $("#files").innerHTML = vaultEntry() + order.filter(g => groups[g]).map(g => `<div class="group"><h2>${g}</h2>${groups[g].map(f => {
     const n = pending(f);
     return `<button type="button" class="file" data-path="${esc(f.path)}" aria-current="${f.path === state.file}"><span class="dot${n ? "" : " done"}"></span>` +
       `<span class="name">${f.path.includes("/") ? `<small>${esc(f.path.slice(0, f.path.lastIndexOf("/") + 1))}</small>` : ""}${esc(f.path.slice(f.path.lastIndexOf("/") + 1))}</span><span class="count">${n ? `<b>${n}</b> to review` : "approved"}${f.comments ? ` · ${f.comments} open` : ""}</span></button>`;
-  }).join("")}</div>`).join("") || '<p class="empty">No markdown files in this repository.</p>';
+  }).join("")}</div>`).join("") + (state.files.length ? "" : '<p class="empty">No markdown files in this repository.</p>');
+}
+// The vault's entry above the files: its name and the AI changes waiting, or how to connect one.
+function vaultEntry() {
+  const vault = state.vault, n = state.nOfAIChanges;
+  const count = !vault ? "" : !vault.vault ? "not connected" : n ? `<b>${n}</b> AI change${n === 1 ? "" : "s"}` : `${vault.n_of_notes} notes`;
+  return `<div class="group"><h2>Obsidian vault</h2><button type="button" class="file" data-pane="vault" aria-current="${state.pane === "vault"}">` +
+    `<span class="dot${n ? "" : " done"}"></span><span class="name">${esc(vault?.vault ? vault.name : "Your notes")}</span><span class="count">${count}</span></button></div>`;
+}
+const countAIChanges = aiState => (aiState?.branches || []).reduce((total, branch) => total + branch.commits.length, 0);
+function openVault() {
+  state.pane = "vault"; state.file = null; history.replaceState(null, "", "#vault");
+  document.body.classList.add("vault-open"); $("#tip").classList.remove("on");
+  $("#view").hidden = true; $("#vault-view").hidden = false;
+  drawFiles();
+  kulmineVault.mount($("#vault-view"), (vault, aiState) => { state.vault = vault; state.nOfAIChanges = countAIChanges(aiState); drawFiles(); });
 }
 
 function lines(a, b) {
@@ -301,7 +320,9 @@ function section(s) {
 async function loadFiles() { const d = await api("/api/review/files"); state.project = d.project; state.files = d.files; state.version = d.version; drawFiles(); }
 async function loadFile(path) {
   if (path === "GLOSSARY.md") { location.href = "/glossary"; return; }
-  state.file = path; history.replaceState(null, "", "#" + encodeURIComponent(path));
+  state.file = path; state.pane = "file"; document.body.classList.remove("vault-open");
+  $("#view").hidden = false; $("#vault-view").hidden = true;
+  history.replaceState(null, "", "#" + encodeURIComponent(path));
   const d = await api("/api/review/file?path=" + encodeURIComponent(path));
   state.sections = d.sections; state.lost = d.lost || []; drawFiles(); drawView();
 }
@@ -440,7 +461,10 @@ async function undo() { await partInFlight; const e = state.undo.pop(); if (!e) 
 async function redo() { await partInFlight; const e = state.redo.pop(); if (!e) return; try { e.kind === "part" ? await flipPart(e, e.disabled) : await replay(e, e.yes); state.undo.push(e); toast("Redone"); } catch (err) { toast(err.message); } tools(); }
 function tools() { $("#undo").disabled = !state.undo.length; $("#redo").disabled = !state.redo.length; }
 
-$("#files").addEventListener("click", e => { const b = e.target.closest(".file"); if (b) loadFile(b.dataset.path); });
+$("#files").addEventListener("click", event => {
+  const button = event.target.closest(".file");
+  if (button) button.dataset.pane === "vault" ? openVault() : loadFile(button.dataset.path);
+});
 $("#view").addEventListener("change", e => {
   const box = e.target.closest("input[data-act]"); if (!box) return;
   if (box.dataset.act === "disable-item") disablePart({ line: +box.dataset.first, column: 0 }, { line: +box.dataset.last + 1, column: 0 }, "the instruction");
@@ -500,14 +524,18 @@ setInterval(async () => {
 }, 3000);
 (async () => {
   try {
+    state.vault = await api("/api/vault").catch(() => null);
+    if (state.vault?.vault) state.nOfAIChanges = countAIChanges(await api("/api/vault/ai").catch(() => null));
     await loadFiles();
     const wanted = decodeURIComponent(location.hash.slice(1));
+    if (wanted === "vault") return openVault();
     const first = state.files.find(f => f.path === wanted) || state.files.find(f => pending(f) && f.path !== "GLOSSARY.md") || state.files.find(f => f.path !== "GLOSSARY.md");
     if (first) await loadFile(first.path); else drawView();
-  } catch (e) { $("#view").innerHTML = `<p class="empty">The page lost its server: run <code>kulmine review</code> again.</p>`; }
+  } catch (e) { $("#view").innerHTML = `<p class="empty">The page lost its server: run <code>kulmine open context</code> again.</p>`; }
 })();
 }
 </script>
+<script src="/vault_panel.js"></script>
 <script src="/nav.js"></script>
 </body>
 </html>

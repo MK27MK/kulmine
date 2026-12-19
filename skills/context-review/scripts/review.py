@@ -2,7 +2,7 @@
 """Serve a project's review page: every context file split into sections, each approved, compared with its approved
 text or commented on by the person.
 
-`review.py [open] [--root DIR] [--no-open]` opens the page at `/review` of kulmine's web app for the git repository
+`review.py [open] [--root DIR] [--no-open]` opens the page at `/context` of kulmine's web app for the git repository
 around DIR (the current directory by default, `app/webapp.py`), starting its server if none is running, and prints its
 address. Approvals and comments are kept in `.kulmine/approvals.json` (`approvals.py`).
 
@@ -33,7 +33,7 @@ HEADER = "X-Kulmine-Review"
 
 class Handler(glossary.Handler):
     """The glossary page's handler, with the review page at `/`, the glossary page at `/glossary` and the review API
-    under `/api/review/`; the web app's handler (`app/webapp.py`) moves the review page to `/review`."""
+    under `/api/review/`; the web app's handler (`app/webapp.py`) moves the review page to `/context`."""
 
     store: approvals.Store
 
@@ -152,7 +152,7 @@ def main(argv: list[str]) -> int:
             print(error, file=sys.stderr)
             return 1
         return 0
-    return open_app(root, "review", open_browser=not options.no_open and sys.stdout.isatty())
+    return open_app(root, "context", open_browser=not options.no_open and sys.stdout.isatty())
 
 
 if __name__ == "__main__":

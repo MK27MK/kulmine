@@ -4,8 +4,9 @@
   kulmine open [SCREEN] [--no-open]     starts kulmine's web app for the git repository you are in, as a background
                                         server that stops after 30 minutes idle; prints its address and, if output
                                         is a terminal, opens it in the browser (--no-open: only print the address).
-                                        Its screens: the home page with the project's pages, review, glossary, vault,
-                                        flow (where each part of kulmine enters the agentic loop), and each page:
+                                        Its screens: the home page with the project's pages, context (the review of
+                                        the markdown files and the Obsidian vault), glossary, flow (where each part
+                                        of kulmine enters the agentic loop), and each page:
                                         SCREEN can be a page's file in .kulmine/pages
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
@@ -14,7 +15,7 @@
                                         writes a document into the page's store as the agent; ID - makes a new one,
                                         JSON null deletes it
 
-  kulmine review [open] [--no-open]     opens the web app's review screen, where you approve, compare and comment
+  kulmine review [open] [--no-open]     opens the web app's context screen, where you approve, compare and comment
                                         on each section of the project's markdown files
   kulmine review comments               prints the comments you left on sections that are still open
   kulmine review reply ID TEXT          replies to comment ID under it, as the agent, and resolves it

@@ -7,8 +7,10 @@
 <style>
 :root {
   --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
-  --serif: "Times New Roman", Times, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  /* A page's card: its preview is the page drawn at --preview-width and scaled down to the card. */
+  --card: 280px; --preview-width: 1280px; --preview-ratio: 0.625; --preview-scale: 0.21875; /* 280 / 1280 */
+  --fast: 125ms; --move: cubic-bezier(0.77, 0, 0.175, 1);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root {
@@ -17,82 +19,284 @@
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
-button, input { font: inherit; color: inherit; }
-main { max-width: 960px; margin: 0 auto; padding: 28px 16px 96px; }
-h1 { font: 400 40px/1.1 var(--serif); margin: 0 0 20px; }
-h2 { font: 400 26px/1.2 var(--serif); margin: 32px 0 12px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.card { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 96px; }
+h1 { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; margin: 0 0 24px; text-wrap: balance; }
+h2, h3 { text-wrap: balance; }
+h2 { font: 600 20px/1.3 var(--sans); margin: 0; }
+
+.summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.tile { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
   color: inherit; text-decoration: none; }
-.card:hover { border-color: var(--faint); }
-.card h3 { font: 400 21px/1.25 var(--serif); margin: 0 0 4px; }
-.card p { margin: 0; color: var(--muted); font-size: 13.5px; }
-.card .big { font-size: 28px; font-variant-numeric: tabular-nums; color: var(--fg); }
-.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); margin-bottom: 10px; }
-.seg button { border: 0; background: transparent; padding: 0 12px; height: 34px; font-size: 13px; color: var(--muted); cursor: pointer; }
-.seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
-.pages { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.pages li { display: flex; align-items: baseline; gap: 10px; padding: 10px 14px; }
-.pages li + li { border-top: 1px solid var(--line); }
-.pages a { color: inherit; }
-.pages .title { flex: 1; overflow-wrap: anywhere; }
-.pages .meta { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
-.badge { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
-.empty { color: var(--muted); }
+.tile h3 { font: 600 15px/1.3 var(--sans); margin: 0; }
+.tile .big { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.tile .what, .tile .extra { margin: 0; color: var(--muted); font-size: 13px; }
+@media (hover: hover) and (pointer: fine) { .tile { transition: border-color var(--fast); } .tile:hover { border-color: var(--faint); } }
+
+/* The page type filter: All shows a shelf per type, one type shows its pages as a grid. */
+.types { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 48px; }
+.types button { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
+  color: var(--muted); font-size: 13px; line-height: 1; cursor: pointer; white-space: nowrap; }
+.types button .count { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.types button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) { .types button { transition: border-color var(--fast), color var(--fast); }
+  .types button:hover:not([aria-pressed="true"]) { border-color: var(--faint); color: var(--fg); } }
+/* The buttons are 32 px tall to read as chips; a centered pseudo-element gives each a 40 px target. */
+.types button { position: relative; }
+/* -1 px reaches over the 1 px border, so the target is as wide as the whole chip. */
+.types button::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 40px; transform: translateY(-50%); }
+.pages { margin-top: 32px; display: flex; flex-direction: column; gap: 40px; }
+.types[hidden] + .pages { margin-top: 48px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, var(--card)); gap: 24px 16px; }
+.shelf header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.shelf header .name { display: flex; align-items: baseline; gap: 8px; margin-right: auto; }
+.shelf header .count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.arrow { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--fg); cursor: pointer; }
+.arrow:disabled { color: var(--faint); cursor: default; }
+@media (hover: hover) and (pointer: fine) { .arrow:hover:not(:disabled) { border-color: var(--faint); } }
+/* On touch a shelf scrolls with a swipe: the arrows would only take room. */
+@media (hover: none) { .arrow { display: none; } }
+.arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.row { display: grid; grid-auto-flow: column; grid-auto-columns: var(--card); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory;
+  padding: 4px 0 12px; margin-top: -4px; scrollbar-width: thin; overscroll-behavior-x: contain; }
+.card { position: relative; scroll-snap-align: start; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: inherit; overflow: hidden; }
+/* The whole card opens the page: the link's box stretches over the card, and the card's own buttons sit above it. */
+.card .open { color: inherit; text-decoration: none; }
+.card .open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+/* A shelf clips at its edges, so a card's focus ring goes inside the card. */
+.card .open:focus-visible { outline: none; }
+.card:has(.open:focus-visible) { outline: 2px solid var(--fg); outline-offset: -2px; }
+.card .tools { position: absolute; z-index: 2; right: 8px; bottom: 8px; display: flex; gap: 2px; }
+.ibtn { position: relative; display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px;
+  background: var(--surface); color: var(--muted); cursor: pointer; }
+.ibtn::after { content: ""; position: absolute; inset: -4px; }
+.ibtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) and (pointer: fine) { .card .tools { opacity: 0; transition: opacity var(--fast); }
+  .card:hover .tools, .card:focus-within .tools { opacity: 1; } .ibtn:hover { color: var(--fg); background: var(--soft); } }
+.card .rename { position: relative; z-index: 2; width: 100%; font: 600 15px/1.35 var(--sans); padding: 2px 6px; margin: -3px -7px;
+  border: 1px solid var(--faint); border-radius: 6px; background: var(--bg); color: inherit; }
+.tip { position: fixed; z-index: 20; padding: 5px 9px; border-radius: 6px; background: var(--fg); color: var(--bg); font-size: 12.5px;
+  pointer-events: none; opacity: 0; transition: opacity var(--fast); }
+.tip.on { opacity: 1; }
+kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .7; margin-left: 4px; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px;
+  padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
+.toast button { height: 32px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 8px;
+  background: transparent; color: inherit; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .card { transition: border-color var(--fast); } .card:hover { border-color: var(--faint); } }
+/* The preview is the page itself, inert: its scripts run, but it takes no pointer or keyboard. It has no sandbox: a
+   page draws itself with scripts that read this app's API, and a sandbox that allows both gives no protection. */
+.preview { position: relative; aspect-ratio: 1 / var(--preview-ratio); overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--line); }
+.preview iframe { position: absolute; top: 0; left: 0; width: var(--preview-width); height: calc(var(--preview-width) * var(--preview-ratio));
+  border: 0; transform: scale(var(--preview-scale)); transform-origin: 0 0; pointer-events: none; background: var(--surface); }
+.card .body { display: grid; gap: 4px; padding: 12px 16px 16px; }
+.card .title { font: 600 15px/1.35 var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere; min-height: calc(2 * 1.35em); }
+.card time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.empty { color: var(--muted); margin: 48px 0 0; }
+@media (prefers-reduced-motion: reduce) { .tile, .card, .arrow, .types button, .tools, .tip { transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
   <h1 id="project">kulmine</h1>
-  <div class="cards">
-    <a class="card" href="/review"><h3>Context review</h3><p><span class="big" id="review-n">–</span> sections to review</p></a>
-    <a class="card" href="/glossary"><h3>Glossary</h3><p><span class="big" id="glossary-n">–</span> terms to review</p></a>
-    <a class="card" href="/vault"><h3>Obsidian vault</h3><p id="vault-state">…</p></a>
+  <div class="summary">
+    <a class="tile" href="/context"><h3>Context</h3><span class="big" id="review-n">–</span><p class="what">sections to review</p>
+      <p class="extra" id="vault-state">&nbsp;</p></a>
+    <a class="tile" href="/glossary"><h3>Glossary</h3><span class="big" id="glossary-n">–</span><p class="what">terms to review</p></a>
   </div>
-  <h2>Pages</h2>
-  <div class="seg" id="types" role="group" aria-label="Show"></div>
-  <ul class="pages" id="pages"></ul>
+  <div class="types" id="types" role="group" aria-label="Page type" hidden></div>
+  <div class="pages" id="pages"></div>
   <p class="empty" id="no-pages" hidden>No kulmine page in <code>.kulmine/pages/</code> yet.</p>
 </main>
+<div class="tip" id="tip" role="tooltip"></div>
+<div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-undo">Undo<kbd>⌘Z</kbd></button></div>
 <script>
 {
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const get = path => fetch(path, { cache: "no-store" }).then(r => r.json());
-let pages = [], type = "";
+const $ = selector => document.querySelector(selector);
+const esc = text => String(text ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const get = path => fetch(path, { cache: "no-store" }).then(response => response.json());
+const arrows = {
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  forward: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
+};
+// A page type is the folder it sits in, like `domain-expansion`: shown as "Domain expansion".
+const typeLabel = type => type ? (type[0].toUpperCase() + type.slice(1)).replaceAll("-", " ") : "Other pages";
+const pageUrl = page => "/pages/" + page.path.split("/").map(encodeURIComponent).join("/");
 
-function showPages() {
-  const types = [...new Set(pages.map(p => p.type).filter(Boolean))].sort();
-  $("#types").hidden = types.length < 2;
-  $("#types").innerHTML = ["", ...types].map(t =>
-    `<button type="button" data-type="${esc(t)}" aria-pressed="${t === type}">${esc(t || "All")}</button>`).join("");
-  const shown = pages.filter(p => !type || p.type === type);
-  $("#no-pages").hidden = pages.length > 0;
-  $("#pages").hidden = !shown.length;
-  $("#pages").innerHTML = shown.map(p => `<li>
-    <span class="badge">${esc(p.type || "page")}</span>
-    <a class="title" href="/pages/${p.path.split("/").map(encodeURIComponent).join("/")}" target="_blank" rel="noopener">${esc(p.title)}</a>
-    <span class="meta">${new Date(p.modified * 1000).toLocaleDateString()}</span></li>`).join("");
+const icons = {
+  rename: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m14 6 4 4"/></svg>',
+  delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
+};
+
+function card(page) {
+  const url = pageUrl(page), modified = new Date(page.modified * 1000);
+  return `<article class="card" data-path="${esc(page.path)}">
+    <div class="preview"><iframe src="${url}" loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe></div>
+    <div class="body"><a class="open title" href="${url}" target="_blank" rel="noopener">${esc(page.title)}</a>
+      <time datetime="${modified.toISOString()}">${modified.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time></div>
+    <div class="tools">
+      <button type="button" class="ibtn" data-act="rename" aria-label="Rename" data-tip="Rename">${icons.rename}</button>
+      <button type="button" class="ibtn" data-act="delete" aria-label="Delete" data-tip="Delete" data-key="⌫">${icons.delete}</button></div>
+  </article>`;
 }
-$("#types").addEventListener("click", e => {
-  const button = e.target.closest("button[data-type]");
-  if (button) { type = button.dataset.type; showPages(); }
+
+// The page type the filter shows, "" for all of them; kept in the address so a reload keeps it.
+let pages = [], shownType = new URLSearchParams(location.hash.slice(1)).get("type") ?? "";
+
+// With All, one shelf per page type, the type with the newest page first (pages come from the server newest first);
+// with one type, that type's pages in a grid.
+function showPages() {
+  const pagesByType = new Map();
+  for (const page of pages) {
+    if (!pagesByType.has(page.type)) pagesByType.set(page.type, []);
+    pagesByType.get(page.type).push(page);
+  }
+  if (!pagesByType.has(shownType)) shownType = "";
+  $("#no-pages").hidden = pages.length > 0;
+  $("#types").hidden = pagesByType.size < 2;
+  $("#types").innerHTML = [["", pages.length], ...[...pagesByType].map(([type, typePages]) => [type, typePages.length])].map(([type, count]) =>
+    `<button type="button" data-type="${esc(type)}" aria-pressed="${type === shownType}">${esc(type ? typeLabel(type) : "All")}<span class="count">${count}</span></button>`).join("");
+  const shelves = shownType ? [[shownType, pagesByType.get(shownType)]] : [...pagesByType];
+  $("#pages").innerHTML = shelves.map(([type, typePages]) => `<section class="shelf" aria-label="${esc(typeLabel(type))}">
+    <!-- The name's auto margin pushes the arrows to the row's right edge: the gap follows the width on purpose. -->
+    <header><span class="name" data-ui-ignore="gap"><h2>${esc(typeLabel(type))}</h2><span class="count">${typePages.length}</span></span>
+      ${shownType ? "" : `<button type="button" class="arrow" data-step="-1" aria-label="Earlier pages">${arrows.back}</button>
+      <button type="button" class="arrow" data-step="1" aria-label="Older pages">${arrows.forward}</button>`}</header>
+    <div class="${shownType ? "grid" : "row"}">${typePages.map(card).join("")}</div>
+  </section>`).join("");
+  if (shownType) return;
+  for (const shelf of document.querySelectorAll(".shelf")) {
+    const row = shelf.querySelector(".row");
+    row.addEventListener("scroll", () => updateArrows(shelf), { passive: true });
+    updateArrows(shelf);
+  }
+}
+// The arrows step a shelf by what it shows; each is off at its end, and both go when every card fits.
+function updateArrows(shelf) {
+  const row = shelf.querySelector(".row"), [back, forward] = shelf.querySelectorAll(".arrow");
+  const fits = row.scrollWidth <= row.clientWidth + 1;
+  back.hidden = forward.hidden = fits;
+  back.disabled = row.scrollLeft <= 1;
+  forward.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
+}
+$("#pages").addEventListener("click", event => {
+  const arrow = event.target.closest(".arrow");
+  if (!arrow) return;
+  const row = arrow.closest(".shelf").querySelector(".row");
+  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  row.scrollBy({ left: Number(arrow.dataset.step) * (row.clientWidth - 32), behavior: smooth ? "smooth" : "auto" });
 });
+// ---- Renaming and deleting a page. Each one goes on the undo history: a deleted page waits in the trash of the
+// app, out of the project, until an undo puts it back.
+const done = [], undone = [];
+async function post(path, body) {
+  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(body) });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error || response.statusText);
+  return answer;
+}
+function toast(text) {
+  $("#toast-text").textContent = text; $("#toast").hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+}
+// Runs one rename or delete forwards (`ahead`) or backwards, and shows the pages that follow from it.
+async function apply(change, ahead) {
+  const answer = change.kind === "delete"
+    ? await post(ahead ? "/api/pages/delete" : "/api/pages/restore", { path: change.path })
+    : await post("/api/pages/rename", { path: change.path, title: ahead ? change.title : change.oldTitle });
+  pages = answer.pages;
+  if (change.kind === "rename") {
+    const title = document.querySelector(`.card[data-path="${CSS.escape(change.path)}"] .title`);
+    if (title) title.textContent = ahead ? change.title : change.oldTitle; else showPages();
+  } else showPages();
+}
+async function record(change, message) {
+  try { await apply(change, true); done.push(change); undone.length = 0; toast(message); }
+  catch (error) { toast(error.message); }
+}
+async function undo() {
+  const change = done.pop(); if (!change) return;
+  try { await apply(change, false); undone.push(change); toast("Undone"); } catch (error) { toast(error.message); }
+}
+async function redo() {
+  const change = undone.pop(); if (!change) return;
+  try { await apply(change, true); done.push(change); toast("Redone"); } catch (error) { toast(error.message); }
+}
+function startRename(cardEl) {
+  const page = pages.find(entry => entry.path === cardEl.dataset.path), title = cardEl.querySelector(".title");
+  const field = document.createElement("input");
+  field.className = "rename"; field.value = page.title; field.setAttribute("aria-label", "Name of the page");
+  title.hidden = true; title.after(field); field.focus(); field.select();
+  let finished = false;
+  const finish = save => {
+    if (finished) return; finished = true;
+    field.remove(); title.hidden = false;
+    const name = field.value.trim();
+    if (save && name && name !== page.title)
+      record({ kind: "rename", path: page.path, title: name, oldTitle: page.title }, `Renamed to ${name}`);
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); finish(true); }
+    if (event.key === "Escape") finish(false);
+  });
+  field.addEventListener("blur", () => finish(true));
+}
+$("#pages").addEventListener("click", event => {
+  const button = event.target.closest("button[data-act]");
+  if (!button) return;
+  const cardEl = button.closest(".card"), page = pages.find(entry => entry.path === cardEl.dataset.path);
+  $("#tip").classList.remove("on");
+  if (button.dataset.act === "rename") startRename(cardEl);
+  if (button.dataset.act === "delete") record({ kind: "delete", path: page.path }, `Deleted ${page.title}`);
+});
+$("#toast-undo").addEventListener("click", undo);
+document.addEventListener("keydown", event => {
+  if (event.target.closest?.("input, textarea")) return;
+  const mod = event.metaKey || event.ctrlKey;
+  if (mod && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); }
+  else if (mod && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); }
+  else if ((event.key === "Delete" || event.key === "Backspace") && document.activeElement?.closest?.(".card")) {
+    const cardEl = document.activeElement.closest(".card"), page = pages.find(entry => entry.path === cardEl.dataset.path);
+    record({ kind: "delete", path: page.path }, `Deleted ${page.title}`);
+  }
+});
+document.addEventListener("pointerover", event => {
+  const button = event.target.closest("[data-tip]"), tip = $("#tip");
+  if (!button) { tip.classList.remove("on"); return; }
+  tip.innerHTML = esc(button.dataset.tip) + (button.dataset.key ? `<kbd>${esc(button.dataset.key)}</kbd>` : "");
+  const box = button.getBoundingClientRect();
+  tip.style.left = Math.max(8, Math.min(innerWidth - 160, box.left)) + "px"; tip.style.top = (box.bottom + 6) + "px"; tip.classList.add("on");
+});
+
+$("#types").addEventListener("click", event => {
+  const button = event.target.closest("button[data-type]");
+  if (!button) return;
+  shownType = button.dataset.type;
+  history.replaceState(null, "", shownType ? "#type=" + encodeURIComponent(shownType) : location.pathname);
+  showPages();
+});
+addEventListener("resize", () => { if (!shownType) document.querySelectorAll(".shelf").forEach(updateArrows); });
 
 get("/api/review/files").then(({ project, files }) => {
   $("#project").textContent = project;
   document.title = `kulmine · ${project}`;
-  const toReview = f => f.new + f.changed;
-  const glossary = files.find(f => f.path === "GLOSSARY.md");
-  $("#review-n").textContent = files.filter(f => f !== glossary).reduce((n, f) => n + toReview(f), 0);
+  const toReview = file => file.new + file.changed;
+  const glossary = files.find(file => file.path === "GLOSSARY.md");
+  // The Context screen lists GLOSSARY.md among its files, so its count includes the glossary's terms too.
+  $("#review-n").textContent = files.reduce((total, file) => total + toReview(file), 0);
   $("#glossary-n").textContent = glossary ? toReview(glossary) : 0;
 });
 get("/api/pages").then(answer => { pages = answer.pages; showPages(); });
-get("/api/vault").then(v => {
-  $("#vault-state").innerHTML = v.vault
-    ? `<span class="big">${v.n_of_notes}</span> note${v.n_of_notes === 1 ? "" : "s"} in ${esc(v.name)}`
-    : "Not connected";
+Promise.all([get("/api/vault"), get("/api/vault/ai").catch(() => null)]).then(([vault, aiState]) => {
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const nOfChanges = (aiState?.branches || []).reduce((total, branch) => total + branch.commits.length, 0);
+  $("#vault-state").textContent = vault.vault
+    ? `Vault ${vault.name}, ${plural(vault.n_of_notes, "note")}` + (nOfChanges ? ` · ${plural(nOfChanges, "AI change")} to review` : "")
+    : "No Obsidian vault connected";
 });
 }
 </script>
