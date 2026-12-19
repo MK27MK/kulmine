@@ -54,8 +54,8 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 ## Cut
 
 - Preambles, warm-ups, summaries of the content the user just read.
-- **Low-level details**: causes (unless the user asked why), steps, files touched, commands run, the checks you ran or skipped, caveats that change nothing, discarded leads.
-- **Session noise**: workarounds for tool or hook errors, the files a change or a commit contains, the files left out of it, the components to reload or restart. They matter for a few minutes and never again; handle them yourself and keep them out of every message.
+- **Low-level details**: causes (unless the user asked why), your own steps, files touched, commands run, the checks you ran or skipped, caveats that change nothing, discarded leads.
+- **Session noise**: workarounds for tool or hook errors, the files a change or a commit contains, the files left out of it, the components you reload or restart yourself. They matter for a few minutes and never again; handle them yourself and keep them out of every message. A step only the user can take (reopen an app, sign in, review a branch) is no noise: it goes in the message.
 - **Follow-ups**: closing questions, offers of further work, "do you want me to…?".
 
 Test for every sentence: if I remove it, would the user do anything differently? If not, remove it.
