@@ -101,14 +101,15 @@ def excluded(vault: Path) -> list[str]:
         listed = json.loads((vault / EXCLUDED).read_text(encoding="utf-8")).get("folders") or []
     except (OSError, ValueError, AttributeError):
         return []
-    return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).is_dir()})
+    return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).exists()})
 
 
 def save_excluded(vault: Path, excluded_folders: list[str]) -> None:
     for folder in excluded_folders:
         target = (vault / folder).resolve()
-        if not folder or not target.is_dir() or not target.is_relative_to(vault.resolve()) or is_hidden(Path(folder)):
-            raise Invalid(f"{folder} is not a folder of the vault")
+        if (not folder or not (target.is_dir() or target.suffix == ".md" and target.is_file())
+                or not target.is_relative_to(vault.resolve()) or is_hidden(Path(folder))):
+            raise Invalid(f"{folder} is not a folder or a note of the vault")
     (vault / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
     (vault / EXCLUDED).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
                                   + "\n", encoding="utf-8")
@@ -130,7 +131,8 @@ def notes(vault: Path, folder: str = "") -> list[str]:
         relative = Path(parent).relative_to(vault)
         children[:] = sorted(child for child in children
                              if not child.startswith(".") and (relative / child).parts not in skipped)
-        found.extend(str(relative / file) for file in files if file.endswith(".md"))
+        found.extend(str(relative / file) for file in files
+                     if file.endswith(".md") and (relative / file).parts not in skipped)
     return sorted(found)
 
 
@@ -152,7 +154,7 @@ def note_index(vault: Path, every_folder: bool = False) -> dict[str, list[str]]:
         children[:] = [child for child in children
                        if not child.startswith(".") and (relative / child).parts not in skipped]
         for file in files:
-            if file.endswith(".md"):
+            if file.endswith(".md") and (relative / file).parts not in skipped:
                 notes_by_name.setdefault(file[:-3].casefold(), []).append(str(relative / file))
     return notes_by_name
 
@@ -632,7 +634,7 @@ def main(argv: list[str]) -> int:
     linting = commands.add_parser("lint", help="print the links to missing notes and the stubs, of FOLDER or of every "
                                                "note, as JSON")
     linting.add_argument("folder", nargs="?", default="")
-    excluding = commands.add_parser("exclude", help="add FOLDER to the folders kulmine skips")
+    excluding = commands.add_parser("exclude", help="add FOLDER, a folder or a note, to the folders and notes kulmine skips")
     excluding.add_argument("folder", nargs="+")
     including = commands.add_parser("include", help="remove FOLDER from the folders kulmine skips")
     including.add_argument("folder", nargs="+")

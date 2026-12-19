@@ -137,6 +137,11 @@ class WebApp(unittest.TestCase):
         self.assertEqual((status, snapshot["excluded"], snapshot["n_of_notes"]), (200, ["Health"], 1))
         self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
         self.assertEqual(vault.search(self.vault, "blood test"), [])
+        (self.vault / "recovery-codes.md").write_text("1234-5678")
+        self.assertEqual(self.post("/api/vault/excluded", {"folders": ["Health", "recovery-codes.md"]})[1]["n_of_notes"], 1)
+        self.assertEqual(vault.search(self.vault, "recovery codes"), [])
+        self.post("/api/vault/excluded", {"folders": ["Health"]})
+        (self.vault / "recovery-codes.md").unlink()
         for refused in (["../etc"], [".obsidian"], ["Missing"]):
             self.assertEqual(self.post("/api/vault/excluded", {"folders": refused})[0], 400, refused)
         self.assertEqual(vault.notes(self.vault, "Health"), [])
