@@ -1,69 +1,54 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { MessageByBlock, Rejected } from '../../types'
+import type { MessageIds } from '../../types'
 
-// Normalized texts of the replies a Stop hook blocked and sent back to the model.
-const rejected = atom({ plugin: 'kulmine', key: 'hiddenReplies' } as const, [] as Rejected)
+// The chat shows one message per turn: the final reply, the one a Stop hook let through or the last one when the turn
+// was interrupted or failed. Every other message of the turn (a reply a Stop hook sent back, text written between tool
+// calls) stays hidden, while the turn runs and after it, by its message id.
 
-// Normalized texts of the final replies every Stop hook let through: always shown, even when an earlier rejected
-// reply contains them (a rewrite often keeps one sentence of the text it replaces).
-const accepted = atom({ plugin: 'kulmine', key: 'acceptedReplies' } as const, [] as Rejected)
+// True while the main session's turn runs, until its final reply.
+const isTurnRunning = atom({ plugin: 'kulmine', key: 'isTurnRunning' } as const, false)
 
-// True while the main session's turn runs: a reply drawn then may still be sent back by the Stop judge, so it stays
-// hidden until a Stop hook lets it through or the turn ends. The user reads only the reply that passed, at the cost
-// of watching it stream.
-const turnRunning = atom({ plugin: 'kulmine', key: 'turnRunning' } as const, false)
-
-// The text the model has streamed in the main session's running turn: a block hides while the turn runs only when it
-// is part of this text, so the replies of earlier turns stay on screen, after a resume too.
+// The text the model has streamed in the running turn: a block hides while the turn runs only when it is part of this
+// text, so the replies of earlier turns stay on screen.
 const turnText = atom({ plugin: 'kulmine', key: 'turnText' } as const, '')
 
-// For each block both rejected and accepted, the id of the first message drawn with it: the one message that shows it.
-const firstMessageByBlock = atom({ plugin: 'kulmine', key: 'firstMessageByBlock' } as const, {} as MessageByBlock)
+// The ids of the messages drawn in the running turn, in the order they were first drawn: the last one is the final
+// reply.
+const turnMessages = atom({ plugin: 'kulmine', key: 'turnMessages' } as const, [] as MessageIds)
+
+// The ids of the messages of finished turns other than their final reply.
+const hiddenMessages = atom({ plugin: 'kulmine', key: 'hiddenMessages' } as const, [] as MessageIds)
 
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 
-const remember = ($: EngineInterface, text: string) =>
-  update($, rejected, list => [...list.slice(-199), normalize(text)]).catch(() => undefined)
-
-const keep = ($: EngineInterface, text: string) =>
-  update($, accepted, list => [...list.slice(-199), normalize(text)]).catch(() => undefined)
-
-const setTurnRunning = ($: EngineInterface, isRunning: boolean) =>
-  update($, turnRunning, () => isRunning).catch(() => undefined)
-
-// A block is one paragraph or list of a reply: it belongs to a reply when the reply's text contains it.
-const isPartOf = (block: string, replies: Rejected) => replies.some(reply => reply === block || reply.includes(block))
+// The turn's last message is its final reply: hide the others, and start the next turn empty.
+const endTurn = async ($: EngineInterface) => {
+  const messageIds = await read($, turnMessages)
+  const earlierMessageIds = messageIds.slice(0, -1)
+  if (earlierMessageIds.length) {
+    await update($, hiddenMessages, hidden => [...hidden, ...earlierMessageIds].slice(-2000)).catch(() => undefined)
+  }
+  await update($, turnMessages, () => []).catch(() => undefined)
+  await update($, turnText, () => '').catch(() => undefined)
+  await update($, isTurnRunning, () => false).catch(() => undefined)
+}
 
 export const register: Register = on => {
-  // A session that starts or resumes has no turn running, even if the last one crashed before `turn.complete`.
+  // A session that starts or resumes is idle, even if its last turn crashed before it ended.
   on('session.start', async ($, event, next) => {
-    await setTurnRunning($, false)
+    await update($, isTurnRunning, () => false).catch(() => undefined)
     return next(event)
   })
 
-  on('turn.start', async ($, e, next) => {
-    const turnIdentity = await next(e)
-    if (e.agentId === undefined) {
-      await update($, turnText, () => '').catch(() => undefined)
-      await setTurnRunning($, true)
-    }
+  on('turn.start', async ($, event, next) => {
+    const turnIdentity = await next(event)
+    if (event.agentId === undefined) await update($, isTurnRunning, () => true).catch(() => undefined)
     return turnIdentity
   })
 
-  // The turn has ended, answered, interrupted or failed: its last reply is final, accepted by the judge or not.
-  on('turn.complete', async ($, e, next) => {
-    const answer = await next(e)
-    if (e.agentId === undefined) {
-      if (answer.text?.trim()) await keep($, answer.text)
-      await setTurnRunning($, false)
-    }
-    return answer
-  })
-
-  // The main turn's text goes into `turnText` as it streams, so only this turn's blocks hide while it runs. Text
-  // written between tool calls asks for tools: it is an intermediate reply and stays hidden for good.
+  // The main turn's text goes into `turnText` as it streams.
   on('turn.step', async function* ($, e, next) {
     const stream = next(e)
     let streamPosition = await stream.next()
@@ -75,38 +60,35 @@ export const register: Register = on => {
       yield chunk
       streamPosition = await stream.next()
     }
-    const step = streamPosition.value
-    if (step.answer.trim() && step.toolUses.length > 0) await remember($, step.answer)
-    return step
+    return streamPosition.value
   })
 
-  // The reply a Stop hook sent back, or the one it let through.
+  // A Stop hook that lets the reply through makes it final; one that sends it back keeps the turn running.
   on('classic.Stop', async ($, e, next) => {
     const decision = await next(e)
-    const text = e.last_assistant_message
-    if (text) await (decision.block ? remember($, text) : keep($, text))
+    if (!decision.block) await endTurn($)
     return decision
   })
 
+  // An interrupted or failed turn ends without a Stop hook letting its reply through: its last message is final.
+  on('turn.complete', async ($, e, next) => {
+    const answer = await next(e)
+    if (e.agentId === undefined && (await read($, isTurnRunning))) await endTurn($)
+    return answer
+  })
+
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    const block = normalize(e.props.text)
-    if (!block) return next(e)
+    const messageText = normalize(e.props.text)
+    if (!messageText) return next(e)
     const { Box } = $.ui.resolve(e)
-    if (isPartOf(block, await read($, accepted))) {
-      // A reply sent back and then resent word for word is accepted and rejected at once: the transcript holds it
-      // twice, and only the first message drawn with that text shows it.
-      if (!isPartOf(block, await read($, rejected))) return next(e)
-      const messageByBlock = await read($, firstMessageByBlock)
-      const firstRequestId = messageByBlock[block]
-      if (firstRequestId === undefined) {
-        await update($, firstMessageByBlock, requestIdByBlock => ({ ...requestIdByBlock, [block]: e.requestId }))
-          .catch(() => undefined)
-        return next(e)
+    if ((await read($, hiddenMessages)).includes(e.requestId)) return <Box />
+    if ((await read($, isTurnRunning)) && normalize(await read($, turnText)).includes(messageText)) {
+      const messageIds = await read($, turnMessages)
+      if (!messageIds.includes(e.requestId)) {
+        await update($, turnMessages, drawn => [...drawn, e.requestId]).catch(() => undefined)
       }
-      return firstRequestId === e.requestId ? next(e) : <Box />
+      return <Box />
     }
-    const isFromThisTurn = (await read($, turnRunning)) && normalize(await read($, turnText)).includes(block)
-    if (isFromThisTurn || isPartOf(block, await read($, rejected))) return <Box />
     return next(e)
   })
 }

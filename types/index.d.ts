@@ -1,8 +1,7 @@
-export type Rejected = string[]
-export type MessageByBlock = Record<string, string>
+export type MessageIds = string[]
 
 declare module 'claude-code' {
   interface PluginState {
-    'kulmine': { hiddenReplies: Rejected; acceptedReplies: Rejected; turnRunning: boolean; turnText: string; firstMessageByBlock: MessageByBlock }
+    'kulmine': { isTurnRunning: boolean; turnText: string; turnMessages: MessageIds; hiddenMessages: MessageIds }
   }
 }
