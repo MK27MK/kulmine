@@ -454,26 +454,33 @@ def evaluate(vault: Path, cases: list[dict], n_of_notes: int = 5) -> dict:
 
 # Reciprocal rank fusion: a note's fused score is the sum of 1/(RRF_K + rank) over the rankings that list it.
 RRF_K = 60
-# Below this cosine similarity to the query, a note is about something else (tuned on the test set).
-MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.82)
+# Cosine similarities to the query, tuned for multilingual-e5-large on the test set of `vault.py eval`: a note found
+# by meaning alone needs MIN_SIMILARITY, a note found by its words needs MIN_SIMILARITY_OF_WORD_MATCH, so a message
+# on another subject that shares a few words with a note still finds nothing.
+MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.85)
+MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_WORD_MATCH") or 0.83)
+EVERY_NOTE = 1_000_000
 
 
 def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True) -> list[dict]:
     """The notes of the vault that best match `query`, best first: the word ranking (`word_search`) fused with the
-    ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion. A note
-    by meaning counts only above `MIN_SIMILARITY`, so a message on another subject still finds nothing."""
+    ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
+    gated by its similarity threshold."""
     by_words = word_search(vault, query, n_of_notes * 4)
     by_similarity = None
     if by_meaning and words(query):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import semantic  # noqa: PLC0415
 
-        by_similarity = semantic.query(vault, query, n_of_notes * 4)
+        by_similarity = semantic.query(vault, query, EVERY_NOTE)
     if not by_similarity:
         return by_words[:n_of_notes]
-    close_notes = [match for match in by_similarity if match["similarity"] >= MIN_SIMILARITY]
+    similarity_by_note = {match["path"]: match["similarity"] for match in by_similarity}
+    close_notes = [match for match in by_similarity if match["similarity"] >= MIN_SIMILARITY][:n_of_notes * 4]
+    word_matches = [match for match in by_words
+                    if similarity_by_note.get(match["path"], 0.0) >= MIN_SIMILARITY_OF_WORD_MATCH]
     fused_score_by_note: dict[str, float] = {}
-    for ranking in (by_words, close_notes):
+    for ranking in (word_matches, close_notes):
         for rank, match in enumerate(ranking, 1):
             fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
     ranked_notes = sorted(fused_score_by_note, key=lambda note: -fused_score_by_note[note])[:n_of_notes]

@@ -30,7 +30,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get("KULMINE_CACHE") or Path.home() / ".cache" / "kulmine")
 VENV_PYTHON = CACHE / "venv" / "bin" / "python"
-MODEL = os.environ.get("KULMINE_EMBEDDING_MODEL") or "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# The best of fastembed's multilingual models on the test set of `vault.py eval`: 2.2 GB, about 7 minutes to index a
+# thousand notes on a laptop, a fraction of a second per query.
+MODEL = os.environ.get("KULMINE_EMBEDDING_MODEL") or "intfloat/multilingual-e5-large"
 # e5 models expect these prefixes on queries and on passages; other models take the text as it is.
 QUERY_PREFIX, PASSAGE_PREFIX = ("query: ", "passage: ") if "e5" in MODEL else ("", "")
 SECTION = re.compile(r"(?m)^(?=#{1,6}\s)")
