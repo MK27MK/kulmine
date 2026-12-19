@@ -291,6 +291,12 @@ class WebApp(unittest.TestCase):
         self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
                                                 "Sortino ratio": ["Finance/Volatility.md"]})
         self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(report["orphans"], ["Finance/Volatility.md"])
+        self.assertEqual(report["without_summary"], ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
+        (self.vault / "Finance" / "Volatility copy").mkdir()
+        (self.vault / "Finance" / "Volatility copy" / "Volatility.md").write_text("Same name.")
+        self.assertEqual(vault.lint(self.vault)["duplicate_names"],
+                         {"Volatility": ["Finance/Volatility copy/Volatility.md", "Finance/Volatility.md"]})
 
     def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))

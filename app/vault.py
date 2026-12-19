@@ -522,8 +522,11 @@ STUB_CHARS = 120
 
 
 def lint(vault: Path, folder: str = "") -> dict:
-    """The gaps the links and lengths of the notes of the vault, or of `folder`, show: `unresolved` maps each link to a missing note (a concept
-    the user named and never wrote down) to the notes that name it; `stubs` lists the notes with almost no text."""
+    """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show: `unresolved` maps each
+    link to a missing note (a concept the user named and never wrote down) to the notes that name it; `stubs` lists the
+    notes with almost no text; `orphans` the notes no other note links to; `duplicate_names` maps a name several notes
+    share, which makes a link to it ambiguous, to those notes; `without_summary` the notes with no summary in their
+    frontmatter, which the search ranks only by their words."""
     if folder and not (vault / folder).is_dir():
         raise Invalid(f"{folder} is not a folder of the vault")
     linted_notes = notes(vault, folder)
@@ -544,10 +547,20 @@ def lint(vault: Path, folder: str = "") -> dict:
         return next((note for note in every_note if note.casefold() == path or note.casefold().endswith("/" + path)),
                     None)
 
+    linked_notes: set[str] = set()
+    for note in notes(vault):
+        try:
+            text = (vault / note).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for target in WIKILINK.findall(CODE.sub("", text)):
+            reached = resolve(target, note)
+            if reached and reached != note:
+                linked_notes.add(reached)
     unresolved: dict[str, list[str]] = {}
     # Obsidian resolves a link whatever its case, so one missing note keeps the first spelling met.
     spellings: dict[str, str] = {}
-    stubs = []
+    stubs, without_summary = [], []
     for note in linted_notes:
         text = (vault / note).read_text(encoding="utf-8", errors="replace")
         for target in WIKILINK.findall(CODE.sub("", text)):
@@ -559,9 +572,15 @@ def lint(vault: Path, folder: str = "") -> dict:
                 naming_notes.append(note)
         if len(re.sub(r"(?m)^#+ .*$|\s", "", FRONTMATTER.sub("", text))) < STUB_CHARS:
             stubs.append(note)
+        if not frontmatter(text).get("summary"):
+            without_summary.append(note)
     return {"folder": folder, "n_of_notes": len(linted_notes),
             "unresolved": dict(sorted(unresolved.items(), key=lambda pair: (-len(pair[1]), pair[0].casefold()))),
-            "stubs": sorted(stubs)}
+            "stubs": sorted(stubs),
+            "orphans": sorted(note for note in linted_notes if note not in linked_notes),
+            "duplicate_names": {Path(paths[0]).stem: sorted(paths) for name, paths in sorted(note_index(vault).items())
+                                if len(paths) > 1 and any(path in linted_notes for path in paths)},
+            "without_summary": sorted(without_summary)}
 
 
 def snapshot() -> dict:
