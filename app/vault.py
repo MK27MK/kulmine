@@ -307,7 +307,8 @@ def log_entries(vault: Path, n_of_entries: int) -> list[str]:
     return [line for line in lines if LOG_ENTRY.match(line)][-n_of_entries:] if n_of_entries else []
 
 
-FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
+# A frontmatter opens with a `key:` line: a note that opens with `---` and then text starts with a horizontal rule.
+FRONTMATTER = re.compile(r"\A---\n([\w-]+:.*?)\n---\n?", re.S)
 WORD = re.compile(r"[^\W_]+")
 # Words too common to tell one note from another, in the two languages the notes are written in.
 STOPWORDS = frozenset("""

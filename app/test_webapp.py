@@ -265,6 +265,8 @@ class WebApp(unittest.TestCase):
         self.assertIn("tags: [risk]\ncreated: 2026-01-01\n---\n# Sortino\nBody.", updated)
         self.assertEqual(vault.with_fields("Body.", "Sums it up.", []), '---\nsummary: "Sums it up."\n---\nBody.')
         self.assertEqual(vault.with_fields("Body.", "", []), "Body.")
+        ruled = "---\n\n- a rule\n\n---\nMore."
+        self.assertEqual(vault.with_fields(ruled, "Rules.", []), '---\nsummary: "Rules."\n---\n' + ruled)
 
     def test_eval_measures_the_search_on_a_test_set(self) -> None:
         cases = [{"query": "sharpe ratio", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "title"},
