@@ -186,7 +186,7 @@ class Classification(unittest.TestCase):
     def test_code_files(self):
         self.assertTrue(is_code("frontend/src/chart.tsx"))
         self.assertTrue(is_code("backend/pyproject.toml"))
-        self.assertTrue(is_code("app/vault.html"))
+        self.assertTrue(is_code("app/home.html"))
         self.assertFalse(is_code(".kulmine/pages/report/done.html"))
         self.assertFalse(is_code("docs/guide.py"))
         self.assertFalse(is_code(".claude/skills/verify/SKILL.md"))

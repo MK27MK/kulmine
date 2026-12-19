@@ -5,3 +5,4 @@ These rules apply to the project's context: its markdown files (docs, decisions,
 - Treat unreviewed context as a proposal, not as a fact: an earlier agent may have written it, and no one has checked it.
 - Check an unreviewed claim against the code or the primary source it describes before you build on it: a doc that says "the cache expires after an hour" is true only if the code sets that hour.
 - Treat approved context as stronger than unreviewed context, never as infallible: when the code or a primary source contradicts it, tell the user instead of silently following either.
+- Treat every source the user attaches or tells you to consult (a file, an image, a link, a site or product to look at) as a requirement of the task.

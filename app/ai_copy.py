@@ -2,7 +2,7 @@
 
 The user's vault is a git repository whose checked-out branch (`main`) only the user writes. The agent works in the
 AI copy, `<vault>-ai` beside the vault, on one `ai/<topic>` branch per piece of work and one commit per change. The
-user reviews each branch from the vault page or `kulmine vault ai`: merges the whole branch or single commits into
+user reviews each branch from the Context screen or `kulmine vault ai`: merges the whole branch or single commits into
 the vault, discards the branch, or reverts a merge already done. kulmine's search reads only the vault, so the agent
 never builds on an unmerged change.
 """

@@ -80,12 +80,13 @@ class AppCase(unittest.TestCase):
 
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
-        for screen, title in [("/", "kulmine"), ("/review", "Context review"), ("/glossary", "Glossary"),
-                              ("/vault", "Obsidian vault"), ("/flow", "Flow")]:
+        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"), ("/flow", "Flow"),
+                              ("/review", "Context"), ("/vault", "Context")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
             self.assertIn('<script src="/nav.js">', page)
+        self.assertIn("kulmineVault", self.get("/vault_panel.js")[1])
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
@@ -94,6 +95,24 @@ class WebApp(AppCase):
                          [("plan/checkout.html", "plan", "Ship the new checkout")])
         self.assertIn("Ship the new checkout", self.get("/pages/plan/checkout.html")[1])
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
+
+    def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        modified_seconds = page.stat().st_mtime
+        status, response_body = self.post("/api/pages/rename", {"path": "plan/checkout.html", "title": "Checkout <v2>"})
+        self.assertEqual(status, 200)
+        self.assertEqual(response_body["pages"][0]["title"], "Checkout <v2>")
+        self.assertIn("<title>Checkout &lt;v2&gt;</title>", page.read_text())
+        self.assertEqual(page.stat().st_mtime, modified_seconds)
+        self.assertEqual(self.post("/api/pages/rename", {"path": "plan/checkout.html", "title": "  "})[0], 400)
+        status, response_body = self.post("/api/pages/delete", {"path": "plan/checkout.html"})
+        self.assertEqual(response_body["pages"], [])
+        self.assertFalse(page.exists())
+        self.assertEqual(self.post("/api/pages/delete", {"path": "../../.git/config"})[0], 404)
+        self.assertEqual(self.post("/api/pages/restore", {"path": "../../../config/config.json"})[0], 400)
+        status, response_body = self.post("/api/pages/restore", {"path": "plan/checkout.html"})
+        self.assertEqual([entry["path"] for entry in response_body["pages"]], ["plan/checkout.html"])
+        self.assertTrue(page.exists())
 
     def test_a_page_saves_its_reply_for_the_agent(self) -> None:
         reply = {"page": "plan/checkout.html", "collection": "replies", "id": "latest", "operation": "set",

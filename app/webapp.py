@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Serve kulmine's web app for a project: the home page with the project's pages, the context review at `/review`,
-the glossary at `/glossary`, the Obsidian vault at `/vault` and the map of where each part of kulmine enters Claude
+"""Serve kulmine's web app for a project: the home page with the project's pages, the context at `/context` (the review
+of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary` and the map of where each part of kulmine enters Claude
 Code's agentic loop at `/flow`.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import http.server
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -46,8 +48,10 @@ PAGES = page_data.PAGES
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/vault": HERE / "vault.html", "/review": review.PAGE, "/glossary": glossary.PAGE,
-           "/flow": HERE / "flow.html"}
+SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html"}
+# The review and the vault were screens of their own before they joined in Context: old links still land there.
+NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
+SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js")
 
 
 def pages(root: Path) -> list[dict]:
@@ -58,8 +62,49 @@ def pages(root: Path) -> list[dict]:
         title = TITLE.search(head)
         relative = page.relative_to(root / PAGES)
         found.append({"path": str(relative), "type": relative.parts[0] if len(relative.parts) > 1 else "",
-                      "title": title[1].strip() if title else page.stem, "modified": page.stat().st_mtime})
+                      "title": html.unescape(" ".join(title[1].split())) if title else page.stem, "modified": page.stat().st_mtime})
     return sorted(found, key=lambda page: -page["modified"])
+
+
+def trash_folder(root: Path) -> Path:
+    """Where the pages deleted from the home page wait for an undo: in the app's home, out of the project and its git."""
+    return page_data.HOME / "trash" / hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
+
+
+def rename_page(page: Path, title: str) -> None:
+    """Give the page a new `<title>`, the name the home page shows, and keep its date so it keeps its place."""
+    title = " ".join(title.split())
+    if not title:
+        raise ValueError("a page needs a name")
+    times = page.stat()
+    text = page.read_text(encoding="utf-8")
+    escaped = html.escape(title, quote=False)
+    if TITLE.search(text):
+        text = TITLE.sub(lambda _: f"<title>{escaped}</title>", text, count=1)
+    else:
+        text = re.sub(r"<head[^>]*>", lambda head: f"{head[0]}\n<title>{escaped}</title>", text, count=1, flags=re.I)
+    page.write_text(text, encoding="utf-8")
+    os.utime(page, (times.st_atime, times.st_mtime))
+
+
+def delete_page(root: Path, page: Path) -> None:
+    """Move the page to the trash, where `restore_page` finds it again."""
+    trashed_page = trash_folder(root) / page.relative_to((root / PAGES).resolve())
+    trashed_page.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(page, trashed_page)
+
+
+def restore_page(root: Path, relative: str) -> None:
+    """Put a deleted page back where it was."""
+    trash = trash_folder(root).resolve()
+    trashed_page = (trash / relative).resolve()
+    page = (root / PAGES / relative).resolve()
+    if not trashed_page.is_file() or not trashed_page.is_relative_to(trash) or not page.is_relative_to((root / PAGES).resolve()):
+        raise ValueError("no such page in the trash")
+    if page.exists():
+        raise ValueError("a page with this path exists again")
+    page.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(trashed_page, page)
 
 
 class Handler(review.Handler):
@@ -72,9 +117,14 @@ class Handler(review.Handler):
         self.last_seen[0] = time.time()
         if path in SCREENS:
             return self.send(200, SCREENS[path].read_bytes(), "text/html")
+        if path in NEW_PATH_BY_OLD_PATH:
+            self.send_response(302)
+            self.send_header("Location", NEW_PATH_BY_OLD_PATH[path])
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
         if path == "/favicon.ico":
             return self.send(204, b"", "image/x-icon")
-        if path in ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js"):
+        if path in SCRIPTS:
             return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/javascript")
         if path == "/api/pages":
             return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
@@ -136,6 +186,8 @@ class Handler(review.Handler):
     def do_POST(self) -> None:
         if self.path == "/api/page-data":
             return self.save_page_data()
+        if self.path.startswith("/api/pages/"):
+            return self.change_page()
         if not self.path.startswith("/api/vault/"):
             return super().do_POST()
         self.last_seen[0] = time.time()
@@ -179,6 +231,31 @@ class Handler(review.Handler):
         except (vault.Invalid, ai_copy.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, vault.snapshot())
+
+    def change_page(self) -> None:
+        """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages."""
+        self.last_seen[0] = time.time()
+        if not self.local() or self.headers.get(HEADER) != "1":
+            return self.send(403, b"forbidden", "text/plain")
+        root = self.store.root
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            relative = str(body.get("path") or "")
+            if self.path == "/api/pages/restore":
+                restore_page(root, relative)
+            else:
+                page = page_data.page_file(root, relative)
+                if page is None:
+                    return self.json(404, {"error": "no such page"})
+                if self.path == "/api/pages/rename":
+                    rename_page(page, str(body.get("title") or ""))
+                elif self.path == "/api/pages/delete":
+                    delete_page(root, page)
+                else:
+                    return self.send(404, b"not found", "text/plain")
+        except (ValueError, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.json(200, {"project": root.name, "pages": pages(root)})
 
     def save_page_data(self) -> None:
         """One write to a page's store: `{page, collection, operation, id, doc}`, answered with the whole store."""
@@ -261,11 +338,15 @@ def failed(reason: str) -> int:
     return 1 if sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "review": "Context review", "glossary": "Glossary", "vault": "Obsidian vault", "flow": "Flow"}
+SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "flow": "Flow"}
+# The names the screens had before the review and the vault joined in Context.
+SCREEN_BY_OLD_NAME = {"review": "context", "vault": "context#vault"}
 
 
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
-    """Start or find the server of `root` and print the address of `screen` ("", "review", "glossary", "vault" or "flow")."""
+    """Start or find the server of `root` and print the address of `screen` ("", "context", "glossary" or "flow", or
+    the old "review" and "vault")."""
+    screen = SCREEN_BY_OLD_NAME.get(screen, screen)
     url = running(root)
     if url is None:
         try:
@@ -289,7 +370,7 @@ def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
                           f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail")
         if child.stderr:
             child.stderr.close()
-    print(f"{SCREEN_NAMES.get(screen, 'Page')} of {root.name}: {url}{screen}")
+    print(f"{SCREEN_NAMES.get(screen.partition('#')[0], 'Page')} of {root.name}: {url}{screen}")
     if open_browser:
         import webbrowser
         webbrowser.open(url + screen)
@@ -305,18 +386,18 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: review, glossary, vault, flow, or the file of a page in .kulmine/pages "
-                             "(default: the home page)")
+                        help="the screen to open: context (the review and the vault), glossary, flow, or the file of a "
+                             "page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
     screen = options.screen
-    if screen not in SCREEN_NAMES:
+    if screen not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
         page = Path(screen).resolve()
         if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
-            parser.error(f"{screen} is neither review, glossary, vault, flow nor a page in {root / PAGES}")
+            parser.error(f"{screen} is neither context, glossary, flow nor a page in {root / PAGES}")
         screen = "pages/" + urllib.parse.quote(str(page.relative_to(root / PAGES)))
     return start(root, screen,
                  open_browser=not options.no_open and sys.stdout.isatty())

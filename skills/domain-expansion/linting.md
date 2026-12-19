@@ -10,4 +10,4 @@
 - Commit each fix separately, with the note's name in its subject.
 - Leave the content to the user, who learns by writing it: expand each stub on a `domain-expansion` page ([page.md](page.md)), starting from the stub's own text.
 - Propose a note for each link to a missing note, the most linked first.
-- Tell the user that the branch waits on the vault page of `kulmine open`, where they merge it whole or commit by commit, or discard it.
+- Tell the user that the branch waits on the Context screen of `kulmine open`, where they merge it whole or commit by commit, or discard it.
