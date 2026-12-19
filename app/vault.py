@@ -334,6 +334,18 @@ def title_words(note: str) -> list[str]:
     return words(" ".join(Path(note).with_suffix("").parts))
 
 
+def unquote(value: str) -> str:
+    """A YAML scalar as written in a frontmatter: a double-quoted one read as JSON, a single-quoted or bare one as it
+    is."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        try:
+            return str(json.loads(value))
+        except ValueError:
+            pass
+    return value.strip("'\"")
+
+
 def frontmatter(text: str) -> dict[str, object]:
     """The note's frontmatter fields kulmine reads: `summary`, a string, and `aliases`, a list of strings, written
     inline (`aliases: [a, b]`) or as a YAML list. Other fields and other YAML forms are ignored."""
@@ -345,18 +357,46 @@ def frontmatter(text: str) -> dict[str, object]:
     for line in match.group(1).splitlines():
         item = re.match(r"^\s+-\s*(.*)$", line)
         if item and key == "aliases":
-            fields.setdefault("aliases", []).append(item.group(1).strip().strip("'\""))  # type: ignore[union-attr]
+            fields.setdefault("aliases", []).append(unquote(item.group(1)))  # type: ignore[union-attr]
             continue
         field = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
         if not field:
             continue
         key, value = field.group(1).casefold(), field.group(2).strip()
         if key == "summary":
-            fields["summary"] = value.strip("'\"")
+            fields["summary"] = unquote(value)
         elif key == "aliases":
             inline = value.strip("[]")
-            fields["aliases"] = [alias.strip().strip("'\"") for alias in inline.split(",") if alias.strip()]
+            fields["aliases"] = [unquote(alias) for alias in inline.split(",") if alias.strip()]
     return fields
+
+
+def with_fields(text: str, note_summary: str, aliases: list[str]) -> str:
+    """The note's text with `summary` and `aliases` set in its frontmatter: the summary replaces the old one, the
+    aliases join the old ones, and every other field and line stays as it was. A note with no frontmatter gets one."""
+    old_aliases = list(frontmatter(text).get("aliases") or [])  # type: ignore[arg-type]
+    merged_aliases = old_aliases + [alias for alias in aliases
+                                    if alias.casefold() not in {old.casefold() for old in old_aliases}]
+    match = FRONTMATTER.match(text)
+    kept_lines, skipping = [], False
+    for line in (match.group(1).splitlines() if match else []):
+        if re.match(r"^(summary|aliases):", line, re.I):
+            skipping = True
+            continue
+        if skipping and re.match(r"^\s+-", line):
+            continue
+        skipping = False
+        kept_lines.append(line)
+    new_lines = []
+    if note_summary:
+        new_lines.append("summary: " + json.dumps(note_summary, ensure_ascii=False))
+    if merged_aliases:
+        new_lines.append("aliases:")
+        new_lines += ["  - " + json.dumps(alias, ensure_ascii=False) for alias in merged_aliases]
+    body = text[match.end():] if match else text
+    if not kept_lines and not new_lines:
+        return body
+    return "---\n" + "\n".join(new_lines + kept_lines) + "\n---\n" + body
 
 
 def note_fields(text: str) -> dict[str, str]:

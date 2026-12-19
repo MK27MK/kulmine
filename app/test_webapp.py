@@ -252,6 +252,15 @@ class WebApp(unittest.TestCase):
         self.assertEqual(vault.search(self.vault, "rapporto di sortino")[0]["path"], "Finance/Sortino ratio.md")
         self.assertEqual(vault.search(self.vault, "how much to bet: bet sizing")[0]["path"], "Finance/Kelly.md")
 
+    def test_summary_and_aliases_go_into_the_frontmatter_and_keep_the_rest(self) -> None:
+        text = "---\ntags: [risk]\naliases:\n  - Sortino\nsummary: old\ncreated: 2026-01-01\n---\n# Sortino\nBody."
+        updated = vault.with_fields(text, 'Rapporto "downside" di rendimento.', ["sortino", "downside ratio"])
+        self.assertEqual(vault.frontmatter(updated), {"summary": 'Rapporto "downside" di rendimento.',
+                                                      "aliases": ["Sortino", "downside ratio"]})
+        self.assertIn("tags: [risk]\ncreated: 2026-01-01\n---\n# Sortino\nBody.", updated)
+        self.assertEqual(vault.with_fields("Body.", "Sums it up.", []), '---\nsummary: "Sums it up."\n---\nBody.')
+        self.assertEqual(vault.with_fields("Body.", "", []), "Body.")
+
     def test_eval_measures_the_search_on_a_test_set(self) -> None:
         cases = [{"query": "sharpe ratio", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "title"},
                  {"query": "reward per unit of risk", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "paraphrase"},
