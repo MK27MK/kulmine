@@ -24,7 +24,8 @@ const hiddenMessages = atom({ plugin: 'kulmine', key: 'hiddenMessages' } as cons
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 // The turn's last message is its final reply: hide the others, and start the next turn empty.
-const endTurn = async ($: EngineInterface) => {
+const endTurn = async ($: EngineInterface, finalReplyCommand: string) => {
+  if (finalReplyCommand.trim()) $.process.run(['bash', '-c', finalReplyCommand]).catch(() => undefined)
   const messageIds = await read($, turnMessages)
   const earlierMessageIds = messageIds.slice(0, -1)
   if (earlierMessageIds.length) {
@@ -35,7 +36,8 @@ const endTurn = async ($: EngineInterface) => {
   await update($, isTurnRunning, () => false).catch(() => undefined)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const finalReplyCommand = typeof options.finalReplyCommand === 'string' ? options.finalReplyCommand : ''
   // A session that starts or resumes is idle, even if its last turn crashed before it ended.
   on('session.start', async ($, event, next) => {
     await update($, isTurnRunning, () => false).catch(() => undefined)
@@ -66,14 +68,14 @@ export const register: Register = on => {
   // A Stop hook that lets the reply through makes it final; one that sends it back keeps the turn running.
   on('classic.Stop', async ($, e, next) => {
     const decision = await next(e)
-    if (!decision.block) await endTurn($)
+    if (!decision.block) await endTurn($, finalReplyCommand)
     return decision
   })
 
   // An interrupted or failed turn ends without a Stop hook letting its reply through: its last message is final.
   on('turn.complete', async ($, e, next) => {
     const answer = await next(e)
-    if (e.agentId === undefined && (await read($, isTurnRunning))) await endTurn($)
+    if (e.agentId === undefined && (await read($, isTurnRunning))) await endTurn($, finalReplyCommand)
     return answer
   })
 

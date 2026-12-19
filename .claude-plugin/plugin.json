@@ -5,6 +5,21 @@
     "name": "kulmine contributors"
   },
   "license": "MIT",
-  "keywords": ["output-style", "html", "pages", "skills", "hooks"],
-  "types": "./types/index.d.ts"
+  "keywords": [
+    "output-style",
+    "html",
+    "pages",
+    "skills",
+    "hooks"
+  ],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "finalReplyCommand": {
+      "type": "string",
+      "title": "Command run on each final reply",
+      "description": "A shell command run once per turn, when its final reply is shown (after every Stop hook let it through), such as a sound. Empty runs nothing.",
+      "default": "",
+      "sensitive": false
+    }
+  }
 }
