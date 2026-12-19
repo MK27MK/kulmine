@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+import os as _os
+import tempfile as _tempfile
+
+# No test reaches the user's embedding server or model: kulmine's cache points to an empty folder.
+_os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
+
 import http.server
 import json
 import os
@@ -23,7 +29,9 @@ import webapp  # noqa: E402
 import vault  # noqa: E402
 
 
-class WebApp(unittest.TestCase):
+class AppCase(unittest.TestCase):
+    """A running web app on a project and a vault in a temporary folder, for its test cases."""
+
     def setUp(self) -> None:
         self.folder = tempfile.TemporaryDirectory()
         base = Path(self.folder.name).resolve()
@@ -69,6 +77,8 @@ class WebApp(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code, json.load(error)
 
+
+class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
         for screen, title in [("/", "kulmine"), ("/review", "Context review"), ("/glossary", "Glossary"),
                               ("/vault", "Obsidian vault"), ("/flow", "Flow")]:
@@ -117,22 +127,33 @@ class WebApp(unittest.TestCase):
                                  check=True)
         self.assertEqual(json.loads(printed.stdout), {put.stdout.strip(): {"role": "agent", "text": "Done."}})
 
-    def test_a_connected_vault_keeps_roles_and_lists_their_notes(self) -> None:
+    def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
         self.assertIsNone(unconnected["vault"])
         self.assertEqual(unconnected["obsidian_vaults"], [str(self.vault)])
+        (self.vault / "Health").mkdir()
+        (self.vault / "Health" / "Blood test.md").write_text("Private.")
         status, snapshot = self.post("/api/vault/connect", {"path": str(self.vault)})
         self.assertEqual(status, 200)
-        self.assertTrue((self.vault / ".kulmine" / "roles").is_dir())
-        self.assertEqual(snapshot["folders"], ["Finance", "Finance/Quant"])
-        status, snapshot = self.post("/api/vault/role", {"name": "Quant", "folders": ["Finance/Quant"]})
-        self.assertEqual(status, 200)
-        role = snapshot["roles"][0]
-        self.assertEqual((role["slug"], role["folders"]), ("quant", ["Finance/Quant"]))
-        self.assertEqual(role["notes"], [{"path": "Finance/Quant/Sharpe ratio.md",
-                                          "url": "obsidian://open?vault=Notes&file=Finance%2FQuant%2FSharpe%20ratio"}])
-        self.assertEqual(self.post("/api/vault/role", {"name": "Quant", "folders": ["../etc"]})[0], 400)
-        self.assertEqual(self.post("/api/vault/role-delete", {"slug": "quant"})[1]["roles"], [])
+        self.assertEqual((snapshot["folders"], snapshot["excluded"], snapshot["n_of_notes"]),
+                         (["Finance", "Finance/Quant", "Health"], [], 2))
+        status, snapshot = self.post("/api/vault/excluded", {"folders": ["Health"]})
+        self.assertEqual((status, snapshot["excluded"], snapshot["n_of_notes"]), (200, ["Health"], 1))
+        self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(vault.search(self.vault, "blood test"), [])
+        (self.vault / "recovery-codes.md").write_text("1234-5678")
+        self.assertEqual(self.post("/api/vault/excluded", {"folders": ["Health", "recovery-codes.md"]})[1]["n_of_notes"], 1)
+        self.assertEqual(vault.search(self.vault, "recovery codes"), [])
+        self.post("/api/vault/excluded", {"folders": ["Health"]})
+        (self.vault / "recovery-codes.md").unlink()
+        for refused in (["../etc"], [".obsidian"], ["Missing"]):
+            self.assertEqual(self.post("/api/vault/excluded", {"folders": refused})[0], 400, refused)
+        self.assertEqual(vault.notes(self.vault, "Health"), [])
+        self.assertEqual(vault.lint(self.vault, "Health")["n_of_notes"], 0)
+        answer = self.post("/api/vault/terms", {"terms": [{"name": "Blood test", "folder": "Health"}]})[1]
+        self.assertEqual(answer["folders"], ["Finance", "Finance/Quant"])
+        self.assertEqual((answer["terms"][0]["exists"], answer["terms"][0]["path"]), (False, "Blood test.md"))
+        self.assertEqual(self.post("/api/vault/excluded", {"folders": []})[1]["n_of_notes"], 2)
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
@@ -218,7 +239,6 @@ class WebApp(unittest.TestCase):
         self.assertRegex(entries[1], r"\] revise \| Finance/Quant/Sharpe ratio$")
 
     def test_search_ranks_the_notes_on_the_query_and_skips_stray_matches(self) -> None:
-        vault.save_role(self.vault, "Quant", ["Finance"])
         (self.vault / "Finance" / "Sortino ratio.md").write_text("Return over downside volatility, unlike the Sharpe ratio.")
         (self.vault / "Finance" / "Risk.md").write_text("Never risk over 2% of the account on a trade.")
         (self.vault / "Finance" / "Journal.md").write_text("Wrote about volatility today.")
@@ -228,6 +248,38 @@ class WebApp(unittest.TestCase):
                          ["Finance/Sortino ratio.md", "Finance/Quant/Sharpe ratio.md"])
         self.assertEqual(vault.search(self.vault, "volatility"), [])
         self.assertEqual(vault.search(self.vault, "the and of"), [])
+
+    def test_search_finds_a_note_by_its_aliases_and_summary(self) -> None:
+        (self.vault / "Finance" / "Sortino ratio.md").write_text(
+            "---\naliases: [downside deviation ratio, rapporto di Sortino]\nsummary: Return over the volatility of losses only.\n"
+            "tags: [risk]\n---\nDefinizione con la formula.")
+        (self.vault / "Finance" / "Kelly.md").write_text("---\naliases:\n  - criterio di Kelly\n  - 'bet sizing'\n---\nf* = p - q/b")
+        self.assertEqual(vault.frontmatter((self.vault / "Finance" / "Kelly.md").read_text()),
+                         {"aliases": ["criterio di Kelly", "bet sizing"]})
+        self.assertEqual(vault.summary(self.vault, "Finance/Sortino ratio.md"), "Return over the volatility of losses only.")
+        self.assertEqual(vault.summary(self.vault, "Finance/Kelly.md"), "")
+        self.assertEqual(vault.search(self.vault, "rapporto di sortino")[0]["path"], "Finance/Sortino ratio.md")
+        self.assertEqual(vault.search(self.vault, "how much to bet: bet sizing")[0]["path"], "Finance/Kelly.md")
+
+    def test_summary_and_aliases_go_into_the_frontmatter_and_keep_the_rest(self) -> None:
+        text = "---\ntags: [risk]\naliases:\n  - Sortino\nsummary: old\ncreated: 2026-01-01\n---\n# Sortino\nBody."
+        updated = vault.with_fields(text, 'Rapporto "downside" di rendimento.', ["sortino", "downside ratio"])
+        self.assertEqual(vault.frontmatter(updated), {"summary": 'Rapporto "downside" di rendimento.',
+                                                      "aliases": ["Sortino", "downside ratio"]})
+        self.assertIn("tags: [risk]\ncreated: 2026-01-01\n---\n# Sortino\nBody.", updated)
+        self.assertEqual(vault.with_fields("Body.", "Sums it up.", []), '---\nsummary: "Sums it up."\n---\nBody.')
+        self.assertEqual(vault.with_fields("Body.", "", []), "Body.")
+        ruled = "---\n\n- a rule\n\n---\nMore."
+        self.assertEqual(vault.with_fields(ruled, "Rules.", []), '---\nsummary: "Rules."\n---\n' + ruled)
+
+    def test_eval_measures_the_search_on_a_test_set(self) -> None:
+        cases = [{"query": "sharpe ratio", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "title"},
+                 {"query": "reward per unit of risk", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "paraphrase"},
+                 {"query": "fix the failing test", "expected": [], "kind": "negative"}]
+        report = vault.evaluate(self.vault, cases)
+        self.assertEqual((report["n_of_cases"], report["recall"]), (3, 0.667))
+        self.assertEqual(report["recall_by_kind"], {"negative": 1.0, "paraphrase": 0.0, "title": 1.0})
+        self.assertEqual([miss["query"] for miss in report["misses"]], ["reward per unit of risk"])
 
     def test_a_proposed_note_goes_into_the_vault_folder_its_term_names(self) -> None:
         vault.connect(str(self.vault))
@@ -241,23 +293,37 @@ class WebApp(unittest.TestCase):
 
     def test_lint_finds_links_to_missing_notes_and_stubs(self) -> None:
         vault.connect(str(self.vault))
-        vault.save_role(self.vault, "Quant", ["Finance"])
         (self.vault / "Finance" / "Volatility.md").write_text(
             "Standard deviation of returns, annualised with the square root of time. See [[Sharpe ratio]], "
             "[[Sortino ratio|Sortino]], [[sortino ratio]], [[GARCH#fit]] and ![[chart.png]]. Also [[Quant/Sharpe ratio]], "
             "[[./Quant/sharpe ratio]], [[../Finance/Quant/Sharpe ratio]] and `[[Code]]`. " * 2)
-        report = vault.lint(self.vault, "quant")
+        self.assertEqual(vault.lint(self.vault)["n_of_notes"], 2)
+        report = vault.lint(self.vault, "Finance")
         self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
                                                 "Sortino ratio": ["Finance/Volatility.md"]})
         self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(report["orphans"], ["Finance/Volatility.md"])
+        self.assertEqual(report["without_summary"], ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
+        (self.vault / "Finance" / "Volatility copy").mkdir()
+        (self.vault / "Finance" / "Volatility copy" / "Volatility.md").write_text("Same name.")
+        self.assertEqual(vault.lint(self.vault)["duplicate_names"],
+                         {"Volatility": ["Finance/Volatility copy/Volatility.md", "Finance/Volatility.md"]})
 
-    def test_the_agent_reads_a_role_notes_from_the_command_line(self) -> None:
+    def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))
-        vault.save_role(self.vault, "Quant", ["Finance"])
+        (self.vault / "Journal").mkdir()
+        (self.vault / "Journal" / "Monday.md").write_text("Dear diary.")
         env = {**os.environ, "KULMINE_CONFIG_HOME": str(vault.CONFIG.parent)}
-        notes = subprocess.run([sys.executable, "-I", str(HERE / "vault.py"), "notes", "quant"], env=env,
-                               capture_output=True, text=True, check=True).stdout
+
+        def run(*args: str) -> str:
+            return subprocess.run([sys.executable, "-I", str(HERE / "vault.py"), *args], env=env, capture_output=True,
+                                  text=True, check=True).stdout
+
+        notes = run("notes", "Finance")
         self.assertEqual(notes.strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
+        self.assertEqual(json.loads(run("exclude", "Journal/"))["excluded"], ["Journal"])
+        self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
+        self.assertEqual(json.loads(run("include", "Journal"))["n_of_notes"], 2)
 
 
 if __name__ == "__main__":

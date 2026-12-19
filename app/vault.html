@@ -31,7 +31,6 @@ h1 { font: 400 40px/1.1 var(--serif); margin: 0 0 4px; }
 input[type=text], select { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 15px; }
 form.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 form.row input[type=text] { flex: 1 1 260px; }
-.roles { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
 article { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
 article header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 article h2 { font: 400 22px/1.25 var(--serif); margin: 0; margin-right: auto; }
@@ -49,6 +48,26 @@ details a { color: inherit; }
 .known b { flex: none; }
 .known small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .error { color: #b42318; font-size: 13.5px; min-height: 1.5em; margin: 8px 0 0; }
+#connected { display: flex; flex-direction: column; gap: 16px; }
+h3 { font: 600 13px/1.4 var(--sans); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 16px 0 6px; }
+.branch { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.branch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.branch-head b { font: 14px/1.3 var(--mono); margin-right: auto; overflow-wrap: anywhere; }
+.rows { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
+.rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px dashed var(--line); }
+.rows li:first-child { border-top: 0; }
+.rows .subject { flex: 1 1 260px; font-size: 14px; }
+.rows .btn { height: 30px; padding: 0 10px; }
+.changes { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 10px; }
+.files { list-style: none; margin: 0; padding: 0; max-height: 14em; overflow: auto; font: 12.5px/1.8 var(--mono); }
+.files button { border: 0; background: none; padding: 0; text-align: left; color: inherit; font: inherit; overflow-wrap: anywhere; }
+.files button:hover, .files button[aria-current=true] { text-decoration: underline; }
+.files .stat { color: var(--muted); margin-left: 8px; }
+.patch { margin: 8px 0 0; padding: 8px 0; max-height: 26em; overflow: auto; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  border-top: 1px solid var(--line); }
+.patch .add { display: block; background: color-mix(in srgb, #1a7f37 14%, transparent); }
+.patch .del { display: block; background: color-mix(in srgb, #b42318 14%, transparent); }
+.patch .hunk { display: block; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -56,7 +75,7 @@ details a { color: inherit; }
   <h1>Obsidian vault</h1>
   <p class="where" id="where"></p>
   <section id="connect" hidden>
-    <p>Connect your Obsidian vault: kulmine creates <code>.kulmine/roles/</code> inside it, and each role points to the folders that hold the notes of that role.</p>
+    <p>Connect your Obsidian vault: kulmine reads every note in it, except the folders you exclude.</p>
     <div class="known" id="known"></div>
     <form class="row" id="connect-form">
       <input type="text" id="path" placeholder="/Users/you/Documents/Vault" aria-label="Path of the vault folder" required>
@@ -64,12 +83,21 @@ details a { color: inherit; }
     </form>
   </section>
   <section id="connected" hidden>
-    <form class="row" id="role-form">
-      <input type="text" id="role-name" placeholder="New role, like Quant or UI/UX designer" aria-label="Name of the new role" required>
-      <button class="btn primary" type="submit">Add role</button>
-      <button class="btn link" type="button" id="change">Change vault</button>
-    </form>
-    <div class="roles" id="roles"></div>
+    <article>
+      <header><h2>Excluded folders</h2><span class="muted" id="n-of-notes"></span>
+        <button class="btn link" type="button" id="change">Change vault</button></header>
+      <p class="muted">kulmine never reads these folders: keep here what no session should see, like health records or a diary.</p>
+      <div class="chips" id="excluded"></div>
+      <form class="row" id="exclude-form"><select id="folder" aria-label="Folder to exclude"></select>
+        <button class="btn" type="submit">Exclude folder</button></form>
+    </article>
+    <article id="ai-card">
+      <header><h2>AI changes</h2><span class="muted" id="ai-summary"></span></header>
+      <p class="muted" id="ai-intro">The agent edits your notes only in the AI copy, one branch per piece of work and one commit
+        per change. Your vault changes when you merge.</p>
+      <div id="ai-branches"></div>
+      <section id="ai-merged" hidden><h3>Merged into your vault</h3><ul class="rows" id="ai-merges"></ul></section>
+    </article>
   </section>
   <p class="error" id="error" role="alert"></p>
 </main>
@@ -88,7 +116,7 @@ async function api(path, body) {
 }
 async function act(path, body) {
   $("#error").textContent = "";
-  try { vault = await api(path, body); show(); } catch (err) { $("#error").textContent = err.message; }
+  try { vault = await api(path, body); show(); loadAI(); } catch (err) { $("#error").textContent = err.message; }
 }
 
 function show() {
@@ -100,19 +128,12 @@ function show() {
       `<button type="button" data-path="${esc(path)}"><b>${esc(path.split("/").pop())}</b><small>${esc(path)}</small></button>`).join("");
     return;
   }
-  $("#roles").innerHTML = vault.roles.length ? vault.roles.map((role, i) => {
-    const free = vault.folders.filter(f => !role.folders.includes(f));
-    return `<article data-i="${i}">
-      <header><h2>${esc(role.name)}</h2><span class="muted">${role.notes.length} note${role.notes.length === 1 ? "" : "s"}</span>
-        <button class="btn link" type="button" data-act="delete">Delete</button></header>
-      <div class="chips">${role.folders.map(f => `<span class="chip">${esc(f)}<button type="button" data-act="drop" data-folder="${esc(f)}" aria-label="Remove ${esc(f)}">×</button></span>`).join("")
-        || '<span class="muted">No folder yet: add the folders that hold this role\'s notes.</span>'}</div>
-      <form class="row" data-act="add"><select aria-label="Folder to add to ${esc(role.name)}">${free.map(f => `<option>${esc(f)}</option>`).join("")}</select>
-        <button class="btn" type="submit"${free.length ? "" : " disabled"}>Add folder</button></form>
-      ${role.notes.length ? `<details><summary>Notes</summary><ul>${role.notes.map(n =>
-        `<li><a href="${esc(n.url)}">${esc(n.path.replace(/\.md$/, ""))}</a></li>`).join("")}</ul></details>` : ""}
-    </article>`;
-  }).join("") : '<p class="muted">No role yet.</p>';
+  $("#n-of-notes").textContent = `${vault.n_of_notes} note${vault.n_of_notes === 1 ? "" : "s"} read`;
+  $("#excluded").innerHTML = vault.excluded.map(f => `<span class="chip">${esc(f)}<button type="button" data-folder="${esc(f)}" aria-label="Include ${esc(f)} again">×</button></span>`).join("")
+    || '<span class="muted">No folder excluded: kulmine reads every note.</span>';
+  const free = vault.folders.filter(f => !vault.excluded.some(x => f === x || f.startsWith(x + "/")));
+  $("#folder").innerHTML = free.map(f => `<option>${esc(f)}</option>`).join("");
+  $("#exclude-form").hidden = !free.length;
 }
 
 $("#connect-form").addEventListener("submit", e => { e.preventDefault(); act("/api/vault/connect", { path: $("#path").value.trim() }); });
@@ -121,25 +142,110 @@ $("#known").addEventListener("click", e => {
   if (button) act("/api/vault/connect", { path: button.dataset.path });
 });
 $("#change").addEventListener("click", async () => { $("#path").value = vault.vault; vault = { vault: null, obsidian_vaults: (await api("/api/vault/known")).obsidian_vaults }; show(); });
-$("#role-form").addEventListener("submit", e => {
+$("#excluded").addEventListener("click", e => {
+  const button = e.target.closest("button[data-folder]");
+  if (button) act("/api/vault/excluded", { folders: vault.excluded.filter(f => f !== button.dataset.folder) });
+});
+$("#exclude-form").addEventListener("submit", e => {
   e.preventDefault();
-  act("/api/vault/role", { name: $("#role-name").value.trim(), folders: [] }).then(() => { $("#role-name").value = ""; });
+  act("/api/vault/excluded", { folders: [...vault.excluded, $("#folder").value] });
 });
-$("#roles").addEventListener("click", e => {
-  const button = e.target.closest("button[data-act]");
-  if (!button) return;
-  const role = vault.roles[button.closest("article").dataset.i];
-  if (button.dataset.act === "delete" && confirm(`Delete the role ${role.name}? Its notes stay in the vault.`))
-    act("/api/vault/role-delete", { slug: role.slug });
-  if (button.dataset.act === "drop")
-    act("/api/vault/role", { name: role.name, old: role.slug, folders: role.folders.filter(f => f !== button.dataset.folder) });
+let aiState = null;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const day = iso => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+async function loadAI() {
+  if (!vault.vault) return;
+  try { aiState = await api("/api/vault/ai"); showAI(); } catch (err) { $("#error").textContent = err.message; }
+}
+async function actAI(path, body, question) {
+  if (question && !confirm(question)) return;
+  $("#error").textContent = "";
+  try {
+    aiState = await api(path, body); showAI(); vault = await api("/api/vault"); show();
+    $("#error").textContent = aiState.refused || "";
+  }
+  catch (err) { $("#error").textContent = err.message; }
+}
+
+function showAI() {
+  if (!aiState.repository) {
+    $("#ai-summary").textContent = "";
+    $("#ai-intro").textContent = "Your vault is not a git repository yet: run git init in it and commit your notes, then the agent can propose changes here.";
+    $("#ai-branches").innerHTML = ""; $("#ai-merged").hidden = true;
+    return;
+  }
+  const n = aiState.branches.reduce((total, branch) => total + branch.commits.length, 0);
+  $("#ai-summary").textContent = n ? `${plural(n, "change")} to review` : "nothing to review";
+  $("#ai-branches").innerHTML = aiState.branches.map(branch => `
+    <div class="branch" data-branch="${esc(branch.branch)}">
+      <div class="branch-head"><b>${esc(branch.branch)}</b>
+        <span class="muted">${plural(branch.commits.length, "commit")} · ${plural(branch.n_of_files, "note")}</span>
+        <button class="btn" type="button" data-show="">Show changes</button>
+        <button class="btn primary" type="button" data-merge="">Merge all</button>
+        <button class="btn link" type="button" data-discard>Discard</button></div>
+      <div class="changes" data-changes="" hidden></div>
+      <ul class="rows">${branch.commits.map(commit => `
+        <li><span class="subject">${esc(commit.subject)}</span>
+          <span class="muted">${esc(day(commit.date))} · ${plural(commit.n_of_files, "note")}</span>
+          <button class="btn" type="button" data-show="${esc(commit.commit)}">Show</button>
+          <button class="btn" type="button" data-merge="${esc(commit.commit)}">Merge</button>
+          <div class="changes" data-changes="${esc(commit.commit)}" hidden style="flex-basis:100%"></div></li>`).join("")}
+      </ul>
+    </div>`).join("") || '<p class="muted">No branch waiting: the agent has proposed no change.</p>';
+  $("#ai-merged").hidden = !aiState.merges.length;
+  $("#ai-merges").innerHTML = aiState.merges.map(merge => `
+    <li><span class="subject">${esc(merge.subject)}</span><span class="muted">${esc(day(merge.date))}</span>
+      ${merge.reverted ? '<span class="muted">undone</span>'
+        : `<button class="btn" type="button" data-revert="${esc(merge.commit)}">Undo</button>`}</li>`).join("");
+}
+
+function patchHTML(patch) {
+  return patch.split("\n").filter(line => !/^(diff --git|index |--- |\+\+\+ )/.test(line)).map(line =>
+    line.startsWith("@@") ? `<span class="hunk">${esc(line)}</span>`
+    : line.startsWith("+") ? `<span class="add">${esc(line)}</span>`
+    : line.startsWith("-") ? `<span class="del">${esc(line)}</span>` : esc(line) + "\n").join("");
+}
+
+async function toggleChanges(branchEl, commit) {
+  const panel = branchEl.querySelector(`[data-changes="${CSS.escape(commit)}"]`);
+  if (!panel.hidden) { panel.hidden = true; return; }
+  const query = `branch=${encodeURIComponent(branchEl.dataset.branch)}&commit=${encodeURIComponent(commit)}`;
+  try {
+    const { files } = await api(`/api/vault/ai/diff?${query}`);
+    panel.innerHTML = `<ul class="files">${files.map(file => `<li><button type="button" data-file="${esc(file.path)}">${esc(file.path)}</button>
+      <span class="stat">+${file.added} −${file.removed}</span></li>`).join("")}</ul><div class="patch" hidden></div>`;
+    panel.hidden = false;
+    panel.querySelector(".files").addEventListener("click", async e => {
+      const button = e.target.closest("button[data-file]");
+      if (!button) return;
+      panel.querySelectorAll("[aria-current]").forEach(other => other.removeAttribute("aria-current"));
+      button.setAttribute("aria-current", "true");
+      const { patch } = await api(`/api/vault/ai/diff?${query}&file=${encodeURIComponent(button.dataset.file)}`);
+      const view = panel.querySelector(".patch");
+      view.innerHTML = patchHTML(patch); view.hidden = false;
+    });
+  } catch (err) { $("#error").textContent = err.message; }
+}
+
+$("#ai-branches").addEventListener("click", e => {
+  const branchEl = e.target.closest("[data-branch]");
+  const button = e.target.closest("button");
+  if (!branchEl || !button) return;
+  const branch = branchEl.dataset.branch;
+  if (button.dataset.show !== undefined) toggleChanges(branchEl, button.dataset.show);
+  else if (button.dataset.merge !== undefined)
+    actAI("/api/vault/ai/merge", { branch, commits: button.dataset.merge ? [button.dataset.merge] : [] });
+  else if (button.dataset.discard !== undefined)
+    actAI("/api/vault/ai/discard", { branch }, `Discard ${branch} and its unmerged changes? They cannot be recovered.`);
 });
-$("#roles").addEventListener("submit", e => {
-  e.preventDefault();
-  const role = vault.roles[e.target.closest("article").dataset.i];
-  act("/api/vault/role", { name: role.name, old: role.slug, folders: [...role.folders, e.target.querySelector("select").value] });
+$("#ai-merges").addEventListener("click", e => {
+  const button = e.target.closest("button[data-revert]");
+  if (button) actAI("/api/vault/ai/revert", { commit: button.dataset.revert },
+    "Undo this change in your vault? kulmine adds a commit that reverses this change.");
 });
-api("/api/vault").then(answer => { vault = answer; show(); }).catch(err => { $("#error").textContent = err.message; });
+
+api("/api/vault").then(answer => { vault = answer; show(); loadAI(); }).catch(err => { $("#error").textContent = err.message; });
 }
 </script>
 <script src="/nav.js"></script>

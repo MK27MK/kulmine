@@ -18,8 +18,11 @@ sys.path.insert(0, str(HOOKS.parent / "app"))
 import shell  # noqa: E402
 import vault  # noqa: E402
 
-DENY = ("{name} is in the user's Obsidian vault, which only the user writes. Propose the note's text in the "
-        "`kulmine-terms` block of a page instead (`kulmine:domain-expansion`): the user edits it there and saves it.")
+DENY = ("{name} is in the user's Obsidian vault, which only the user writes. Propose a new note's text in the "
+        "`kulmine-terms` block of a page instead (`kulmine:domain-expansion`): the user edits it there and saves it. "
+        "Fix existing notes (frontmatter, links, names) in the AI copy (your own git worktree of the vault): `kulmine "
+        "vault ai start TOPIC`, with TOPIC the fix's subject, prints its folder, and the user merges your commits from the "
+        "vault page.")
 
 
 def touched_paths(tool_name: str, tool_input: dict, cwd: Path) -> list[Path]:

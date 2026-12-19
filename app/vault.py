@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Connect the user's Obsidian vault to kulmine and keep its roles.
+"""Connect the user's Obsidian vault to kulmine and read its notes.
 
-`vault.py` prints the connected vault and its roles as JSON; `vault.py connect [PATH]` connects the vault at PATH, or
-asks which of the vaults Obsidian knows to connect; `vault.py notes ROLE` prints the path of every note of a role, one
-per line; `vault.py search QUERY` the notes that best match QUERY, the ones the agent reads; `vault.py log` the
-notes saved last from kulmine's pages; `vault.py lint ROLE` what the links between the notes show about a role's notes.
+`vault.py` prints the connected vault, the folders kulmine skips and the number of notes as JSON; `vault.py connect
+[PATH]` connects the vault at PATH, or asks which of the vaults Obsidian knows to connect; `vault.py notes [FOLDER]`
+prints the path of every note, one per line; `vault.py search QUERY` the notes that best match QUERY, the ones the agent
+reads; `vault.py log` the notes saved last from kulmine's pages; `vault.py lint [FOLDER]` what the links between the
+notes show; `vault.py exclude FOLDER...` and `vault.py include FOLDER...` change the folders kulmine skips.
 
 The vault is the user's, not a project's: its path is kept in `$KULMINE_CONFIG_HOME/config.json`, by default
-`${XDG_CONFIG_HOME:-~/.config}/kulmine/config.json`. Connecting creates `.kulmine/roles/` inside the vault; each role
-(a quant, a UI/UX designer, a doctor) is one JSON file there, `{"name": "Quant", "folders": ["Finance/Quant"]}`, whose
-folders hold the notes of that role. Standard library only, Python 3.9 or later.
+`${XDG_CONFIG_HOME:-~/.config}/kulmine/config.json`. kulmine reads every note of the vault outside the hidden folders
+and outside the folders listed in `.kulmine/excluded.json` inside the vault, `{"folders": ["Health", "Journal"]}`: the
+user keeps there what no session should read, like health records or a diary. Standard library only, Python 3.9 or
+later.
 """
 
 from __future__ import annotations
@@ -27,7 +29,8 @@ from pathlib import Path
 
 CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
-ROLES = Path(".kulmine") / "roles"
+EXCLUDED = Path(".kulmine") / "excluded.json"
+EVAL = Path(".kulmine") / "search-eval.json"
 # Obsidian's own list of the vaults it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
                     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
@@ -70,7 +73,7 @@ def connect(path: str) -> Path:
     vault = Path(path).expanduser().resolve()
     if not vault.is_dir():
         raise Invalid(f"{vault} is not a folder")
-    (vault / ROLES).mkdir(parents=True, exist_ok=True)
+    (vault / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
     config = read_config()
     config["vault"] = str(vault)
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
@@ -78,30 +81,58 @@ def connect(path: str) -> Path:
     return vault
 
 
-def slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-")
-
-
 def is_hidden(relative: Path) -> bool:
     return any(part.startswith(".") for part in relative.parts)
 
 
 def folders(vault: Path) -> list[str]:
-    """Every folder of the vault outside the hidden ones (`.obsidian`, `.kulmine`, `.trash`)."""
+    """Every folder of the vault outside the hidden ones (`.obsidian`, `.kulmine`, `.trash`), the ones kulmine skips
+    included: the vault screen offers them to exclude."""
     found = []
     for parent, children, _ in os.walk(vault):
         children[:] = sorted(child for child in children if not child.startswith("."))
         found.extend(str((Path(parent) / child).relative_to(vault)) for child in children)
-    return found
+    return sorted(found)
 
 
-def notes(vault: Path, role_folders: list[str]) -> list[str]:
-    found: set[str] = set()
-    for folder in role_folders:
-        for note in (vault / folder).rglob("*.md"):
-            relative = note.relative_to(vault)
-            if not is_hidden(relative):
-                found.add(str(relative))
+def excluded(vault: Path) -> list[str]:
+    """The folders kulmine skips, the ones still in the vault."""
+    try:
+        listed = json.loads((vault / EXCLUDED).read_text(encoding="utf-8")).get("folders") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).exists()})
+
+
+def save_excluded(vault: Path, excluded_folders: list[str]) -> None:
+    for folder in excluded_folders:
+        target = (vault / folder).resolve()
+        if (not folder or not (target.is_dir() or target.suffix == ".md" and target.is_file())
+                or not target.is_relative_to(vault.resolve()) or is_hidden(Path(folder))):
+            raise Invalid(f"{folder} is not a folder or a note of the vault")
+    (vault / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
+    (vault / EXCLUDED).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
+                                  + "\n", encoding="utf-8")
+
+
+def readable_folders(vault: Path) -> list[str]:
+    """The folders a note can go into: every folder outside the hidden ones and the ones kulmine skips."""
+    skipped = excluded(vault)
+    return [f for f in folders(vault) if not any(f == x or f.startswith(x + "/") for x in skipped)]
+
+
+def notes(vault: Path, folder: str = "") -> list[str]:
+    """Every note of the vault, or of `folder`, outside the hidden folders and the folders kulmine skips."""
+    skipped = {Path(f).parts for f in excluded(vault)}
+    if any(Path(folder).parts[:len(parts)] == parts for parts in skipped):
+        return []
+    found = []
+    for parent, children, files in os.walk(vault / folder):
+        relative = Path(parent).relative_to(vault)
+        children[:] = sorted(child for child in children
+                             if not child.startswith(".") and (relative / child).parts not in skipped)
+        found.extend(str(relative / file) for file in files
+                     if file.endswith(".md") and (relative / file).parts not in skipped)
     return sorted(found)
 
 
@@ -110,58 +141,21 @@ def obsidian_url(vault: Path, note: str) -> str:
     return f"obsidian://open?{query}"
 
 
-def roles(vault: Path) -> list[dict]:
-    found = []
-    for role_file in sorted((vault / ROLES).glob("*.json")):
-        try:
-            role = json.loads(role_file.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
-        role_folders = [f for f in role.get("folders", []) if (vault / f).is_dir()]
-        found.append({"slug": role_file.stem, "name": role.get("name") or role_file.stem, "folders": role_folders,
-                      "notes": notes(vault, role_folders)})
-    return found
-
-
-def find_role(vault: Path, name: str) -> dict:
-    role = next((r for r in roles(vault) if name in (r["slug"], r["name"]) or slug(name) == r["slug"]), None)
-    if role is None:
-        raise Invalid(f"no role {name!r} in {vault / ROLES}")
-    return role
-
-
-def save_role(vault: Path, name: str, role_folders: list[str], old_slug: str = "") -> None:
-    name = name.strip()
-    if not slug(name):
-        raise Invalid("a role needs a name")
-    for folder in role_folders:
-        target = (vault / folder).resolve()
-        if not target.is_dir() or not target.is_relative_to(vault):
-            raise Invalid(f"{folder} is not a folder of the vault")
-    if old_slug and old_slug != slug(name):
-        (vault / ROLES / f"{old_slug}.json").unlink(missing_ok=True)
-    (vault / ROLES).mkdir(parents=True, exist_ok=True)
-    role_file = vault / ROLES / f"{slug(name)}.json"
-    role_file.write_text(json.dumps({"name": name, "folders": role_folders}, indent=2, ensure_ascii=False) + "\n",
-                         encoding="utf-8")
-
-
-def delete_role(vault: Path, role_slug: str) -> None:
-    (vault / ROLES / f"{slug(role_slug)}.json").unlink(missing_ok=True)
-
-
 UNSAFE_IN_NAMES = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
 
-def note_index(vault: Path) -> dict[str, list[str]]:
-    """Every note of the vault outside the hidden folders, by its lowercased name without `.md`."""
+def note_index(vault: Path, every_folder: bool = False) -> dict[str, list[str]]:
+    """The notes kulmine reads, by their lowercased name without `.md`; with `every_folder`, also those in the folders
+    it skips, as Obsidian sees them to resolve a link."""
     notes_by_name: dict[str, list[str]] = {}
+    skipped = set() if every_folder else {Path(f).parts for f in excluded(vault)}
     for parent, children, files in os.walk(vault):
-        children[:] = [child for child in children if not child.startswith(".")]
+        relative = Path(parent).relative_to(vault)
+        children[:] = [child for child in children
+                       if not child.startswith(".") and (relative / child).parts not in skipped]
         for file in files:
-            if file.endswith(".md"):
-                note = str((Path(parent) / file).relative_to(vault))
-                notes_by_name.setdefault(file[:-3].casefold(), []).append(note)
+            if file.endswith(".md") and (relative / file).parts not in skipped:
+                notes_by_name.setdefault(file[:-3].casefold(), []).append(str(relative / file))
     return notes_by_name
 
 
@@ -175,7 +169,7 @@ def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
     """For each term `{name, aliases, folder}`, the vault's note named like it or one of its aliases, or else the path
     a new note would get in `folder`. A new note is only proposed: `save_note` creates it."""
     notes_by_name = note_index(vault)
-    vault_folders = folders(vault)
+    vault_folders = readable_folders(vault)
     found = []
     for term in terms:
         name = str(term.get("name") or "").strip()
@@ -199,9 +193,11 @@ def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
 def existing_folder(vault: Path, folder: str, vault_folders: list[str]) -> str:
     """The vault folder a term's `folder` names: the folder itself; else the longest vault folder its path ends with,
     which drops a leading vault name or a repeated path; else the one vault folder ending with its path. A folder the
-    vault lacks stays as given, for a new topic; one outside the vault becomes the vault's root."""
+    vault lacks stays as given, for a new topic; one outside the vault or in a folder kulmine skips becomes the vault's
+    root."""
     folder = folder.strip().strip("/")
-    if not folder or not inside(vault, vault / folder):
+    if not folder or not inside(vault, vault / folder) or any(
+            folder == skipped or folder.startswith(skipped + "/") for skipped in excluded(vault)):
         return ""
     if folder in vault_folders:
         return folder
@@ -311,7 +307,8 @@ def log_entries(vault: Path, n_of_entries: int) -> list[str]:
     return [line for line in lines if LOG_ENTRY.match(line)][-n_of_entries:] if n_of_entries else []
 
 
-FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n?", re.S)
+# A frontmatter opens with a `key:` line: a note that opens with `---` and then text starts with a horizontal rule.
+FRONTMATTER = re.compile(r"\A---\n([\w-]+:.*?)\n---\n?", re.S)
 WORD = re.compile(r"[^\W_]+")
 # Words too common to tell one note from another, in the two languages the notes are written in.
 STOPWORDS = frozenset("""
@@ -321,7 +318,9 @@ al alla alle allo agli che chi con come cosa da dal dalla dei del della delle di
 nel nella non per perché più quando quello questa questo se si sono su sul sulla tra un una uno voglio vorrei
 anche ancora avere essere fare usare posso devo dove ogni solo tutto tutti così
 """.split())
-TITLE_WEIGHT = 3
+# How many times a word of each part of a note counts: the title, the aliases and the summary say what a note is about.
+FIELD_WEIGHTS = {"title": 3, "aliases": 3, "summary": 2, "headings": 2, "body": 1}
+HEADING = re.compile(r"(?m)^#{1,6}\s+(.*)$")
 BM25_K1 = 1.2
 BM25_B = 0.75
 # A match below this share of the best score is about something else.
@@ -338,23 +337,167 @@ def title_words(note: str) -> list[str]:
     return words(" ".join(Path(note).with_suffix("").parts))
 
 
+def unquote(value: str) -> str:
+    """A YAML scalar as written in a frontmatter: a double-quoted one read as JSON, a single-quoted or bare one as it
+    is."""
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        try:
+            return str(json.loads(value))
+        except ValueError:
+            pass
+    return value.strip("'\"")
+
+
+def frontmatter(text: str) -> dict[str, object]:
+    """The note's frontmatter fields kulmine reads: `summary`, a string, and `aliases`, a list of strings, written
+    inline (`aliases: [a, b]`) or as a YAML list. Other fields and other YAML forms are ignored."""
+    match = FRONTMATTER.match(text)
+    fields: dict[str, object] = {}
+    if not match:
+        return fields
+    key = ""
+    for line in match.group(1).splitlines():
+        item = re.match(r"^\s+-\s*(.*)$", line)
+        if item and key == "aliases":
+            fields.setdefault("aliases", []).append(unquote(item.group(1)))  # type: ignore[union-attr]
+            continue
+        field = re.match(r"^([A-Za-z_][\w-]*):\s*(.*)$", line)
+        if not field:
+            continue
+        key, value = field.group(1).casefold(), field.group(2).strip()
+        if key == "summary":
+            fields["summary"] = unquote(value)
+        elif key == "aliases":
+            inline = value.strip("[]")
+            fields["aliases"] = [unquote(alias) for alias in inline.split(",") if alias.strip()]
+    return fields
+
+
+def with_fields(text: str, note_summary: str, aliases: list[str]) -> str:
+    """The note's text with `summary` and `aliases` set in its frontmatter: the summary replaces the old one, the
+    aliases join the old ones, and every other field and line stays as it was. A note with no frontmatter gets one."""
+    old_aliases = list(frontmatter(text).get("aliases") or [])  # type: ignore[arg-type]
+    merged_aliases = old_aliases + [alias for alias in aliases
+                                    if alias.casefold() not in {old.casefold() for old in old_aliases}]
+    match = FRONTMATTER.match(text)
+    kept_lines, skipping = [], False
+    for line in (match.group(1).splitlines() if match else []):
+        if re.match(r"^(summary|aliases):", line, re.I):
+            skipping = True
+            continue
+        if skipping and re.match(r"^\s+-", line):
+            continue
+        skipping = False
+        kept_lines.append(line)
+    new_lines = []
+    if note_summary:
+        new_lines.append("summary: " + json.dumps(note_summary, ensure_ascii=False))
+    if merged_aliases:
+        new_lines.append("aliases:")
+        new_lines += ["  - " + json.dumps(alias, ensure_ascii=False) for alias in merged_aliases]
+    body = text[match.end():] if match else text
+    if not kept_lines and not new_lines:
+        return body
+    return "---\n" + "\n".join(new_lines + kept_lines) + "\n---\n" + body
+
+
+def note_fields(text: str) -> dict[str, str]:
+    """The note's text split into the parts `FIELD_WEIGHTS` weighs, the title aside."""
+    fields = frontmatter(text)
+    body = FRONTMATTER.sub("", text)
+    return {"aliases": " ".join(fields.get("aliases") or []), "summary": str(fields.get("summary") or ""),  # type: ignore[arg-type]
+            "headings": " ".join(HEADING.findall(body)), "body": body}
+
+
 def note_words(vault: Path, note: str) -> list[str]:
-    """The note's words, its title counted `TITLE_WEIGHT` times: a note is about the words in its title."""
+    """The note's words, each repeated as often as its part of the note weighs (`FIELD_WEIGHTS`)."""
     text = (vault / note).read_text(encoding="utf-8", errors="replace")
-    return title_words(note) * TITLE_WEIGHT + words(FRONTMATTER.sub("", text))
+    found = title_words(note) * FIELD_WEIGHTS["title"]
+    for field, field_text in note_fields(text).items():
+        found += words(field_text) * FIELD_WEIGHTS[field]
+    return found
 
 
-def search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
-    """The notes of the vault's roles that best match `query`, best first, ranked by BM25 (the standard full-text
+def summary(vault: Path, note: str) -> str:
+    """The note's one-line summary from its frontmatter, or "" when it has none."""
+    try:
+        return str(frontmatter((vault / note).read_text(encoding="utf-8", errors="replace")).get("summary") or "")
+    except OSError:
+        return ""
+
+
+def evaluate(vault: Path, cases: list[dict], n_of_notes: int = 5) -> dict:
+    """How well `search` finds the expected notes of each case `{query, expected, kind}`: `recall` is the share of
+    cases whose first expected note is among the first `n_of_notes` results (a case expecting none passes when search
+    returns none), `mrr` the mean of 1/rank of that note. `misses` lists the failed cases with what search returned."""
+    hits, reciprocal_ranks, misses = 0, [], []
+    by_kind: dict[str, list[int]] = {}
+    for case in cases:
+        found = [match["path"] for match in search(vault, case["query"], n_of_notes)]
+        expected = case.get("expected") or []
+        if expected:
+            rank = next((i + 1 for i, path in enumerate(found) if path in expected), 0)
+        else:
+            rank = 0 if found else 1
+        hits += bool(rank)
+        reciprocal_ranks.append(1 / rank if rank else 0)
+        by_kind.setdefault(case.get("kind") or "other", []).append(bool(rank))
+        if not rank:
+            misses.append({"query": case["query"], "expected": expected, "found": found})
+    n_of_cases = max(len(cases), 1)
+    return {"n_of_cases": len(cases), "recall": round(hits / n_of_cases, 3),
+            "mrr": round(sum(reciprocal_ranks) / n_of_cases, 3),
+            "recall_by_kind": {kind: round(sum(passed) / len(passed), 3) for kind, passed in sorted(by_kind.items())},
+            "misses": misses}
+
+
+# Reciprocal rank fusion: a note's fused score is the sum of 1/(RRF_K + rank) over the rankings that list it.
+RRF_K = 60
+# Cosine similarities to the query, tuned for multilingual-e5-large on the test set of `vault.py eval`: a note found
+# by meaning alone needs MIN_SIMILARITY, a note found by its words needs MIN_SIMILARITY_OF_WORD_MATCH, so a message
+# on another subject that shares a few words with a note still finds nothing.
+MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.85)
+MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_WORD_MATCH") or 0.83)
+EVERY_NOTE = 1_000_000
+
+
+def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True) -> list[dict]:
+    """The notes of the vault that best match `query`, best first: the word ranking (`word_search`) fused with the
+    ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
+    gated by its similarity threshold."""
+    by_words = word_search(vault, query, n_of_notes * 4)
+    by_similarity = None
+    if by_meaning and words(query):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import semantic  # noqa: PLC0415
+
+        by_similarity = semantic.query(vault, query, EVERY_NOTE)
+    if not by_similarity:
+        return by_words[:n_of_notes]
+    similarity_by_note = {match["path"]: match["similarity"] for match in by_similarity}
+    close_notes = [match for match in by_similarity if match["similarity"] >= MIN_SIMILARITY][:n_of_notes * 4]
+    word_matches = [match for match in by_words
+                    if similarity_by_note.get(match["path"], 0.0) >= MIN_SIMILARITY_OF_WORD_MATCH]
+    fused_score_by_note: dict[str, float] = {}
+    for ranking in (word_matches, close_notes):
+        for rank, match in enumerate(ranking, 1):
+            fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
+    ranked_notes = sorted(fused_score_by_note, key=lambda note: -fused_score_by_note[note])[:n_of_notes]
+    return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
+
+
+def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
+    """The notes of the vault that best match `query`, best first, ranked by BM25 (the standard full-text
     ranking): a query word counts more the rarer it is across the notes and the more often the note uses it, less in a
     long note. A note qualifies when its title holds a query word or its text holds two, and comes back when it scores
     at least half the best: a query that shares one stray word with a note's text finds nothing."""
     query_words = set(words(query))
-    role_notes = sorted({note for role in roles(vault) for note in role["notes"]})
-    if not query_words or not role_notes:
+    vault_notes = notes(vault)
+    if not query_words or not vault_notes:
         return []
     counts_by_note = {}
-    for note in role_notes:
+    for note in vault_notes:
         try:
             counts_by_note[note] = collections.Counter(note_words(vault, note))
         except OSError:
@@ -388,11 +531,16 @@ WIKILINK = re.compile(r"!?\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]")
 STUB_CHARS = 120
 
 
-def lint(vault: Path, role_name: str) -> dict:
-    """The gaps the links and lengths of a role's notes show: `unresolved` maps each link to a missing note (a concept
-    the user named and never wrote down) to the notes that name it; `stubs` lists the notes with almost no text."""
-    role = find_role(vault, role_name)
-    notes_by_name = note_index(vault)
+def lint(vault: Path, folder: str = "") -> dict:
+    """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show: `unresolved` maps each
+    link to a missing note (a concept the user named and never wrote down) to the notes that name it; `stubs` lists the
+    notes with almost no text; `orphans` the notes no other note links to; `duplicate_names` maps a name several notes
+    share, which makes a link to it ambiguous, to those notes; `without_summary` the notes with no summary in their
+    frontmatter, which the search ranks only by their words."""
+    if folder and not (vault / folder).is_dir():
+        raise Invalid(f"{folder} is not a folder of the vault")
+    linted_notes = notes(vault, folder)
+    notes_by_name = note_index(vault, every_folder=True)
 
     every_note = sorted(note for notes in notes_by_name.values() for note in notes)
 
@@ -409,11 +557,21 @@ def lint(vault: Path, role_name: str) -> dict:
         return next((note for note in every_note if note.casefold() == path or note.casefold().endswith("/" + path)),
                     None)
 
+    linked_notes: set[str] = set()
+    for note in notes(vault):
+        try:
+            text = (vault / note).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for target in WIKILINK.findall(CODE.sub("", text)):
+            reached = resolve(target, note)
+            if reached and reached != note:
+                linked_notes.add(reached)
     unresolved: dict[str, list[str]] = {}
     # Obsidian resolves a link whatever its case, so one missing note keeps the first spelling met.
     spellings: dict[str, str] = {}
-    stubs = []
-    for note in role["notes"]:
+    stubs, without_summary = [], []
+    for note in linted_notes:
         text = (vault / note).read_text(encoding="utf-8", errors="replace")
         for target in WIKILINK.findall(CODE.sub("", text)):
             if Path(target).suffix not in ("", ".md") or resolve(target, note) is not None:
@@ -424,19 +582,23 @@ def lint(vault: Path, role_name: str) -> dict:
                 naming_notes.append(note)
         if len(re.sub(r"(?m)^#+ .*$|\s", "", FRONTMATTER.sub("", text))) < STUB_CHARS:
             stubs.append(note)
-    return {"role": role["name"], "n_of_notes": len(role["notes"]),
+        if not frontmatter(text).get("summary"):
+            without_summary.append(note)
+    return {"folder": folder, "n_of_notes": len(linted_notes),
             "unresolved": dict(sorted(unresolved.items(), key=lambda pair: (-len(pair[1]), pair[0].casefold()))),
-            "stubs": sorted(stubs)}
+            "stubs": sorted(stubs),
+            "orphans": sorted(note for note in linted_notes if note not in linked_notes),
+            "duplicate_names": {Path(paths[0]).stem: sorted(paths) for name, paths in sorted(note_index(vault).items())
+                                if len(paths) > 1 and any(path in linted_notes for path in paths)},
+            "without_summary": sorted(without_summary)}
 
 
 def snapshot() -> dict:
     vault = connected()
     if vault is None:
         return {"vault": None, "obsidian_vaults": obsidian_vaults()}
-    found_roles = roles(vault)
-    for role in found_roles:
-        role["notes"] = [{"path": note, "url": obsidian_url(vault, note)} for note in role["notes"]]
-    return {"vault": str(vault), "name": vault.name, "roles": found_roles, "folders": folders(vault)}
+    return {"vault": str(vault), "name": vault.name, "excluded": excluded(vault), "n_of_notes": len(notes(vault)),
+            "folders": folders(vault)}
 
 
 def pick(known_vaults: list[str]) -> str:
@@ -463,21 +625,77 @@ def pick(known_vaults: list[str]) -> str:
     return known_vaults[int(answer) - 1]
 
 
+def ai_command(vault: Path, options: argparse.Namespace) -> int:
+    """Run a `vault ai` command; prints its JSON, a diff or the AI copy's folder."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ai_copy  # noqa: PLC0415
+
+    try:
+        if options.ai_command == "start":
+            print(ai_copy.start(vault, " ".join(options.topic))["copy"])
+            return 0
+        if options.ai_command == "diff" and options.file:
+            print(ai_copy.patch(vault, options.branch, options.file, options.commit), end="")
+            return 0
+        if options.ai_command == "diff":
+            ai_status: object = ai_copy.changed_files(vault, options.branch, options.commit)
+        elif options.ai_command == "merge":
+            ai_status = ai_copy.merge(vault, options.branch, options.commit)
+        elif options.ai_command == "discard":
+            ai_status = ai_copy.discard(vault, options.branch)
+        elif options.ai_command == "revert":
+            ai_status = ai_copy.revert(vault, options.commit)
+        else:
+            ai_status = ai_copy.status(vault)
+    except ai_copy.Invalid as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(json.dumps(ai_status, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine vault", description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint}")
-    commands.add_parser("show", help="print the connected vault and its roles as JSON (default)")
+    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,eval,ai}")
+    commands.add_parser("show", help="print the connected vault, the folders kulmine skips and the number of notes as "
+                                     "JSON (default)")
     connecting = commands.add_parser("connect", help="connect the Obsidian vault at PATH")
     connecting.add_argument("path", nargs="?", help="the vault's folder (default: pick one of the vaults Obsidian knows)")
-    listing = commands.add_parser("notes", help="print the path of every note of ROLE, one per line")
-    listing.add_argument("role")
+    listing = commands.add_parser("notes", help="print the path of every note, or of FOLDER's, one per line")
+    listing.add_argument("folder", nargs="?", default="")
     searching = commands.add_parser("search", help="print the paths of the notes that best match QUERY, best first")
     searching.add_argument("query", nargs="+")
     searching.add_argument("-n", type=int, default=5, help="at most how many (default 5)")
     logging = commands.add_parser("log", help="print the latest notes saved from kulmine's pages, newest last")
     logging.add_argument("-n", type=int, default=20, help="how many, at least 1 (default 20)")
-    linting = commands.add_parser("lint", help="print ROLE's links to missing notes and its stubs as JSON")
-    linting.add_argument("role")
+    linting = commands.add_parser("lint", help="print the links to missing notes and the stubs, of FOLDER or of every "
+                                               "note, as JSON")
+    linting.add_argument("folder", nargs="?", default="")
+    excluding = commands.add_parser("exclude", help="add FOLDER, a folder or a note, to the folders and notes kulmine skips")
+    excluding.add_argument("folder", nargs="+")
+    including = commands.add_parser("include", help="remove FOLDER from the folders kulmine skips")
+    including.add_argument("folder", nargs="+")
+    evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
+                                                  "(default: .kulmine/search-eval.json in the vault)")
+    evaluating.add_argument("cases", nargs="?", default="")
+    ai_parser = commands.add_parser("ai", help="review the agent's changes in the AI copy of the vault (`ai -h`)")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,start,diff,merge,discard,revert}")
+    ai_commands.add_parser("status", help="print the AI copy, its branches with the commits to merge and the latest "
+                                          "merges as JSON (default)")
+    ai_start_parser = ai_commands.add_parser("start", help="check out a new ai/TOPIC branch in the AI copy, from the "
+                                                           "vault as it is now, and print the copy's folder")
+    ai_start_parser.add_argument("topic", nargs="+")
+    ai_diff_parser = ai_commands.add_parser("diff", help="print the notes BRANCH changes, or one note's diff with --file")
+    ai_diff_parser.add_argument("branch")
+    ai_diff_parser.add_argument("--commit", default="", help="only this commit of the branch")
+    ai_diff_parser.add_argument("--file", default="", help="print this note's diff")
+    ai_merge_parser = ai_commands.add_parser("merge", help="merge BRANCH into the vault, or only its COMMITs")
+    ai_merge_parser.add_argument("branch")
+    ai_merge_parser.add_argument("commit", nargs="*")
+    ai_discard_parser = ai_commands.add_parser("discard", help="delete BRANCH and its unmerged commits")
+    ai_discard_parser.add_argument("branch")
+    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already merged into the vault")
+    ai_revert_parser.add_argument("commit")
     options = parser.parse_args(argv)
     try:
         if options.command == "connect":
@@ -490,6 +708,8 @@ def main(argv: list[str]) -> int:
         if vault is None:
             print("No Obsidian vault connected: run `kulmine vault connect PATH`.", file=sys.stderr)
             return 1
+        if options.command == "ai":
+            return ai_command(vault, options)
         if options.command == "search":
             for match in search(vault, " ".join(options.query), options.n):
                 print(vault / match["path"])
@@ -501,16 +721,28 @@ def main(argv: list[str]) -> int:
             entries = log_entries(vault, options.n)
             print("\n".join(entries) if entries else f"No change logged yet in {vault / LOG}.")
             return 0
+        if options.command == "eval":
+            cases_file = Path(options.cases) if options.cases else vault / EVAL
+            cases = json.loads(cases_file.read_text(encoding="utf-8"))
+            print(json.dumps(evaluate(vault, cases), ensure_ascii=False, indent=2))
+            return 0
         if options.command == "lint":
-            print(json.dumps(lint(vault, options.role), ensure_ascii=False, indent=2))
+            print(json.dumps(lint(vault, options.folder.strip("/")), ensure_ascii=False, indent=2))
             return 0
         if options.command == "notes":
-            for note in find_role(vault, options.role)["notes"]:
+            folder = options.folder.strip("/")
+            if folder and not (vault / folder).is_dir():
+                raise Invalid(f"{folder} is not a folder of the vault")
+            for note in notes(vault, folder):
                 print(vault / note)
             return 0
-        print(json.dumps({"vault": str(vault), "roles": [{"name": r["name"], "folders": r["folders"],
-                                                          "n_of_notes": len(r["notes"])} for r in roles(vault)]},
-                         ensure_ascii=False, indent=2))
+        if options.command in ("exclude", "include"):
+            asked = {folder.strip("/") for folder in options.folder}
+            current = set(excluded(vault))
+            save_excluded(vault, sorted(current | asked if options.command == "exclude" else current - asked))
+        snapshot_now = snapshot()
+        print(json.dumps({key: snapshot_now[key] for key in ("vault", "excluded", "n_of_notes")}, ensure_ascii=False,
+                         indent=2))
         return 0
     except Invalid as error:
         print(error, file=sys.stderr)

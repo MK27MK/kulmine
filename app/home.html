@@ -91,7 +91,7 @@ get("/api/review/files").then(({ project, files }) => {
 get("/api/pages").then(answer => { pages = answer.pages; showPages(); });
 get("/api/vault").then(v => {
   $("#vault-state").innerHTML = v.vault
-    ? `<span class="big">${v.roles.length}</span> role${v.roles.length === 1 ? "" : "s"} in ${esc(v.name)}`
+    ? `<span class="big">${v.n_of_notes}</span> note${v.n_of_notes === 1 ? "" : "s"} in ${esc(v.name)}`
     : "Not connected";
 });
 }

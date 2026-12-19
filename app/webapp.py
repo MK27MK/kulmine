@@ -32,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 for scripts in (HERE, PLUGIN / "skills" / "context-review" / "scripts", PLUGIN / "skills" / "domain-modeling" / "scripts"):
     sys.path.insert(0, str(scripts))
+import ai_copy  # noqa: E402
 import approvals  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
@@ -93,7 +94,24 @@ class Handler(review.Handler):
             return self.json(200, {"obsidian_vaults": vault.obsidian_vaults()})
         if path == "/api/vault/file":
             return self.send_vault_image(urllib.parse.parse_qs(query))
+        if path in ("/api/vault/ai", "/api/vault/ai/diff"):
+            return self.send_ai_copy(path, urllib.parse.parse_qs(query))
         super().do_GET()
+
+    def send_ai_copy(self, path: str, params: dict[str, list[str]]) -> None:
+        """Sends the AI copy's branches and merges, or the notes a branch or commit changes, or one note's diff."""
+        connected_vault = vault.connected()
+        if connected_vault is None:
+            return self.json(409, {"error": "no vault connected"})
+        branch, commit, file = (params.get(param_name, [""])[0] for param_name in ("branch", "commit", "file"))
+        try:
+            if path == "/api/vault/ai":
+                return self.json(200, ai_copy.status(connected_vault))
+            if file:
+                return self.json(200, {"patch": ai_copy.patch(connected_vault, branch, file, commit)})
+            return self.json(200, {"files": ai_copy.changed_files(connected_vault, branch, commit)})
+        except ai_copy.Invalid as error:
+            return self.json(400, {"error": str(error)})
 
     def send_vault_image(self, params: dict[str, list[str]]) -> None:
         """Finds the image that a note of the connected vault embeds, from the note's path and the embed's target, and
@@ -137,20 +155,28 @@ class Handler(review.Handler):
                     raise vault.Invalid("no vault connected")
                 if self.path == "/api/vault/terms":
                     return self.json(200, {"vault": str(connected_vault), "name": connected_vault.name,
-                                           "folders": vault.folders(connected_vault),
+                                           "folders": vault.readable_folders(connected_vault),
                                            "terms": vault.term_notes(connected_vault, body.get("terms") or [])})
                 if self.path == "/api/vault/note":
                     return self.json(200, vault.save_note(connected_vault, body.get("path") or "", str(body.get("content") or ""),
                                                           body.get("base"), str(body.get("from") or "")))
-                if self.path == "/api/vault/role":
-                    vault.save_role(connected_vault, body.get("name") or "", body.get("folders") or [], body.get("old") or "")
-                elif self.path == "/api/vault/role-delete":
-                    vault.delete_role(connected_vault, body.get("slug") or "")
+                if self.path == "/api/vault/ai/merge":
+                    return self.json(200, ai_copy.merge(connected_vault, str(body.get("branch") or ""),
+                                                        [str(commit) for commit in body.get("commits") or []]))
+                if self.path == "/api/vault/ai/discard":
+                    return self.json(200, ai_copy.discard(connected_vault, str(body.get("branch") or "")))
+                if self.path == "/api/vault/ai/revert":
+                    return self.json(200, ai_copy.revert(connected_vault, str(body.get("commit") or "")))
+                if self.path == "/api/vault/excluded":
+                    vault.save_excluded(connected_vault, [str(folder) for folder in body.get("folders") or []])
                 else:
                     return self.send(404, b"not found", "text/plain")
         except vault.Changed as error:
             return self.json(409, {"error": str(error)})
-        except (vault.Invalid, ValueError, OSError) as error:
+        except ai_copy.Refused as error:
+            # A merge stopped by the user's own edits is an answer, not a failed request: the page shows the reason.
+            return self.json(200, {**ai_copy.status(vault.connected()), "refused": str(error)})
+        except (vault.Invalid, ai_copy.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, vault.snapshot())
 
