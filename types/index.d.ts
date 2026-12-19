@@ -2,6 +2,6 @@ export type Rejected = string[]
 
 declare module 'claude-code' {
   interface PluginState {
-    'kulmine': { hiddenReplies: Rejected; acceptedReplies: Rejected; turnRunning: boolean }
+    'kulmine': { hiddenReplies: Rejected; acceptedReplies: Rejected; turnRunning: boolean; turnText: string }
   }
 }

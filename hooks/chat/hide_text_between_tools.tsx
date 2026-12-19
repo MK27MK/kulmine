@@ -15,6 +15,10 @@ const accepted = atom({ plugin: 'kulmine', key: 'acceptedReplies' } as const, []
 // of watching it stream.
 const turnRunning = atom({ plugin: 'kulmine', key: 'turnRunning' } as const, false)
 
+// The text the model has streamed in the main session's running turn: a block hides while the turn runs only when it
+// is part of this text, so the replies of earlier turns stay on screen, after a resume too.
+const turnText = atom({ plugin: 'kulmine', key: 'turnText' } as const, '')
+
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 
 const remember = ($: EngineInterface, text: string) =>
@@ -30,9 +34,18 @@ const setTurnRunning = ($: EngineInterface, isRunning: boolean) =>
 const isPartOf = (block: string, replies: Rejected) => replies.some(reply => reply === block || reply.includes(block))
 
 export const register: Register = on => {
+  // A session that starts or resumes has no turn running, even if the last one crashed before `turn.complete`.
+  on('session.start', async ($, event, next) => {
+    await setTurnRunning($, false)
+    return next(event)
+  })
+
   on('turn.start', async ($, e, next) => {
     const turnIdentity = await next(e)
-    if (e.agentId === undefined) await setTurnRunning($, true)
+    if (e.agentId === undefined) {
+      await update($, turnText, () => '').catch(() => undefined)
+      await setTurnRunning($, true)
+    }
     return turnIdentity
   })
 
@@ -46,9 +59,20 @@ export const register: Register = on => {
     return answer
   })
 
-  // Text written between tool calls: the step asks for tools, so it is an intermediate reply.
+  // The main turn's text goes into `turnText` as it streams, so only this turn's blocks hide while it runs. Text
+  // written between tool calls asks for tools: it is an intermediate reply and stays hidden for good.
   on('turn.step', async function* ($, e, next) {
-    const step = yield* next(e)
+    const stream = next(e)
+    let streamPosition = await stream.next()
+    while (!streamPosition.done) {
+      const chunk = streamPosition.value
+      if (e.agentId === undefined && chunk.kind === 'text') {
+        await update($, turnText, streamed => streamed + chunk.text).catch(() => undefined)
+      }
+      yield chunk
+      streamPosition = await stream.next()
+    }
+    const step = streamPosition.value
     if (step.answer.trim() && step.toolUses.length > 0) await remember($, step.answer)
     return step
   })
@@ -65,7 +89,8 @@ export const register: Register = on => {
     const block = normalize(e.props.text)
     if (!block) return next(e)
     if (isPartOf(block, await read($, accepted))) return next(e)
-    if ((await read($, turnRunning)) || isPartOf(block, await read($, rejected))) {
+    const isFromThisTurn = (await read($, turnRunning)) && normalize(await read($, turnText)).includes(block)
+    if (isFromThisTurn || isPartOf(block, await read($, rejected))) {
       const { Box } = $.ui.resolve(e)
       return <Box />
     }
