@@ -173,6 +173,9 @@ class Handler(review.Handler):
                     return self.send(404, b"not found", "text/plain")
         except vault.Changed as error:
             return self.json(409, {"error": str(error)})
+        except ai_copy.Refused as error:
+            # A merge stopped by the user's own edits is an answer, not a failed request: the page shows the reason.
+            return self.json(200, {**ai_copy.status(vault.connected()), "refused": str(error)})
         except (vault.Invalid, ai_copy.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, vault.snapshot())

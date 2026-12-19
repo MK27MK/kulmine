@@ -103,10 +103,11 @@ class AICopy(AppCase):
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
         run_git(self.vault, "commit", "-q", "-am", "User edit")
         status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai/lint"})
-        self.assertEqual(status, 400)
-        self.assertIn("change the same lines of Finance/Quant/Sharpe ratio.md", ai_state["error"])
-        self.assertIn("Discard the branch", ai_state["error"])
-        self.assertNotIn("git add", ai_state["error"])
+        self.assertEqual(status, 200)
+        self.assertIn("change the same lines of Finance/Quant/Sharpe ratio.md", ai_state["refused"])
+        self.assertIn("Discard the branch", ai_state["refused"])
+        self.assertNotIn("git add", ai_state["refused"])
+        self.assertEqual([branch["branch"] for branch in ai_state["branches"]], ["ai/lint"])
         self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's text.")
         self.assertEqual(run_git(self.vault, "status", "--porcelain"), "")
 
@@ -115,8 +116,8 @@ class AICopy(AppCase):
         self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's unsaved text.")
         status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai/lint"})
-        self.assertEqual(status, 400)
-        self.assertIn("after the last commit of your vault (Finance/Quant/Sharpe ratio.md)", ai_state["error"])
+        self.assertEqual(status, 200)
+        self.assertIn("after the last commit of your vault (Finance/Quant/Sharpe ratio.md)", ai_state["refused"])
         self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's unsaved text.")
 
     def test_a_partial_merge_leaves_only_the_changes_still_to_merge(self) -> None:
@@ -135,7 +136,8 @@ class AICopy(AppCase):
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
         run_git(self.vault, "commit", "-q", "-am", "User edit")
         head = run_git(self.vault, "rev-parse", "HEAD")
-        self.assertEqual(self.post("/api/vault/ai/merge", {"branch": "ai/lint", "commits": [first, second]})[0], 400)
+        status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai/lint", "commits": [first, second]})
+        self.assertIn('The change "Rewrite the Sharpe note"', ai_state["refused"])
         self.assertEqual(run_git(self.vault, "rev-parse", "HEAD"), head)
         self.assertFalse((self.vault / "Finance/Volatility.md").exists())
 

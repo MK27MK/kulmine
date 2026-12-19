@@ -27,6 +27,10 @@ class Invalid(Exception):
     """A request the vault's git history cannot satisfy; the message says why, for the user."""
 
 
+class Refused(Invalid):
+    """A merge or undo that git stopped on the user's own edits: a normal outcome, the vault as it was."""
+
+
 def git(repository: Path, *arguments: str) -> str:
     """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails."""
     completed = subprocess.run(["git", "-C", str(repository), *arguments], capture_output=True, text=True)
@@ -35,7 +39,7 @@ def git(repository: Path, *arguments: str) -> str:
     return completed.stdout
 
 
-def refusal(vault: Path, operation: str, error: Invalid, change: str, conflict_step: str) -> Invalid:
+def refusal(vault: Path, operation: str, error: Invalid, change: str, conflict_step: str) -> Refused:
     """Undo a merge, cherry-pick or revert that git stopped, so the vault is as it was, and say in the user's terms
     which notes stopped it and the user's next step."""
     conflicting_paths = subprocess.run(["git", "-C", str(vault), "diff", "--name-only", "--diff-filter=U"],
@@ -44,14 +48,14 @@ def refusal(vault: Path, operation: str, error: Invalid, change: str, conflict_s
     message = str(error)
     unsaved_paths = re.findall(r"(?m)^\t(.+)$", message)
     if "would be overwritten" in message and unsaved_paths:
-        return Invalid(f"{change} changes notes you edited after the last commit of your vault "
+        return Refused(f"{change} changes notes you edited after the last commit of your vault "
                        f"({', '.join(unsaved_paths)}): commit them, or wait for Obsidian Git's next backup, then "
                        "try again.")
     named_paths = [path for path in conflicting_paths if path]
     if named_paths:
-        return Invalid(f"{change} and your own edits change the same lines of {', '.join(named_paths)}, so your "
+        return Refused(f"{change} and your own edits change the same lines of {', '.join(named_paths)}, so your "
                        f"vault stays as it was. {conflict_step}")
-    return Invalid(f"git refused {change}, and your vault is unchanged: {message}")
+    return Refused(f"git refused {change}, and your vault is unchanged: {message}")
 
 
 def is_repository(vault: Path) -> bool:
@@ -224,11 +228,12 @@ def merge(vault: Path, branch: str, chosen_commits: list[str] | None = None) -> 
         for commit in chosen_commits:
             checked_commit(vault, branch, commit)
         head_before = git(vault, "rev-parse", "HEAD").strip()
+        subject_by_commit = {entry["commit"]: entry["subject"] for entry in pending_commits(vault, branch)}
         for commit in sorted(chosen_commits, key=pending.index):
             try:
                 git(vault, "cherry-pick", "-x", commit)
             except Invalid as error:
-                refused = refusal(vault, "cherry-pick", error, f"The change {commit[:7]}", REDO)
+                refused = refusal(vault, "cherry-pick", error, f'The change "{subject_by_commit[commit]}"', REDO)
                 # The commits picked before this one go too: `--keep` keeps the user's unsaved edits.
                 git(vault, "reset", "-q", "--keep", head_before)
                 raise refused from error

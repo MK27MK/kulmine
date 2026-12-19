@@ -161,7 +161,10 @@ async function loadAI() {
 async function actAI(path, body, question) {
   if (question && !confirm(question)) return;
   $("#error").textContent = "";
-  try { aiState = await api(path, body); showAI(); vault = await api("/api/vault"); show(); }
+  try {
+    aiState = await api(path, body); showAI(); vault = await api("/api/vault"); show();
+    $("#error").textContent = aiState.refused || "";
+  }
   catch (err) { $("#error").textContent = err.message; }
 }
 
