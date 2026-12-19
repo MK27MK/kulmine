@@ -60,12 +60,15 @@ class LanguagesTest(unittest.TestCase):
 
 
 class GuidesTest(unittest.TestCase):
-    def test_session_and_subagent_start_carry_only_the_guides(self):
-        for event in ("SessionStart", "SubagentStart"):
-            guides = context("inject_guides.py", event)
-            self.assertEqual(guides, inject_guides.rules())
-            for rule in inject_guides.JUDGED:
-                self.assertNotIn(rule.read_text(encoding="utf-8").strip(), guides)
+    def test_the_main_session_also_carries_the_chat_rules_and_a_subagent_only_the_guides(self):
+        chat_rules = inject_guides.CHAT.read_text(encoding="utf-8").strip()
+        writing_rules = inject_guides.JUDGED[1].read_text(encoding="utf-8").strip()
+        session_guides = context("inject_guides.py", "SessionStart")
+        self.assertIn(chat_rules, session_guides)
+        self.assertNotIn(writing_rules, session_guides)
+        subagent_guides = context("inject_guides.py", "SubagentStart")
+        self.assertEqual(subagent_guides, inject_guides.rules())
+        self.assertNotIn(chat_rules, subagent_guides)
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit"), "")
 
     def test_cloud_sessions_also_carry_the_judged_rules(self):

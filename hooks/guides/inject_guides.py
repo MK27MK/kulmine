@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Put kulmine's guides in the agent's context: the rules no hook can check.
+"""Put kulmine's guides in the agent's context: the rules no hook can check, and the chat rules.
 
-A rule a hook can check lives in that hook's `rules.md` and reaches the agent only as the hook's feedback. The guides
-are the files in `rules/`, which govern the agent's work and decisions. `SessionStart` injects them into the main
-session, at start and again after a compaction; `SubagentStart` into every subagent, which has a system prompt of its
-own.
+A rule a hook can check lives in that hook's `rules.md`. The guides are the files in `rules/`, which govern the agent's
+work and decisions. `SessionStart` injects them into the main session, at start and again after a compaction, together
+with the chat rules (`CHAT`): the Stop judge checks every final reply against them, and an agent that writes the reply
+without having read them gets it sent back on most turns. `SubagentStart` injects the guides into every subagent, which
+has a system prompt of its own and writes no chat reply to the user.
 
 In a cloud session (`CLAUDE_CODE_REMOTE`), where the model judges do not run, both also inject the rules those judges
 check (`JUDGED`), so the agent meets them up front instead. Silent with `KULMINE_STYLE=off`.
@@ -17,13 +18,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES = ROOT / "rules"
-JUDGED = [ROOT / "hooks" / "chat" / "rules.md", ROOT / "hooks" / "writing" / "rules.md"]
+CHAT = ROOT / "hooks" / "chat" / "rules.md"
+JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
 EVENTS = {"SessionStart", "SubagentStart"}
 
 
-def rules(is_cloud: bool = False) -> str:
-    """Every guide in `rules/`, in name order, and in a cloud session the rules the model judges check."""
-    files = sorted(RULES.glob("*.md")) + (JUDGED if is_cloud else [])
+def rules(is_cloud: bool = False, is_main_session: bool = False) -> str:
+    """Every guide in `rules/`, in name order; in the main session the chat rules too, and in a cloud session every
+    rule the model judges check."""
+    files = sorted(RULES.glob("*.md")) + (JUDGED if is_cloud else [CHAT] if is_main_session else [])
     return "\n\n".join(rule.read_text(encoding="utf-8").strip() for rule in files)
 
 
@@ -36,7 +39,7 @@ def main() -> None:
         return
     if event not in EVENTS:
         return
-    guides = rules(os.environ.get("CLAUDE_CODE_REMOTE") == "true")
+    guides = rules(os.environ.get("CLAUDE_CODE_REMOTE") == "true", is_main_session=event == "SessionStart")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": guides}}, ensure_ascii=False))
 
 
