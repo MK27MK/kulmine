@@ -332,8 +332,11 @@ MIN_SHARE_OF_BEST = 0.5
 
 
 def words(text: str) -> list[str]:
-    """The text's words for search: lowercased, at least three letters long, stopwords out."""
-    return [word for word in WORD.findall(text.casefold()) if len(word) >= 3 and word not in STOPWORDS]
+    """The text's words for search: lowercased, at least three letters long or two with a digit ("3d", "s3"), stopwords
+    out."""
+    return [word for word in WORD.findall(text.casefold())
+            if (len(word) >= 3 or len(word) == 2 and any(character.isdigit() for character in word))
+            and word not in STOPWORDS]
 
 
 def title_words(note: str) -> list[str]:
@@ -466,17 +469,32 @@ MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_W
 EVERY_NOTE = 1_000_000
 
 
-def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True) -> list[dict]:
+def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, agents: bool = False) -> list[dict]:
     """The notes of the vault that best match `query`, best first: the word ranking (`word_search`) fused with the
     ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
-    gated by its similarity threshold."""
-    by_words = word_search(vault, query, n_of_notes * 4)
+    gated by its similarity threshold. With `agents`, the notes the agent added or changed on its own branch
+    (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI
+    copy."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    searched_folder, among = vault, None
+    if agents:
+        import ai_copy  # noqa: PLC0415
+
+        try:
+            among = ai_copy.agent_notes(vault)
+        except ai_copy.Invalid:
+            return []
+        if not among:
+            return []
+        searched_folder = ai_copy.copy_path(vault)
+    by_words = word_search(searched_folder, query, n_of_notes * 4, among)
     by_similarity = None
     if by_meaning and words(query):
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import semantic  # noqa: PLC0415
 
-        by_similarity = semantic.query(vault, query, EVERY_NOTE)
+        by_similarity = semantic.query(vault, query, EVERY_NOTE, "ai" if agents else "vault")
+        if by_similarity and among is not None:
+            by_similarity = [match for match in by_similarity if match["path"] in among]
     if not by_similarity:
         return by_words[:n_of_notes]
     similarity_by_note = {match["path"]: match["similarity"] for match in by_similarity}
@@ -489,22 +507,6 @@ def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True
             fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
     ranked_notes = sorted(fused_score_by_note, key=lambda note: -fused_score_by_note[note])[:n_of_notes]
     return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
-
-
-def agent_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
-    """The notes the agent added or changed on its own branch of the vault (`ai_copy.agent_notes`) that best match
-    `query`, best first, ranked by their words among every note of that branch; each `path` is relative to the AI
-    copy."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import ai_copy  # noqa: PLC0415
-
-    try:
-        own_notes = ai_copy.agent_notes(vault)
-    except ai_copy.Invalid:
-        return []
-    if not own_notes:
-        return []
-    return word_search(ai_copy.copy_path(vault), query, n_of_notes, among=own_notes)
 
 
 def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | None = None) -> list[dict]:

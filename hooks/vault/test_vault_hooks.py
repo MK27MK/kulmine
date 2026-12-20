@@ -84,6 +84,21 @@ class VaultHooks(unittest.TestCase):
                             "cwd": str(self.base)}
         self.assertEqual(self.run_hook("deny_vault_writes.py", writing_the_copy), "")
 
+    def test_changes_to_the_vaults_history_are_denied(self):
+        self.connect()
+        agent_vault = self.base / "Notes-ai"
+        denied_commands = [f"git -C '{self.vault}' commit -am 'Fix links'", f"cd '{self.vault}' && git reset --hard",
+                           "bin/kulmine vault ai merge ai abc123", "kulmine vault ai revert abc123"]
+        for command in denied_commands:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
+            decision = json.loads(self.run_hook("deny_vault_writes.py", payload))["hookSpecificOutput"]
+            self.assertEqual(decision["permissionDecision"], "deny", command)
+        allowed_commands = [f"git -C '{self.vault}' log --oneline", f"git -C '{agent_vault}' commit -am 'Fix links'",
+                            f"cd '{self.vault}' && git status", "kulmine vault ai path"]
+        for command in allowed_commands:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
+            self.assertEqual(self.run_hook("deny_vault_writes.py", payload), "", command)
+
     def test_writes_into_the_vault_are_denied(self):
         note = self.vault / "Svelte" / "Bindings.md"
         calls = [("Write", {"file_path": str(note)}), ("Edit", {"file_path": str(note)}),

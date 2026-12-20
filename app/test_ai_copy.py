@@ -156,8 +156,30 @@ class AICopy(AppCase):
         copy = Path(ai_copy.open_copy(self.vault)["copy"])
         self.ai_commit(copy, "lessons/finance/Sharpe ratio pitfalls.md", "The Sharpe ratio hides tail risk: check "
                        "the drawdown of the returns too.", "Learn about the Sharpe ratio")
-        found = [match["path"] for match in vault.agent_search(self.vault, "sharpe ratio of my returns")]
+        self.ai_commit(copy, "lessons/web/3D on websites.md", "Keep 3D to products the visitor turns around: it "
+                       "delays the booking.", "Learn about 3D on websites")
+        found = [match["path"] for match in vault.search(self.vault, "sharpe ratio of my returns", agents=True)]
         self.assertEqual(found, ["lessons/finance/Sharpe ratio pitfalls.md"])
+        found = [match["path"] for match in vault.search(self.vault, "make me a 3D website", agents=True)]
+        self.assertEqual(found, ["lessons/web/3D on websites.md"])
+
+    def test_the_embedding_server_ranks_the_agents_notes_by_meaning(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "lessons/web/Immersive intros.md", "Skip an immersive intro before the booking "
+                       "form.", "Learn about immersive intros")
+
+        def embed(texts: list[str]) -> list[list[float]]:
+            """A stand-in model: a text is close to another when both speak of booking."""
+            return [[1.0, 0.0] if "book" in text.casefold() else [0.0, 1.0] for text in texts]
+
+        indexes = semantic.Indexes(self.vault, embed)
+        agent_answer = indexes.answer({"query": "a site where people book a table", "n": 1, "index": "ai"})
+        self.assertEqual(agent_answer, {"index": "ai", "matches": [
+            {"path": "lessons/web/Immersive intros.md", "similarity": 1.0}]})
+        vault_matches = indexes.answer({"query": "a site where people book a table", "n": 5})
+        self.assertNotIn("lessons/web/Immersive intros.md", [match["path"] for match in vault_matches])
 
     def test_requests_outside_the_agents_branch_are_refused(self) -> None:
         self.assertEqual(self.post("/api/vault/ai/merge", {"branch": "main", "commits": ["HEAD"]})[0], 400)

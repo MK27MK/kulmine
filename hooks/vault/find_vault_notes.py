@@ -5,7 +5,7 @@ the vault.
 `UserPromptSubmit`: searches the notes of the connected vault, outside the folders it skips, for the words the user typed
 (`vault.search`, which ranks each note's title and text with BM25, the standard full-text relevance formula) and puts the paths of the best matches in the context, with the
 instruction to read them before answering. Below them come the notes the agent added or changed on its own branch, in the AI copy
-(`vault.agent_search`), marked as weaker than the user's. A message whose words match no note adds nothing. Silent with
+(`vault.search` with `agents`), marked as weaker than the user's. A message whose words match no note adds nothing. Silent with
 no vault connected or with `KULMINE_STYLE=off`.
 """
 
@@ -40,7 +40,7 @@ def context(connected_vault: Path, prompt: str) -> str:
     matches = vault.search(connected_vault, prompt)
     if matches:
         blocks.append(CONTEXT.format(paths=listed(connected_vault, matches)))
-    agent_matches = vault.agent_search(connected_vault, prompt)
+    agent_matches = vault.search(connected_vault, prompt, agents=True)
     if agent_matches:
         blocks.append(AGENT_CONTEXT.format(paths=listed(ai_copy.copy_path(connected_vault), agent_matches)))
     return "\n\n".join(blocks)

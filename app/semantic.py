@@ -133,13 +133,40 @@ def load_model():
     return lambda texts: [normalized(vector.tolist()) for vector in model.embed(texts)]
 
 
+class Indexes:
+    """The indexes one server keeps loaded: the vault's, and the agent's branch in the AI copy beside it once that
+    exists."""
+
+    def __init__(self, vault: Path, embed) -> None:
+        sys.path.insert(0, str(HERE))
+        import ai_copy  # noqa: PLC0415
+
+        self.vault, self.embed, self.agent_copy = vault, embed, ai_copy.copy_path(vault)
+        self.vault_index = Index(vault, embed)
+        self.vault_index.update()
+        self.agent_index: Index | None = None
+
+    def answer(self, request: dict) -> object:
+        """The answer to one `{"query", "n", "index"}` request: the index `vault` answers with a list of matches, the
+        index `ai` with `{"index": "ai", "matches": [...]}`, so a client tells it from a server too old to know it."""
+        n_of_notes = int(request.get("n") or 10)
+        if request.get("index") != "ai":
+            self.vault_index.update()
+            return self.vault_index.search(str(request["query"]), n_of_notes)
+        if self.agent_index is None and (self.agent_copy / ".git").exists():
+            self.agent_index = Index(self.agent_copy, self.embed)
+        if self.agent_index is None:
+            return {"index": "ai", "matches": []}
+        self.agent_index.update()
+        return {"index": "ai", "matches": self.agent_index.search(str(request["query"]), n_of_notes)}
+
+
 def serve(vault: Path) -> None:
-    """Keep the model and the index loaded, and answer `{"query", "n"}` lines on the vault's socket."""
+    """Keep the model and the indexes loaded, and answer each request line on the vault's socket (`Indexes.answer`)."""
     embed = load_model()
     if embed is None:
         sys.exit("fastembed is missing: run `semantic.py install`")
-    index = Index(vault, embed)
-    index.update()
+    indexes = Indexes(vault, embed)
     path = socket_path(vault)
     path.unlink(missing_ok=True)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -149,9 +176,7 @@ def serve(vault: Path) -> None:
         connection, _ = server.accept()
         with connection:
             try:
-                request = json.loads(connection.makefile().readline())
-                index.update()
-                answer = index.search(str(request["query"]), int(request.get("n") or 10))
+                answer = indexes.answer(json.loads(connection.makefile().readline()))
             except (ValueError, KeyError, OSError) as error:
                 answer = {"error": str(error)}
             connection.sendall((json.dumps(answer) + "\n").encode())
@@ -167,17 +192,20 @@ def start_server(vault: Path) -> None:
                      stdout=log.open("a"), stderr=subprocess.STDOUT, start_new_session=True)
 
 
-def query(vault: Path, text: str, n_of_notes: int = 10) -> list[dict] | None:
-    """The notes closest to `text` by meaning, from the running server; None when no server answers in time, in
-    which case it starts one for the next message."""
+def query(vault: Path, text: str, n_of_notes: int = 10, index: str = "vault") -> list[dict] | None:
+    """The notes closest to `text` by meaning, from the running server, in the vault or, with `index` set to `ai`, in
+    the agent's branch beside it; None when no server answers in time, in which case it starts one for the next
+    message, or when a server too old for the `ai` index answers."""
     if not VENV_PYTHON.exists():
         return None
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.settimeout(QUERY_TIMEOUT)
     try:
         client.connect(str(socket_path(vault)))
-        client.sendall((json.dumps({"query": text, "n": n_of_notes}) + "\n").encode())
+        client.sendall((json.dumps({"query": text, "n": n_of_notes, "index": index}) + "\n").encode())
         answer = json.loads(client.makefile().readline())
+        if index == "ai":
+            return answer.get("matches") if isinstance(answer, dict) and answer.get("index") == "ai" else None
         return answer if isinstance(answer, list) else None
     except (OSError, ValueError):
         if not isinstance(sys.exc_info()[1], socket.timeout):
