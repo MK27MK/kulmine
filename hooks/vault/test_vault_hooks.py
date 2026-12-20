@@ -56,6 +56,84 @@ class VaultHooks(unittest.TestCase):
         unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
         self.assertEqual(self.run_hook("find_vault_notes.py", unrelated), "")
 
+    def test_a_message_gets_the_agents_own_notes_apart_from_the_users(self):
+        git_identity = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+                        "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+        def run_git(repository, *arguments):
+            subprocess.run(["git", "-C", str(repository), *arguments], check=True, capture_output=True, env=git_identity)
+
+        run_git(self.base, "init", "-q", "-b", "main", str(self.vault))
+        run_git(self.vault, "add", "-A")
+        run_git(self.vault, "commit", "-q", "-m", "Notes")
+        agent_vault = self.base / "Notes-ai"
+        run_git(self.vault, "worktree", "add", "-q", "-b", "ai", str(agent_vault), "main")
+        (agent_vault / "Svelte" / "state" / "Raw state for big lists.md").write_text(
+            "Use state.raw for a big list in svelte that you replace whole: deep state proxies every item.")
+        run_git(agent_vault, "add", "-A")
+        run_git(agent_vault, "commit", "-q", "-m", "Learn about raw state")
+        self.connect()
+        prompt = {"hook_event_name": "UserPromptSubmit", "prompt": "differenza tra state.raw e state in svelte?"}
+        context = json.loads(self.run_hook("find_vault_notes.py", prompt))["hookSpecificOutput"]["additionalContext"]
+        users_block, agents_block = context.split("\n\nYour own notes")
+        self.assertIn(str(self.vault / "Svelte" / "state" / "state.raw vs state.md"), users_block)
+        self.assertIn(str(agent_vault / "Svelte" / "state" / "Raw state for big lists.md"), agents_block)
+        self.assertNotIn("state.raw vs state.md", agents_block)
+        writing_the_copy = {"tool_name": "Write", "tool_input": {"file_path": str(agent_vault / "lessons" / "x.md")},
+                            "cwd": str(self.base)}
+        self.assertEqual(self.run_hook("deny_vault_writes.py", writing_the_copy), "")
+
+    def test_every_session_gets_the_agents_profile_of_the_user(self):
+        git_identity = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+                        "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+        def run_git(repository, *arguments):
+            subprocess.run(["git", "-C", str(repository), *arguments], check=True, capture_output=True, env=git_identity)
+
+        start = {"hook_event_name": "SessionStart"}
+        self.assertEqual(self.run_hook("inject_profile.py", start), "")
+        self.connect()
+        self.assertEqual(self.run_hook("inject_profile.py", start), "")
+        run_git(self.base, "init", "-q", "-b", "main", str(self.vault))
+        run_git(self.vault, "add", "-A")
+        run_git(self.vault, "commit", "-q", "-m", "Notes")
+        self.connect()
+        missing = json.loads(self.run_hook("inject_profile.py", start))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("no profile of the user yet", missing)
+        agent_vault = self.base / "Notes-ai"
+        run_git(self.vault, "worktree", "add", "-q", "-b", "ai", str(agent_vault), "main")
+        (agent_vault / "Me").mkdir()
+        (agent_vault / "Me" / "How Mattia writes.md").write_text(
+            "---\nkulmine: profile\n---\nShort Italian sentences. Svelte: knows runes, not snippets.")
+        (agent_vault / "Me" / "Mentions the field.md").write_text("The profile uses `kulmine: profile` in its frontmatter.")
+        run_git(agent_vault, "add", "-A")
+        run_git(agent_vault, "commit", "-q", "-m", "Profile")
+        for event in ("SessionStart", "SubagentStart"):
+            output = json.loads(self.run_hook("inject_profile.py", {"hook_event_name": event}))["hookSpecificOutput"]
+            self.assertEqual(output["hookEventName"], event)
+            self.assertIn("Svelte: knows runes, not snippets.", output["additionalContext"])
+            self.assertIn("Me/How Mattia writes.md", output["additionalContext"])
+            self.assertNotIn("Mentions the field", output["additionalContext"])
+            self.assertNotIn("kulmine: profile\n", output["additionalContext"])
+
+    def test_changes_to_the_vaults_history_are_denied(self):
+        self.connect()
+        agent_vault = self.base / "Notes-ai"
+        denied_commands = [f"git -C '{self.vault}' commit -am 'Fix links'", f"cd '{self.vault}' && git reset --hard",
+                           "bin/kulmine vault ai merge ai abc123", "kulmine vault ai revert abc123",
+                           f"git -C '{agent_vault}' update-ref refs/heads/main ai",
+                           f"git -C '{agent_vault}' push . ai:main", f"git -C '{agent_vault}' branch -f main ai"]
+        for command in denied_commands:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
+            decision = json.loads(self.run_hook("deny_vault_writes.py", payload))["hookSpecificOutput"]
+            self.assertEqual(decision["permissionDecision"], "deny", command)
+        allowed_commands = [f"git -C '{self.vault}' log --oneline", f"git -C '{agent_vault}' commit -am 'Fix links'",
+                            f"cd '{self.vault}' && git status", "kulmine vault ai path",
+                            f"git -C '{agent_vault}' branch --list", f"git -C '{agent_vault}' mv a.md b.md"]
+        for command in allowed_commands:
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
+            self.assertEqual(self.run_hook("deny_vault_writes.py", payload), "", command)
+
     def test_writes_into_the_vault_are_denied(self):
         note = self.vault / "Svelte" / "Bindings.md"
         calls = [("Write", {"file_path": str(note)}), ("Edit", {"file_path": str(note)}),

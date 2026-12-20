@@ -197,7 +197,7 @@ function drawFiles() {
 // The vault's entry above the files: its name and the AI changes waiting, or how to connect one.
 function vaultEntry() {
   const vault = state.vault, n = state.nOfAIChanges;
-  const count = !vault ? "" : !vault.vault ? "not connected" : n ? `<b>${n}</b> AI change${n === 1 ? "" : "s"}` : `${vault.n_of_notes} notes`;
+  const count = !vault ? "" : !vault.vault ? "not connected" : n ? `<b>${n}</b> AI change${n === 1 ? "" : "s"}` : `${vault.n_of_notes} note${vault.n_of_notes === 1 ? "" : "s"}`;
   return `<div class="group"><h2>Obsidian vault</h2><button type="button" class="file" data-pane="vault" aria-current="${state.pane === "vault"}">` +
     `<span class="dot${n ? "" : " done"}"></span><span class="name">${esc(vault?.vault ? vault.name : "Your notes")}</span><span class="count">${count}</span></button></div>`;
 }

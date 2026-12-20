@@ -5,7 +5,8 @@
 [PATH]` connects the vault at PATH, or asks which of the vaults Obsidian knows to connect; `vault.py notes [FOLDER]`
 prints the path of every note, one per line; `vault.py search QUERY` the notes that best match QUERY, the ones the agent
 reads; `vault.py log` the notes saved last from kulmine's pages; `vault.py lint [FOLDER]` what the links between the
-notes show; `vault.py exclude FOLDER...` and `vault.py include FOLDER...` change the folders kulmine skips.
+notes show; `vault.py exclude FOLDER...` and `vault.py include FOLDER...` change the folders kulmine skips;
+`vault.py lint-skip FOLDER...` and `vault.py lint-include FOLDER...` the folders the lint skips.
 
 The vault is the user's, not a project's: its path is kept in `$KULMINE_CONFIG_HOME/config.json`, by default
 `${XDG_CONFIG_HOME:-~/.config}/kulmine/config.json`. kulmine reads every note of the vault outside the hidden folders
@@ -30,6 +31,8 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
 EXCLUDED = Path(".kulmine") / "excluded.json"
+# The folders the lint skips, the archive of closed courses or projects: search still reads them.
+LINT_SKIPPED = Path(".kulmine") / "lint-skipped.json"
 EVAL = Path(".kulmine") / "search-eval.json"
 # Obsidian's own list of the vaults it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
@@ -95,23 +98,24 @@ def folders(vault: Path) -> list[str]:
     return sorted(found)
 
 
-def excluded(vault: Path) -> list[str]:
-    """The folders kulmine skips, the ones still in the vault."""
+def excluded(vault: Path, listing: Path = EXCLUDED) -> list[str]:
+    """The folders kulmine skips (or, with `listing` set to `LINT_SKIPPED`, the lint skips), the ones still in the
+    vault."""
     try:
-        listed = json.loads((vault / EXCLUDED).read_text(encoding="utf-8")).get("folders") or []
+        listed = json.loads((vault / listing).read_text(encoding="utf-8")).get("folders") or []
     except (OSError, ValueError, AttributeError):
         return []
     return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).exists()})
 
 
-def save_excluded(vault: Path, excluded_folders: list[str]) -> None:
+def save_excluded(vault: Path, excluded_folders: list[str], listing: Path = EXCLUDED) -> None:
     for folder in excluded_folders:
         target = (vault / folder).resolve()
         if (not folder or not (target.is_dir() or target.suffix == ".md" and target.is_file())
                 or not target.is_relative_to(vault.resolve()) or is_hidden(Path(folder))):
             raise Invalid(f"{folder} is not a folder or a note of the vault")
-    (vault / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
-    (vault / EXCLUDED).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
+    (vault / listing).parent.mkdir(parents=True, exist_ok=True)
+    (vault / listing).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
                                   + "\n", encoding="utf-8")
 
 
@@ -328,8 +332,11 @@ MIN_SHARE_OF_BEST = 0.5
 
 
 def words(text: str) -> list[str]:
-    """The text's words for search: lowercased, at least three letters long, stopwords out."""
-    return [word for word in WORD.findall(text.casefold()) if len(word) >= 3 and word not in STOPWORDS]
+    """The text's words for search: lowercased, at least three letters long or two with a digit ("3d", "s3"), stopwords
+    out."""
+    return [word for word in WORD.findall(text.casefold())
+            if (len(word) >= 3 or len(word) == 2 and any(character.isdigit() for character in word))
+            and word not in STOPWORDS]
 
 
 def title_words(note: str) -> list[str]:
@@ -459,26 +466,46 @@ RRF_K = 60
 # on another subject that shares a few words with a note still finds nothing.
 MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.85)
 MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_WORD_MATCH") or 0.83)
+# The agent's notes are few and the hook lists them apart as weaker, so a note close in meaning across languages (an
+# English lesson for an Italian message scores about 0.82) still comes back.
+MIN_SIMILARITY_OF_AGENT_NOTE = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_AGENT_NOTE") or 0.8)
 EVERY_NOTE = 1_000_000
 
 
-def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True) -> list[dict]:
+def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, agents: bool = False) -> list[dict]:
     """The notes of the vault that best match `query`, best first: the word ranking (`word_search`) fused with the
     ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
-    gated by its similarity threshold."""
-    by_words = word_search(vault, query, n_of_notes * 4)
+    gated by its similarity threshold. With `agents`, the notes the agent added or changed on its own branch
+    (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI
+    copy."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    searched_folder, among = vault, None
+    if agents:
+        import ai_copy  # noqa: PLC0415
+
+        try:
+            among = ai_copy.agent_notes(vault)
+        except ai_copy.Invalid:
+            return []
+        if not among:
+            return []
+        searched_folder = ai_copy.copy_path(vault)
+    by_words = word_search(searched_folder, query, n_of_notes * 4, among)
     by_similarity = None
     if by_meaning and words(query):
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
         import semantic  # noqa: PLC0415
 
-        by_similarity = semantic.query(vault, query, EVERY_NOTE)
+        by_similarity = semantic.query(vault, query, EVERY_NOTE, "ai" if agents else "vault")
+        if by_similarity and among is not None:
+            by_similarity = [match for match in by_similarity if match["path"] in among]
     if not by_similarity:
         return by_words[:n_of_notes]
     similarity_by_note = {match["path"]: match["similarity"] for match in by_similarity}
-    close_notes = [match for match in by_similarity if match["similarity"] >= MIN_SIMILARITY][:n_of_notes * 4]
+    min_similarity = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY
+    min_similarity_of_word_match = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY_OF_WORD_MATCH
+    close_notes = [match for match in by_similarity if match["similarity"] >= min_similarity][:n_of_notes * 4]
     word_matches = [match for match in by_words
-                    if similarity_by_note.get(match["path"], 0.0) >= MIN_SIMILARITY_OF_WORD_MATCH]
+                    if similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
     fused_score_by_note: dict[str, float] = {}
     for ranking in (word_matches, close_notes):
         for rank, match in enumerate(ranking, 1):
@@ -487,11 +514,12 @@ def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True
     return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
 
 
-def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
+def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | None = None) -> list[dict]:
     """The notes of the vault that best match `query`, best first, ranked by BM25 (the standard full-text
     ranking): a query word counts more the rarer it is across the notes and the more often the note uses it, less in a
     long note. A note qualifies when its title holds a query word or its text holds two, and comes back when it scores
-    at least half the best: a query that shares one stray word with a note's text finds nothing."""
+    at least half the best: a query that shares one stray word with a note's text finds nothing. With `among`, only
+    those notes come back, against the best of them, while the rarity of each word still counts every note."""
     query_words = set(words(query))
     vault_notes = notes(vault)
     if not query_words or not vault_notes:
@@ -519,7 +547,7 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
             score += inverse_frequency * frequency * (BM25_K1 + 1) / (
                 frequency + BM25_K1 * (1 - BM25_B + BM25_B * length / average_length))
             matched_words.append(word)
-        if len(matched_words) >= 2 or query_words & set(title_words(note)):
+        if (among is None or note in among) and (len(matched_words) >= 2 or query_words & set(title_words(note))):
             scored_notes.append({"path": note, "score": round(score, 2), "words": sorted(matched_words)})
     scored_notes.sort(key=lambda match: -match["score"])
     best_score = scored_notes[0]["score"] if scored_notes else 0
@@ -529,17 +557,29 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 WIKILINK = re.compile(r"!?\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]")
 STUB_CHARS = 120
+# A name or alias found in more notes than this is a common word ("todo", "range"), not a pointer to one note.
+MAX_NOTES_NAMING = 5
 
 
-def lint(vault: Path, folder: str = "") -> dict:
-    """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show: `unresolved` maps each
-    link to a missing note (a concept the user named and never wrote down) to the notes that name it; `stubs` lists the
-    notes with almost no text; `orphans` the notes no other note links to; `duplicate_names` maps a name several notes
-    share, which makes a link to it ambiguous, to those notes; `without_summary` the notes with no summary in their
-    frontmatter, which the search ranks only by their words."""
+def lint(vault: Path, folder: str = "", summaries: bool = True) -> dict:
+    """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show, outside the folders the
+    lint skips: `unresolved` maps each link to a missing note (a concept the user named and never wrote down) to the
+    notes that name it; `stubs` lists the notes with almost no text; `orphans` maps each note no other note links to,
+    and that another note names in its text, to the notes that name it, where a link to it fits (an orphan nothing
+    names has nowhere to be linked from, and the user finds it by its folder); `duplicate_names` maps a name several
+    notes share and some link uses alone, which makes that link ambiguous, to those notes; `shared_aliases` maps an
+    alias two notes claim, as an alias or as a file name, to those notes; `without_summary` the notes
+    with no summary in their frontmatter, which the search ranks only by their words, left out with `summaries` off."""
     if folder and not (vault / folder).is_dir():
         raise Invalid(f"{folder} is not a folder of the vault")
-    linted_notes = notes(vault, folder)
+    lint_skipped = [Path(f).parts for f in excluded(vault, LINT_SKIPPED)]
+
+    def is_lint_skipped(note: str) -> bool:
+        return any(Path(note).parts[:len(parts)] == parts for parts in lint_skipped)
+
+    if folder and is_lint_skipped(folder + "/"):
+        raise Invalid(f"{folder} is in the folders the lint skips: run `kulmine vault lint-include {folder}` first")
+    linted_notes = [note for note in notes(vault, folder) if not is_lint_skipped(note)]
     notes_by_name = note_index(vault, every_folder=True)
 
     every_note = sorted(note for notes in notes_by_name.values() for note in notes)
@@ -558,15 +598,42 @@ def lint(vault: Path, folder: str = "") -> dict:
                     None)
 
     linked_notes: set[str] = set()
+    bare_targets: set[str] = set()
+    plain_texts: dict[str, str] = {}
+    aliases_by_note: dict[str, list[str]] = {}
     for note in notes(vault):
         try:
             text = (vault / note).read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for target in WIKILINK.findall(CODE.sub("", text)):
+        if not is_lint_skipped(note):
+            aliases_by_note[note] = [str(alias).strip() for alias in frontmatter(text).get("aliases") or []
+                                if str(alias).strip()]
+        text = CODE.sub("", text)
+        # An archived note is no place to link an orphan from: the user asked the lint to leave it alone.
+        if not is_lint_skipped(note):
+            plain_texts[note] = WIKILINK.sub(" ", FRONTMATTER.sub("", text)).casefold()
+        for target in WIKILINK.findall(text):
+            if "/" not in target:
+                bare_targets.add(target.strip().removesuffix(".md").casefold())
             reached = resolve(target, note)
             if reached and reached != note:
                 linked_notes.add(reached)
+
+    def notes_naming(orphan: str) -> list[str]:
+        """The other notes whose text names the orphan by its name or one of its aliases, as a whole phrase."""
+        names = list(aliases_by_note.get(orphan, []))
+        # A file name several notes share (README, intro) is a folder's convention, not the name of one note.
+        if len(notes_by_name.get(Path(orphan).stem.casefold(), [])) == 1:
+            names.append(Path(orphan).stem)
+        naming: set[str] = set()
+        for name in {name.strip().casefold() for name in names if len(name.strip()) >= 3}:
+            name_pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
+            matching_notes = [note for note, text in plain_texts.items()
+                              if note != orphan and name in text and name_pattern.search(text)]
+            if len(matching_notes) <= MAX_NOTES_NAMING:
+                naming.update(matching_notes)
+        return sorted(naming)
     unresolved: dict[str, list[str]] = {}
     # Obsidian resolves a link whatever its case, so one missing note keeps the first spelling met.
     spellings: dict[str, str] = {}
@@ -584,21 +651,33 @@ def lint(vault: Path, folder: str = "") -> dict:
             stubs.append(note)
         if not frontmatter(text).get("summary"):
             without_summary.append(note)
+    # An alias claimed by two notes, as an alias or as a file name, points the reader and the lint at both.
+    notes_by_claimed_name: dict[str, set[str]] = {}
+    for note, aliases in aliases_by_note.items():
+        for name in {Path(note).stem.casefold(), *(alias.casefold() for alias in aliases)}:
+            notes_by_claimed_name.setdefault(name, set()).add(note)
+    shared_aliases = {alias: sorted(notes_by_claimed_name[alias.casefold()])
+                      for alias in sorted({alias for note in linted_notes for alias in aliases_by_note.get(note, [])},
+                                          key=str.casefold)
+                      if len(notes_by_claimed_name[alias.casefold()]) > 1}
     return {"folder": folder, "n_of_notes": len(linted_notes),
             "unresolved": dict(sorted(unresolved.items(), key=lambda pair: (-len(pair[1]), pair[0].casefold()))),
             "stubs": sorted(stubs),
-            "orphans": sorted(note for note in linted_notes if note not in linked_notes),
+            "orphans": {note: naming for note in linted_notes
+                        if note not in linked_notes and (naming := notes_naming(note))},
             "duplicate_names": {Path(paths[0]).stem: sorted(paths) for name, paths in sorted(note_index(vault).items())
-                                if len(paths) > 1 and any(path in linted_notes for path in paths)},
-            "without_summary": sorted(without_summary)}
+                                if len(paths) > 1 and name in bare_targets
+                                and any(path in linted_notes for path in paths)},
+            "shared_aliases": shared_aliases,
+            **({"without_summary": sorted(without_summary)} if summaries else {})}
 
 
 def snapshot() -> dict:
     vault = connected()
     if vault is None:
         return {"vault": None, "obsidian_vaults": obsidian_vaults()}
-    return {"vault": str(vault), "name": vault.name, "excluded": excluded(vault), "n_of_notes": len(notes(vault)),
-            "folders": folders(vault)}
+    return {"vault": str(vault), "name": vault.name, "excluded": excluded(vault),
+            "lint_skipped": excluded(vault, LINT_SKIPPED), "n_of_notes": len(notes(vault)), "folders": folders(vault)}
 
 
 def pick(known_vaults: list[str]) -> str:
@@ -631,8 +710,8 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
     import ai_copy  # noqa: PLC0415
 
     try:
-        if options.ai_command == "start":
-            print(ai_copy.start(vault, " ".join(options.topic))["copy"])
+        if options.ai_command == "path":
+            print(ai_copy.open_copy(vault)["copy"])
             return 0
         if options.ai_command == "diff" and options.file:
             print(ai_copy.patch(vault, options.branch, options.file, options.commit), end="")
@@ -641,8 +720,6 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
             ai_status: object = ai_copy.changed_files(vault, options.branch, options.commit)
         elif options.ai_command == "merge":
             ai_status = ai_copy.merge(vault, options.branch, options.commit)
-        elif options.ai_command == "discard":
-            ai_status = ai_copy.discard(vault, options.branch)
         elif options.ai_command == "revert":
             ai_status = ai_copy.revert(vault, options.commit)
         else:
@@ -656,8 +733,8 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine vault", description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,eval,ai}")
-    commands.add_parser("show", help="print the connected vault, the folders kulmine skips and the number of notes as "
+    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,lint-skip,lint-include,eval,ai}")
+    commands.add_parser("show", help="print the connected vault, the folders kulmine and the lint skip and the number of notes as "
                                      "JSON (default)")
     connecting = commands.add_parser("connect", help="connect the Obsidian vault at PATH")
     connecting.add_argument("path", nargs="?", help="the vault's folder (default: pick one of the vaults Obsidian knows)")
@@ -666,35 +743,43 @@ def main(argv: list[str]) -> int:
     searching = commands.add_parser("search", help="print the paths of the notes that best match QUERY, best first")
     searching.add_argument("query", nargs="+")
     searching.add_argument("-n", type=int, default=5, help="at most how many (default 5)")
+    searching.add_argument("--agents", action="store_true",
+                           help="search the notes the agent wrote in its own branch, in the AI copy")
     logging = commands.add_parser("log", help="print the latest notes saved from kulmine's pages, newest last")
     logging.add_argument("-n", type=int, default=20, help="how many, at least 1 (default 20)")
-    linting = commands.add_parser("lint", help="print the links to missing notes and the stubs, of FOLDER or of every "
-                                               "note, as JSON")
+    linting = commands.add_parser("lint", help="print the gaps with a fix (links to missing notes, stubs, orphans "
+                                               "another note names, duplicate names a link uses, aliases two notes "
+                                               "claim, notes without a summary) of FOLDER or of every note, outside the folders the lint "
+                                               "skips, as JSON")
     linting.add_argument("folder", nargs="?", default="")
+    linting.add_argument("--ai", action="store_true", help="lint the agent's branch, in the AI copy, instead of your "
+                                                           "vault")
     excluding = commands.add_parser("exclude", help="add FOLDER, a folder or a note, to the folders and notes kulmine skips")
     excluding.add_argument("folder", nargs="+")
     including = commands.add_parser("include", help="remove FOLDER from the folders kulmine skips")
     including.add_argument("folder", nargs="+")
+    lint_skipping = commands.add_parser("lint-skip", help="add FOLDER to the folders the lint skips, like an archive; "
+                                                          "search still reads them")
+    lint_skipping.add_argument("folder", nargs="+")
+    lint_including = commands.add_parser("lint-include", help="remove FOLDER from the folders the lint skips")
+    lint_including.add_argument("folder", nargs="+")
     evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
                                                   "(default: .kulmine/search-eval.json in the vault)")
     evaluating.add_argument("cases", nargs="?", default="")
-    ai_parser = commands.add_parser("ai", help="review the agent's changes in the AI copy of the vault (`ai -h`)")
-    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,start,diff,merge,discard,revert}")
-    ai_commands.add_parser("status", help="print the AI copy, its branches with the commits to merge and the latest "
-                                          "merges as JSON (default)")
-    ai_start_parser = ai_commands.add_parser("start", help="check out a new ai/TOPIC branch in the AI copy, from the "
-                                                           "vault as it is now, and print the copy's folder")
-    ai_start_parser.add_argument("topic", nargs="+")
+    ai_parser = commands.add_parser("ai", help="the agent's own branch of the vault, in the AI copy (`ai -h`)")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,path,diff,merge,revert}")
+    ai_commands.add_parser("status", help="print the AI copy, the agent's branch with the commits your vault lacks and "
+                                          "the latest copied into it as JSON (default)")
+    ai_commands.add_parser("path", help="bring your latest notes into the agent's branch and print the AI copy's "
+                                        "folder, where the agent writes")
     ai_diff_parser = ai_commands.add_parser("diff", help="print the notes BRANCH changes, or one note's diff with --file")
     ai_diff_parser.add_argument("branch")
     ai_diff_parser.add_argument("--commit", default="", help="only this commit of the branch")
     ai_diff_parser.add_argument("--file", default="", help="print this note's diff")
-    ai_merge_parser = ai_commands.add_parser("merge", help="merge BRANCH into the vault, or only its COMMITs")
+    ai_merge_parser = ai_commands.add_parser("merge", help="copy the COMMITs of BRANCH into the vault")
     ai_merge_parser.add_argument("branch")
-    ai_merge_parser.add_argument("commit", nargs="*")
-    ai_discard_parser = ai_commands.add_parser("discard", help="delete BRANCH and its unmerged commits")
-    ai_discard_parser.add_argument("branch")
-    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already merged into the vault")
+    ai_merge_parser.add_argument("commit", nargs="+")
+    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already copied into the vault")
     ai_revert_parser.add_argument("commit")
     options = parser.parse_args(argv)
     try:
@@ -711,8 +796,11 @@ def main(argv: list[str]) -> int:
         if options.command == "ai":
             return ai_command(vault, options)
         if options.command == "search":
-            for match in search(vault, " ".join(options.query), options.n):
-                print(vault / match["path"])
+            import ai_copy  # noqa: PLC0415
+
+            searched_folder = ai_copy.copy_path(vault) if options.agents else vault
+            for match in search(vault, " ".join(options.query), options.n, agents=options.agents):
+                print(searched_folder / match["path"])
             return 0
         if options.command == "log":
             if options.n < 1:
@@ -727,7 +815,16 @@ def main(argv: list[str]) -> int:
             print(json.dumps(evaluate(vault, cases), ensure_ascii=False, indent=2))
             return 0
         if options.command == "lint":
-            print(json.dumps(lint(vault, options.folder.strip("/")), ensure_ascii=False, indent=2))
+            linted_vault = vault
+            if options.ai:
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                import ai_copy  # noqa: PLC0415
+
+                linted_vault = ai_copy.copy_path(vault)
+                if not (linted_vault / ".git").exists():
+                    raise Invalid("the agent's branch has no AI copy yet: run `kulmine vault ai path` first")
+            print(json.dumps(lint(linted_vault, options.folder.strip("/"), summaries=not options.ai), ensure_ascii=False,
+                             indent=2))
             return 0
         if options.command == "notes":
             folder = options.folder.strip("/")
@@ -740,8 +837,15 @@ def main(argv: list[str]) -> int:
             asked = {folder.strip("/") for folder in options.folder}
             current = set(excluded(vault))
             save_excluded(vault, sorted(current | asked if options.command == "exclude" else current - asked))
+        if options.command in ("lint-skip", "lint-include"):
+            asked = {folder.strip("/") for folder in options.folder}
+            current = set(excluded(vault, LINT_SKIPPED))
+            save_excluded(vault, sorted(current | asked if options.command == "lint-skip" else current - asked),
+                          LINT_SKIPPED)
+            print(json.dumps({"lint_skipped": excluded(vault, LINT_SKIPPED)}, ensure_ascii=False, indent=2))
+            return 0
         snapshot_now = snapshot()
-        print(json.dumps({key: snapshot_now[key] for key in ("vault", "excluded", "n_of_notes")}, ensure_ascii=False,
+        print(json.dumps({key: snapshot_now[key] for key in ("vault", "excluded", "lint_skipped", "n_of_notes")}, ensure_ascii=False,
                          indent=2))
         return 0
     except Invalid as error:

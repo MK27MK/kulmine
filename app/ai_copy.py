@@ -1,26 +1,42 @@
-"""The AI copy of the vault: a git worktree beside the vault where the agent edits notes, and the user's review of it.
+"""The agent's branch of the vault: a git worktree beside the vault where the agent keeps its own version of the notes.
 
-The user's vault is a git repository whose checked-out branch (`main`) only the user writes. The agent works in the
-AI copy, `<vault>-ai` beside the vault, on one `ai/<topic>` branch per piece of work and one commit per change. The
-user reviews each branch from the Context screen or `kulmine vault ai`: merges the whole branch or single commits into
-the vault, discards the branch, or reverts a merge already done. kulmine's search reads only the vault, so the agent
-never builds on an unmerged change.
+The user's vault is a git repository whose checked-out branch (`main`) only the user writes. The agent owns one
+long-lived branch, `ai`, checked out in the AI copy, `<vault>-ai` beside the vault: there it indexes, lints, refactors
+and adds notes as it sees fit, one commit per change, and nothing waits for the user. Before each piece of work
+`open_copy` brings the user's latest notes into the branch, the user's text winning where both changed a line. The user
+compares the two branches in Obsidian, and can copy single commits of the agent into the vault from the Context screen
+or `kulmine vault ai`, and undo them. kulmine reads the user's knowledge only from the vault, and the agent's own notes
+from the branch.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
-BRANCH_PREFIX = "ai/"
+AI_BRANCH = "ai"
+# The prefix of the branches the agent opened per piece of work before it kept one branch: the first `open_copy` keeps the
+# work of the branch the copy has checked out.
+OLD_BRANCH_PREFIX = "ai/"
+RETIRED_BRANCH_PREFIX = "ai-old/"
+SYNC_SUBJECT = "Bring in the user's notes from "
+UNSAVED_SUBJECT = "The user's notes not yet committed"
+# The last snapshot of the user's notes merged into the agent's branch: a ref outside the branches, which no one checks
+# out.
+SNAPSHOT_REF = "refs/kulmine/user-snapshot"
+# kulmine's own settings in the vault (excluded folders, lint skips): never a note of the user or of the agent.
+KULMINE_FOLDER = ".kulmine"
 COPY_SUFFIX = "-ai"
 MERGE_SUBJECT = "Merge AI changes from "
 PICKED_TRAILER = "cherry picked from commit"
 FIELD = "\x1f"
 RECORD = "\x1e"
 N_OF_MERGES = 10
-REDO = "Discard the branch and ask the agent to redo the change on your current notes."
+REDO = "Ask the agent to redo the change on your current notes."
 
 
 class Invalid(Exception):
@@ -31,9 +47,17 @@ class Refused(Invalid):
     """A merge or undo that git stopped on the user's own edits: a normal outcome, the vault as it was."""
 
 
-def git(repository: Path, *arguments: str) -> str:
-    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails."""
-    completed = subprocess.run(["git", "-C", str(repository), *arguments], capture_output=True, text=True)
+# Without it git writes a path with an accent ("attività") as escaped octal bytes in quotes.
+GIT = ["git", "-c", "core.quotepath=false"]
+
+
+def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True) -> str | None:
+    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails, or with
+    `check` off returns None."""
+    completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
+                               env={**os.environ, **env} if env else None)
+    if not check:
+        return completed.stdout if completed.returncode == 0 else None
     if completed.returncode != 0:
         raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
     return completed.stdout
@@ -42,7 +66,7 @@ def git(repository: Path, *arguments: str) -> str:
 def refusal(vault: Path, operation: str, error: Invalid, change: str, conflict_step: str) -> Refused:
     """Undo a merge, cherry-pick or revert that git stopped, so the vault is as it was, and say in the user's terms
     which notes stopped it and the user's next step."""
-    conflicting_paths = subprocess.run(["git", "-C", str(vault), "diff", "--name-only", "--diff-filter=U"],
+    conflicting_paths = subprocess.run([*GIT, "-C", str(vault), "diff", "--name-only", "--diff-filter=U"],
                                        capture_output=True, text=True).stdout.split("\n")
     subprocess.run(["git", "-C", str(vault), operation, "--abort"], capture_output=True)
     message = str(error)
@@ -80,66 +104,185 @@ def copy_path(vault: Path) -> Path:
 
 
 def ensure_copy(vault: Path) -> Path:
-    """The AI copy, created as a worktree of the vault's repository when it is missing."""
+    """The AI copy with the agent's branch checked out, created as a worktree of the vault's repository when it is
+    missing. A copy left on a branch under the old `ai/` prefix keeps its work: the agent's branch starts from it."""
     if not is_repository(vault):
         raise Invalid(f"{vault} is not a git repository: run `git init` in it and commit the notes first")
     copy = copy_path(vault)
+    has_branch = bool(git(vault, "branch", "--list", AI_BRANCH).strip())
     if not (copy / ".git").exists():
-        git(vault, "worktree", "add", "--detach", str(copy), vault_branch(vault))
+        git(vault, "worktree", "add", "-q", *([str(copy), AI_BRANCH] if has_branch else
+                                              ["-b", AI_BRANCH, str(copy), vault_branch(vault)]))
+        return copy
+    checked_out = git(copy, "branch", "--show-current").strip()
+    if checked_out != AI_BRANCH:
+        if git(copy, "status", "--porcelain").strip():
+            raise Invalid(f"the AI copy at {copy} has uncommitted changes on {checked_out or 'no branch'}: commit "
+                          "them first")
+        start_point = git(copy, "rev-parse", "HEAD").strip() if checked_out.startswith(OLD_BRANCH_PREFIX) \
+            else vault_branch(vault)
+        git(copy, "checkout", "-q", "--detach")
+        retire_old_branches(vault)
+        git(copy, "checkout", "-q", *([AI_BRANCH] if has_branch else ["-b", AI_BRANCH, start_point]))
     return copy
 
 
-def slug(topic: str) -> str:
-    """A branch name's part from the user's or the agent's words: lowercase, words joined by hyphens."""
-    return re.sub(r"[^a-z0-9]+", "-", topic.casefold()).strip("-")[:60]
+def retire_old_branches(vault: Path) -> None:
+    """Rename each branch under the old `ai/` prefix to `ai-old/`: git keeps no branch `ai` beside branches `ai/…`, and
+    the renamed ones keep their commits for the user."""
+    old_branches = git(vault, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{OLD_BRANCH_PREFIX}").split()
+    for old_branch in old_branches:
+        git(vault, "branch", "-m", old_branch, RETIRED_BRANCH_PREFIX + old_branch.removeprefix(OLD_BRANCH_PREFIX))
 
 
-def start(vault: Path, topic: str) -> dict:
-    """Check out a new `ai/<topic>` branch in the AI copy, from the vault's branch as it is now."""
-    name = slug(topic.removeprefix(BRANCH_PREFIX))
-    if not name:
-        raise Invalid("the branch needs a topic of letters or digits")
+def user_snapshot(vault: Path) -> str:
+    """The commit that holds the user's notes as they are on disk, unsaved ones included, built in a temporary index
+    so the user's index, branch and files stay as they are. Each one has as parents the vault's branch and the
+    snapshot the agent's branch last took in: a merge then brings only what the user changed since that sync, and the
+    agent's edits to a note the user left uncommitted survive. The vault's branch when nothing was ever unsaved."""
+    previous_snapshot = (git(vault, "rev-parse", "-q", "--verify", SNAPSHOT_REF, check=False) or "").strip()
+    if previous_snapshot and git(vault, "merge-base", "--is-ancestor", previous_snapshot, AI_BRANCH, check=False) is None:
+        previous_snapshot = ""
+    if not previous_snapshot and not git(vault, "status", "--porcelain").strip():
+        return vault_branch(vault)
+    with tempfile.TemporaryDirectory() as folder:
+        temporary_index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        git(vault, "read-tree", "HEAD", env=temporary_index)
+        git(vault, "add", "-A", "--", ".", f":(exclude){KULMINE_FOLDER}/",
+            *(f":(exclude){folder}/" for folder in excluded_folders(vault)), env=temporary_index)
+        tree = git(vault, "write-tree", env=temporary_index).strip()
+    head = git(vault, "rev-parse", "HEAD").strip()
+    if previous_snapshot and git(vault, "rev-parse", f"{previous_snapshot}^{{tree}}").strip() == tree \
+            and git(vault, "merge-base", "--is-ancestor", head, previous_snapshot, check=False) is not None:
+        return previous_snapshot
+    parents = ["-p", head, *(["-p", previous_snapshot] if previous_snapshot else [])]
+    snapshot = git(vault, "commit-tree", tree, *parents, "-m", UNSAVED_SUBJECT).strip()
+    git(vault, "update-ref", SNAPSHOT_REF, snapshot)
+    return snapshot
+
+
+def excluded_folders(vault: Path) -> list[str]:
+    """The folders the user excluded from kulmine (health records, a diary): no session may read them."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import vault as vault_module  # noqa: PLC0415
+
+    return vault_module.excluded(vault)
+
+
+def hide_excluded_folders(vault: Path, copy: Path) -> None:
+    """Keep the excluded folders off the AI copy's disk with a sparse checkout of that worktree alone: their notes stay
+    in the branch, so the agent neither reads them nor shows their removal as a change of its own."""
+    folders = excluded_folders(vault)
+    if not folders:
+        if (git(copy, "config", "--worktree", "--get", "core.sparseCheckout", check=False) or "").strip() == "true":
+            git(copy, "sparse-checkout", "disable")
+        return
+    git(copy, "sparse-checkout", "set", "--no-cone", "/*", *(f"!/{folder}/" for folder in folders))
+
+
+def open_copy(vault: Path) -> dict:
+    """The AI copy on the agent's branch, with the user's latest notes brought in, the unsaved ones too
+    (`user_snapshot`): a merge where the user's text wins the lines both changed or changed side by side (git
+    merges by blocks of adjacent lines), and the user's version of a note
+    wins too where git cannot merge on its own (the user deleted a note the agent edited or moved). A merge that still
+    fails stops, leaves the branch as it was and names the notes."""
     copy = ensure_copy(vault)
     if git(copy, "status", "--porcelain").strip():
-        raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them on their branch first")
-    branch = BRANCH_PREFIX + name
-    git(copy, "checkout", "-q", "-b", branch, vault_branch(vault))
-    return {"branch": branch, "copy": str(copy)}
+        raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
+    user_branch = vault_branch(vault)
+    snapshot = user_snapshot(vault)
+    try:
+        git(copy, "merge", "-q", "--no-edit", "-X", "theirs", "-m", SYNC_SUBJECT + user_branch, snapshot)
+    except Invalid as error:
+        conflicting_paths = [path for path in git(copy, "diff", "--name-only", "--diff-filter=U").split("\n") if path]
+        try:
+            if not conflicting_paths:
+                raise
+            for path in conflicting_paths:
+                user_side = git(copy, "ls-files", "-u", "--", path)
+                if any(line.split()[2] == "3" for line in user_side.splitlines()):
+                    git(copy, "checkout", "--theirs", "--", path)
+                    git(copy, "add", "--", path)
+                else:
+                    git(copy, "rm", "-q", "--", path)
+            git(copy, "commit", "-q", "--no-edit")
+        except Invalid:
+            subprocess.run([*GIT, "-C", str(copy), "merge", "--abort"], capture_output=True)
+            raise Invalid(f"bringing the user's notes into {AI_BRANCH} stopped on "
+                          f"{', '.join(conflicting_paths) or error}: run `git -C {copy} merge {snapshot}`, settle those "
+                          "notes and commit") from error
+    hide_excluded_folders(vault, copy)
+    return {"branch": AI_BRANCH, "copy": str(copy)}
 
 
 def ai_branches(vault: Path) -> list[str]:
-    refs = git(vault, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{BRANCH_PREFIX}")
-    return sorted(line for line in refs.splitlines() if line)
+    """The agent's branch, once it exists."""
+    return [AI_BRANCH] if git(vault, "branch", "--list", AI_BRANCH).strip() else []
+
+
+def agent_notes(vault: Path) -> set[str]:
+    """The notes of the agent's branch whose text differs from the vault's: the ones the agent added or changed. Empty
+    without an AI copy."""
+    if not is_repository(vault) or not ai_branches(vault):
+        return set()
+    user_texts = {line.split()[2] for line in git(vault, "ls-tree", "-r", vault_branch(vault)).splitlines()}
+    agent_texts = {line.split("\t", 1)[1]: line.split()[2] for line in git(vault, "ls-tree", "-r", AI_BRANCH).splitlines()}
+    return {path for path in differing_paths(vault, AI_BRANCH)
+            if path.endswith(".md") and path in agent_texts and agent_texts[path] not in user_texts}
 
 
 def checked_branch(vault: Path, branch: str) -> str:
-    """`branch` when it is one of the AI copy's branches; raises Invalid otherwise."""
+    """`branch` when it is the agent's branch; raises Invalid otherwise."""
     if branch not in ai_branches(vault):
-        raise Invalid(f"{branch} is not a branch of the AI copy")
+        raise Invalid(f"{branch} is not the agent's branch")
     return branch
 
 
 def commits(vault: Path, revision_range: str) -> list[dict]:
-    """The commits of `revision_range`, oldest first, with the number of notes each changes."""
-    log = git(vault, "log", "--reverse", "--date=iso-strict", f"--format=%H{FIELD}%s{FIELD}%ad", "--shortstat",
-              revision_range)
+    """The commits of `revision_range`, oldest first, with the notes each changes and their number."""
+    log = git(vault, "log", "--no-merges", "--no-renames", "--reverse", "--date=iso-strict",
+              f"--format=%H{FIELD}%s{FIELD}%ad", "--name-only", revision_range)
     commit_entries: list[dict] = []
     for line in log.splitlines():
         if FIELD in line:
             sha, subject, date = line.split(FIELD)
-            commit_entries.append({"commit": sha, "subject": subject, "date": date, "n_of_files": 0})
+            commit_entries.append({"commit": sha, "subject": subject, "date": date, "paths": [], "n_of_files": 0})
         elif line.strip() and commit_entries:
-            n_of_files = re.match(r"\s*(\d+) files? changed", line)
-            commit_entries[-1]["n_of_files"] = int(n_of_files.group(1)) if n_of_files else 0
+            commit_entries[-1]["paths"].append(line)
+            commit_entries[-1]["n_of_files"] += 1
     return commit_entries
 
 
+def differing_paths(vault: Path, branch: str) -> set[str]:
+    """The notes whose text differs between the user's notes and the branch as they are now."""
+    hidden_folders = [KULMINE_FOLDER, *excluded_folders(vault)]
+    paths_in_diff = [path for path in git(vault, "diff", "--name-only", "--no-renames", vault_branch(vault),
+                                          branch).splitlines()
+                     if path and not any(path.startswith(folder + "/") for folder in hidden_folders)]
+    return {path for path in paths_in_diff if not same_as_users_file(vault, branch, path)}
+
+
+def same_as_users_file(vault: Path, branch: str, path: str) -> bool:
+    """Whether the note reads the same in the user's folder, unsaved edits included, and on the branch: a note the user
+    has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's. It reads
+    the branch's own text, since the AI copy's disk hides the excluded folders."""
+    branch_text = git(vault, "rev-parse", "-q", "--verify", f"{branch}:{path}", check=False)
+    user_file = vault / path
+    if branch_text is None or not user_file.is_file():
+        return branch_text is None and not user_file.exists()
+    return git(vault, "hash-object", "--", path).strip() == branch_text.strip()
+
+
 def pending_commits(vault: Path, branch: str) -> list[dict]:
-    """The commits of the branch the vault still lacks, oldest first: a commit merged on its own gets a new id in
-    the vault, so `git cherry` matches commits by their changes."""
+    """The agent's commits the vault still lacks, oldest first, without the merges that bring in the user's notes: a
+    commit copied into the vault gets a new id there, so `git cherry` matches commits by their changes, and a commit
+    whose every note now reads the same on both sides (the user's text won it) is no change any more."""
     unmerged_commit_ids = {line[2:] for line in git(vault, "cherry", vault_branch(vault), branch).splitlines()
-                if line.startswith("+ ")}
-    return [entry for entry in commits(vault, f"{vault_branch(vault)}..{branch}") if entry["commit"] in unmerged_commit_ids]
+                           if line.startswith("+ ")}
+    still_differing_paths = differing_paths(vault, branch)
+    return [entry for entry in commits(vault, f"{vault_branch(vault)}..{branch}")
+            if entry["commit"] in unmerged_commit_ids and entry["subject"] != UNSAVED_SUBJECT
+            and still_differing_paths & set(entry["paths"])]
 
 
 def merges(vault: Path) -> list[dict]:
@@ -163,7 +306,7 @@ def merges(vault: Path) -> list[dict]:
 
 
 def status(vault: Path) -> dict:
-    """The AI copy and its branches, each with the commits the vault lacks, and the latest merges."""
+    """The AI copy and the agent's branch, with the commits the vault lacks, and the latest copied into it."""
     if not is_repository(vault):
         return {"repository": False, "copy": None, "branches": [], "merges": []}
     branch = vault_branch(vault)
@@ -196,64 +339,51 @@ def commit_files(vault: Path, commit: str) -> list[dict]:
 
 
 def changed_files(vault: Path, branch: str, commit: str = "") -> list[dict]:
-    """The notes a branch's commits still to merge, or one of them, change, with the lines added and removed."""
+    """The notes where the branch differs from the vault now, or the notes one of its commits changes, with the lines
+    added and removed."""
     checked_branch(vault, branch)
     if commit:
         return commit_files(vault, checked_commit(vault, branch, commit))
-    file_by_path: dict[str, dict] = {}
-    for entry in pending_commits(vault, branch):
-        for file in commit_files(vault, entry["commit"]):
-            total = file_by_path.setdefault(file["path"], {"path": file["path"], "added": 0, "removed": 0})
-            total["added"] += file["added"]
-            total["removed"] += file["removed"]
-    return sorted(file_by_path.values(), key=lambda file: file["path"])
+    files = []
+    still_differing_paths = differing_paths(vault, branch)
+    for line in git(vault, "diff", "--numstat", "--no-renames", vault_branch(vault), branch).splitlines():
+        added, removed, path = line.split("\t", 2)
+        if path not in still_differing_paths:
+            continue
+        files.append({"path": path, "added": int(added) if added.isdigit() else 0,
+                      "removed": int(removed) if removed.isdigit() else 0})
+    return sorted(files, key=lambda file: file["path"])
 
 
 def patch(vault: Path, branch: str, path: str, commit: str = "") -> str:
-    """The unified diff of one note in a branch's commits still to merge, or in one of them, commit by commit."""
+    """The unified diff of one note from the vault to the branch as they are now, or in one of the branch's
+    commits."""
     checked_branch(vault, branch)
     if commit:
         return git(vault, "show", "--format=", checked_commit(vault, branch, commit), "--", path)
-    return "".join(git(vault, "show", "--format=", entry["commit"], "--", path)
-                   for entry in pending_commits(vault, branch))
+    return git(vault, "diff", "--no-renames", vault_branch(vault), branch, "--", path)
 
 
-def merge(vault: Path, branch: str, chosen_commits: list[str] | None = None) -> dict:
-    """Merge the whole branch into the vault, or only `chosen_commits` of it in their order, and delete the branch
-    once the vault has all of it. A conflict with the user's own edits stops the merge and leaves the vault as it
-    was."""
+def merge(vault: Path, branch: str, chosen_commits: list[str]) -> dict:
+    """Copy `chosen_commits` of the agent's branch into the vault, in their order. A conflict with the user's own
+    edits stops the copy and leaves the vault as it was. The agent's branch stays: it is the agent's, whole."""
     checked_branch(vault, branch)
-    if chosen_commits:
-        pending = [entry["commit"] for entry in pending_commits(vault, branch)]
-        for commit in chosen_commits:
-            checked_commit(vault, branch, commit)
-        head_before = git(vault, "rev-parse", "HEAD").strip()
-        subject_by_commit = {entry["commit"]: entry["subject"] for entry in pending_commits(vault, branch)}
-        for commit in sorted(chosen_commits, key=pending.index):
-            try:
-                git(vault, "cherry-pick", "-x", commit)
-            except Invalid as error:
-                refused = refusal(vault, "cherry-pick", error, f'The change "{subject_by_commit[commit]}"', REDO)
-                # The commits picked before this one go too: `--keep` keeps the user's unsaved edits.
-                git(vault, "reset", "-q", "--keep", head_before)
-                raise refused from error
-    else:
+    if not chosen_commits:
+        raise Invalid("name the commits to copy into your vault: the agent's branch is its own and never merges whole")
+    pending_commit_ids = [pending_commit["commit"] for pending_commit in pending_commits(vault, branch)]
+    for commit in chosen_commits:
+        checked_commit(vault, branch, commit)
+    head_before = git(vault, "rev-parse", "HEAD").strip()
+    subject_by_commit = {pending_commit["commit"]: pending_commit["subject"]
+                         for pending_commit in pending_commits(vault, branch)}
+    for commit in sorted(chosen_commits, key=pending_commit_ids.index):
         try:
-            git(vault, "merge", "--no-ff", "-m", MERGE_SUBJECT + branch, branch)
+            git(vault, "cherry-pick", "-x", commit)
         except Invalid as error:
-            raise refusal(vault, "merge", error, f"The branch {branch}", REDO) from error
-    if not chosen_commits or not pending_commits(vault, branch):
-        return discard(vault, branch)
-    return status(vault)
-
-
-def discard(vault: Path, branch: str) -> dict:
-    """Delete the branch and its unmerged commits; the AI copy lets go of it first if it has it checked out."""
-    checked_branch(vault, branch)
-    copy = copy_path(vault)
-    if (copy / ".git").exists() and git(copy, "branch", "--show-current").strip() == branch:
-        git(copy, "checkout", "-q", "--detach")
-    git(vault, "branch", "-D", branch)
+            refused = refusal(vault, "cherry-pick", error, f'The change "{subject_by_commit[commit]}"', REDO)
+            # The commits picked before this one go too: `--keep` keeps the user's unsaved edits.
+            git(vault, "reset", "-q", "--keep", head_before)
+            raise refused from error
     return status(vault)
 
 

@@ -119,8 +119,9 @@ const FLOW = [
     tip: ["Fires when a session opens and again after a compaction.", "Hook stdout becomes additionalContext."],
     chips: [
       ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py"], ["Injects the guides in rules/: what no hook can check.", "Cloud session (CLAUDE_CODE_REMOTE): also injects the judged rules, since prompt judges don't run there.", "Off: KULMINE_STYLE=off."]],
+      ["inject_profile.py", "cmd", "", ["hooks/vault/inject_profile.py"], ["Injects the agent's profile of the user: the note marked `kulmine: profile` in its branch of the vault (writing style, edge of knowledge per field).", "Without one, says where to start it. Silent with no vault connected."]],
       ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["Names the Linear tools that reach this project's workspace, or says to run `kulmine linear`."]],
-      ["rules/", "guide", "injected", ["rules/behavior.md", "rules/context.md"], ["behavior.md: how the agent works and decides.", "context.md: unreviewed context is a proposal; check it against code.", "Only what no hook can check lives here."]],
+      ["rules/", "guide", "injected", ["rules/behavior.md", "rules/context.md", "rules/vault.md"], ["behavior.md: how the agent works and decides.", "context.md: unreviewed context is a proposal; check it against code.", "vault.md: the user's notes are the shared ground; the agent's branch is its memory, written freely.", "Only what no hook can check lives here."]],
       ["suggest_vault_connect.py", "cmd", "", ["hooks/vault/suggest_vault_connect.py"], ["With no vault connected, tells the user once to run `kulmine vault connect`."]],
       ["require_verification.py", "cmd", "", ["hooks/verify/require_verification.py"], ["Records the start commit and code already changed.", "State in $CLAUDE_PLUGIN_DATA/verify/, one file per session."]],
     ] },
@@ -158,7 +159,7 @@ const FLOW = [
     tip: ["The tool executes. kulmine enters through four tools."],
     groups: [
       ["Skill tool (model-invoked)", [
-        ["pages", "skill", "", ["skills/pages/SKILL.md", "component.html", "scripts/pages.py", "scripts/check.js"], ["Writes .kulmine/pages/<type>/<name>.html with the shared component and opens it in the web app.", "The answer format for anything long or interactive.", "check.js lints the page at 390 and 720 px."]],
+        ["pages", "skill", "", ["skills/pages/SKILL.md", "component.html", "interface-check.md", "scripts/pages.py", "scripts/check.js", "scripts/layout.js", "scripts/motion.js"], ["Writes .kulmine/pages/<type>/<name>.html with the shared component and opens it in the web app.", "The answer format for anything long or interactive.", "check.js lints the page at 390 and 720 px; layout.js and motion.js measure spacing and motion.", "Design rules come from the agent's notes in the vault (`kulmine vault search --agents`)."]],
         ["interviewing", "skill", "", ["skills/interviewing/SKILL.md"], ["Interviews the user until nothing ambiguous is left; the finished interview is the spec.", "Where limit_questions.py sends two or more questions."]],
         ["prototyping", "skill", "", ["skills/prototyping/SKILL.md"], ["Side-by-side options, mockups, throwaway editors; the user's choices come back as page data."]],
         ["domain-expansion", "skill", "", ["skills/domain-expansion/SKILL.md", "skills/domain-expansion/notes.md", "skills/domain-expansion/page.md", "skills/domain-expansion/linting.md", "app/terms.js"], ["Builds on the vault notes the hook lists, in the user's words, and proposes a note for each thing the user learns or decides.", "A page that surfaces the user's unknown unknowns; terms.js links each term to its vault note, editable in place.", "Lints the notes of the vault, or of one folder, with `kulmine vault lint [FOLDER]`."]],
@@ -167,8 +168,7 @@ const FLOW = [
         ["context-review", "skill", "", ["skills/context-review/SKILL.md", "scripts/review.py", "scripts/approvals.py", "scripts/review.html"], ["Opens /context: approve, compare, comment per markdown section.", "Answers comments with `kulmine review reply`."]],
         ["domain-modeling", "skill", "", ["skills/domain-modeling/SKILL.md", "GLOSSARY-FORMAT.md", "scripts/glossary.py", "scripts/glossary.html"], ["Builds GLOSSARY.md; /glossary edits, approves and comments term by term."]],
         ["handoff", "skill", "", ["skills/handoff/SKILL.md"], ["A very short brief for the next session, as a page."]],
-        ["ui-ux-design", "skill", "", ["skills/ui-ux-design/SKILL.md", "scripts/layout.js", "scripts/motion.js"], ["Spacing, type and motion rules; browser scripts measure them instead of the eye."]],
-      ]],
+        ["page-comments", "skill", "", ["skills/page-comments/SKILL.md", "app/page_data.py", "app/comments.js"], ["Answers the comments left on any kulmine page; the web app adds app/comments.js to every page it serves.", "Reads and answers them with `kulmine page comments` and `kulmine page reply`.", "Fixes kulmine on a branch, or writes the user's preference in the agent's branch of the vault.", "Runs daily from a local scheduled task it sets up when the user asks."]],      ]],
       ["Agent tool", [
         ["kulmine:verifier", "agent", "started when Stop asks", ["agents/verifier.md", ".claude/skills/verify/SKILL.md"], ["Runs the app and uses it as the user would; gets the request and the project's verify skill, never the diff.", "No Edit, Write or NotebookEdit.", "Ends with `Verdict: PASS` or `FAIL`."]],
       ]],
@@ -192,6 +192,7 @@ const FLOW = [
     tip: ["Fires when a subagent starts, with its own system prompt."],
     chips: [
       ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py", "rules/"], ["The guides, into every subagent."]],
+      ["inject_profile.py", "cmd", "", ["hooks/vault/inject_profile.py"], ["The agent's profile of the user, into every subagent."]],
       ["inject_languages.py", "cmd", "", ["hooks/guides/inject_languages.py"], ["The three languages, into every subagent."]],
       ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["The Linear tools, into every subagent."]],
       ["require_verification.py", "cmd", "^kulmine:verifier$", ["hooks/verify/require_verification.py"], ["Quotes the user's latest requests into the verifier, so the author's prompt cannot narrow what it checks."]],
@@ -235,7 +236,7 @@ const OUTSIDE = [
   ["Web app", [
     ["webapp.py", "app", "kulmine open", ["app/webapp.py", "app/nav.js", "app/home.html", "app/flow.html"], ["Screens: /, /context, /glossary, /flow, /pages/<path>.", "One server per repo, port from 41000 to 48999 derived from its root; stops after 30 min idle."]],
     ["page store", "app", "/api/page-data", ["app/page_data.py"], ["What the user saves on a page: replies, comments.", "Under $KULMINE_APP_HOME, never in git; the agent reads it with `kulmine page data`."]],
-    ["vault", "app", "/context#vault", ["app/vault.py", "app/ai_copy.py", "app/vault_panel.js", "app/terms.js"], ["The vault on the Context screen: the folders kulmine skips and the AI changes to merge; path in ~/.config/kulmine/config.json."]],
+    ["vault", "app", "/context#vault", ["app/vault.py", "app/ai_copy.py", "app/vault_panel.js", "app/terms.js"], ["The vault on the Context screen: the folders kulmine skips and the changes of the agent's own branch, to copy into the vault; path in ~/.config/kulmine/config.json."]],
   ]],
   ["Project state", [
     ["approvals.json", "app", ".kulmine/", [".kulmine/approvals.json"], ["Approvals and comments per section and term; written only by the review and glossary pages."]],

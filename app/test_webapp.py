@@ -12,6 +12,7 @@ _os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -93,7 +94,10 @@ class WebApp(AppCase):
         pages = json.loads(self.get("/api/pages")[1])["pages"]
         self.assertEqual([(p["path"], p["type"], p["title"]) for p in pages],
                          [("plan/checkout.html", "plan", "Ship the new checkout")])
-        self.assertIn("Ship the new checkout", self.get("/pages/plan/checkout.html")[1])
+        served_page = self.get("/pages/plan/checkout.html")[1]
+        self.assertIn("Ship the new checkout", served_page)
+        self.assertEqual(served_page.count('<script src="/comments.js" defer></script>'), 1)
+        self.assertEqual(self.get("/comments.js")[0], 200)
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
 
     def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
@@ -119,9 +123,9 @@ class WebApp(AppCase):
                  "doc": {"text": "- Payment: keep"}}
         status, answer = self.post("/api/page-data", reply)
         self.assertEqual((status, answer["collections"]), (200, {"replies": {"latest": {"text": "- Payment: keep"}}}))
-        status, answer = self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments",
+        status, added_comment = self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments",
                                                       "operation": "add", "doc": {"text": "why?"}})
-        comment_id = answer["id"]
+        comment_id = added_comment["id"]
         self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "id": comment_id,
                                      "operation": "update", "doc": {"n": 3}})
         stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])["collections"]
@@ -145,6 +149,34 @@ class WebApp(AppCase):
         printed = subprocess.run([*command, "data", str(page), "replies"], env=env, capture_output=True, text=True,
                                  check=True)
         self.assertEqual(json.loads(printed.stdout), {put.stdout.strip(): {"role": "agent", "text": "Done."}})
+
+    def test_the_agent_lists_the_comments_waiting_on_every_page_and_answers_them(self) -> None:
+        env = {**os.environ, "KULMINE_APP_HOME": str(webapp.page_data.HOME)}
+        command = [sys.executable, str(HERE / "page_data.py")]
+
+        def waiting(*flags: str) -> list[dict]:
+            listing = subprocess.run([*command, "comments", *flags], env=env, capture_output=True, text=True, check=True)
+            return [json.loads(line) for line in listing.stdout.splitlines()]
+
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "replies", "id": "latest",
+                                     "operation": "set", "doc": {"text": "- Payment: keep"}})
+        _, added_comment = self.post("/api/page-data", {
+            "page": "plan/checkout.html", "collection": "comments", "operation": "add",
+            "doc": {"quote": "pay later", "section": "payment", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
+        comment_id = added_comment["id"]
+        self.assertEqual(waiting(), [{"page": str((self.root / ".kulmine/pages/plan/checkout.html").resolve()),
+                                      "comment": comment_id, "quote": "pay later", "section": "payment",
+                                      "thread": [{"role": "user", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}]}])
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        subprocess.run([*command, "reply", str(page), comment_id, "Rewritten with the fee."], env=env, check=True,
+                       capture_output=True)
+        self.assertEqual(waiting(), [])
+        self.assertEqual([turn["role"] for turn in waiting("--all")[0]["thread"]], ["user", "agent"])
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "replies", "operation": "add",
+                                     "doc": {"comment": comment_id, "role": "user", "text": "Better", "at": "9"}})
+        self.assertEqual(waiting()[0]["thread"][-1]["text"], "Better")
+        refused = subprocess.run([*command, "reply", str(page), "missing", "x"], env=env, capture_output=True)
+        self.assertNotEqual(refused.returncode, 0)
 
     def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
@@ -321,12 +353,41 @@ class WebApp(AppCase):
         self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
                                                 "Sortino ratio": ["Finance/Volatility.md"]})
         self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
-        self.assertEqual(report["orphans"], ["Finance/Volatility.md"])
+        # The Sharpe ratio note names volatility in its text: the place for a link to the orphan.
+        self.assertEqual(report["orphans"], {"Finance/Volatility.md": ["Finance/Quant/Sharpe ratio.md"]})
         self.assertEqual(report["without_summary"], ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
+        (self.vault / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nVolatility is one measure of risk. "
+                                                        "See [[Volatility]].")
+        (self.vault / "Finance" / "Options.md").write_text("---\naliases: [Greeks]\n---\nPriced with implied volatility.")
+        (self.vault / "Finance" / "Hedging.md").write_text("Delta from the greeks. `Options` in code is no mention.")
+        report = vault.lint(self.vault, "Finance")
+        # Hedging names Options by its alias; Risk links Volatility; nothing names Risk or Hedging.
+        self.assertEqual(report["orphans"], {"Finance/Options.md": ["Finance/Hedging.md"]})
         (self.vault / "Finance" / "Volatility copy").mkdir()
         (self.vault / "Finance" / "Volatility copy" / "Volatility.md").write_text("Same name.")
+        (self.vault / "Finance" / "0-TODO.md").write_text("Read Hull.")
+        (self.vault / "Finance" / "Quant" / "0-TODO.md").write_text("Read Kelly.")
+        # Only the name a link uses alone is ambiguous; 0-TODO in every folder is a convention that stays unlinked.
         self.assertEqual(vault.lint(self.vault)["duplicate_names"],
                          {"Volatility": ["Finance/Volatility copy/Volatility.md", "Finance/Volatility.md"]})
+        (self.vault / "Finance" / "Bonds.md").write_text("---\naliases: [Greeks, Fixed income]\n---\nYield.")
+        names_report = vault.lint(self.vault)
+        # Two notes claim the alias Greeks, so a text that says greeks points at both.
+        self.assertEqual(names_report["shared_aliases"], {"Greeks": ["Finance/Bonds.md", "Finance/Options.md"]})
+        # The unlinked copy shares its file name with the linked note: "volatility" in a text names neither.
+        self.assertNotIn("Finance/Volatility copy/Volatility.md", names_report["orphans"])
+        shutil.rmtree(self.vault / "Finance" / "Volatility copy")
+        (self.vault / "Finance" / "Bonds.md").unlink()
+        vault.save_excluded(self.vault, ["Finance/Quant"], vault.LINT_SKIPPED)
+        (self.vault / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nMeasured on returns.")
+        report = vault.lint(self.vault)
+        self.assertNotIn("Finance/Quant/Sharpe ratio.md", report["stubs"] + report["without_summary"])
+        # Volatility is an orphan again, and the archived Sharpe ratio note that names it is no place for its link.
+        self.assertEqual(report["orphans"]["Finance/Volatility.md"], ["Finance/Options.md"])
+        self.assertEqual(vault.snapshot()["lint_skipped"], ["Finance/Quant"])
+        with self.assertRaises(vault.Invalid):
+            vault.lint(self.vault, "Finance/Quant")
+        self.assertIn("Finance/Quant/Sharpe ratio.md", vault.notes(self.vault))
 
     def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))

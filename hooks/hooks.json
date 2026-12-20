@@ -11,6 +11,11 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/inject_profile.py\"",
+            "timeout": 5
           }
         ]
       },
@@ -48,6 +53,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/inject_profile.py\"",
             "timeout": 5
           }
         ]

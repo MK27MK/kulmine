@@ -1,5 +1,5 @@
 // The Obsidian vault's panel of the Context screen: connects the vault, keeps the folders kulmine skips, and lists the
-// AI changes waiting in the AI copy (the agent's git copy of the vault), to merge, discard or undo. `kulmineVault.mount(element, onChange)` draws it into
+// changes of the agent's own branch of the vault (in the AI copy, its git worktree beside the vault), to copy into the vault or undo. `kulmineVault.mount(element, onChange)` draws it into
 // `element` and calls `onChange(vault, aiState)` after every change; the screen that loads this file defines the colour
 // variables it uses (--surface, --bg, --fg, --muted, --faint, --line, --soft, --sans, --mono).
 {
@@ -23,11 +23,10 @@
 .vault-panel .card h3 { font: 600 17px/1.3 var(--sans); margin: 0; margin-right: auto; }
 .vault-panel .muted { color: var(--muted); font-size: 13px; }
 .vault-panel .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.vault-panel .chip { display: inline-flex; align-items: center; gap: 4px; font: 12.5px/1 var(--mono); height: 28px; padding: 0 4px 0 10px;
-  border-radius: 999px; background: var(--soft); }
-.vault-panel .chip button { position: relative; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%;
+.vault-panel .chip { display: inline-flex; align-items: center; gap: 4px; font: 12.5px/1 var(--mono); height: 28px; padding: 0 0 0 10px;
+  border-radius: 999px; background: var(--soft); white-space: nowrap; }
+.vault-panel .chip button { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%;
   background: none; padding: 0; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
-.vault-panel .chip button::after { content: ""; position: absolute; width: 32px; height: 32px; }
 .vault-panel .chip button:hover { color: var(--fg); background: var(--line); }
 .vault-panel .known { display: flex; flex-direction: column; gap: 8px; }
 .vault-panel .known button { display: flex; align-items: baseline; gap: 12px; text-align: left; border: 1px solid var(--line); background: var(--surface);
@@ -73,6 +72,16 @@
       line.startsWith("@@") ? `<span class="hunk">${esc(line)}</span>`
       : line.startsWith("+") ? `<span class="add">${esc(line)}</span>`
       : line.startsWith("-") ? `<span class="del">${esc(line)}</span>` : esc(line) + "\n").join("");
+  }
+
+  // A slow request shows on its button: disabled, with a word saying what is running, until the answer comes.
+  async function busy(button, runningLabel, request) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = runningLabel;
+    try { await request; } finally {
+      if (button.isConnected) { button.disabled = false; button.textContent = label; }
+    }
   }
 
   function mount(root, onChange = () => {}) {
@@ -128,21 +137,19 @@
     function aiView() {
       if (!aiState) return "";
       if (!aiState.repository) return `<section class="card" aria-label="AI changes"><header><h3>AI changes</h3></header>
-        <p class="muted">Your vault is not a git repository yet: run git init in it and commit your notes, then the agent can propose changes here.</p></section>`;
+        <p class="muted">Your vault is not a git repository yet: run git init in it and commit your notes, then the agent can keep its own branch of it.</p></section>`;
       const nOfChanges = aiState.branches.reduce((total, branch) => total + branch.commits.length, 0);
       const branches = aiState.branches.map(branch => `
         <div class="branch" data-branch="${esc(branch.branch)}">
           <div class="branch-head"><b>${esc(branch.branch)}</b>
             <span class="muted">${plural(branch.commits.length, "commit")} · ${plural(branch.n_of_files, "note")}</span>
-            <button class="btn" type="button" data-show="">Show changes</button>
-            <button class="btn primary" type="button" data-merge="">Merge all</button>
-            <button class="btn link" type="button" data-discard>Discard</button></div>
+            <button class="btn" type="button" data-show="">Show changes</button></div>
           <div class="changes" data-changes="" hidden></div>
           <ul class="rows">${branch.commits.map(commit => `
             <li><span class="subject">${esc(commit.subject)}</span>
               <span class="muted">${esc(day(commit.date))} · ${plural(commit.n_of_files, "note")}</span>
               <button class="btn" type="button" data-show="${esc(commit.commit)}">Show</button>
-              <button class="btn" type="button" data-merge="${esc(commit.commit)}">Merge</button>
+              <button class="btn" type="button" data-merge="${esc(commit.commit)}">Copy to my vault</button>
               <div class="changes" data-changes="${esc(commit.commit)}" hidden></div></li>`).join("")}
           </ul>
         </div>`).join("");
@@ -150,10 +157,10 @@
         <li><span class="subject">${esc(merge.subject)}</span><span class="muted">${esc(day(merge.date))}</span>
           ${merge.reverted ? '<span class="muted">undone</span>' : `<button class="btn" type="button" data-revert="${esc(merge.commit)}">Undo</button>`}</li>`).join("");
       return `<section class="card" aria-label="AI changes">
-        <header><h3>AI changes</h3><span class="muted">${nOfChanges ? `${plural(nOfChanges, "change")} to review` : "nothing to review"}</span></header>
-        <p class="muted">The agent edits your notes only in the AI copy, one branch per piece of work and one commit per change. Your vault changes when you merge.</p>
-        ${branches || '<p class="muted">No branch waiting: the agent has proposed no change.</p>'}
-        ${merges ? `<h4>Merged into your vault</h4><ul class="rows">${merges}</ul>` : ""}
+        <header><h3>AI changes</h3><span class="muted">${nOfChanges ? `${plural(nOfChanges, "change")} not in your vault` : "same notes as your vault"}</span></header>
+        <p class="muted">The agent keeps its own branch of your vault, ai, and changes it freely, one commit per change: your vault changes only when you copy a change into it.</p>
+        ${branches || '<p class="muted">The agent has not opened its branch yet.</p>'}
+        ${merges ? `<h4>Copied into your vault</h4><ul class="rows">${merges}</ul>` : ""}
       </section>`;
     }
 
@@ -205,11 +212,9 @@
       const branchEl = button.closest("[data-branch]");
       if (!branchEl) return;
       const branch = branchEl.dataset.branch;
-      if (button.dataset.show !== undefined) toggleChanges(branchEl, button.dataset.show);
-      else if (button.dataset.merge !== undefined)
-        actAI("/api/vault/ai/merge", { branch, commits: button.dataset.merge ? [button.dataset.merge] : [] });
-      else if (button.dataset.discard !== undefined)
-        actAI("/api/vault/ai/discard", { branch }, `Discard ${branch} and its unmerged changes? They are lost for good.`);
+      if (button.dataset.show !== undefined) busy(button, "Loading…", toggleChanges(branchEl, button.dataset.show));
+      else if (button.dataset.merge)
+        busy(button, "Copying…", actAI("/api/vault/ai/merge", { branch, commits: [button.dataset.merge] }));
     };
     root.onsubmit = event => {
       event.preventDefault();

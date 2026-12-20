@@ -13,7 +13,8 @@ Every page is a project file served by kulmine's local web app: the file is the 
    - Keep a block only if the reader needs it to accept or use that answer.
    - Leave out the facts the user's notes and the conversation already establish.
 3. **Write.** The page is one self-contained file: styles, scripts and pictures inline, libraries only from cdnjs. Design the page around its subject and define the tokens `--bg --surface --ink --muted --line --accent` (for the dark theme too): the shared components use them.
-   - Lay out and animate the page with `kulmine:ui-ux-design`.
+   - Lay out and animate the page following your interface-design notes in the vault. List them with `kulmine vault search --agents interface spacing motion type`.
+   - Read the user's notes on interface design with `kulmine vault search`.
    - An action that most apps show with the same icon (save, undo, redo, delete, copy, search, close, settings) gets that icon as inline SVG instead of the word, with the name in `aria-label` and in a tooltip with its shortcut.
    - A page that edits something (text, a list, a layout, a configuration) has undo and redo, as buttons and on ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y elsewhere); inside a text field the field's own undo wins.
    - Before writing, choose the right way to display and convey each piece of information. A quantity, a comparison, a change over time, a mechanism, a shape or geometry, and each option the user picks from start as a chart or diagram; write a table or a sentence only for what no picture shows better, and words only for what the picture cannot say. The picture sits in the block that makes the claim; never a separate section of charts.
@@ -28,9 +29,10 @@ Every page is a project file served by kulmine's local web app: the file is the 
    - `data-k-id`, `data-k-label`, `data-k-options="keep,drop"` on an element: option buttons to choose from.
    - `kulmine.put(id, label, value, note)`: an entry of the reply from a control of yours; send only what changed.
    - `<div data-k-reply data-k-title="…">` at the bottom, always: it composes the reply, saves it for you and lets the user copy it.
-5. **Check.** Open the file in the Browser pane at 390 px and at 720 px wide and run `scripts/check.js` with the JavaScript tool, on every question of an interview, then the checks of `kulmine:ui-ux-design`; fix the page until they return []. A screenshot is no check, and rerunning the script is no review loop. Never set `overflow:visible` on an svg.
+5. **Check.** Open the file in the Browser pane at 390 px and at 720 px wide and run `scripts/check.js` with the JavaScript tool, on every question of an interview, then the steps of `interface-check.md`; fix the page until they return []. A screenshot is no check, and rerunning the script is no review loop. Never set `overflow:visible` on an svg.
 6. **Open.** Before every update run `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" stamp <file>`: it copies the component in and records which version last changed each section. Then run `kulmine open <file> --no-open` and give the user the address it prints; the same file keeps the same address.
 7. **Read the reply.** When the user writes "done", read the `latest` document of `kulmine page data <file> replies`; if it's missing, ask them to paste the copied reply. When the user asks what a passage means, the passage failed: answer, and rewrite it in the page with the field's term and its consequence.
 
+- Answer with `kulmine:page-comments` the comments the user leaves on any passage of a page the web app serves.
 - A later round on the same question (the next questions of an interview, a revised plan) updates the same page: same file, same link.
 - A report of work done is a new page, type `report`, under a new name, holding only what this turn did and found, with a link to the page it follows up: never update an earlier report with the new work added.
