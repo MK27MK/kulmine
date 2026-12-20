@@ -147,6 +147,34 @@ class WebApp(AppCase):
                                  check=True)
         self.assertEqual(json.loads(printed.stdout), {put.stdout.strip(): {"role": "agent", "text": "Done."}})
 
+    def test_the_agent_lists_the_comments_waiting_on_every_page_and_answers_them(self) -> None:
+        env = {**os.environ, "KULMINE_APP_HOME": str(webapp.page_data.HOME)}
+        command = [sys.executable, str(HERE / "page_data.py")]
+
+        def waiting(*flags: str) -> list[dict]:
+            listing = subprocess.run([*command, "comments", *flags], env=env, capture_output=True, text=True, check=True)
+            return [json.loads(line) for line in listing.stdout.splitlines()]
+
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "replies", "id": "latest",
+                                     "operation": "set", "doc": {"text": "- Payment: keep"}})
+        _, added_comment = self.post("/api/page-data", {
+            "page": "plan/checkout.html", "collection": "comments", "operation": "add",
+            "doc": {"quote": "pay later", "section": "payment", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
+        comment_id = added_comment["id"]
+        self.assertEqual(waiting(), [{"page": str((self.root / ".kulmine/pages/plan/checkout.html").resolve()),
+                                      "comment": comment_id, "quote": "pay later", "section": "payment",
+                                      "thread": [{"role": "user", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}]}])
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        subprocess.run([*command, "reply", str(page), comment_id, "Rewritten with the fee."], env=env, check=True,
+                       capture_output=True)
+        self.assertEqual(waiting(), [])
+        self.assertEqual([turn["role"] for turn in waiting("--all")[0]["thread"]], ["user", "agent"])
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "replies", "operation": "add",
+                                     "doc": {"comment": comment_id, "role": "user", "text": "Better", "at": "9"}})
+        self.assertEqual(waiting()[0]["thread"][-1]["text"], "Better")
+        refused = subprocess.run([*command, "reply", str(page), "missing", "x"], env=env, capture_output=True)
+        self.assertNotEqual(refused.returncode, 0)
+
     def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
         self.assertIsNone(unconnected["vault"])

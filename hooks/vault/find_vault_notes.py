@@ -22,9 +22,9 @@ CONTEXT = ("The user's Obsidian notes on this message, best match first (`kulmin
            "when it has one. Read the ones on the subject before you answer: build on what they show the user knows, call each thing by the user's word for it, and link "
            "the note instead of re-explaining it.\n{paths}")
 AGENT_CONTEXT = ("Your own notes on this message, from your branch of the user's vault (the AI copy, `kulmine vault ai "
-                 "path`): an earlier session wrote them and the user approved none. Follow a lesson whose evidence "
-                 "fits this task, below the user's notes, and check a claim against its source before you build on "
-                 "it.\n{paths}")
+                 "path`): an earlier session wrote them and the user approved none. Follow the ones that fit this "
+                 "task, below the user's notes, and check a claim against its source before you build on it.\n"
+                 "{paths}")
 
 
 def listed(folder: Path, matches: list[dict]) -> str:

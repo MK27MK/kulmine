@@ -14,6 +14,9 @@
   kulmine page put FILE COLLECTION ID JSON
                                         writes a document into the page's store as the agent; ID - makes a new one,
                                         JSON null deletes it
+  kulmine page comments [--all]         prints the comment threads waiting for the agent on every page of every
+                                        project, one JSON line each; --all prints the answered ones too
+  kulmine page reply FILE COMMENT TEXT  answers comment COMMENT on page FILE, as the agent, in its thread
 
   kulmine review [open] [--no-open]     opens the web app's context screen, where you approve, compare and comment
                                         on each section of the project's markdown files

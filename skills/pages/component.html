@@ -79,6 +79,32 @@
 .k-news .k-icon svg { width: 18px; height: 18px; }
 .k-news .k-btn { height: 40px; padding: 0 12px; font-size: 13px; line-height: 1; }
 .k-changed { outline: 2px solid var(--accent, #2f4fd8); outline-offset: 4px; }
+/* Comments: a button at the bottom left opens the threads in a side panel; selecting text offers a Comment button. */
+.k-cm-toggle { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 50; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--k-line); background: var(--k-surface); color: var(--k-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+.k-cm-toggle svg { width: 18px; height: 18px; }
+.k-cm-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--k-accent); color: var(--k-surface); font-size: 12px; display: grid; place-items: center; }
+.k-cm-count:empty { display: none; }
+.k-cm-pop { position: fixed; z-index: 70; height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--k-ink); color: var(--k-surface); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 18px rgb(0 0 0 / .22); }
+.k-cm-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(400px, 100vw); display: flex; flex-direction: column; background: var(--k-bg); border-left: 1px solid var(--k-line); box-shadow: -12px 0 32px rgb(0 0 0 / .16); }
+.k-cm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 12px 12px 18px; border-bottom: 1px solid var(--k-line); }
+.k-cm-head h2 { margin: 0; font-size: 16px; }
+.k-cm-head .k-icon { width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border-radius: 8px; border: 1px solid var(--k-line); background: var(--k-surface); color: var(--k-ink); cursor: pointer; }
+.k-cm-head .k-icon svg { width: 18px; height: 18px; }
+.k-cm-list { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.k-cm-thread { background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.k-cm-thread.k-cm-answered { border-color: color-mix(in srgb, var(--k-ok) 50%, var(--k-line)); }
+.k-cm-quote { border: 0; border-left: 3px solid var(--k-accent); background: none; text-align: left; padding: 0 0 0 8px; color: var(--k-muted); font: inherit; font-size: 13px; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.k-cm-msg { max-width: 92%; padding: 7px 11px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-cm-msg.k-cm-user { align-self: flex-end; background: color-mix(in srgb, var(--k-accent) 16%, var(--k-surface)); border-top-right-radius: 4px; }
+.k-cm-msg.k-cm-agent { align-self: flex-start; background: var(--k-bg); border: 1px solid var(--k-line); border-top-left-radius: 4px; }
+.k-cm-who { font-size: 12px; color: var(--k-muted); }
+.k-cm-compose { display: flex; gap: 8px; align-items: flex-end; }
+.k-cm-compose textarea { min-height: 40px; }
+.k-cm-row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.k-cm-row .k-btn, .k-cm-compose .k-btn { height: 40px; padding: 0 14px; font-size: 13px; }
+.k-cm-empty { color: var(--k-muted); font-size: 14px; margin: 0; }
+::highlight(k-comment) { background-color: color-mix(in srgb, var(--accent, #2f4fd8) 22%, transparent); }
+@media (pointer: coarse) { .k-cm-toggle, .k-cm-pop, .k-cm-head .k-icon, .k-cm-row .k-btn, .k-cm-compose .k-btn { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .k-card { transition: none; } }
 </style>
 <script data-kulmine>
@@ -494,11 +520,189 @@
     });
   }
 
+  /* Comments on any passage of the page, kept in the page's store as `comments` ({quote, section, text, at}) and
+     `replies` ({comment, role: "user" | "agent", text, at}), the same documents a session page keeps. The agent reads
+     them with `kulmine page comments` and answers in the thread; the page polls the store while it shows. */
+  function mountComments() {
+    if (!STORE) return;
+    var comments = [], replies = [], stored = "", draft = null, replyDrafts = {}, open = false, panel = null;
+    var icon = function (d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; };
+    var BUBBLE = "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z", CLOSE = "M6 6l12 12M18 6L6 18";
+    var toggle = document.createElement("button");
+    toggle.type = "button"; toggle.className = "k k-cm-toggle"; toggle.setAttribute("aria-expanded", "false");
+    toggle.innerHTML = icon(BUBBLE) + "<span>Comments</span><span class=\"k-cm-count\"></span>";
+    var pop = document.createElement("button");
+    pop.type = "button"; pop.className = "k k-cm-pop"; pop.textContent = "Comment"; pop.hidden = true;
+    document.body.appendChild(toggle); document.body.appendChild(pop);
+
+    function thread(c) {
+      var later = replies.filter(function (r) { return r.comment === c.key; })
+        .sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
+      return [{ role: "user", text: c.text }].concat(c.reply ? [{ role: "agent", text: c.reply }] : [], later);
+    }
+    function waiting(c) { var t = thread(c); return t[t.length - 1].role !== "agent"; }
+
+    /* The quote's place in the page: the text of its section, or of the body, with whitespace ignored. */
+    function quoteRange(c) {
+      var root = (c.section && document.getElementById(c.section)) || document.querySelector("main") || document.body;
+      var nodes = [], chars = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (n) { return n.parentElement.closest("script, style, .k-cm-panel, .k-cm-toggle, .k-cm-pop") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; } });
+      for (var node = walker.nextNode(); node; node = walker.nextNode()) {
+        nodes.push(node);
+        for (var i = 0; i < node.data.length; i++) if (!/\s/.test(node.data[i])) chars.push([node, i, node.data[i]]);
+      }
+      var needle = String(c.quote || "").replace(/\s+/g, ""), at = chars.map(function (x) { return x[2]; }).join("").indexOf(needle);
+      if (!needle || at < 0) return null;
+      var range = document.createRange();
+      range.setStart(chars[at][0], chars[at][1]);
+      range.setEnd(chars[at + needle.length - 1][0], chars[at + needle.length - 1][1] + 1);
+      return range;
+    }
+    function highlight() {
+      if (!window.CSS || !CSS.highlights || typeof Highlight === "undefined") return;
+      var marks = new Highlight();
+      comments.concat(draft ? [draft] : []).forEach(function (c) { var r = quoteRange(c); if (r) marks.add(r); });
+      CSS.highlights.set("k-comment", marks);
+    }
+
+    function messageHtml(m) {
+      return '<div class="k-cm-msg k-cm-' + (m.role === "agent" ? "agent" : "user") + '">' + esc(m.text) + "</div>";
+    }
+    function render() {
+      var n = comments.filter(waiting).length;
+      toggle.querySelector(".k-cm-count").textContent = n ? String(n) : "";
+      toggle.setAttribute("aria-label", n ? "Comments, " + n + " waiting for the agent" : "Comments");
+      highlight();
+      if (!open) { if (panel) { panel.remove(); panel = null; } return; }
+      if (!panel) {
+        panel = document.createElement("aside");
+        panel.className = "k k-cm-panel"; panel.setAttribute("aria-label", "Comments");
+        panel.innerHTML = '<div class="k-cm-head"><h2>Comments</h2><button type="button" class="k-icon" data-act="close" aria-label="Close comments" title="Close (Esc)">' + icon(CLOSE) + '</button></div><div class="k-cm-list"></div>';
+        document.body.appendChild(panel);
+        panel.addEventListener("click", onClick);
+        panel.addEventListener("input", function (e) { var k = e.target.getAttribute("data-reply"); if (k) replyDrafts[k] = e.target.value; else if (draft && e.target.id === "k-cm-draft") draft.text = e.target.value; });
+        panel.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.tagName === "TEXTAREA") {
+            e.preventDefault();
+            var send = e.target.closest(".k-cm-thread").querySelector('[data-act="reply"], [data-act="save"]');
+            if (send) send.click();
+          }
+        });
+      }
+      var focused = document.activeElement && panel.contains(document.activeElement) ? (document.activeElement.getAttribute("data-reply") || document.activeElement.id) : "";
+      var html = "";
+      if (draft) html += '<div class="k-cm-thread"><button type="button" class="k-cm-quote" data-act="show" data-quote="draft">' + esc(draft.quote) + "</button>" +
+        '<textarea id="k-cm-draft" rows="3" aria-label="Your comment" placeholder="What should change here, or what is unclear?">' + esc(draft.text) + "</textarea>" +
+        '<div class="k-cm-row"><button type="button" class="k-btn" data-act="cancel">Cancel</button><button type="button" class="k-btn k-primary" data-act="save">Save</button></div></div>';
+      comments.forEach(function (c) {
+        html += '<div class="k-cm-thread' + (waiting(c) ? "" : " k-cm-answered") + '" data-key="' + esc(c.key) + '">' +
+          '<button type="button" class="k-cm-quote" data-act="show">' + esc(c.quote) + "</button>" +
+          thread(c).map(messageHtml).join("") +
+          '<span class="k-cm-who">' + (waiting(c) ? "Waiting for the agent" : "The agent answered") + "</span>" +
+          '<div class="k-cm-compose"><textarea data-reply="' + esc(c.key) + '" rows="1" aria-label="Reply" placeholder="Reply…">' + esc(replyDrafts[c.key] || "") + "</textarea>" +
+          '<button type="button" class="k-btn k-primary" data-act="reply">Send</button></div>' +
+          '<div class="k-cm-row"><button type="button" class="k-btn" data-act="delete">Delete</button></div></div>';
+      });
+      if (!html) html = '<p class="k-cm-empty">Select a passage of the page and press Comment: the agent answers here and fixes the cause.</p>';
+      panel.querySelector(".k-cm-list").innerHTML = html;
+      var again = focused && (panel.querySelector('[data-reply="' + focused + '"]') || document.getElementById(focused));
+      if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+      else if (draft) panel.querySelector("#k-cm-draft").focus();
+    }
+    function show(isOpen) { open = isOpen; toggle.setAttribute("aria-expanded", String(open)); render(); if (!open) toggle.focus(); }
+
+    function apply(collections) {
+      var text = JSON.stringify(collections || {});
+      if (text === stored) return;
+      stored = text;
+      var documents = function (name) { return Object.keys((collections || {})[name] || {}).map(function (key) { var d = collections[name][key]; d.key = key; return d; }); };
+      comments = documents("comments").sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); });
+      replies = documents("replies");
+      render();
+    }
+    function save(collection, operation, id, doc) {
+      return fetch("/api/page-data", { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" },
+        body: JSON.stringify({ page: STORE, collection: collection, operation: operation, id: id, doc: doc }) })
+        .then(function (r) { if (!r.ok) throw new Error("the web app answered " + r.status); return r.json(); })
+        .then(function (answer) { apply(answer.collections); });
+    }
+    function poll() { readStore().then(function (collections) { if (collections) apply(collections); }); }
+
+    function onClick(event) {
+      var button = event.target.closest("button[data-act]");
+      if (!button) return;
+      var act = button.getAttribute("data-act"), box = button.closest(".k-cm-thread"), key = box && box.getAttribute("data-key");
+      if (act === "close") return show(false);
+      if (act === "cancel") { draft = null; return render(); }
+      if (act === "show") {
+        var c = button.getAttribute("data-quote") === "draft" ? draft : comments.filter(function (x) { return x.key === key; })[0];
+        var range = c && quoteRange(c), target = range && range.startContainer.parentElement;
+        if (target) target.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+        return;
+      }
+      var done;
+      if (act === "save") {
+        var text = (draft.text || "").trim();
+        if (!text) { draft = null; return render(); }
+        done = save("comments", "add", null, { quote: draft.quote, section: draft.section, text: text, at: new Date().toISOString() })
+          .then(function () { draft = null; render(); });
+      } else if (act === "reply") {
+        var reply = (replyDrafts[key] || "").trim();
+        if (!reply) return;
+        done = save("replies", "add", null, { comment: key, role: "user", text: reply, at: new Date().toISOString() })
+          .then(function () { delete replyDrafts[key]; render(); });
+      } else if (act === "delete") {
+        done = replies.filter(function (r) { return r.comment === key; })
+          .reduce(function (p, r) { return p.then(function () { return save("replies", "delete", r.key, null); }); }, Promise.resolve())
+          .then(function () { return save("comments", "delete", key, null); });
+      }
+      if (!done) return;
+      button.disabled = true;
+      done.catch(function (e) { button.disabled = false; button.textContent = "Save failed, retry"; button.title = e.message; });
+    }
+
+    /* The selection to comment on: inside the page's content, not in a field or in the comment panel. */
+    function selection() {
+      var sel = getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+      var range = sel.getRangeAt(0), start = range.startContainer.parentElement, quote = sel.toString().trim();
+      if (!quote || !start || start.closest(".k-cm-panel, .k-cm-toggle, textarea, input, [contenteditable]")) return null;
+      var section = start.closest("[data-k-section]");
+      return { quote: quote.slice(0, 600), section: section && section.id ? section.id : "", rect: range.getBoundingClientRect() };
+    }
+    function place() {
+      var target = !draft && selection();
+      if (!target) { pop.hidden = true; return; }
+      pop.hidden = false;
+      var top = target.rect.top - pop.offsetHeight - 8;
+      pop.style.top = (top < 8 ? target.rect.bottom + 8 : top) + "px";
+      pop.style.left = Math.min(Math.max(8, target.rect.left + target.rect.width / 2 - pop.offsetWidth / 2), innerWidth - pop.offsetWidth - 8) + "px";
+    }
+    document.addEventListener("mouseup", function () { setTimeout(place); });
+    document.addEventListener("touchend", function () { setTimeout(place, 300); });
+    document.addEventListener("keyup", function (e) { if (e.shiftKey || e.key.indexOf("Arrow") === 0) place(); });
+    document.addEventListener("selectionchange", function () { if (getSelection().isCollapsed) pop.hidden = true; });
+    addEventListener("scroll", function () { if (!pop.hidden) place(); }, { passive: true });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && open) show(false); });
+    pop.addEventListener("mousedown", function (e) { e.preventDefault(); });
+    pop.addEventListener("click", function () {
+      var target = selection();
+      if (!target) return;
+      draft = { quote: target.quote, section: target.section, text: "" };
+      getSelection().removeAllRanges(); pop.hidden = true;
+      show(true);
+    });
+    toggle.addEventListener("click", function () { show(!open); });
+    poll();
+    setInterval(function () { if (document.visibilityState === "visible") poll(); }, 4000);
+  }
+
   window.kulmine = { put: put, interview: interview, compose: compose };
   function boot() {
     document.querySelectorAll("[data-k-id]").forEach(mountOptions);
     document.querySelectorAll("[data-k-reply]").forEach(mountReply);
     mountNews();
+    mountComments();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();
