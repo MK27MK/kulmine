@@ -1,6 +1,7 @@
 # Linting the notes
 
-- Run `kulmine vault lint FOLDER` (no folder: the whole vault). It reports only gaps that have a fix:
+- Run `kulmine vault ai path`: it brings the user's latest notes into your own branch of the vault and prints the AI copy's folder, where you write.
+- Run `kulmine vault lint --ai FOLDER` (no folder: the whole branch). It reports only gaps that have a fix:
   - `unresolved`: links to missing notes;
   - `orphans`: unlinked notes another note names, each with the notes that name that orphan;
   - `duplicate_names`: names several notes share that some link uses alone;
@@ -8,7 +9,6 @@
   - `stubs` (notes under 120 characters of text, spaces and headings left out) and `without_summary` (notes with no `summary` in the frontmatter).
 - Before the first lint, ask the user which folders are archives (closed courses, abandoned projects).
 - Run `kulmine vault lint-skip FOLDER...` on the archives: the lint skips them and search keeps reading them.
-- Start one branch for the whole run with `kulmine vault ai start lint`: it prints the folder of the AI copy, a git worktree of the vault where you may write.
 - Make every fix in the AI copy, one commit each, with the note's name in its subject:
   - add a `summary` and `aliases` to the frontmatter; an alias is another name the user would write in a link to that note ("Sharpe", "indice di Sharpe"), never a keyword of its subject ("ratio", "risk"), because the lint and Obsidian match aliases as names;
   - link each orphan at the sentence of a naming note that speaks of that orphan;
@@ -20,4 +20,3 @@
   - link two notes that contradict each other, each to the other, at the contradicting claim.
 - Leave the content to the user, who learns by writing it: leave the stubs, empty notes with a title included, as they are, and expand one on a `domain-expansion` page ([page.md](page.md)) only when the user asks.
 - Propose a note for each link to a missing note that no existing note covers, the most linked first.
-- Tell the user that the branch waits on the vault page of `kulmine open`, where they merge it whole or commit by commit, or discard it.

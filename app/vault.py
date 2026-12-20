@@ -491,11 +491,28 @@ def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True
     return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
 
 
-def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
+def agent_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
+    """The notes the agent added or changed on its own branch of the vault (`ai_copy.agent_notes`) that best match
+    `query`, best first, ranked by their words among every note of that branch; each `path` is relative to the AI
+    copy."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ai_copy  # noqa: PLC0415
+
+    try:
+        own_notes = ai_copy.agent_notes(vault)
+    except ai_copy.Invalid:
+        return []
+    if not own_notes:
+        return []
+    return word_search(ai_copy.copy_path(vault), query, n_of_notes, among=own_notes)
+
+
+def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | None = None) -> list[dict]:
     """The notes of the vault that best match `query`, best first, ranked by BM25 (the standard full-text
     ranking): a query word counts more the rarer it is across the notes and the more often the note uses it, less in a
     long note. A note qualifies when its title holds a query word or its text holds two, and comes back when it scores
-    at least half the best: a query that shares one stray word with a note's text finds nothing."""
+    at least half the best: a query that shares one stray word with a note's text finds nothing. With `among`, only
+    those notes come back, against the best of them, while the rarity of each word still counts every note."""
     query_words = set(words(query))
     vault_notes = notes(vault)
     if not query_words or not vault_notes:
@@ -523,7 +540,7 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5) -> list[dict]:
             score += inverse_frequency * frequency * (BM25_K1 + 1) / (
                 frequency + BM25_K1 * (1 - BM25_B + BM25_B * length / average_length))
             matched_words.append(word)
-        if len(matched_words) >= 2 or query_words & set(title_words(note)):
+        if (among is None or note in among) and (len(matched_words) >= 2 or query_words & set(title_words(note))):
             scored_notes.append({"path": note, "score": round(score, 2), "words": sorted(matched_words)})
     scored_notes.sort(key=lambda match: -match["score"])
     best_score = scored_notes[0]["score"] if scored_notes else 0
@@ -686,8 +703,8 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
     import ai_copy  # noqa: PLC0415
 
     try:
-        if options.ai_command == "start":
-            print(ai_copy.start(vault, " ".join(options.topic))["copy"])
+        if options.ai_command == "path":
+            print(ai_copy.open_copy(vault)["copy"])
             return 0
         if options.ai_command == "diff" and options.file:
             print(ai_copy.patch(vault, options.branch, options.file, options.commit), end="")
@@ -696,8 +713,6 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
             ai_status: object = ai_copy.changed_files(vault, options.branch, options.commit)
         elif options.ai_command == "merge":
             ai_status = ai_copy.merge(vault, options.branch, options.commit)
-        elif options.ai_command == "discard":
-            ai_status = ai_copy.discard(vault, options.branch)
         elif options.ai_command == "revert":
             ai_status = ai_copy.revert(vault, options.commit)
         else:
@@ -728,6 +743,8 @@ def main(argv: list[str]) -> int:
                                                "claim, notes without a summary) of FOLDER or of every note, outside the folders the lint "
                                                "skips, as JSON")
     linting.add_argument("folder", nargs="?", default="")
+    linting.add_argument("--ai", action="store_true", help="lint the agent's branch, in the AI copy, instead of your "
+                                                           "vault")
     excluding = commands.add_parser("exclude", help="add FOLDER, a folder or a note, to the folders and notes kulmine skips")
     excluding.add_argument("folder", nargs="+")
     including = commands.add_parser("include", help="remove FOLDER from the folders kulmine skips")
@@ -740,23 +757,20 @@ def main(argv: list[str]) -> int:
     evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
                                                   "(default: .kulmine/search-eval.json in the vault)")
     evaluating.add_argument("cases", nargs="?", default="")
-    ai_parser = commands.add_parser("ai", help="review the agent's changes in the AI copy of the vault (`ai -h`)")
-    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,start,diff,merge,discard,revert}")
-    ai_commands.add_parser("status", help="print the AI copy, its branches with the commits to merge and the latest "
-                                          "merges as JSON (default)")
-    ai_start_parser = ai_commands.add_parser("start", help="check out a new ai/TOPIC branch in the AI copy, from the "
-                                                           "vault as it is now, and print the copy's folder")
-    ai_start_parser.add_argument("topic", nargs="+")
+    ai_parser = commands.add_parser("ai", help="the agent's own branch of the vault, in the AI copy (`ai -h`)")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,path,diff,merge,revert}")
+    ai_commands.add_parser("status", help="print the AI copy, the agent's branch with the commits your vault lacks and "
+                                          "the latest copied into it as JSON (default)")
+    ai_commands.add_parser("path", help="bring your latest notes into the agent's branch and print the AI copy's "
+                                        "folder, where the agent writes")
     ai_diff_parser = ai_commands.add_parser("diff", help="print the notes BRANCH changes, or one note's diff with --file")
     ai_diff_parser.add_argument("branch")
     ai_diff_parser.add_argument("--commit", default="", help="only this commit of the branch")
     ai_diff_parser.add_argument("--file", default="", help="print this note's diff")
-    ai_merge_parser = ai_commands.add_parser("merge", help="merge BRANCH into the vault, or only its COMMITs")
+    ai_merge_parser = ai_commands.add_parser("merge", help="copy the COMMITs of BRANCH into the vault")
     ai_merge_parser.add_argument("branch")
-    ai_merge_parser.add_argument("commit", nargs="*")
-    ai_discard_parser = ai_commands.add_parser("discard", help="delete BRANCH and its unmerged commits")
-    ai_discard_parser.add_argument("branch")
-    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already merged into the vault")
+    ai_merge_parser.add_argument("commit", nargs="+")
+    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already copied into the vault")
     ai_revert_parser.add_argument("commit")
     options = parser.parse_args(argv)
     try:
@@ -789,7 +803,15 @@ def main(argv: list[str]) -> int:
             print(json.dumps(evaluate(vault, cases), ensure_ascii=False, indent=2))
             return 0
         if options.command == "lint":
-            print(json.dumps(lint(vault, options.folder.strip("/")), ensure_ascii=False, indent=2))
+            linted_vault = vault
+            if options.ai:
+                sys.path.insert(0, str(Path(__file__).resolve().parent))
+                import ai_copy  # noqa: PLC0415
+
+                linted_vault = ai_copy.copy_path(vault)
+                if not (linted_vault / ".git").exists():
+                    raise Invalid("the agent's branch has no AI copy yet: run `kulmine vault ai path` first")
+            print(json.dumps(lint(linted_vault, options.folder.strip("/")), ensure_ascii=False, indent=2))
             return 0
         if options.command == "notes":
             folder = options.folder.strip("/")

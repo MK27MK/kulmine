@@ -235,7 +235,7 @@ const OUTSIDE = [
   ["Web app", [
     ["webapp.py", "app", "kulmine open", ["app/webapp.py", "app/nav.js", "app/home.html", "app/flow.html"], ["Screens: /, /context, /glossary, /flow, /pages/<path>.", "One server per repo, port from 41000 to 48999 derived from its root; stops after 30 min idle."]],
     ["page store", "app", "/api/page-data", ["app/page_data.py"], ["What the user saves on a page: replies, comments.", "Under $KULMINE_APP_HOME, never in git; the agent reads it with `kulmine page data`."]],
-    ["vault", "app", "/context#vault", ["app/vault.py", "app/ai_copy.py", "app/vault_panel.js", "app/terms.js"], ["The vault on the Context screen: the folders kulmine skips and the AI changes to merge; path in ~/.config/kulmine/config.json."]],
+    ["vault", "app", "/context#vault", ["app/vault.py", "app/ai_copy.py", "app/vault_panel.js", "app/terms.js"], ["The vault on the Context screen: the folders kulmine skips and the changes of the agent's own branch, to copy into the vault; path in ~/.config/kulmine/config.json."]],
   ]],
   ["Project state", [
     ["approvals.json", "app", ".kulmine/", [".kulmine/approvals.json"], ["Approvals and comments per section and term; written only by the review and glossary pages."]],

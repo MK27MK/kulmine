@@ -149,7 +149,8 @@ class Handler(review.Handler):
         super().do_GET()
 
     def send_ai_copy(self, path: str, params: dict[str, list[str]]) -> None:
-        """Sends the AI copy's branches and merges, or the notes a branch or commit changes, or one note's diff."""
+        """Sends the agent's branch and the changes copied from it, or the notes the branch or a commit changes, or one
+        note's diff."""
         connected_vault = vault.connected()
         if connected_vault is None:
             return self.json(409, {"error": "no vault connected"})
@@ -215,8 +216,6 @@ class Handler(review.Handler):
                 if self.path == "/api/vault/ai/merge":
                     return self.json(200, ai_copy.merge(connected_vault, str(body.get("branch") or ""),
                                                         [str(commit) for commit in body.get("commits") or []]))
-                if self.path == "/api/vault/ai/discard":
-                    return self.json(200, ai_copy.discard(connected_vault, str(body.get("branch") or "")))
                 if self.path == "/api/vault/ai/revert":
                     return self.json(200, ai_copy.revert(connected_vault, str(body.get("commit") or "")))
                 if self.path == "/api/vault/excluded":

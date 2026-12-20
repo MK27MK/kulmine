@@ -56,6 +56,34 @@ class VaultHooks(unittest.TestCase):
         unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
         self.assertEqual(self.run_hook("find_vault_notes.py", unrelated), "")
 
+    def test_a_message_gets_the_agents_own_notes_apart_from_the_users(self):
+        git_identity = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+                        "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
+
+        def run_git(repository, *arguments):
+            subprocess.run(["git", "-C", str(repository), *arguments], check=True, capture_output=True, env=git_identity)
+
+        run_git(self.base, "init", "-q", "-b", "main", str(self.vault))
+        run_git(self.vault, "add", "-A")
+        run_git(self.vault, "commit", "-q", "-m", "Notes")
+        agent_vault = self.base / "Notes-ai"
+        run_git(self.vault, "worktree", "add", "-q", "-b", "ai", str(agent_vault), "main")
+        (agent_vault / "lessons" / "svelte").mkdir(parents=True)
+        (agent_vault / "lessons" / "svelte" / "Raw state for big lists.md").write_text(
+            "Use state.raw for a big list in svelte that you replace whole: deep state proxies every item.")
+        run_git(agent_vault, "add", "-A")
+        run_git(agent_vault, "commit", "-q", "-m", "Learn about raw state")
+        self.connect()
+        prompt = {"hook_event_name": "UserPromptSubmit", "prompt": "differenza tra state.raw e state in svelte?"}
+        context = json.loads(self.run_hook("find_vault_notes.py", prompt))["hookSpecificOutput"]["additionalContext"]
+        users_block, agents_block = context.split("\n\nYour own notes")
+        self.assertIn(str(self.vault / "Svelte" / "state" / "state.raw vs state.md"), users_block)
+        self.assertIn(str(agent_vault / "lessons" / "svelte" / "Raw state for big lists.md"), agents_block)
+        self.assertNotIn(str(agent_vault / "Svelte"), agents_block)
+        writing_the_copy = {"tool_name": "Write", "tool_input": {"file_path": str(agent_vault / "lessons" / "x.md")},
+                            "cwd": str(self.base)}
+        self.assertEqual(self.run_hook("deny_vault_writes.py", writing_the_copy), "")
+
     def test_writes_into_the_vault_are_denied(self):
         note = self.vault / "Svelte" / "Bindings.md"
         calls = [("Write", {"file_path": str(note)}), ("Edit", {"file_path": str(note)}),
