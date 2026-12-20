@@ -9,11 +9,12 @@
   var STORE = location.pathname.indexOf("/pages/") === 0 ? decodeURIComponent(location.pathname.slice("/pages/".length)) : null;
   /* The page's own tokens when it defines them, else neutral colours that follow the light or dark scheme. */
   var STYLE = [
-    ".k-cm { --cm-bg: var(--bg, light-dark(#f3f4f6, #17181b)); --cm-surface: var(--surface, light-dark(#fff, #222327)); --cm-ink: var(--ink, light-dark(#161a22, #ecebe6)); --cm-muted: var(--muted, light-dark(#5b6372, #a4a6ab)); --cm-line: var(--line, light-dark(#d9dde4, #35373c)); --cm-accent: var(--accent, light-dark(#2f4fd8, #7c9cf0)); --cm-ok: light-dark(#157f3b, #4cc27a); color: var(--cm-ink); font-family: system-ui, -apple-system, \"Segoe UI\", sans-serif; color-scheme: light dark; }",
+    ".k-cm { --cm-bg: var(--bg, light-dark(#f3f4f6, #17181b)); --cm-surface: var(--surface, light-dark(#fff, #222327)); --cm-ink: var(--ink, light-dark(#161a22, #ecebe6)); --cm-muted: var(--muted, light-dark(#5b6372, #a4a6ab)); --cm-line: var(--line, light-dark(#d9dde4, #35373c)); --cm-accent: var(--accent, light-dark(#2f4fd8, #7c9cf0)); --cm-ok: light-dark(#157f3b, #4cc27a); color: var(--cm-ink); font-family: system-ui, -apple-system, \"Segoe UI\", sans-serif; }",
+    ".k-cm-bar { display: flex; justify-content: flex-end; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }",
     ".k-cm *, .k-cm *::before, .k-cm *::after { box-sizing: border-box; }",
-    ".k-cm-toggle { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 50; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border-radius: 999px; border: 1px solid var(--cm-line); background: var(--cm-surface); cursor: pointer; box-shadow: 0 6px 20px rgb(0 0 0 / .16); }",
+    ".k-cm-toggle { position: relative; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--cm-line); background: var(--cm-surface); color: var(--cm-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }",
     ".k-cm-toggle svg { width: 20px; height: 20px; }",
-    ".k-cm-count { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--cm-accent); color: var(--cm-surface); font-size: 12px; font-weight: 600; display: grid; place-items: center; }",
+    ".k-cm-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--cm-accent); color: var(--cm-surface); font-size: 12px; font-weight: 600; display: grid; place-items: center; }",
     ".k-cm-count:empty { display: none; }",
     ".k-cm-pop { position: fixed; z-index: 70; height: 40px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--cm-ink); color: var(--cm-surface); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 18px rgb(0 0 0 / .22); }",
     ".k-cm-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(400px, 100vw); display: flex; flex-direction: column; background: var(--cm-bg); border-left: 1px solid var(--cm-line); box-shadow: -12px 0 32px rgb(0 0 0 / .16); font-size: 14px; line-height: 1.45; }",
@@ -38,7 +39,7 @@
     ".k-cm button:focus-visible, .k-cm textarea:focus-visible { outline: 2px solid var(--cm-ink); outline-offset: 2px; }",
     ".k-cm-empty { color: var(--cm-muted); margin: 0; }",
     "::highlight(k-comment) { background-color: color-mix(in srgb, var(--accent, #2f4fd8) 22%, transparent); }",
-    "@media (pointer: coarse) { .k-cm-pop, .k-cm-icon, .k-cm-btn { min-height: 44px; } }"
+    "@media (pointer: coarse) { .k-cm-toggle, .k-cm-pop, .k-cm-icon, .k-cm-btn { min-height: 44px; } }"
   ].join("\n");
 
   function escapeHtml(text) { return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -53,14 +54,16 @@
     var icon = function (path) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>'; };
     var BUBBLE = "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z", CLOSE = "M6 6l12 12M18 6L6 18";
     var toggle = document.createElement("button");
-    toggle.type = "button"; toggle.className = "k-cm k-cm-toggle"; toggle.setAttribute("aria-expanded", "false"); toggle.title = "Comments";
-    toggle.innerHTML = icon(BUBBLE) + '<span class="k-cm-count"></span>';
+    toggle.type = "button"; toggle.className = "k-cm k-cm-toggle"; toggle.setAttribute("aria-expanded", "false");
+    toggle.innerHTML = icon(BUBBLE) + '<span>Comments</span><span class="k-cm-count"></span>';
     var popup = document.createElement("button");
     popup.type = "button"; popup.className = "k-cm k-cm-pop"; popup.textContent = "Comment"; popup.hidden = true;
-    document.body.appendChild(toggle); document.body.appendChild(popup);
-    /* Room under the page's last line, so the button never sits on it at the end of the page. */
-    var bottom = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
-    if (bottom < 76) document.body.style.paddingBottom = "76px";
+    /* The button sits in a bar at the top of the page, in its flow, where it covers no text however the page scrolls. */
+    var bar = document.createElement("div");
+    bar.className = "k-cm k-cm-bar";
+    bar.appendChild(toggle);
+    document.body.insertBefore(bar, document.body.firstChild);
+    document.body.appendChild(popup);
 
     function thread(comment) {
       var later = replies.filter(function (reply) { return reply.comment === comment.key; })
@@ -136,7 +139,7 @@
       if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
       else if (draft) panel.querySelector("#k-cm-draft").focus();
     }
-    function show(shouldOpen) { isOpen = shouldOpen; toggle.setAttribute("aria-expanded", String(isOpen)); render(); if (!isOpen) toggle.focus(); }
+    function show(shouldOpen) { isOpen = shouldOpen; toggle.setAttribute("aria-expanded", String(isOpen)); render(); if (!isOpen) toggle.focus({ preventScroll: true }); }
 
     function apply(collections) {
       var collectionsJson = JSON.stringify(collections || {});
