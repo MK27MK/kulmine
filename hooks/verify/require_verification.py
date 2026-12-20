@@ -21,8 +21,9 @@ verdict is needed and records it, chosen by `hook_event_name`:
 Code is every file `is_code` accepts that differs from the starting commit, committed or not; a turn asks for a
 verdict only on the files this session's own tool calls wrote (`written_by_session`), since several sessions may
 share one checkout. State lives in
-`$CLAUDE_PLUGIN_DATA/verify/`, one file per session. Silent with `KULMINE_VERIFY=off`, and outside a plugin install
-(the vendored copy in cloud sessions has no verifier agent).
+`$CLAUDE_PLUGIN_DATA/verify/`, one file per session. Silent with `KULMINE_VERIFY=off`, in a session whose switch file
+`verify/off/<session>` exists (written by the toggle above the prompt, `verification_toggle.tsx`), and outside a plugin
+install (the vendored copy in cloud sessions has no verifier agent).
 """
 
 import hashlib
@@ -136,9 +137,21 @@ def fingerprint(root: Path, paths: list[str]) -> str:
     return digest.hexdigest()
 
 
+def data_dir() -> Path:
+    return Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine") / "verify"
+
+
+def safe_name(session: str) -> str:
+    return re.sub(r"[^\w-]", "_", session)
+
+
 def state_path(session: str) -> Path:
-    data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine")
-    return data / "verify" / (re.sub(r"[^\w-]", "_", session) + ".json")
+    return data_dir() / (safe_name(session) + ".json")
+
+
+def is_switched_off(session: str) -> bool:
+    """True while the user has turned verification off for this session with the toggle above the prompt."""
+    return (data_dir() / "off" / safe_name(session)).exists()
 
 
 def load(session: str) -> dict:
@@ -290,7 +303,7 @@ def main() -> None:
         event = json.load(sys.stdin)
     except ValueError:
         return
-    if not isinstance(event, dict) or not event.get("session_id"):
+    if not isinstance(event, dict) or not event.get("session_id") or is_switched_off(event["session_id"]):
         return
     name = event.get("hook_event_name", "")
     root = repo_root(Path(event.get("cwd") or os.getcwd()))

@@ -175,6 +175,16 @@ class Hook(unittest.TestCase):
         self.assertIn("> Make the export button work", context["hookSpecificOutput"]["additionalContext"])
         self.assertIsNone(self.run_hook("SubagentStart", agent_type="Explore"))
 
+    def test_silent_while_the_session_has_turned_verification_off(self):
+        self.add_skill()
+        self.write("app.py", "print('v2')\n")
+        switch = Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify" / "off" / "s1"
+        switch.parent.mkdir(parents=True)
+        switch.write_text("")
+        self.assertIsNone(self.stop())
+        switch.unlink()
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+
     def test_silent_outside_a_plugin_install(self):
         self.add_skill()
         self.write("app.py", "print('v2')\n")
