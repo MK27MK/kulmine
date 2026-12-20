@@ -80,6 +80,24 @@ class AICopy(AppCase):
         status, files = self.get_json("/api/vault/ai/diff?branch=ai")
         self.assertEqual([file["path"] for file in files["files"]], ["lessons/finance/Leverage.md"])
 
+    def test_the_users_unsaved_notes_reach_the_agents_branch_and_stay_unsaved(self) -> None:
+        import vault  # noqa: PLC0415
+
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        (self.vault / "Finance/Draft.md").write_text("A draft on drawdowns.")
+        (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("Return over volatility, annualized.")
+        head = run_git(self.vault, "rev-parse", "HEAD")
+        ai_copy.open_copy(self.vault)
+        self.assertEqual((agent_vault / "Finance/Draft.md").read_text(), "A draft on drawdowns.")
+        self.assertEqual((agent_vault / "Finance/Quant/Sharpe ratio.md").read_text(),
+                         "Return over volatility, annualized.")
+        self.assertEqual(run_git(self.vault, "rev-parse", "HEAD"), head)
+        self.assertEqual(sorted(run_git(self.vault, "status", "--porcelain").replace('"', "").splitlines()),
+                         [" M Finance/Quant/Sharpe ratio.md", "?? Finance/Draft.md"])
+        status, ai_state = self.get_json("/api/vault/ai")
+        self.assertEqual((ai_state["branches"][0]["commits"], ai_state["branches"][0]["n_of_files"]), ([], 0))
+        self.assertEqual(vault.search(self.vault, "draft on drawdowns", agents=True), [])
+
     def test_the_user_copies_one_commit_and_the_agent_keeps_its_branch(self) -> None:
         agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
         first = self.ai_commit(agent_vault, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")

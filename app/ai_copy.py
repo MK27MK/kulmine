@@ -11,8 +11,10 @@ from the branch.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 AI_BRANCH = "ai"
@@ -21,6 +23,7 @@ AI_BRANCH = "ai"
 OLD_BRANCH_PREFIX = "ai/"
 RETIRED_BRANCH_PREFIX = "ai-old/"
 SYNC_SUBJECT = "Bring in the user's notes from "
+UNSAVED_SUBJECT = "The user's notes not yet committed"
 COPY_SUFFIX = "-ai"
 MERGE_SUBJECT = "Merge AI changes from "
 PICKED_TRAILER = "cherry picked from commit"
@@ -42,9 +45,10 @@ class Refused(Invalid):
 GIT = ["git", "-c", "core.quotepath=false"]
 
 
-def git(repository: Path, *arguments: str) -> str:
+def git(repository: Path, *arguments: str, env: dict[str, str] | None = None) -> str:
     """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails."""
-    completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True)
+    completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
+                               env={**os.environ, **env} if env else None)
     if completed.returncode != 0:
         raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
     return completed.stdout
@@ -122,16 +126,31 @@ def retire_old_branches(vault: Path) -> None:
         git(vault, "branch", "-m", old_branch, RETIRED_BRANCH_PREFIX + old_branch.removeprefix(OLD_BRANCH_PREFIX))
 
 
+def user_snapshot(vault: Path) -> str:
+    """The commit that holds the user's notes as they are on disk: the vault's branch when nothing is unsaved, or a
+    commit of the unsaved notes on top of it, built in a temporary index so the user's index, branch and files stay
+    as they are."""
+    user_branch = vault_branch(vault)
+    if not git(vault, "status", "--porcelain").strip():
+        return user_branch
+    with tempfile.TemporaryDirectory() as folder:
+        temporary_index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        git(vault, "read-tree", "HEAD", env=temporary_index)
+        git(vault, "add", "-A", env=temporary_index)
+        tree = git(vault, "write-tree", env=temporary_index).strip()
+    return git(vault, "commit-tree", tree, "-p", "HEAD", "-m", UNSAVED_SUBJECT).strip()
+
+
 def open_copy(vault: Path) -> dict:
-    """The AI copy on the agent's branch, with the user's latest notes brought in: a merge of the vault's branch where
-    the user's text wins the lines both changed. A merge git cannot finish on its own (a note one side renamed and the
+    """The AI copy on the agent's branch, with the user's latest notes brought in, the unsaved ones too
+    (`user_snapshot`): a merge where the user's text wins the lines both changed. A merge git cannot finish on its own (a note one side renamed and the
     other edited) stops, leaves the branch as it was and names the notes, for the agent to merge by hand."""
     copy = ensure_copy(vault)
     if git(copy, "status", "--porcelain").strip():
         raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
     user_branch = vault_branch(vault)
     try:
-        git(copy, "merge", "-q", "--no-edit", "-X", "theirs", "-m", SYNC_SUBJECT + user_branch, user_branch)
+        git(copy, "merge", "-q", "--no-edit", "-X", "theirs", "-m", SYNC_SUBJECT + user_branch, user_snapshot(vault))
     except Invalid as error:
         conflicting_paths = [path for path in git(copy, "diff", "--name-only", "--diff-filter=U").split("\n") if path]
         subprocess.run(["git", "-C", str(copy), "merge", "--abort"], capture_output=True)
@@ -150,8 +169,8 @@ def agent_notes(vault: Path) -> set[str]:
     without an AI copy."""
     if not is_repository(vault) or not ai_branches(vault):
         return set()
-    changed_paths = git(vault, "diff", "--name-only", "--no-renames", "--diff-filter=AM", vault_branch(vault), AI_BRANCH)
-    return {path for path in changed_paths.splitlines() if path.endswith(".md")}
+    return {path for path in differing_paths(vault, AI_BRANCH)
+            if path.endswith(".md") and (copy_path(vault) / path).exists()}
 
 
 def checked_branch(vault: Path, branch: str) -> str:
@@ -176,10 +195,19 @@ def commits(vault: Path, revision_range: str) -> list[dict]:
     return commit_entries
 
 
+def same_on_disk(vault: Path, path: str) -> bool:
+    """Whether the note reads the same in the user's folder and in the AI copy, unsaved edits included: a note the
+    user has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's."""
+    user_file, agent_file = vault / path, copy_path(vault) / path
+    if not user_file.exists() or not agent_file.exists():
+        return user_file.exists() == agent_file.exists()
+    return user_file.read_bytes() == agent_file.read_bytes()
+
+
 def differing_paths(vault: Path, branch: str) -> set[str]:
-    """The notes whose text differs between the vault and the branch as they are now."""
+    """The notes whose text differs between the user's notes and the branch as they are now."""
     return {path for path in git(vault, "diff", "--name-only", "--no-renames", vault_branch(vault), branch).splitlines()
-            if path}
+            if path and not same_on_disk(vault, path)}
 
 
 def pending_commits(vault: Path, branch: str) -> list[dict]:
@@ -190,7 +218,8 @@ def pending_commits(vault: Path, branch: str) -> list[dict]:
                            if line.startswith("+ ")}
     still_differing_paths = differing_paths(vault, branch)
     return [entry for entry in commits(vault, f"{vault_branch(vault)}..{branch}")
-            if entry["commit"] in unmerged_commit_ids and still_differing_paths & set(entry["paths"])]
+            if entry["commit"] in unmerged_commit_ids and entry["subject"] != UNSAVED_SUBJECT
+            and still_differing_paths & set(entry["paths"])]
 
 
 def merges(vault: Path) -> list[dict]:
@@ -253,8 +282,11 @@ def changed_files(vault: Path, branch: str, commit: str = "") -> list[dict]:
     if commit:
         return commit_files(vault, checked_commit(vault, branch, commit))
     files = []
+    still_differing_paths = differing_paths(vault, branch)
     for line in git(vault, "diff", "--numstat", "--no-renames", vault_branch(vault), branch).splitlines():
         added, removed, path = line.split("\t", 2)
+        if path not in still_differing_paths:
+            continue
         files.append({"path": path, "added": int(added) if added.isdigit() else 0,
                       "removed": int(removed) if removed.isdigit() else 0})
     return sorted(files, key=lambda file: file["path"])
