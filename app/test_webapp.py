@@ -94,7 +94,10 @@ class WebApp(AppCase):
         pages = json.loads(self.get("/api/pages")[1])["pages"]
         self.assertEqual([(p["path"], p["type"], p["title"]) for p in pages],
                          [("plan/checkout.html", "plan", "Ship the new checkout")])
-        self.assertIn("Ship the new checkout", self.get("/pages/plan/checkout.html")[1])
+        served_page = self.get("/pages/plan/checkout.html")[1]
+        self.assertIn("Ship the new checkout", served_page)
+        self.assertEqual(served_page.count('<script src="/comments.js" defer></script>'), 1)
+        self.assertEqual(self.get("/comments.js")[0], 200)
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
 
     def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
@@ -120,9 +123,9 @@ class WebApp(AppCase):
                  "doc": {"text": "- Payment: keep"}}
         status, answer = self.post("/api/page-data", reply)
         self.assertEqual((status, answer["collections"]), (200, {"replies": {"latest": {"text": "- Payment: keep"}}}))
-        status, answer = self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments",
+        status, added_comment = self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments",
                                                       "operation": "add", "doc": {"text": "why?"}})
-        comment_id = answer["id"]
+        comment_id = added_comment["id"]
         self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "id": comment_id,
                                      "operation": "update", "doc": {"n": 3}})
         stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])["collections"]

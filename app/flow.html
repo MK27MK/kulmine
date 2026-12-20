@@ -168,7 +168,7 @@ const FLOW = [
         ["context-review", "skill", "", ["skills/context-review/SKILL.md", "scripts/review.py", "scripts/approvals.py", "scripts/review.html"], ["Opens /context: approve, compare, comment per markdown section.", "Answers comments with `kulmine review reply`."]],
         ["domain-modeling", "skill", "", ["skills/domain-modeling/SKILL.md", "GLOSSARY-FORMAT.md", "scripts/glossary.py", "scripts/glossary.html"], ["Builds GLOSSARY.md; /glossary edits, approves and comments term by term."]],
         ["handoff", "skill", "", ["skills/handoff/SKILL.md"], ["A very short brief for the next session, as a page."]],
-        ["page-comments", "skill", "", ["skills/page-comments/SKILL.md", "app/page_data.py"], ["Answers the comments left on any kulmine page (`kulmine page comments`, `kulmine page reply`).", "Fixes kulmine on a branch, or writes the user's preference in the agent's branch of the vault.", "Runs daily from a local scheduled task it sets up when the user asks."]],
+        ["page-comments", "skill", "", ["skills/page-comments/SKILL.md", "app/page_data.py", "app/comments.js"], ["Answers the comments left on any kulmine page; the web app adds app/comments.js to every page it serves.", "Reads and answers them with `kulmine page comments` and `kulmine page reply`.", "Fixes kulmine on a branch, or writes the user's preference in the agent's branch of the vault.", "Runs daily from a local scheduled task it sets up when the user asks."]],
         ["ui-ux-design", "skill", "", ["skills/ui-ux-design/SKILL.md", "scripts/layout.js", "scripts/motion.js"], ["Spacing, type and motion rules; browser scripts measure them instead of the eye."]],
       ]],
       ["Agent tool", [

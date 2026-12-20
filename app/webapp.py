@@ -51,7 +51,17 @@ PORTS = range(41000, 49000)
 SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html"}
 # The review and the vault were screens of their own before they joined in Context: old links still land there.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
-SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js")
+SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js", "/comments.js")
+# Every page served under /pages/ gets the comments script, so a page stamped before comments existed takes them too.
+COMMENTS_TAG = b'<script src="/comments.js" defer></script>'
+
+
+def with_comments(html: bytes) -> bytes:
+    """The page with the comments script before its closing body tag, or at its end when it has none."""
+    closing_body_tag_at = html.lower().rfind(b"</body>")
+    if closing_body_tag_at < 0:
+        return html + COMMENTS_TAG
+    return html[:closing_body_tag_at] + COMMENTS_TAG + html[closing_body_tag_at:]
 
 
 def pages(root: Path) -> list[dict]:
@@ -132,7 +142,7 @@ class Handler(review.Handler):
             page = page_data.page_file(self.store.root, urllib.parse.unquote(path.removeprefix("/pages/")))
             if page is None:
                 return self.send(404, b"not found", "text/plain")
-            return self.send(200, page.read_bytes(), "text/html")
+            return self.send(200, with_comments(page.read_bytes()), "text/html")
         if path == "/api/page-data":
             page = page_data.page_file(self.store.root, urllib.parse.parse_qs(query).get("page", [""])[0])
             if page is None:
