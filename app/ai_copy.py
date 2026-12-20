@@ -25,6 +25,11 @@ OLD_BRANCH_PREFIX = "ai/"
 RETIRED_BRANCH_PREFIX = "ai-old/"
 SYNC_SUBJECT = "Bring in the user's notes from "
 UNSAVED_SUBJECT = "The user's notes not yet committed"
+# The last snapshot of the user's notes merged into the agent's branch: a ref outside the branches, which no one checks
+# out.
+SNAPSHOT_REF = "refs/kulmine/user-snapshot"
+# kulmine's own settings in the vault (excluded folders, lint skips): never a note of the user or of the agent.
+KULMINE_FOLDER = ".kulmine"
 COPY_SUFFIX = "-ai"
 MERGE_SUBJECT = "Merge AI changes from "
 PICKED_TRAILER = "cherry picked from commit"
@@ -46,13 +51,13 @@ class Refused(Invalid):
 GIT = ["git", "-c", "core.quotepath=false"]
 
 
-def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True) -> str:
-    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails, unless
-    `check` is off."""
+def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True) -> str | None:
+    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails, or with
+    `check` off returns None."""
     completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
                                env={**os.environ, **env} if env else None)
     if not check:
-        return completed.stdout
+        return completed.stdout if completed.returncode == 0 else None
     if completed.returncode != 0:
         raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
     return completed.stdout
@@ -131,19 +136,29 @@ def retire_old_branches(vault: Path) -> None:
 
 
 def user_snapshot(vault: Path) -> str:
-    """The commit that holds the user's notes as they are on disk: the vault's branch when nothing is unsaved, or a
-    commit of the unsaved notes on top of it, built in a temporary index so the user's index, branch and files stay
-    as they are."""
-    user_branch = vault_branch(vault)
-    if not git(vault, "status", "--porcelain").strip():
-        return user_branch
+    """The commit that holds the user's notes as they are on disk, unsaved ones included, built in a temporary index
+    so the user's index, branch and files stay as they are. Each one has as parents the vault's branch and the
+    snapshot the agent's branch last took in: a merge then brings only what the user changed since that sync, and the
+    agent's edits to a note the user left uncommitted survive. The vault's branch when nothing was ever unsaved."""
+    previous_snapshot = (git(vault, "rev-parse", "-q", "--verify", SNAPSHOT_REF, check=False) or "").strip()
+    if previous_snapshot and git(vault, "merge-base", "--is-ancestor", previous_snapshot, AI_BRANCH, check=False) is None:
+        previous_snapshot = ""
+    if not previous_snapshot and not git(vault, "status", "--porcelain").strip():
+        return vault_branch(vault)
     with tempfile.TemporaryDirectory() as folder:
         temporary_index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
         git(vault, "read-tree", "HEAD", env=temporary_index)
-        git(vault, "add", "-A", "--", ".", *(f":(exclude){folder}/" for folder in excluded_folders(vault)),
-            env=temporary_index)
+        git(vault, "add", "-A", "--", ".", f":(exclude){KULMINE_FOLDER}/",
+            *(f":(exclude){folder}/" for folder in excluded_folders(vault)), env=temporary_index)
         tree = git(vault, "write-tree", env=temporary_index).strip()
-    return git(vault, "commit-tree", tree, "-p", "HEAD", "-m", UNSAVED_SUBJECT).strip()
+    head = git(vault, "rev-parse", "HEAD").strip()
+    if previous_snapshot and git(vault, "rev-parse", f"{previous_snapshot}^{{tree}}").strip() == tree \
+            and git(vault, "merge-base", "--is-ancestor", head, previous_snapshot, check=False) is not None:
+        return previous_snapshot
+    parents = ["-p", head, *(["-p", previous_snapshot] if previous_snapshot else [])]
+    snapshot = git(vault, "commit-tree", tree, *parents, "-m", UNSAVED_SUBJECT).strip()
+    git(vault, "update-ref", SNAPSHOT_REF, snapshot)
+    return snapshot
 
 
 def excluded_folders(vault: Path) -> list[str]:
@@ -159,7 +174,7 @@ def hide_excluded_folders(vault: Path, copy: Path) -> None:
     in the branch, so the agent neither reads them nor shows their removal as a change of its own."""
     folders = excluded_folders(vault)
     if not folders:
-        if git(copy, "config", "--worktree", "--get", "core.sparseCheckout", check=False).strip() == "true":
+        if (git(copy, "config", "--worktree", "--get", "core.sparseCheckout", check=False) or "").strip() == "true":
             git(copy, "sparse-checkout", "disable")
         return
     git(copy, "sparse-checkout", "set", "--no-cone", "/*", *(f"!/{folder}/" for folder in folders))
@@ -233,8 +248,10 @@ def same_on_disk(vault: Path, path: str) -> bool:
 
 def differing_paths(vault: Path, branch: str) -> set[str]:
     """The notes whose text differs between the user's notes and the branch as they are now."""
+    hidden_folders = [KULMINE_FOLDER, *excluded_folders(vault)]
     return {path for path in git(vault, "diff", "--name-only", "--no-renames", vault_branch(vault), branch).splitlines()
-            if path and not same_on_disk(vault, path)}
+            if path and not any(path.startswith(folder + "/") for folder in hidden_folders)
+            and not same_on_disk(vault, path)}
 
 
 def pending_commits(vault: Path, branch: str) -> list[dict]:

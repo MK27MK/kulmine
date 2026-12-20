@@ -199,6 +199,29 @@ class AICopy(AppCase):
         vault_matches = indexes.answer({"query": "a site where people book a table", "n": 5})
         self.assertNotIn("lessons/web/Immersive intros.md", [match["path"] for match in vault_matches])
 
+    def test_the_agents_edits_to_unsaved_notes_survive_the_next_sync(self) -> None:
+        (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("Return over volatility, annualized.")
+        (self.vault / "Finance/Draft.md").write_text("A draft.")
+        (self.vault / "Finance/Typo.md").write_text("A note to rename.")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "Finance/Draft.md", "A draft, extended by the agent.", "Extend the draft")
+        run_git(agent_vault, "mv", "Finance/Typo.md", "Finance/Renamed.md")
+        run_git(agent_vault, "commit", "-q", "-m", "Rename a note")
+        ai_copy.open_copy(self.vault)
+        self.assertEqual((agent_vault / "Finance/Draft.md").read_text(), "A draft, extended by the agent.")
+        self.assertFalse((agent_vault / "Finance/Typo.md").exists())
+        (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("Return over volatility, by the user again.")
+        ai_copy.open_copy(self.vault)
+        self.assertEqual((agent_vault / "Finance/Quant/Sharpe ratio.md").read_text(),
+                         "Return over volatility, by the user again.")
+        self.assertEqual((agent_vault / "Finance/Draft.md").read_text(), "A draft, extended by the agent.")
+        run_git(self.vault, "add", "-A")
+        run_git(self.vault, "commit", "-q", "-m", "Save my notes")
+        ai_copy.open_copy(self.vault)
+        self.assertEqual((agent_vault / "Finance/Draft.md").read_text(), "A draft, extended by the agent.")
+        self.assertFalse((agent_vault / "Finance/Typo.md").exists())
+        self.assertEqual(sorted(ai_copy.agent_notes(self.vault)), ["Finance/Draft.md"])
+
     def test_excluded_folders_stay_out_of_the_agents_branch(self) -> None:
         import vault  # noqa: PLC0415
 
