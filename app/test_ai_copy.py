@@ -199,6 +199,29 @@ class AICopy(AppCase):
         vault_matches = indexes.answer({"query": "a site where people book a table", "n": 5})
         self.assertNotIn("lessons/web/Immersive intros.md", [match["path"] for match in vault_matches])
 
+    def test_excluded_folders_stay_out_of_the_agents_branch(self) -> None:
+        import vault  # noqa: PLC0415
+
+        (self.vault / "Health").mkdir()
+        (self.vault / "Health/Checkup.md").write_text("Blood pressure readings.")
+        run_git(self.vault, "add", "-A")
+        run_git(self.vault, "commit", "-q", "-m", "Add health notes")
+        (self.vault / "Health/Diary.md").write_text("A private diary entry.")
+        vault.save_excluded(self.vault, ["Health"])
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.assertFalse((agent_vault / "Health").exists())
+        self.assertNotIn("Health/Diary.md", run_git(self.vault, "log", "--name-only", "--format=", "ai"))
+        self.assertEqual(ai_copy.agent_notes(self.vault), set())
+        self.assertEqual(run_git(self.vault, "status", "--porcelain").replace('"', "").count("Health"), 1)
+
+    def test_a_note_the_agent_only_moved_is_not_its_own(self) -> None:
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        (agent_vault / "Finance/Ratios").mkdir(parents=True)
+        run_git(agent_vault, "mv", "Finance/Quant/Sharpe ratio.md", "Finance/Ratios/Sharpe ratio.md")
+        run_git(agent_vault, "commit", "-q", "-m", "Move the Sharpe note")
+        self.ai_commit(agent_vault, "lessons/finance/Leverage.md", "Size before you lever.", "Learn about leverage")
+        self.assertEqual(ai_copy.agent_notes(self.vault), {"lessons/finance/Leverage.md"})
+
     def test_a_note_with_an_accent_keeps_its_name(self) -> None:
         import vault  # noqa: PLC0415
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -45,10 +46,13 @@ class Refused(Invalid):
 GIT = ["git", "-c", "core.quotepath=false"]
 
 
-def git(repository: Path, *arguments: str, env: dict[str, str] | None = None) -> str:
-    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails."""
+def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True) -> str:
+    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails, unless
+    `check` is off."""
     completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
                                env={**os.environ, **env} if env else None)
+    if not check:
+        return completed.stdout
     if completed.returncode != 0:
         raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
     return completed.stdout
@@ -136,9 +140,29 @@ def user_snapshot(vault: Path) -> str:
     with tempfile.TemporaryDirectory() as folder:
         temporary_index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
         git(vault, "read-tree", "HEAD", env=temporary_index)
-        git(vault, "add", "-A", env=temporary_index)
+        git(vault, "add", "-A", "--", ".", *(f":(exclude){folder}/" for folder in excluded_folders(vault)),
+            env=temporary_index)
         tree = git(vault, "write-tree", env=temporary_index).strip()
     return git(vault, "commit-tree", tree, "-p", "HEAD", "-m", UNSAVED_SUBJECT).strip()
+
+
+def excluded_folders(vault: Path) -> list[str]:
+    """The folders the user excluded from kulmine (health records, a diary): no session may read them."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import vault as vault_module  # noqa: PLC0415
+
+    return vault_module.excluded(vault)
+
+
+def hide_excluded_folders(vault: Path, copy: Path) -> None:
+    """Keep the excluded folders off the AI copy's disk with a sparse checkout of that worktree alone: their notes stay
+    in the branch, so the agent neither reads them nor shows their removal as a change of its own."""
+    folders = excluded_folders(vault)
+    if not folders:
+        if git(copy, "config", "--worktree", "--get", "core.sparseCheckout", check=False).strip() == "true":
+            git(copy, "sparse-checkout", "disable")
+        return
+    git(copy, "sparse-checkout", "set", "--no-cone", "/*", *(f"!/{folder}/" for folder in folders))
 
 
 def open_copy(vault: Path) -> dict:
@@ -156,6 +180,7 @@ def open_copy(vault: Path) -> dict:
         subprocess.run(["git", "-C", str(copy), "merge", "--abort"], capture_output=True)
         raise Invalid(f"bringing the user's notes into {AI_BRANCH} stopped on {', '.join(conflicting_paths) or error}: "
                       f"run `git -C {copy} merge {user_branch}`, settle those notes and commit") from error
+    hide_excluded_folders(vault, copy)
     return {"branch": AI_BRANCH, "copy": str(copy)}
 
 
@@ -169,8 +194,10 @@ def agent_notes(vault: Path) -> set[str]:
     without an AI copy."""
     if not is_repository(vault) or not ai_branches(vault):
         return set()
+    user_texts = {line.split()[2] for line in git(vault, "ls-tree", "-r", vault_branch(vault)).splitlines()}
+    agent_texts = {line.split("\t", 1)[1]: line.split()[2] for line in git(vault, "ls-tree", "-r", AI_BRANCH).splitlines()}
     return {path for path in differing_paths(vault, AI_BRANCH)
-            if path.endswith(".md") and (copy_path(vault) / path).exists()}
+            if path.endswith(".md") and (copy_path(vault) / path).exists() and agent_texts.get(path) not in user_texts}
 
 
 def checked_branch(vault: Path, branch: str) -> str:

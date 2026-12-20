@@ -75,6 +75,16 @@
       : line.startsWith("-") ? `<span class="del">${esc(line)}</span>` : esc(line) + "\n").join("");
   }
 
+  // A slow request shows on its button: disabled, with a word saying what is running, until the answer comes.
+  async function busy(button, runningLabel, request) {
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = runningLabel;
+    try { await request; } finally {
+      if (button.isConnected) { button.disabled = false; button.textContent = label; }
+    }
+  }
+
   function mount(root, onChange = () => {}) {
     let vault = { vault: null }, aiState = null, error = "", typedPath = "";
 
@@ -203,8 +213,9 @@
       const branchEl = button.closest("[data-branch]");
       if (!branchEl) return;
       const branch = branchEl.dataset.branch;
-      if (button.dataset.show !== undefined) toggleChanges(branchEl, button.dataset.show);
-      else if (button.dataset.merge) actAI("/api/vault/ai/merge", { branch, commits: [button.dataset.merge] });
+      if (button.dataset.show !== undefined) busy(button, "Loading…", toggleChanges(branchEl, button.dataset.show));
+      else if (button.dataset.merge)
+        busy(button, "Copying…", actAI("/api/vault/ai/merge", { branch, commits: [button.dataset.merge] }));
     };
     root.onsubmit = event => {
       event.preventDefault();
