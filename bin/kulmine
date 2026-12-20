@@ -35,7 +35,8 @@
                                         asks which of the vaults Obsidian knows to connect
   kulmine vault notes [FOLDER]          prints the path of every note, or of FOLDER's, one per line
   kulmine vault search WORDS [-n N]     prints the paths of the N notes closest to WORDS, best match first: the
-                                        notes the agent reads on each of your messages
+                                        notes the agent reads on each of your messages; --agents searches the
+                                        notes the agent wrote in its own branch
   kulmine vault log [-n N]              prints the latest N notes saved from kulmine's pages, newest last
   kulmine vault lint [FOLDER]           prints the gaps with a fix (links to missing notes, stubs, orphans another
                                         note names, duplicate names a link uses, aliases two notes claim, notes

@@ -181,6 +181,20 @@ class AICopy(AppCase):
         found = [match["path"] for match in vault.search(self.vault, "make me a 3D website", agents=True)]
         self.assertEqual(found, ["lessons/web/3D on websites.md"])
 
+    def test_a_session_searches_the_agents_notes_from_the_command_line(self) -> None:
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "design/Motion of an interface.md", "Enter with ease-out, exit 20 % faster.",
+                       "Add the motion rules")
+        import contextlib  # noqa: PLC0415
+        import io  # noqa: PLC0415
+
+        import vault  # noqa: PLC0415
+
+        captured_stdout = io.StringIO()
+        with contextlib.redirect_stdout(captured_stdout):
+            vault.main(["search", "--agents", "motion", "of", "an", "interface"])
+        self.assertEqual(captured_stdout.getvalue().split("\n")[0], str(agent_vault / "design/Motion of an interface.md"))
+
     def test_the_embedding_server_ranks_the_agents_notes_by_meaning(self) -> None:
         import semantic  # noqa: PLC0415
 

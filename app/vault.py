@@ -743,6 +743,8 @@ def main(argv: list[str]) -> int:
     searching = commands.add_parser("search", help="print the paths of the notes that best match QUERY, best first")
     searching.add_argument("query", nargs="+")
     searching.add_argument("-n", type=int, default=5, help="at most how many (default 5)")
+    searching.add_argument("--agents", action="store_true",
+                           help="search the notes the agent wrote in its own branch, in the AI copy")
     logging = commands.add_parser("log", help="print the latest notes saved from kulmine's pages, newest last")
     logging.add_argument("-n", type=int, default=20, help="how many, at least 1 (default 20)")
     linting = commands.add_parser("lint", help="print the gaps with a fix (links to missing notes, stubs, orphans "
@@ -794,8 +796,11 @@ def main(argv: list[str]) -> int:
         if options.command == "ai":
             return ai_command(vault, options)
         if options.command == "search":
-            for match in search(vault, " ".join(options.query), options.n):
-                print(vault / match["path"])
+            import ai_copy  # noqa: PLC0415
+
+            searched_folder = ai_copy.copy_path(vault) if options.agents else vault
+            for match in search(vault, " ".join(options.query), options.n, agents=options.agents):
+                print(searched_folder / match["path"])
             return 0
         if options.command == "log":
             if options.n < 1:
