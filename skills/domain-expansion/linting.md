@@ -6,11 +6,9 @@
   - `orphans`: unlinked notes another note names, each with the notes that name that orphan;
   - `duplicate_names`: names several notes share that some link uses alone;
   - `shared_aliases`: aliases two notes claim, as an alias or as a file name;
-  - `stubs` (notes under 120 characters of text, spaces and headings left out) and `without_summary` (notes with no `summary` in the frontmatter).
-- Before the first lint, ask the user which folders are archives (closed courses, abandoned projects).
-- Run `kulmine vault lint-skip FOLDER...` on the archives: the lint skips them and search keeps reading them.
+  - `stubs`: notes under 120 characters of text, spaces and headings left out.
+- List the archives (closed courses, abandoned projects) in `.kulmine/lint-skipped.json` of the AI copy, as `{"folders": [...]}`: the lint skips them.
 - Make every fix in the AI copy, one commit each, with the note's name in its subject:
-  - add a `summary` and `aliases` to the frontmatter; an alias is another name the user would write in a link to that note ("Sharpe", "indice di Sharpe"), never a keyword of its subject ("ratio", "risk"), because the lint and Obsidian match aliases as names;
   - link each orphan at the sentence of a naming note that speaks of that orphan;
   - skip a naming note where the name is a common word with another meaning;
   - remove an alias that is a keyword, which the lint met when it names an orphan only through it, and leave a shared alias only on the note it names;
@@ -18,5 +16,5 @@
   - rename each duplicate name to a unique one and update the links to it;
   - delete an empty note with no title of its own (`Untitled`, `.`);
   - link two notes that contradict each other, each to the other, at the contradicting claim.
-- Leave the content to the user, who learns by writing it: leave the stubs, empty notes with a title included, as they are, and expand one on a `domain-expansion` page ([page.md](page.md)) only when the user asks.
+- Leave the user's stubs, empty notes with a title included, as they are: they mark the edge of the user's knowledge.
 - Propose a note for each link to a missing note that no existing note covers, the most linked first.

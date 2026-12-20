@@ -88,13 +88,16 @@ class VaultHooks(unittest.TestCase):
         self.connect()
         agent_vault = self.base / "Notes-ai"
         denied_commands = [f"git -C '{self.vault}' commit -am 'Fix links'", f"cd '{self.vault}' && git reset --hard",
-                           "bin/kulmine vault ai merge ai abc123", "kulmine vault ai revert abc123"]
+                           "bin/kulmine vault ai merge ai abc123", "kulmine vault ai revert abc123",
+                           f"git -C '{agent_vault}' update-ref refs/heads/main ai",
+                           f"git -C '{agent_vault}' push . ai:main", f"git -C '{agent_vault}' branch -f main ai"]
         for command in denied_commands:
             payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
             decision = json.loads(self.run_hook("deny_vault_writes.py", payload))["hookSpecificOutput"]
             self.assertEqual(decision["permissionDecision"], "deny", command)
         allowed_commands = [f"git -C '{self.vault}' log --oneline", f"git -C '{agent_vault}' commit -am 'Fix links'",
-                            f"cd '{self.vault}' && git status", "kulmine vault ai path"]
+                            f"cd '{self.vault}' && git status", "kulmine vault ai path",
+                            f"git -C '{agent_vault}' branch --list", f"git -C '{agent_vault}' mv a.md b.md"]
         for command in allowed_commands:
             payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
             self.assertEqual(self.run_hook("deny_vault_writes.py", payload), "", command)

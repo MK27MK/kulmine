@@ -41,20 +41,20 @@ class AICopy(AppCase):
             _os.environ.pop(name, None)
         super().tearDown()
 
-    def ai_commit(self, copy: Path, note: str, note_text: str, subject: str) -> str:
-        (copy / note).parent.mkdir(parents=True, exist_ok=True)
-        (copy / note).write_text(note_text)
-        run_git(copy, "add", "-A")
-        run_git(copy, "commit", "-q", "-m", subject)
-        return run_git(copy, "rev-parse", "HEAD").strip()
+    def ai_commit(self, agent_vault: Path, note: str, note_text: str, subject: str) -> str:
+        (agent_vault / note).parent.mkdir(parents=True, exist_ok=True)
+        (agent_vault / note).write_text(note_text)
+        run_git(agent_vault, "add", "-A")
+        run_git(agent_vault, "commit", "-q", "-m", subject)
+        return run_git(agent_vault, "rev-parse", "HEAD").strip()
 
     def test_the_agent_keeps_one_branch_beside_the_vault(self) -> None:
         opened = ai_copy.open_copy(self.vault)
-        copy = Path(opened["copy"])
-        self.assertEqual((opened["branch"], copy), ("ai", self.vault.parent / "Notes-ai"))
-        self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "---\nsummary: Risk-adjusted return.\n---\nReturn over "
+        agent_vault = Path(opened["copy"])
+        self.assertEqual((opened["branch"], agent_vault), ("ai", self.vault.parent / "Notes-ai"))
+        self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "---\nsummary: Risk-adjusted return.\n---\nReturn over "
                        "volatility.", "Summarize the Sharpe ratio")
-        self.assertEqual(ai_copy.open_copy(self.vault)["copy"], str(copy))
+        self.assertEqual(ai_copy.open_copy(self.vault)["copy"], str(agent_vault))
         status, ai_state = self.get_json("/api/vault/ai")
         self.assertEqual(status, 200)
         [branch] = ai_state["branches"]
@@ -63,17 +63,17 @@ class AICopy(AppCase):
         self.assertEqual("Return over volatility.", (self.vault / "Finance/Quant/Sharpe ratio.md").read_text())
 
     def test_opening_the_copy_brings_in_the_users_notes_and_the_users_line_wins(self) -> None:
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
-        self.ai_commit(copy, "lessons/finance/Leverage.md", "Size before you lever.", "Learn about leverage")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
+        self.ai_commit(agent_vault, "lessons/finance/Leverage.md", "Size before you lever.", "Learn about leverage")
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
         (self.vault / "Finance/Kelly.md").write_text("Bet sizing.")
         run_git(self.vault, "add", "-A")
         run_git(self.vault, "commit", "-q", "-m", "User edits")
         ai_copy.open_copy(self.vault)
-        self.assertEqual((copy / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's text.")
-        self.assertEqual((copy / "Finance/Kelly.md").read_text(), "Bet sizing.")
-        self.assertEqual((copy / "lessons/finance/Leverage.md").read_text(), "Size before you lever.")
+        self.assertEqual((agent_vault / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's text.")
+        self.assertEqual((agent_vault / "Finance/Kelly.md").read_text(), "Bet sizing.")
+        self.assertEqual((agent_vault / "lessons/finance/Leverage.md").read_text(), "Size before you lever.")
         status, ai_state = self.get_json("/api/vault/ai")
         self.assertEqual([commit["subject"] for commit in ai_state["branches"][0]["commits"]],
                          ["Learn about leverage"])
@@ -81,9 +81,9 @@ class AICopy(AppCase):
         self.assertEqual([file["path"] for file in files["files"]], ["lessons/finance/Leverage.md"])
 
     def test_the_user_copies_one_commit_and_the_agent_keeps_its_branch(self) -> None:
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        first = self.ai_commit(copy, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
-        self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "Return over [[Volatility]].", "Link the volatility note")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        first = self.ai_commit(agent_vault, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
+        self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "Return over [[Volatility]].", "Link the volatility note")
         status, files = self.get_json("/api/vault/ai/diff?branch=ai")
         self.assertEqual(sorted(file["path"] for file in files["files"]),
                          ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
@@ -98,19 +98,19 @@ class AICopy(AppCase):
         self.assertEqual([merge["subject"] for merge in ai_state["merges"]], ["Write the volatility note"])
 
     def test_the_user_undoes_a_copied_change(self) -> None:
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        first = self.ai_commit(copy, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        first = self.ai_commit(agent_vault, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
         status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai", "commits": [first]})
         status, ai_state = self.post("/api/vault/ai/revert", {"commit": ai_state["merges"][0]["commit"]})
         self.assertEqual(status, 200, ai_state)
         self.assertFalse((self.vault / "Finance/Volatility.md").exists())
         self.assertTrue(ai_state["merges"][0]["reverted"])
         self.assertEqual(self.post("/api/vault/ai/revert", {"commit": ai_state["merges"][0]["commit"]})[0], 400)
-        self.assertTrue((copy / "Finance/Volatility.md").exists())
+        self.assertTrue((agent_vault / "Finance/Volatility.md").exists())
 
     def test_a_copy_that_conflicts_with_the_users_edit_leaves_the_vault_as_it_was(self) -> None:
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        rewrite = self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        rewrite = self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
         run_git(self.vault, "commit", "-q", "-am", "User edit")
         status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai", "commits": [rewrite]})
@@ -122,8 +122,8 @@ class AICopy(AppCase):
         self.assertEqual(run_git(self.vault, "status", "--porcelain"), "")
 
     def test_a_copy_over_an_unsaved_edit_asks_to_commit_it_first(self) -> None:
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        rewrite = self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        rewrite = self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's unsaved text.")
         status, ai_state = self.post("/api/vault/ai/merge", {"branch": "ai", "commits": [rewrite]})
         self.assertEqual(status, 200)
@@ -131,9 +131,9 @@ class AICopy(AppCase):
         self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's unsaved text.")
 
     def test_a_refused_commit_takes_back_the_commits_copied_before_it(self) -> None:
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        first = self.ai_commit(copy, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
-        second = self.ai_commit(copy, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        first = self.ai_commit(agent_vault, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
+        second = self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
         (self.vault / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
         run_git(self.vault, "commit", "-q", "-am", "User edit")
         head = run_git(self.vault, "rev-parse", "HEAD")
@@ -143,20 +143,20 @@ class AICopy(AppCase):
         self.assertFalse((self.vault / "Finance/Volatility.md").exists())
 
     def test_a_copy_left_on_an_old_topic_branch_keeps_its_work(self) -> None:
-        copy = self.vault.parent / "Notes-ai"
-        run_git(self.vault, "worktree", "add", "-q", "-b", "ai/lint", str(copy), "main")
-        self.ai_commit(copy, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
+        agent_vault = self.vault.parent / "Notes-ai"
+        run_git(self.vault, "worktree", "add", "-q", "-b", "ai/lint", str(agent_vault), "main")
+        self.ai_commit(agent_vault, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
         self.assertEqual(ai_copy.open_copy(self.vault)["branch"], "ai")
-        self.assertEqual(run_git(copy, "branch", "--show-current").strip(), "ai")
-        self.assertEqual((copy / "Finance/Volatility.md").read_text(), "Spread of returns.")
+        self.assertEqual(run_git(agent_vault, "branch", "--show-current").strip(), "ai")
+        self.assertEqual((agent_vault / "Finance/Volatility.md").read_text(), "Spread of returns.")
 
     def test_the_agents_search_finds_only_the_notes_it_wrote_or_changed(self) -> None:
         import vault  # noqa: PLC0415
 
-        copy = Path(ai_copy.open_copy(self.vault)["copy"])
-        self.ai_commit(copy, "lessons/finance/Sharpe ratio pitfalls.md", "The Sharpe ratio hides tail risk: check "
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "lessons/finance/Sharpe ratio pitfalls.md", "The Sharpe ratio hides tail risk: check "
                        "the drawdown of the returns too.", "Learn about the Sharpe ratio")
-        self.ai_commit(copy, "lessons/web/3D on websites.md", "Keep 3D to products the visitor turns around: it "
+        self.ai_commit(agent_vault, "lessons/web/3D on websites.md", "Keep 3D to products the visitor turns around: it "
                        "delays the booking.", "Learn about 3D on websites")
         found = [match["path"] for match in vault.search(self.vault, "sharpe ratio of my returns", agents=True)]
         self.assertEqual(found, ["lessons/finance/Sharpe ratio pitfalls.md"])
@@ -180,6 +180,33 @@ class AICopy(AppCase):
             {"path": "lessons/web/Immersive intros.md", "similarity": 1.0}]})
         vault_matches = indexes.answer({"query": "a site where people book a table", "n": 5})
         self.assertNotIn("lessons/web/Immersive intros.md", [match["path"] for match in vault_matches])
+
+    def test_a_note_with_an_accent_keeps_its_name(self) -> None:
+        import vault  # noqa: PLC0415
+
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "lessons/web/Scene 3D in un sito di un'attività.md", "Una scena 3D ritarda la "
+                       "prenotazione.", "Learn about 3D scenes")
+        status, files = self.get_json("/api/vault/ai/diff?branch=ai")
+        self.assertEqual([file["path"] for file in files["files"]], ["lessons/web/Scene 3D in un sito di un'attività.md"])
+        found_paths = [match["path"] for match in vault.search(self.vault, "un sito 3D per la mia attività", agents=True)]
+        self.assertEqual(found_paths, ["lessons/web/Scene 3D in un sito di un'attività.md"])
+        self.assertNotIn("without_summary", vault.lint(agent_vault, summaries=False))
+
+    def test_the_embedding_server_indexes_only_the_agents_own_notes(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        embedded_texts: list[str] = []
+
+        def embed(texts: list[str]) -> list[list[float]]:
+            embedded_texts.extend(texts)
+            return [[1.0, 0.0] for _ in texts]
+
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "lessons/finance/Leverage.md", "Size before you lever.", "Learn about leverage")
+        semantic.Indexes(self.vault, embed)
+        self.assertEqual(sum("Size before you lever." in text for text in embedded_texts), 1)
+        self.assertEqual(sum("Return over volatility." in text for text in embedded_texts), 1)
 
     def test_requests_outside_the_agents_branch_are_refused(self) -> None:
         self.assertEqual(self.post("/api/vault/ai/merge", {"branch": "main", "commits": ["HEAD"]})[0], 400)

@@ -38,9 +38,13 @@ class Refused(Invalid):
     """A merge or undo that git stopped on the user's own edits: a normal outcome, the vault as it was."""
 
 
+# Without it git writes a path with an accent ("attività") as escaped octal bytes in quotes.
+GIT = ["git", "-c", "core.quotepath=false"]
+
+
 def git(repository: Path, *arguments: str) -> str:
     """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails."""
-    completed = subprocess.run(["git", "-C", str(repository), *arguments], capture_output=True, text=True)
+    completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True)
     if completed.returncode != 0:
         raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
     return completed.stdout
@@ -49,7 +53,7 @@ def git(repository: Path, *arguments: str) -> str:
 def refusal(vault: Path, operation: str, error: Invalid, change: str, conflict_step: str) -> Refused:
     """Undo a merge, cherry-pick or revert that git stopped, so the vault is as it was, and say in the user's terms
     which notes stopped it and the user's next step."""
-    conflicting_paths = subprocess.run(["git", "-C", str(vault), "diff", "--name-only", "--diff-filter=U"],
+    conflicting_paths = subprocess.run([*GIT, "-C", str(vault), "diff", "--name-only", "--diff-filter=U"],
                                        capture_output=True, text=True).stdout.split("\n")
     subprocess.run(["git", "-C", str(vault), operation, "--abort"], capture_output=True)
     message = str(error)

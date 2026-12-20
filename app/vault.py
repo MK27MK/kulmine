@@ -466,6 +466,9 @@ RRF_K = 60
 # on another subject that shares a few words with a note still finds nothing.
 MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.85)
 MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_WORD_MATCH") or 0.83)
+# The agent's notes are few and the hook lists them apart as weaker, so a note close in meaning across languages (an
+# English lesson for an Italian message scores about 0.82) still comes back.
+MIN_SIMILARITY_OF_AGENT_NOTE = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_AGENT_NOTE") or 0.8)
 EVERY_NOTE = 1_000_000
 
 
@@ -498,9 +501,11 @@ def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True
     if not by_similarity:
         return by_words[:n_of_notes]
     similarity_by_note = {match["path"]: match["similarity"] for match in by_similarity}
-    close_notes = [match for match in by_similarity if match["similarity"] >= MIN_SIMILARITY][:n_of_notes * 4]
+    min_similarity = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY
+    min_similarity_of_word_match = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY_OF_WORD_MATCH
+    close_notes = [match for match in by_similarity if match["similarity"] >= min_similarity][:n_of_notes * 4]
     word_matches = [match for match in by_words
-                    if similarity_by_note.get(match["path"], 0.0) >= MIN_SIMILARITY_OF_WORD_MATCH]
+                    if similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
     fused_score_by_note: dict[str, float] = {}
     for ranking in (word_matches, close_notes):
         for rank, match in enumerate(ranking, 1):
@@ -556,7 +561,7 @@ STUB_CHARS = 120
 MAX_NOTES_NAMING = 5
 
 
-def lint(vault: Path, folder: str = "") -> dict:
+def lint(vault: Path, folder: str = "", summaries: bool = True) -> dict:
     """The gaps the links, names and lengths of the notes of the vault, or of `folder`, show, outside the folders the
     lint skips: `unresolved` maps each link to a missing note (a concept the user named and never wrote down) to the
     notes that name it; `stubs` lists the notes with almost no text; `orphans` maps each note no other note links to,
@@ -564,7 +569,7 @@ def lint(vault: Path, folder: str = "") -> dict:
     names has nowhere to be linked from, and the user finds it by its folder); `duplicate_names` maps a name several
     notes share and some link uses alone, which makes that link ambiguous, to those notes; `shared_aliases` maps an
     alias two notes claim, as an alias or as a file name, to those notes; `without_summary` the notes
-    with no summary in their frontmatter, which the search ranks only by their words."""
+    with no summary in their frontmatter, which the search ranks only by their words, left out with `summaries` off."""
     if folder and not (vault / folder).is_dir():
         raise Invalid(f"{folder} is not a folder of the vault")
     lint_skipped = [Path(f).parts for f in excluded(vault, LINT_SKIPPED)]
@@ -664,7 +669,7 @@ def lint(vault: Path, folder: str = "") -> dict:
                                 if len(paths) > 1 and name in bare_targets
                                 and any(path in linted_notes for path in paths)},
             "shared_aliases": shared_aliases,
-            "without_summary": sorted(without_summary)}
+            **({"without_summary": sorted(without_summary)} if summaries else {})}
 
 
 def snapshot() -> dict:
@@ -813,7 +818,8 @@ def main(argv: list[str]) -> int:
                 linted_vault = ai_copy.copy_path(vault)
                 if not (linted_vault / ".git").exists():
                     raise Invalid("the agent's branch has no AI copy yet: run `kulmine vault ai path` first")
-            print(json.dumps(lint(linted_vault, options.folder.strip("/")), ensure_ascii=False, indent=2))
+            print(json.dumps(lint(linted_vault, options.folder.strip("/"), summaries=not options.ai), ensure_ascii=False,
+                             indent=2))
             return 0
         if options.command == "notes":
             folder = options.folder.strip("/")

@@ -18,6 +18,7 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS.parent / "app"))
+import ai_copy  # noqa: E402
 import shell  # noqa: E402
 import vault  # noqa: E402
 
@@ -30,6 +31,25 @@ DENY = ("{name} is in the user's branch of the Obsidian vault, which only the us
 DENY_HISTORY = ("`{command}` changes the history of the user's branch of the Obsidian vault, which only the user "
                 "writes. Commit in your own branch instead, in the AI copy (`kulmine vault ai path` prints its folder); "
                 "the user copies a change of yours into the vault from the Context screen.")
+# The git subcommands that move a branch other than the checked-out one.
+REF_WRITES = frozenset({"update-ref", "branch", "push", "fetch"})
+
+
+BRANCH_MOVING_FLAGS = frozenset({"-f", "-d", "-D", "-m", "-M", "-c", "-C", "--force", "--delete", "--move", "--copy"})
+
+
+def touches_user_branch(arguments: list[str]) -> bool:
+    """Whether a ref-moving git command names a target other than the agent's `ai` branch: a ref, a remote or a
+    refspec's destination. A `branch` call counts only with a flag that moves, deletes or copies a branch."""
+    positional_arguments = [argument for argument in arguments if not argument.startswith("-")]
+    subcommand, targets = positional_arguments[0], positional_arguments[1:]
+    other_targets = [target for target in targets
+                     if target.split(":")[-1].removeprefix("refs/heads/") not in (ai_copy.AI_BRANCH, ".")]
+    if subcommand == "branch":
+        return bool(BRANCH_MOVING_FLAGS & set(arguments)) and bool(other_targets)
+    return bool(other_targets)
+
+
 # The git subcommands that change a repository's history, index or checked-out files.
 GIT_WRITES = frozenset("""add am apply checkout cherry-pick clean commit merge mv pull rebase reset restore revert rm
 stash switch tag""".split())
@@ -49,7 +69,11 @@ def history_change(command: str, cwd: Path, vault_folder: Path) -> str:
                 repository = (repository / Path(arguments[1]).expanduser()).resolve()
                 arguments = arguments[2:]
             subcommand = next((argument for argument in arguments if not argument.startswith("-")), "")
-            if subcommand in GIT_WRITES and repository.resolve().is_relative_to(vault_folder):
+            in_vault = repository.resolve().is_relative_to(vault_folder)
+            # The AI copy shares the vault's repository: from there, these move any branch, the user's too.
+            in_shared_repository = in_vault or repository.resolve().is_relative_to(ai_copy.copy_path(vault_folder))
+            if (subcommand in GIT_WRITES and in_vault
+                    or subcommand in REF_WRITES and in_shared_repository and touches_user_branch(arguments)):
                 return " ".join(words[:6])
         elif program == "kulmine" and words[1:3] == ["vault", "ai"] and words[3:4] in (["merge"], ["revert"]):
             return " ".join(words[:4])

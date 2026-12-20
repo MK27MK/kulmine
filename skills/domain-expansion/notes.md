@@ -21,6 +21,7 @@
 - Skip notes on a field's general knowledge, like the definition of a dataframe: you know it already.
 - Write a lesson when a session shows a better way to do a kind of task than your default, with evidence: a correction by the user, a result the user rejected, a measurement, a primary source.
 - Put each lesson in its own note under `lessons/` and the field's folder.
+- Write the lesson in the language of the user's notes: the hook matches it against the user's messages.
 - Put the evidence for each lesson under the lesson in its note.
 - Open the lesson with the condition that triggers it, worded for the whole class of tasks: "an animation that delays the action the visitor came for", not "a spinning logo on a bakery's home page". The hook finds a lesson by the words of the next task.
 

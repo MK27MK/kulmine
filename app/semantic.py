@@ -25,6 +25,7 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -65,8 +66,9 @@ def sections(note: str, text: str) -> list[str]:
 class Index:
     """The vectors of the vault's sections, kept in SQLite and updated by modification time."""
 
-    def __init__(self, vault: Path, embed) -> None:
-        self.vault, self.embed = vault, embed
+    def __init__(self, vault: Path, embed, chosen_notes=None) -> None:
+        """`chosen_notes`, when given, returns the only notes to index, of the vault's."""
+        self.vault, self.embed, self.chosen_notes = vault, embed, chosen_notes
         index_path(vault).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(index_path(vault))
         self.db.execute("CREATE TABLE IF NOT EXISTS sections (note TEXT, mtime REAL, model TEXT, vector BLOB)")
@@ -78,7 +80,11 @@ class Index:
         sys.path.insert(0, str(HERE))
         import vault as vault_module  # noqa: PLC0415
 
-        current_mtime_by_note = {note: (self.vault / note).stat().st_mtime for note in vault_module.notes(self.vault)}
+        indexed_notes = vault_module.notes(self.vault)
+        if self.chosen_notes is not None:
+            chosen = self.chosen_notes()
+            indexed_notes = [note for note in indexed_notes if note in chosen]
+        current_mtime_by_note = {note: (self.vault / note).stat().st_mtime for note in indexed_notes}
         stored_mtime_by_note = dict(self.db.execute("SELECT note, MAX(mtime) FROM sections WHERE model = ? GROUP BY note", (MODEL,)))
         stale_notes = [note for note, mtime in current_mtime_by_note.items() if stored_mtime_by_note.get(note) != mtime]
         gone_notes = [note for note in stored_mtime_by_note if note not in current_mtime_by_note]
@@ -144,7 +150,9 @@ class Indexes:
         self.vault, self.embed, self.agent_copy = vault, embed, ai_copy.copy_path(vault)
         self.vault_index = Index(vault, embed)
         self.vault_index.update()
-        self.agent_index: Index | None = None
+        # Only the notes the agent added or changed: the rest of its branch reads as the vault does.
+        self.agent_index = Index(self.agent_copy, embed, lambda: ai_copy.agent_notes(vault))
+        self.agent_index.update()
 
     def answer(self, request: dict) -> object:
         """The answer to one `{"query", "n", "index"}` request: the index `vault` answers with a list of matches, the
@@ -153,9 +161,7 @@ class Indexes:
         if request.get("index") != "ai":
             self.vault_index.update()
             return self.vault_index.search(str(request["query"]), n_of_notes)
-        if self.agent_index is None and (self.agent_copy / ".git").exists():
-            self.agent_index = Index(self.agent_copy, self.embed)
-        if self.agent_index is None:
+        if not (self.agent_copy / ".git").exists():
             return {"index": "ai", "matches": []}
         self.agent_index.update()
         return {"index": "ai", "matches": self.agent_index.search(str(request["query"]), n_of_notes)}
@@ -172,6 +178,7 @@ def serve(vault: Path) -> None:
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(path))
     server.listen()
+    starting_marker(vault).unlink(missing_ok=True)
     while True:
         connection, _ = server.accept()
         with connection:
@@ -179,13 +186,33 @@ def serve(vault: Path) -> None:
                 answer = indexes.answer(json.loads(connection.makefile().readline()))
             except (ValueError, KeyError, OSError) as error:
                 answer = {"error": str(error)}
-            connection.sendall((json.dumps(answer) + "\n").encode())
+            try:
+                connection.sendall((json.dumps(answer) + "\n").encode())
+            except OSError:
+                # The client stopped waiting (the hook gives up after QUERY_TIMEOUT): the next one gets an answer.
+                continue
+
+
+# How long a server may take to load the model and index the vault before another client may start one again.
+STARTUP_SECONDS = 15 * 60
+
+
+def starting_marker(vault: Path) -> Path:
+    return CACHE / "semantic" / f"{hashlib.sha1(str(vault).encode()).hexdigest()[:12]}.starting"
 
 
 def start_server(vault: Path) -> None:
-    """Start the server in the background, detached from the hook that asked."""
+    """Start the server in the background, detached from the hook that asked, unless one is still starting."""
     if not VENV_PYTHON.exists():
         return
+    marker = starting_marker(vault)
+    try:
+        if time.time() - marker.stat().st_mtime < STARTUP_SECONDS:
+            return
+    except OSError:
+        pass
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
     log = CACHE / "semantic" / "server.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     subprocess.Popen([str(VENV_PYTHON), str(Path(__file__).resolve()), "serve", str(vault)], stdin=subprocess.DEVNULL,
