@@ -182,7 +182,8 @@ def hide_excluded_folders(vault: Path, copy: Path) -> None:
 
 def open_copy(vault: Path) -> dict:
     """The AI copy on the agent's branch, with the user's latest notes brought in, the unsaved ones too
-    (`user_snapshot`): a merge where the user's text wins the lines both changed, and the user's version of a note
+    (`user_snapshot`): a merge where the user's text wins the lines both changed or changed side by side (git
+    merges by blocks of adjacent lines), and the user's version of a note
     wins too where git cannot merge on its own (the user deleted a note the agent edited or moved). A merge that still
     fails stops, leaves the branch as it was and names the notes."""
     copy = ensure_copy(vault)
@@ -227,7 +228,7 @@ def agent_notes(vault: Path) -> set[str]:
     user_texts = {line.split()[2] for line in git(vault, "ls-tree", "-r", vault_branch(vault)).splitlines()}
     agent_texts = {line.split("\t", 1)[1]: line.split()[2] for line in git(vault, "ls-tree", "-r", AI_BRANCH).splitlines()}
     return {path for path in differing_paths(vault, AI_BRANCH)
-            if path.endswith(".md") and (copy_path(vault) / path).exists() and agent_texts.get(path) not in user_texts}
+            if path.endswith(".md") and path in agent_texts and agent_texts[path] not in user_texts}
 
 
 def checked_branch(vault: Path, branch: str) -> str:
@@ -252,21 +253,24 @@ def commits(vault: Path, revision_range: str) -> list[dict]:
     return commit_entries
 
 
-def same_on_disk(vault: Path, path: str) -> bool:
-    """Whether the note reads the same in the user's folder and in the AI copy, unsaved edits included: a note the
-    user has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's."""
-    user_file, agent_file = vault / path, copy_path(vault) / path
-    if not user_file.exists() or not agent_file.exists():
-        return user_file.exists() == agent_file.exists()
-    return user_file.read_bytes() == agent_file.read_bytes()
-
-
 def differing_paths(vault: Path, branch: str) -> set[str]:
     """The notes whose text differs between the user's notes and the branch as they are now."""
     hidden_folders = [KULMINE_FOLDER, *excluded_folders(vault)]
-    return {path for path in git(vault, "diff", "--name-only", "--no-renames", vault_branch(vault), branch).splitlines()
-            if path and not any(path.startswith(folder + "/") for folder in hidden_folders)
-            and not same_on_disk(vault, path)}
+    paths_in_diff = [path for path in git(vault, "diff", "--name-only", "--no-renames", vault_branch(vault),
+                                          branch).splitlines()
+                     if path and not any(path.startswith(folder + "/") for folder in hidden_folders)]
+    return {path for path in paths_in_diff if not same_as_users_file(vault, branch, path)}
+
+
+def same_as_users_file(vault: Path, branch: str, path: str) -> bool:
+    """Whether the note reads the same in the user's folder, unsaved edits included, and on the branch: a note the user
+    has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's. It reads
+    the branch's own text, since the AI copy's disk hides the excluded folders."""
+    branch_text = git(vault, "rev-parse", "-q", "--verify", f"{branch}:{path}", check=False)
+    user_file = vault / path
+    if branch_text is None or not user_file.is_file():
+        return branch_text is None and not user_file.exists()
+    return git(vault, "hash-object", "--", path).strip() == branch_text.strip()
 
 
 def pending_commits(vault: Path, branch: str) -> list[dict]:

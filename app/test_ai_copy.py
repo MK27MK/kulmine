@@ -246,6 +246,18 @@ class AICopy(AppCase):
         self.assertEqual(ai_copy.agent_notes(self.vault), set())
         self.assertEqual(run_git(self.vault, "status", "--porcelain").replace('"', "").count("Health"), 1)
 
+    def test_a_folder_included_again_shows_the_agents_changes_in_it(self) -> None:
+        import vault  # noqa: PLC0415
+
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        run_git(agent_vault, "mv", "Finance/Quant/Sharpe ratio.md", "Finance/Quant/Sharpe.md")
+        run_git(agent_vault, "commit", "-q", "-m", "Rename the Sharpe note")
+        vault.save_excluded(self.vault, ["Finance"])
+        ai_copy.open_copy(self.vault)
+        vault.save_excluded(self.vault, [])
+        changed_paths = [file["path"] for file in ai_copy.changed_files(self.vault, "ai")]
+        self.assertEqual(changed_paths, ["Finance/Quant/Sharpe ratio.md", "Finance/Quant/Sharpe.md"])
+
     def test_a_note_the_agent_only_moved_is_not_its_own(self) -> None:
         agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
         (agent_vault / "Finance/Ratios").mkdir(parents=True)
