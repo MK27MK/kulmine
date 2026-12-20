@@ -44,6 +44,9 @@ def note_text(connected_vault: Path, path: str) -> str:
 
 
 def context(connected_vault: Path) -> str:
+    # A vault outside git has no branch for the agent yet: `kulmine vault ai path` says to run `git init` when needed.
+    if not ai_copy.is_repository(connected_vault):
+        return ""
     paths = profile_notes(connected_vault)
     if not paths:
         return MISSING
@@ -66,6 +69,8 @@ def main() -> None:
     try:
         profile = context(connected_vault.resolve())
     except (OSError, ai_copy.Invalid):
+        return
+    if not profile:
         return
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": profile}},
                      ensure_ascii=False))

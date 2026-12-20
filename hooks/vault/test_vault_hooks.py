@@ -92,6 +92,8 @@ class VaultHooks(unittest.TestCase):
 
         start = {"hook_event_name": "SessionStart"}
         self.assertEqual(self.run_hook("inject_profile.py", start), "")
+        self.connect()
+        self.assertEqual(self.run_hook("inject_profile.py", start), "")
         run_git(self.base, "init", "-q", "-b", "main", str(self.vault))
         run_git(self.vault, "add", "-A")
         run_git(self.vault, "commit", "-q", "-m", "Notes")
