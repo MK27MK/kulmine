@@ -23,11 +23,10 @@
 .vault-panel .card h3 { font: 600 17px/1.3 var(--sans); margin: 0; margin-right: auto; }
 .vault-panel .muted { color: var(--muted); font-size: 13px; }
 .vault-panel .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.vault-panel .chip { display: inline-flex; align-items: center; gap: 4px; font: 12.5px/1 var(--mono); height: 28px; padding: 0 4px 0 10px;
-  border-radius: 999px; background: var(--soft); }
-.vault-panel .chip button { position: relative; display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%;
+.vault-panel .chip { display: inline-flex; align-items: center; gap: 4px; font: 12.5px/1 var(--mono); height: 28px; padding: 0 0 0 10px;
+  border-radius: 999px; background: var(--soft); white-space: nowrap; }
+.vault-panel .chip button { position: relative; display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 50%;
   background: none; padding: 0; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
-.vault-panel .chip button::after { content: ""; position: absolute; width: 32px; height: 32px; }
 .vault-panel .chip button:hover { color: var(--fg); background: var(--line); }
 .vault-panel .known { display: flex; flex-direction: column; gap: 8px; }
 .vault-panel .known button { display: flex; align-items: baseline; gap: 12px; text-align: left; border: 1px solid var(--line); background: var(--surface);

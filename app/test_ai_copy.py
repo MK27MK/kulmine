@@ -222,6 +222,15 @@ class AICopy(AppCase):
         self.assertFalse((agent_vault / "Finance/Typo.md").exists())
         self.assertEqual(sorted(ai_copy.agent_notes(self.vault)), ["Finance/Draft.md"])
 
+    def test_the_users_unsaved_deletion_wins_over_the_agents_edit(self) -> None:
+        agent_vault = Path(ai_copy.open_copy(self.vault)["copy"])
+        self.ai_commit(agent_vault, "Finance/Quant/Sharpe ratio.md", "Extended by the agent.", "Extend Sharpe")
+        (self.vault / "Finance/Quant/Sharpe ratio.md").unlink()
+        ai_copy.open_copy(self.vault)
+        self.assertFalse((agent_vault / "Finance/Quant/Sharpe ratio.md").exists())
+        self.assertEqual(run_git(agent_vault, "status", "--porcelain"), "")
+        ai_copy.open_copy(self.vault)
+
     def test_excluded_folders_stay_out_of_the_agents_branch(self) -> None:
         import vault  # noqa: PLC0415
 

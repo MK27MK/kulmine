@@ -182,19 +182,34 @@ def hide_excluded_folders(vault: Path, copy: Path) -> None:
 
 def open_copy(vault: Path) -> dict:
     """The AI copy on the agent's branch, with the user's latest notes brought in, the unsaved ones too
-    (`user_snapshot`): a merge where the user's text wins the lines both changed. A merge git cannot finish on its own (a note one side renamed and the
-    other edited) stops, leaves the branch as it was and names the notes, for the agent to merge by hand."""
+    (`user_snapshot`): a merge where the user's text wins the lines both changed, and the user's version of a note
+    wins too where git cannot merge on its own (the user deleted a note the agent edited or moved). A merge that still
+    fails stops, leaves the branch as it was and names the notes."""
     copy = ensure_copy(vault)
     if git(copy, "status", "--porcelain").strip():
         raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
     user_branch = vault_branch(vault)
+    snapshot = user_snapshot(vault)
     try:
-        git(copy, "merge", "-q", "--no-edit", "-X", "theirs", "-m", SYNC_SUBJECT + user_branch, user_snapshot(vault))
+        git(copy, "merge", "-q", "--no-edit", "-X", "theirs", "-m", SYNC_SUBJECT + user_branch, snapshot)
     except Invalid as error:
         conflicting_paths = [path for path in git(copy, "diff", "--name-only", "--diff-filter=U").split("\n") if path]
-        subprocess.run(["git", "-C", str(copy), "merge", "--abort"], capture_output=True)
-        raise Invalid(f"bringing the user's notes into {AI_BRANCH} stopped on {', '.join(conflicting_paths) or error}: "
-                      f"run `git -C {copy} merge {user_branch}`, settle those notes and commit") from error
+        try:
+            if not conflicting_paths:
+                raise
+            for path in conflicting_paths:
+                user_side = git(copy, "ls-files", "-u", "--", path)
+                if any(line.split()[2] == "3" for line in user_side.splitlines()):
+                    git(copy, "checkout", "--theirs", "--", path)
+                    git(copy, "add", "--", path)
+                else:
+                    git(copy, "rm", "-q", "--", path)
+            git(copy, "commit", "-q", "--no-edit")
+        except Invalid:
+            subprocess.run([*GIT, "-C", str(copy), "merge", "--abort"], capture_output=True)
+            raise Invalid(f"bringing the user's notes into {AI_BRANCH} stopped on "
+                          f"{', '.join(conflicting_paths) or error}: run `git -C {copy} merge {snapshot}`, settle those "
+                          "notes and commit") from error
     hide_excluded_folders(vault, copy)
     return {"branch": AI_BRANCH, "copy": str(copy)}
 
