@@ -2,9 +2,9 @@
 // the page: later mentions stay plain text, so the page doesn't fill up with links.
 // The page lists its terms in <script type="application/json" id="kulmine-terms">, each
 // {"name", "aliases", "folder", "note"}: `folder` is where a new note goes, `note` the markdown the agent proposes.
-// Hovering or tapping a term shows its note in a live-preview editor (note_editor.js). Only the save button or ⌘S
-// writes the note to the vault; a click on the path opens a folder tree (folder_picker.js) to change its folder.
-// A term with no note in the vault only proposes one until it is saved.
+// Hovering or tapping a term shows its note in a live-preview editor (note_editor.js); a click on the path opens a
+// folder tree (folder_picker.js) to change its folder. A term with no note in the vault only proposes one until the
+// save button or ⌘S writes it; from then on every edit and every move of the note reaches the vault as it happens.
 (() => {
   const source = document.getElementById("kulmine-terms");
   if (!source) return;
@@ -141,7 +141,7 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
   const editorReady = import("/note_editor.js").then(({createNoteEditor}) => {
     editor = createNoteEditor({
       parent: editorBox, label: "Note",
-      onChange: text => { if (current) { current.draft = text; current.message = ""; render(); } },
+      onChange: text => { if (current) { current.draft = text; current.message = ""; changed(current); } },
       onSave: () => save(),
       // The vault serves the images a note embeds, found from the note's path as Obsidian finds them.
       resolveImage: target => current
@@ -152,7 +152,7 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
     textarea.setAttribute("aria-label", "Note");
     textarea.spellcheck = true;
     editorBox.replaceWith(textarea);
-    textarea.addEventListener("input", () => { current.draft = textarea.value; current.message = ""; render(); });
+    textarea.addEventListener("input", () => { current.draft = textarea.value; current.message = ""; changed(current); });
     textarea.addEventListener("keydown", event => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -167,7 +167,10 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
     };
   }).finally(() => { if (current) editor.show(current.id, current.draft); });
 
-  const isSaved = state => state.exists && state.draft === state.base && !state.movedFrom;
+  // A note in the vault stays saved: its edits are written as they happen, so the button never asks for a save again.
+  const isSaved = state => state.exists;
+  const isWritten = state => state.exists && state.draft === state.base && !state.movedFrom;
+  const AUTOSAVE_DELAY_MS = 600;
   const folderOf = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   const fileOf = path => path.slice(path.lastIndexOf("/") + 1);
 
@@ -228,33 +231,76 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
 
   const isOpenOn = link => !preview.hidden && anchor === link;
 
-  async function save() {
+  // An edit of a note in the vault is written after a short pause in the typing; a new note waits for the save button.
+  function changed(state) {
+    if (state.exists) {
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => write(state), AUTOSAVE_DELAY_MS);
+    }
+    render();
+  }
+
+  // ⌘S on a note in the vault writes the pending edit at once.
+  function save() {
     const state = current;
-    if (!state || !state.path || isSaved(state)) return;
-    state.message = "";
+    if (!state || !state.path) return;
+    if (state.exists) return write(state);
+    if (state.writing) return;
     saveButton.disabled = true;
     status.textContent = "Saving…";
+    return write(state);
+  }
+
+  // One write at a time per note: an edit made while a write is under way goes out when it ends, against the content
+  // that write left, so the vault's check for changes made elsewhere never trips on the page's own writes.
+  async function write(state) {
+    clearTimeout(state.timer);
+    if (state.writing) { state.isWriteQueued = true; return; }
+    if (!state.path || isWritten(state)) return;
+    const wasNew = !state.exists;
+    const content = state.draft;
+    state.writing = true;
     try {
       const response = await fetch("/api/vault/note", {
         method: "POST", headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"},
-        body: JSON.stringify({path: state.path, content: state.draft, base: state.exists ? state.base : null,
+        body: JSON.stringify({path: state.path, content, base: state.exists ? state.base : null,
           from: state.movedFrom || ""}),
       });
       const answer = await response.json();
       if (!response.ok) throw new Error(answer.error || `the server answered ${response.status}`);
+      const wasMoved = Boolean(state.movedFrom);
       Object.assign(state, {exists: true, url: answer.url, path: answer.path, breadcrumb: answer.breadcrumb,
         base: answer.content, movedFrom: null});
-      if (state === current && editor) editor.refresh();
+      if (state === current && editor && wasMoved) editor.refresh();
       for (const link of state.links) {
         link.dataset.exists = "true";
         link.href = state.url;
       }
-      state.message = "Saved in the vault.";
+      // A write that goes through clears the error of an earlier one.
+      state.message = wasNew ? "Saved in the vault." : wasMoved ? "Moved in the vault." : "";
     } catch (error) {
       state.message = `Not saved: ${error.message}`;
+      state.isWriteQueued = false;
+    }
+    state.writing = false;
+    if (state.isWriteQueued) {
+      state.isWriteQueued = false;
+      write(state);
     }
     if (current === state) render();
   }
+
+  // Leaving the page writes what the pause has not written yet.
+  addEventListener("pagehide", () => {
+    for (const state of states) {
+      if (!state.timer || state.writing || isWritten(state)) continue;
+      clearTimeout(state.timer);
+      fetch("/api/vault/note", {
+        method: "POST", keepalive: true, headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"},
+        body: JSON.stringify({path: state.path, content: state.draft, base: state.base, from: state.movedFrom || ""}),
+      });
+    }
+  });
 
   // ---- The folder tree behind the path.
   async function openPicker(animate) {
@@ -276,9 +322,11 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
         }
         state.path = path;
         state.breadcrumb = path.replace(/\.md$/, "").split("/");
-        state.message = state.movedFrom ? `Moves from ${folderOf(state.movedFrom) || vault.name} when you save.` : "";
+        state.message = "";
         // The note's images are found from its folder, the new one now.
         if (state === current && editor) editor.refresh();
+        // A note in the vault moves at once, like its edits.
+        if (state.exists) write(state);
         render();
       },
       onClose: () => {
