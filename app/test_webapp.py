@@ -118,6 +118,22 @@ class WebApp(AppCase):
         self.assertEqual([entry["path"] for entry in response_body["pages"]], ["plan/checkout.html"])
         self.assertTrue(page.exists())
 
+    def test_the_context_screen_deletes_and_restores_a_markdown_file(self) -> None:
+        notes = self.root / "docs" / "notes.md"
+        notes.parent.mkdir()
+        notes.write_text("# Notes\n\nShip on Fridays.\n")
+        status, answer = self.post("/api/context/delete", {"path": "docs/notes.md"})
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["files"], [])
+        self.assertFalse(notes.exists())
+        for refused in ("docs/notes.md", "../../config/config.json", ".git/config"):
+            self.assertEqual(self.post("/api/context/delete", {"path": refused})[0], 400, refused)
+        self.assertEqual(self.post("/api/context/restore", {"path": "../state/servers/x.md"})[0], 400)
+        status, answer = self.post("/api/context/restore", {"path": "docs/notes.md"})
+        self.assertEqual([file["path"] for file in answer["files"]], ["docs/notes.md"])
+        self.assertEqual(notes.read_text(), "# Notes\n\nShip on Fridays.\n")
+        self.assertEqual(self.post("/api/context/restore", {"path": "docs/notes.md"})[0], 400)
+
     def test_a_page_saves_its_reply_for_the_agent(self) -> None:
         reply = {"page": "plan/checkout.html", "collection": "replies", "id": "latest", "operation": "set",
                  "doc": {"text": "- Payment: keep"}}

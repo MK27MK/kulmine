@@ -104,6 +104,29 @@ def delete_page(root: Path, page: Path) -> None:
     shutil.move(page, trashed_page)
 
 
+def delete_context_file(root: Path, relative: str) -> None:
+    """Move a markdown file of the Context screen to the trash, where `restore_context_file` finds it again."""
+    if relative not in approvals.context_files(root):
+        raise ValueError(f"{relative} is not a context file of this project")
+    trashed_file = trash_folder(root) / "context" / relative
+    trashed_file.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(root / relative, trashed_file)
+
+
+def restore_context_file(root: Path, relative: str) -> None:
+    """Put a deleted context file back where it was."""
+    trash = (trash_folder(root) / "context").resolve()
+    trashed_file = (trash / relative).resolve()
+    context_file = (root / relative).resolve()
+    if (not approvals.is_context(relative) or not trashed_file.is_file() or not trashed_file.is_relative_to(trash)
+            or not context_file.is_relative_to(root.resolve())):
+        raise ValueError("no such file in the trash")
+    if context_file.exists():
+        raise ValueError("a file with this path exists again")
+    context_file.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(trashed_file, context_file)
+
+
 def restore_page(root: Path, relative: str) -> None:
     """Put a deleted page back where it was."""
     trash = trash_folder(root).resolve()
@@ -199,6 +222,8 @@ class Handler(review.Handler):
             return self.save_page_data()
         if self.path.startswith("/api/pages/"):
             return self.change_page()
+        if self.path in ("/api/context/delete", "/api/context/restore"):
+            return self.change_context_file()
         if not self.path.startswith("/api/vault/"):
             return super().do_POST()
         self.last_seen[0] = time.time()
@@ -265,6 +290,23 @@ class Handler(review.Handler):
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, {"project": root.name, "pages": pages(root)})
+
+    def change_context_file(self) -> None:
+        """Deletes or restores a markdown file of the Context screen: `{path}`, answered with the files to review."""
+        self.last_seen[0] = time.time()
+        if not self.local() or self.headers.get(HEADER) != "1":
+            return self.send(403, b"forbidden", "text/plain")
+        root = self.store.root
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            relative = str(body.get("path") or "")
+            if self.path == "/api/context/delete":
+                delete_context_file(root, relative)
+            else:
+                restore_context_file(root, relative)
+        except (ValueError, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary()})
 
     def save_page_data(self) -> None:
         """One write to a page's store: `{page, collection, operation, id, doc}`, answered with the whole store."""
