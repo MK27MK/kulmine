@@ -31,13 +31,6 @@ These rules apply to every text you write: chat, pages, docs, issues, commit mes
 - Name the subject or the object of the sentence instead of standing in for it with "what", "how", "whoever" or "which": "the error message the user sees", not "what the user sees"; "the mechanism", not "how it works".
 - Give times in the zone the reader works in (the place or market they deal with), with the system's zone beside it when it differs.
 
-## Harness files
-
-- Write each instruction as its own bullet point.
-- Keep each instruction atomic: one behavior per bullet.
-- Write instructions in the imperative mood.
-- Give each instruction a purpose no other instruction covers: state a rule in one place only.
-- Leave out of harness files what the files written for humans (README, CONTRIBUTING, docs) already describe.
 
 # Coding
 

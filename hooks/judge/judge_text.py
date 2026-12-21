@@ -3,8 +3,8 @@
 
 Two events:
 
-- `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`), per file. Files other than Markdown, HTML and
-  code are skipped.
+- `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`, or `HARNESS_EDIT_JUDGE` for a harness file),
+  per file. Files other than Markdown, HTML and code are skipped.
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on an MCP tool that saves an issue, a
   comment or a document: the text the call will publish (`PUBLISH_JUDGE`), per kind of call (`git commit`,
   `gh pr`, the MCP tool's name). A block here denies the call.
@@ -35,8 +35,10 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
 sys.path.insert(0, str(HOOKS / "verify"))
+sys.path.insert(0, str(HOOKS / "instructions"))
 from call_judge import ask_judge  # noqa: E402
-from judges import EDIT_JUDGE, PUBLISH_JUDGE, judge_prompt  # noqa: E402
+from harness_files import is_harness_file  # noqa: E402
+from judges import EDIT_JUDGE, HARNESS_EDIT_JUDGE, PUBLISH_JUDGE, judge_prompt  # noqa: E402
 from require_verification import CODE_SUFFIXES  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
@@ -88,7 +90,7 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
             file_text = Path(file_path).read_text(encoding="utf-8")
         except OSError:
             file_text = ""
-        return EDIT_JUDGE, file_path, added_text, file_text
+        return HARNESS_EDIT_JUDGE if is_harness_file(file_path) else EDIT_JUDGE, file_path, added_text, file_text
     if tool_name == "Bash":
         command = str(tool_input.get("command") or "")
         publishing = PUBLISHING_COMMAND.search(command)

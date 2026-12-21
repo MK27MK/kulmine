@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Harness files: which paths instruct an agent, the guide on a session's first edit of one, the model check that reads
+each edit of one, and the list for the periodic review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "judge"))
+import harness_files  # noqa: E402
+
+SCRIPT = HERE / "harness_files.py"
+
+
+class HarnessPaths(unittest.TestCase):
+    def test_the_files_that_instruct_an_agent_are_harness_files(self):
+        for path in ("CLAUDE.md", "docs/CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", "skills/checkout/SKILL.md",
+                     "skills/checkout/payments.md", ".claude/skills/deploy/SKILL.md", ".claude/rules/tests.md",
+                     "rules/behavior.md", "agents/reviewer.md", ".claude/agents/reviewer.md", "output-styles/terse.md",
+                     ".claude/commands/ship.md", "hooks/chat/rules.md"):
+            self.assertTrue(harness_files.is_harness_path(path), path)
+
+    def test_docs_and_code_are_not_harness_files(self):
+        for path in ("README.md", "docs/rules/pricing.md", "skills/checkout/README.md", "skills/checkout/scripts/run.py",
+                     "hooks/chat/notes.md", "src/agents/reviewer.md", "rules/behavior.txt", "CHANGELOG.md"):
+            self.assertFalse(harness_files.is_harness_path(path), path)
+
+
+class Repository(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve() / "shop"
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / "skills" / "checkout").mkdir(parents=True)
+        (self.root / "skills" / "checkout" / "SKILL.md").write_text("# Checkout\n")
+        (self.root / "README.md").write_text("# Shop\n")
+        (self.root / "CLAUDE.md").write_text("- Run the tests.\n")
+        self.env = {**os.environ, "CLAUDE_PLUGIN_DATA": str(Path(self.tmp.name) / "plugin")}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def guide(self, file_path, session="s1", tool_name="Edit"):
+        key = "notebook_path" if tool_name == "NotebookEdit" else "file_path"
+        event = {"session_id": session, "cwd": str(self.root), "hook_event_name": "PreToolUse", "tool_name": tool_name,
+                 "tool_input": {key: str(file_path)}}
+        completed = subprocess.run([sys.executable, str(SCRIPT), "guide"], input=json.dumps(event), capture_output=True,
+                                   text=True, check=True, env=self.env)
+        return json.loads(completed.stdout) if completed.stdout.strip() else None
+
+    def test_the_first_edit_of_a_harness_file_in_a_session_gets_the_rules_once(self):
+        self.assertIsNone(self.guide(self.root / "README.md"))
+        answer = self.guide(self.root / "skills" / "checkout" / "SKILL.md")["hookSpecificOutput"]
+        self.assertEqual(answer["permissionDecision"], "deny")
+        self.assertIn("# Harness files", answer["permissionDecisionReason"])
+        self.assertIsNone(self.guide(self.root / "CLAUDE.md"))
+        self.assertIsNotNone(self.guide(self.root / "CLAUDE.md", session="s2"))
+
+    def test_a_relative_path_counts_from_the_session_folder(self):
+        self.assertIsNotNone(self.guide("CLAUDE.md"))
+
+    def test_the_list_holds_the_harness_files_of_the_repository(self):
+        listed = subprocess.run([sys.executable, str(SCRIPT), "list", "--root", str(self.root)], capture_output=True,
+                                text=True, check=True).stdout.split()
+        self.assertEqual(listed, ["CLAUDE.md", "skills/checkout/SKILL.md"])
+
+    def test_an_edit_of_a_harness_file_is_checked_against_the_harness_rules(self):
+        import judge_text
+        import judges
+        for file_path, judge in ((self.root / "CLAUDE.md", judges.HARNESS_EDIT_JUDGE),
+                                 (self.root / "README.md", judges.EDIT_JUDGE)):
+            event = {"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                     "tool_input": {"file_path": str(file_path), "old_string": "", "new_string": "Ship it."}}
+            self.assertIs(judge_text.judged_call(event)[0], judge, file_path.name)
+        self.assertIn("## Placement", judges.judge_prompt(judges.HARNESS_EDIT_JUDGE))
+
+
+if __name__ == "__main__":
+    unittest.main()

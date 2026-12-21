@@ -1,0 +1,21 @@
+# Harness files
+
+A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a subagent, a rule, a hook's `rules.md`, an output style, a command. A model reads it on every run, so each fault in it repeats in every session. Each rule names the error type it prevents, from kulmine's `docs/common-ai-errors.md`.
+
+## Placement
+
+- Put a behavior in the highest mechanism able to decide when it applies: a type, a test, a lint, a hook, a path rule, a skill, an always-loaded file. Code decides computable facts; a model decides the meaning of a sentence. (Lack of generality)
+- Write a rule once, at the level covering every case of it: when two files would carry the same rule in different words, move it up to the file both pass through. (Lack of generality, Repetition)
+- Leave out the model's default behavior and the work of its built-in tools: an instruction earns its place by changing the model's behavior. (Repetition)
+- Leave out of harness files the content of the files written for humans (README, CONTRIBUTING, docs). (Repetition)
+- Point to the source of a fact (a file, a command, a doc) instead of copying it: a copy drifts from its source. (Ignored sources, Repetition)
+
+## Wording
+
+- Write the rule for the class of the observed error, not for its one case, with its reason in a few words. (Lack of generality)
+- Take examples from a generic domain (a shop, a blog, a todo app), never from the project the error came from: the model copies a project example as the only case. (Context overfitting)
+- Name things with plain descriptive words ("the settings page", not "the cockpit"): the agent copies a coined label into every text it writes for a reader with no definition for it. (Invented jargon)
+- Describe the present state only: no history of the rule, no test results, no "now" or "no longer". (Verbosity)
+- Write each instruction as its own bullet point, in the imperative mood. (Verbosity)
+- Keep each instruction atomic: one behavior per bullet. (Verbosity)
+- Skip preambles and closing summaries. (Verbosity)
