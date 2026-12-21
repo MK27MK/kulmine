@@ -7,7 +7,7 @@ a script renamed while a session still holds the old `hooks.json` would block ev
 a missing script exits 0, and a script that crashes exits 1, which Claude Code shows without blocking. A script that
 runs keeps its own stdin, stdout and exit code.
 
-`KULMINE_HOOKS=off` turns every kulmine hook off: the Stop judge sets it for the `claude -p` process it starts.
+`KULMINE_HOOKS=off` turns every kulmine hook off: the Stop hook's model check sets it for the `claude -p` process it starts.
 """
 
 import os
