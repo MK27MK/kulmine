@@ -56,6 +56,10 @@
   kulmine vault ai merge BRANCH C...    copies the commits C of BRANCH into the vault
   kulmine vault ai revert C             undoes C, an AI change already copied into the vault
 
+  kulmine harness [list] [--root DIR]   prints the harness files of the repository you are in, the files that
+                                        instruct an agent (CLAUDE.md, AGENTS.md, skills, rules, subagents), one per
+                                        line
+
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for a personal API key and writes the project's MCP server
 
@@ -74,7 +78,8 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "vault": PLUGIN / "app" / "vault.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
-            "linear": PLUGIN / "skills" / "tracking" / "scripts" / "linear.py"}
+            "linear": PLUGIN / "skills" / "tracking" / "scripts" / "linear.py",
+            "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py"}
 
 
 def main(argv: list[str]) -> int:

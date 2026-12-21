@@ -8,9 +8,6 @@
 - Edit the git checkout (where `~/.claude/skills/kulmine` points, or the clone the user names), never the installed copy: it is a cache the next update overwrites.
 - A subagent only if it differs from the main agent in information, tools, memory or judge, because it costs a whole run on every use.
 - A domain skill goes in the project where that work happens (`.claude/skills/`), filled with what the domain's primary sources show the model gets wrong (`kulmine:researching`).
-- Write a rule for the class of an observed error and not for the single case, with the reason in a few words and examples from a generic domain, never from the project.
-- Name things in skills, styles and components with plain descriptive words ("the settings page", not "the cockpit"): the agent copies a coined label into every page it writes, where the reader has no definition for it.
-- A skill is short: only what the model and the built-ins don't do on their own, in the present state, with no history or test results.
 - During a skill-creator eval on a kulmine skill, disable kulmine for that run in `enabledPlugins` of `.claude/settings.local.json` (`"kulmine@kulmine": false`, or the key `/plugin` shows) and restore it afterwards: the installed copy competes with the one under test.
 - Keep secrets and private customer data out of what gets committed or loaded into later sessions.
 

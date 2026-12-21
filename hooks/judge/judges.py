@@ -10,6 +10,9 @@ Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/wri
   (`hooks/stop/end_turn.py`).
 - `EDIT_JUDGE`: the text an edit adds to a file, against the writing rules, the coding rules and the chat rules' page
   section, chosen by the file's type (`hooks/judge/judge_text.py`).
+- `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
+  rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
+  (`hooks/instructions/harness_files.py`).
 - `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that saves an issue, a
   comment or a document will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
@@ -29,6 +32,7 @@ CHAT = "hooks/chat/rules.md"
 PAGE = f"{CHAT}#In an HTML page"
 WRITING = "hooks/writing/rules.md#Writing"
 CODING = "hooks/writing/rules.md#Coding"
+HARNESS = "hooks/instructions/rules.md"
 
 FRAME = """You are kulmine's judge. kulmine promises its user that {surface} follows the rules below. Judge only {target}, and only against these rules.
 
@@ -76,6 +80,20 @@ EDIT_JUDGE = {
               "`tool_input.old_string` did not have. Code already checks em dashes and forbidden variable names: "
               "leave those out. " + LISTED_VIOLATIONS),
     "fix": "fix the text you just wrote in <file> with another edit: ...",
+}
+
+# The judge of the text an edit adds to a harness file: `hooks/judge/judge_text.py` picks it over `EDIT_JUDGE` for
+# the paths `hooks/instructions/harness_files.py` recognizes.
+HARNESS_EDIT_JUDGE = {
+    "surface": "every harness file the agent writes, the files that instruct an agent",
+    "target": EDIT_JUDGE["target"],
+    "sources": [WRITING, HARNESS],
+    "scope": ("The file at `tool_input.file_path` instructs an agent: judge the added text against the writing rules "
+              "and the harness file rules. A placement rule is broken only when the added text itself shows it, "
+              "since you see this edit and not the other files. For an Edit, judge only the words of `new_string` "
+              "that `tool_input.old_string` did not have. Code already checks em dashes: leave those out. "
+              + LISTED_VIOLATIONS),
+    "fix": EDIT_JUDGE["fix"],
 }
 
 # The judge of the text a tool call will publish. `hooks/judge/judge_text.py` calls it from code before the call runs.
