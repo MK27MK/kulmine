@@ -298,9 +298,13 @@ LOG_ENTRY = re.compile(r"^## \[\d{4}-\d{2}-\d{2}\] ")
 def append_log(vault: Path, operation: str, note: str, today: datetime.date | None = None) -> None:
     log_file = vault / LOG
     log_file.parent.mkdir(parents=True, exist_ok=True)
+    entry = f"## [{(today or datetime.date.today()).isoformat()}] {operation} | {note.removesuffix('.md')}"
+    # A note edited from a page is written at every pause in the typing: its revisions of one day make one line.
+    if log_entries(vault, 1) == [entry]:
+        return
     header = "" if log_file.exists() else "# Log\n\nThe changes the user made to the vault, newest last.\n\n"
     with log_file.open("a", encoding="utf-8") as log:
-        log.write(f"{header}## [{(today or datetime.date.today()).isoformat()}] {operation} | {note.removesuffix('.md')}\n")
+        log.write(f"{header}{entry}\n")
 
 
 def log_entries(vault: Path, n_of_entries: int) -> list[str]:

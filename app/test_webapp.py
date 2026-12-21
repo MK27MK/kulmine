@@ -289,6 +289,16 @@ class WebApp(AppCase):
         self.assertRegex(entries[0], r"^## \[\d{4}-\d{2}-\d{2}\] learn \| Finance/Quant/Sortino ratio$")
         self.assertRegex(entries[1], r"\] revise \| Finance/Quant/Sharpe ratio$")
 
+    def test_writes_of_a_note_edited_as_it_is_typed_log_one_revision(self) -> None:
+        vault.connect(str(self.vault))
+        base = "Return over volatility."
+        for content in ("Excess return.", "Excess return over volatility.", "Excess return over the risk-free rate."):
+            self.assertEqual(self.post("/api/vault/note", {"path": "Finance/Quant/Sharpe ratio.md", "content": content,
+                                                           "base": base})[0], 200)
+            base = content
+        self.assertEqual(len(vault.log_entries(self.vault, 5)), 1)
+        self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), base)
+
     def test_search_ranks_the_notes_on_the_query_and_skips_stray_matches(self) -> None:
         (self.vault / "Finance" / "Sortino ratio.md").write_text("Return over downside volatility, unlike the Sharpe ratio.")
         (self.vault / "Finance" / "Risk.md").write_text("Never risk over 2% of the account on a trade.")
