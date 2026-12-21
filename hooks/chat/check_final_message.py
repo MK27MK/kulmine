@@ -22,7 +22,7 @@ sent back to be rewritten in place, and so is a reply with no `>` quote to a pro
 words): the agent quotes each request, or sends the reply again unchanged when the questions are one request. A
 message that asks the user two or more questions (two `?` in its prose) is sent back to `kulmine:interviewing`. Every
 check is code and every problem it names can be fixed, so it reports each wrong attempt, `stop_hook_active` or not.
-`hooks/stop/end_turn.py` runs it and decides whether to block: it merges these problems with the judge's and caps the
+`hooks/stop/end_turn.py` runs it and decides whether to block: it merges these problems with the model check's and caps the
 attempts per turn.
 
 Silent with `KULMINE_STYLE=off`.

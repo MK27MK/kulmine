@@ -9,7 +9,7 @@
   --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --cmd: #2f6fdf; --judge: #8a4fd8; --guide: #2f9e6a; --skill: #c7811d; --agent: #148f8f; --module: #d0487f; --app: #7d7d7d;
+  --cmd: #2f6fdf; --model: #8a4fd8; --guide: #2f9e6a; --skill: #c7811d; --agent: #148f8f; --module: #d0487f; --app: #7d7d7d;
   --turn: #4a86d8; --loop: #d08a3c; --back: #9a9a9a;
   --gutter: 76px; --node: 200px;
   --fast: 125ms; --enter: cubic-bezier(0.32, 0.72, 0, 1);
@@ -17,7 +17,7 @@
 }
 @media (prefers-color-scheme: dark) { :root {
   --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
-  --cmd: #6f9cf0; --judge: #ad86ec; --guide: #5cc193; --skill: #e2a64a; --agent: #4cc4c4; --module: #ea7aa6; --app: #9a9a9a;
+  --cmd: #6f9cf0; --model: #ad86ec; --guide: #5cc193; --skill: #e2a64a; --agent: #4cc4c4; --module: #ea7aa6; --app: #9a9a9a;
   --back: #6a6a6a;
   color-scheme: dark } }
 * { box-sizing: border-box; min-width: 0; }
@@ -58,6 +58,7 @@ code { font: 12.5px/1.4 var(--mono); }
   border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; line-height: 1;
   cursor: help; white-space: nowrap; }
 .chip .match { font: 11.5px/1 var(--mono); color: var(--muted); }
+.chip .dots { display: inline-flex; gap: 3px; }
 .chip:focus-visible, .node:focus-visible { outline: 2px solid var(--cmd); outline-offset: 2px; }
 @media (hover: hover) { .chip:hover { border-color: var(--kind); } }
 
@@ -100,25 +101,25 @@ code { font: 12.5px/1.4 var(--mono); }
 <script>
 {
 const KINDS = {
-  cmd: "Hook, code", judge: "Hook, model judge", guide: "Guide", skill: "Skill", agent: "Subagent",
+  cmd: "Hook, code check", model: "Hook, model check", guide: "Guide", skill: "Skill", agent: "Subagent",
   module: "UI module", app: "App, CLI, state", event: "Claude Code event", edge: "Loop edge",
 };
 
-// A chip: [name, kind, matcher, files, lines].
+// A chip: [name, kind, matcher, files, lines]. A hook whose checks run both in code and through a model has both kinds,
+// ["cmd", "model"]: the verification it does shows on the file that does it.
 const FLOW = [
   { node: "Plugin load", sub: "install, every session", dim: true,
     tip: ["Claude Code reads the plugin's manifest and registers its parts.", "Skill names and descriptions enter context; bodies load only when invoked."],
     files: [".claude-plugin/plugin.json"],
     chips: [
       ["hooks.json", "cmd", "", ["hooks/hooks.json"], ["Every hook below, by event and matcher.", "Registers the UI module chat/hide_text_between_tools.tsx under `modules`."]],
-      ["judges.py", "judge", "rules for the model", ["hooks/judge/judges.py", "hooks/judge/call_judge.py"], ["Defines the chat, edit and publishing judges and builds each prompt from the current rules.md files.", "No judge is a prompt hook: end_turn.py and judge_text.py call them with claude -p and keep their findings per turn."]],
       ["linear-kulmine", "app", ".mcp.json", [".mcp.json", "skills/tracking/scripts/linear_headers.py"], ["HTTP MCP server for this project's own Linear workspace.", "Auth from ~/.config/kulmine/linear.json via headersHelper."]],
       ["types", "module", "plugin.json types", ["types/index.d.ts"], ["Types the module's state atoms: hiddenReplies, acceptedReplies."]],
     ] },
   { node: "SessionStart", sub: "startup, resume, compact", id: "start",
     tip: ["Fires when a session opens and again after a compaction.", "Hook stdout becomes additionalContext."],
     chips: [
-      ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py"], ["Injects the guides in rules/: what no hook can check.", "Cloud session (CLAUDE_CODE_REMOTE): also injects the judged rules, since prompt judges don't run there.", "Off: KULMINE_STYLE=off."]],
+      ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py"], ["Injects the guides in rules/: what no hook can check.", "Cloud session (CLAUDE_CODE_REMOTE): also injects the rules the model checks hold, since model checks don't run there.", "Off: KULMINE_STYLE=off."]],
       ["inject_profile.py", "cmd", "", ["hooks/vault/inject_profile.py"], ["Injects the agent's profile of the user: the note marked `kulmine: profile` in its branch of the vault (writing style, edge of knowledge per field).", "Without one, says where to start it. Silent with no vault connected."]],
       ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["Names the Linear tools that reach this project's workspace, or says to run `kulmine linear`."]],
       ["rules/", "guide", "injected", ["rules/behavior.md", "rules/context.md", "rules/vault.md"], ["behavior.md: how the agent works and decides.", "context.md: unreviewed context is a proposal; check it against code.", "vault.md: the user's notes are the shared ground; the agent's branch is its memory, written freely.", "Only what no hook can check lives here."]],
@@ -148,10 +149,10 @@ const FLOW = [
       ["read_claude_docs.py", "cmd", "Edit|Write|Bash", ["hooks/docs/read_claude_docs.py"], ["Denies edits to Claude Code config (.claude/, hooks.json, .mcp.json, CLAUDE.md, SKILL.md, agents/*.md, plugin.json) until the session has read code.claude.com docs.", "Unlocked by mark_claude_docs_read.py."]],
       ["deny_approval_writes.py", "cmd", "Edit|Write|Bash", ["hooks/context/deny_approval_writes.py", "hooks/context/rules.md"], ["Denies writes to .kulmine/approvals.json and calls to the approve endpoints: only a person approves."]],
       ["deny_vault_writes.py", "cmd", "Edit|Write|NotebookEdit|Bash", ["hooks/vault/deny_vault_writes.py"], ["Denies writes into the Obsidian vault: the agent proposes a note in a `kulmine-terms` block and the user saves it."]],
-      ["deny_unchecked_shell_writes.py", "cmd", "Bash", ["hooks/writing/deny_unchecked_shell_writes.py", "hooks/shell.py"], ["Denies shell writes to project prose or code (redirect, tee, sed -i, cp, mv): Edit and Write keep them under the checks.", "Denies publishing forms the judges' `if` misses, and commit, PR or issue text with an em dash."]],
+      ["deny_unchecked_shell_writes.py", "cmd", "Bash", ["hooks/writing/deny_unchecked_shell_writes.py", "hooks/shell.py"], ["Denies shell writes to project prose or code (redirect, tee, sed -i, cp, mv): Edit and Write keep them under the checks.", "Denies publishing forms the model checks' `if` misses, and commit, PR or issue text with an em dash."]],
       ["require_user_sources.py", "cmd", "Edit|Write|NotebookEdit", ["hooks/sources/require_user_sources.py", "hooks/sources/rules.md"], ["Denies edits while a link or file the user gave this turn failed to open."]],
       ["limit_questions.py", "cmd", "AskUserQuestion", ["hooks/chat/limit_questions.py"], ["Denies two or more questions: they go to an interview (kulmine:interviewing)."]],
-      ["judge_text.py", "judge", "git commit|merge|tag, gh pr|issue|release, mcp save_*", ["hooks/judge/judge_text.py", "hooks/writing/rules.md"], ["A model checks the text about to be published against the writing rules, once per kind of call and turn.", "Code checks each retry: only the quoted words still in it are denied again.", "At most 2 denials per kind of call per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
+      ["judge_text.py", ["cmd", "model"], "git commit|merge|tag, gh pr|issue|release, mcp save_*", ["hooks/judge/judge_text.py", "hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/writing/rules.md"], ["A model checks the text about to be published against the writing rules, once per kind of call and turn, with `claude -p`: no model check is a prompt hook, so its findings are kept per turn.", "Code checks each retry: only the quoted words still in it are denied again.", "At most 2 denials per kind of call per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
       ["shell.py", "app", "helper", ["hooks/shell.py"], ["Which files a shell command reads and writes, so the docs, approval, vault and shell-write hooks see Bash as well as file tools.", "Heredoc bodies are skipped."]],
       ["transcript.py", "app", "helper", ["hooks/transcript.py"], ["Reads the current turn from the transcript: the user's messages and the tool calls, for the Stop and PostToolUse hooks."]],
     ] },
@@ -184,7 +185,7 @@ const FLOW = [
     chips: [
       ["check_written_text.py", "cmd", "Edit|Write", ["hooks/writing/check_written_text.py", "hooks/writing/rules.md"], ["Sends back an em dash in prose or comments, and a forbidden or one-letter variable name in code.", "Text the user typed this turn passes."]],
       ["require_page_terms.py", "cmd", "Edit|Write", ["hooks/vault/require_page_terms.py"], ["With a vault connected, sends back a domain-expansion page with no `kulmine-terms` block or no terms.js script."]],
-      ["judge_text.py", "judge", "Edit|Write", ["hooks/judge/judge_text.py", "hooks/judge/call_judge.py", "hooks/writing/rules.md", "hooks/chat/rules.md"], ["A model judges the added text against the writing, coding and page rules, chosen by file type, once per file while its findings are open.", "Code checks each fix: only the quoted words still in the file go back.", "At most 2 blocks per file per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
+      ["judge_text.py", ["cmd", "model"], "Edit|Write", ["hooks/judge/judge_text.py", "hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/writing/rules.md", "hooks/chat/rules.md"], ["A model checks the added text against the writing, coding and page rules, chosen by file type, once per file while its findings are open.", "Code checks each fix: only the quoted words still in the file go back.", "At most 2 blocks per file per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
       ["mark_unapproved_context.py", "cmd", "Read|Bash, linear get_issue", ["hooks/context/mark_unapproved_context.py", "skills/context-review/scripts/approvals.py"], ["Names the sections of the file just read that no person approved, with the approved text of changed ones.", "On a Linear issue: whether the agent's own user wrote it with no person's edit since."]],
       ["mark_claude_docs_read.py", "cmd", "WebFetch|Bash|Agent", ["hooks/docs/mark_claude_docs_read.py"], ["Marks the session as having read code.claude.com docs (a fetch, a curl, a finished claude-code-guide).", "Lifts the read_claude_docs.py block."]],
     ] },
@@ -207,11 +208,10 @@ const FLOW = [
   { node: "Stop", id: "stop",
     tip: ["Fires when the agent wants to end the turn.", "kulmine's only Stop hook is end_turn.py: it runs the checks below in order and keeps state per turn.", "A block sends the reasons back in one message and the loop goes on."],
     chips: [
-      ["end_turn.py", "cmd", "", ["hooks/stop/end_turn.py", "hooks/run_hook.py"], ["Runs the verifier check first; while it asks for kulmine:verifier, nothing else is checked.", "Then the message checks and the judge, merged into one block.", "Limits per turn: 2 message blocks, 6 blocks in all; past them the turn ends and the problems left go to the user and to ~/.kulmine/stop-unresolved.jsonl."]],
+      ["end_turn.py", ["cmd", "model"], "", ["hooks/stop/end_turn.py", "hooks/run_hook.py", "hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md", "hooks/writing/rules.md"], ["Runs the verifier check first; while it asks for kulmine:verifier, nothing else is checked.", "Then the message checks in code and the model check, merged into one block.", "Model check: a model reads the turn's first final message against the chat and writing rules, with the user's request, through `claude -p`. On a rewrite it checks only its first findings and raises nothing new; one that fails lets the message pass.", "Limits per turn: 2 message blocks, 6 blocks in all; past them the turn ends and the problems left go to the user and to ~/.kulmine/stop-unresolved.jsonl."]],
       ["require_verification.py", "cmd", "via end_turn.py", ["hooks/verify/require_verification.py"], ["Blocks while the code this session wrote in the turn has no `Verdict: PASS` for its current content: the agent starts kulmine:verifier.", "Lets go with background work pending, or after 3 failed verdicts.", "Asks once for .claude/skills/verify/SKILL.md."]],
       ["check_final_message.py", "cmd", "via end_turn.py", ["hooks/chat/check_final_message.py", "hooks/chat/rules.md"], ["Page link: the link and one sentence, at most 200 chars.", "Report of finished work: result and next step, at most 300.", "Answer: at most 1500, else a page.", "Always: code block over 12 lines, em dash, misquote, two questions."]],
       ["require_user_sources.py", "cmd", "via end_turn.py", ["hooks/sources/require_user_sources.py"], ["A failed source must be named in the final message.", "A link never opened is sent back once."]],
-      ["chat judge", "judge", "via end_turn.py, claude -p", ["hooks/chat/rules.md", "hooks/writing/rules.md", "hooks/judge/judges.py"], ["A model judges the turn's first final message against the chat and writing rules, with the user's request.", "On a rewrite it checks only its first findings and raises nothing new.", "A judge that fails lets the message pass."]],
       ["hide_text_between_tools.tsx", "module", "classic.Stop", ["hooks/chat/hide_text_between_tools.tsx"], ["Records each reply a Stop hook blocked (hiddenReplies) and each one it let through (acceptedReplies)."]],
     ] },
   { node: "Message render", sub: "UI", dim: true,
@@ -227,7 +227,7 @@ const FLOW = [
 
 const EDGES = [
   { from: "substop", to: "pre", lane: 40, color: "--loop", name: "Next tool call", lines: ["The agent calls another tool: PreToolUse runs again."] },
-  { from: "stop", to: "pre", lane: 28, color: "--judge", name: "Stop blocked", lines: ["A Stop hook or judge sends a reason back: the agent keeps working in the loop."] },
+  { from: "stop", to: "pre", lane: 28, color: "--model", name: "Stop blocked", lines: ["A check of the Stop hook, in code or by a model, sends a reason back: the agent keeps working in the loop."] },
   { from: "stop", to: "prompt", lane: 16, color: "--turn", name: "Next prompt", lines: ["The user writes again: a new turn."] },
   { from: "compact", to: "start", lane: 4, color: "--back", name: "Compaction", lines: ["SessionStart fires again with source compact."] },
 ];
@@ -258,16 +258,19 @@ const inline = text => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 const tips = new Map();
 let serial = 0;
 
+const kindsOf = kind => Array.isArray(kind) ? kind : [kind];
+const dotsHtml = kind => `<span class="dots">${kindsOf(kind).map(each => `<span class="dot" style="--kind: var(--${each})"></span>`).join("")}</span>`;
+
 function chipHtml([name, kind, matcher, files, lines]) {
   const key = "t" + serial++;
   tips.set(key, { kind, name, matcher, files, lines });
-  return `<button type="button" class="chip" style="--kind: var(--${kind})" data-tip="${key}">
-    <span class="dot"></span>${esc(name)}${matcher ? `<span class="match">${esc(matcher)}</span>` : ""}</button>`;
+  return `<button type="button" class="chip" style="--kind: var(--${kindsOf(kind)[0]})" data-tip="${key}">
+    ${dotsHtml(kind)}${esc(name)}${matcher ? `<span class="match">${esc(matcher)}</span>` : ""}</button>`;
 }
 
 function render() {
   document.getElementById("legend").innerHTML =
-    ["cmd", "judge", "guide", "skill", "agent", "module", "app"].map(kind =>
+    ["cmd", "model", "guide", "skill", "agent", "module", "app"].map(kind =>
       `<li><span class="dot" style="--kind: var(--${kind})"></span>${KINDS[kind]}</li>`).join("") +
     `<li><span class="swatch" style="--kind: var(--loop)"></span>Agentic loop</li>` +
     `<li><span class="swatch" style="--kind: var(--turn)"></span>Turn, session</li>`;
@@ -348,7 +351,10 @@ function open(target) {
   if (!entry) return;
   clearTimeout(timer);
   const first = !shown;
-  tip.innerHTML = `<div class="kind"><span class="dot" style="--kind: var(--${entry.kind === "event" || entry.kind === "edge" ? "fg" : entry.kind})"></span>${KINDS[entry.kind]}</div>
+  const label = entry.kind === "event" || entry.kind === "edge"
+    ? `<span class="dot" style="--kind: var(--fg)"></span>${KINDS[entry.kind]}`
+    : dotsHtml(entry.kind) + (kindsOf(entry.kind).length > 1 ? "Hook, code and model checks" : KINDS[entry.kind]);
+  tip.innerHTML = `<div class="kind">${label}</div>
     <h4>${esc(entry.name)}</h4>${entry.matcher ? `<p class="when">${esc(entry.matcher)}</p>` : ""}
     <ul>${entry.lines.map(line => `<li>${inline(line)}</li>`).join("")}</ul>
     ${entry.files.length ? `<div class="files">${entry.files.map(file => `<code>${esc(file)}</code>`).join("")}</div>` : ""}`;

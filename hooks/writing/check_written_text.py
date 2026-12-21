@@ -12,9 +12,9 @@
 An em dash or a name the user typed this turn passes: the user dictated it. A shell command that would write the same
 text past this check is denied by `deny_unchecked_shell_writes.py`.
 
-The rules live in `rules.md` beside this script; the agent meets them only through this hook and the judges.
+The rules live in `rules.md` beside this script; the agent meets them only through this hook and the model checks.
 
-A model judges the rest of the rules (`hooks/judge/judges.py`). Silent with `KULMINE_STYLE=off`.
+A model checks the rest of the rules (`hooks/judge/judges.py`). Silent with `KULMINE_STYLE=off`.
 """
 
 import json
