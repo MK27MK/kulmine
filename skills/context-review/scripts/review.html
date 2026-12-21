@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Context</title>
 <style>
-/* The Context screen: the project's markdown files and the user's Obsidian vault on the left, the file's sections or the vault's
-   panel (excluded folders, AI changes) on the right; a section to review carries a bar on its left. */
+/* The Context screen: the project's markdown files as a folder tree and the user's Obsidian vault on the left, the file's
+   sections or the vault's panel (excluded folders, AI changes) on the right; a section to review carries a bar on its left. */
 :root {
   --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
   --del-fg: #b42318; --del-bg: #fde8e7; --ins-fg: #067647; --ins-bg: #e3f6ea;
@@ -64,7 +64,17 @@ kbd { font: 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 4
 .file:hover { background: var(--soft); }
 .file[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
 .file .name { flex: 1; overflow-wrap: anywhere; font-size: 14px; line-height: 1.3; }
-.file .name small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+/* The tree: a folder row opens and closes its children, which sit indented under it on a guide line. */
+.tree { list-style: none; margin: 0; padding: 0; }
+.tree .tree { margin-left: 15px; padding-left: 4px; border-left: 1px solid var(--line); }
+.folder { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: 0; background: transparent;
+  padding: 7px 8px 7px 4px; border-radius: 7px; min-height: 36px; color: var(--muted); font-size: 13.5px; }
+.folder:hover { background: var(--soft); color: var(--fg); }
+.folder .chev { width: 14px; height: 14px; flex: none; transition: transform .12s; }
+.folder[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.folder .name { flex: 1; overflow-wrap: anywhere; line-height: 1.3; }
+.folder .count { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.folder .count b { color: var(--fg); font-weight: 600; }
 .file .count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
 .file .count b { color: var(--fg); font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--fg); }
@@ -101,7 +111,7 @@ article .trail { color: var(--muted); font-size: 12.5px; flex-basis: 100%; order
 form.say { display: grid; gap: 6px; margin-top: 10px; }
 form.say textarea { width: 100%; min-height: 64px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 16px; resize: vertical; }
 form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
-.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px;
+.toast { position: fixed; z-index: 20; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 14px;
   border-radius: 8px; font-size: 13.5px; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .toast.on { opacity: 1; }
 /* A section's text, line by line: each instruction (a list item) has a checkbox that disables it; a disabled part
@@ -130,7 +140,9 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
   gap: 12px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
 .placing-bar .btn { flex: none; }
 .placing-bar .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 40%, transparent); }
-@media (prefers-reduced-motion: reduce) { .tip, .toast { transition: none; } }
+.toast button { margin-left: 10px; border: 0; background: none; color: inherit; text-decoration: underline; padding: 0; font-size: 13.5px; }
+.toast.on:has(button:not([hidden])) { pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .tip, .toast, .folder .chev { transition: none; } }
 </style>
 </head>
 <body>
@@ -154,7 +166,7 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
   </div>
 </div>
 <div class="tip" id="tip" role="tooltip"></div>
-<div class="toast" id="toast" role="status"></div>
+<div class="toast" id="toast" role="status"><span id="toast-text"></span><button type="button" id="toast-undo" hidden>Undo<kbd>⌘Z</kbd></button></div>
 <button type="button" class="btn primary disable-at" id="disable-at" hidden>Disable</button>
 <div class="placing-bar" id="placing-bar" role="status" hidden><span>Showing every section: click the line it goes after.</span>
   <button type="button" class="btn" id="placing-top">Top of the file</button>
@@ -167,6 +179,8 @@ const icons = {
   check: '<svg class="icon" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>',
   back: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
   comment: '<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>',
+  delete: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
+  chevron: '<svg class="icon chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
 };
 const state = { files: [], file: null, pane: "file", vault: null, sections: [], lost: [], version: "", only: true, query: "", undo: [], redo: [], placing: null };
 
@@ -177,22 +191,60 @@ async function api(path, body) {
   if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), { status: r.status });
   return data;
 }
-function toast(text) { const t = $("#toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("on"), 1800); }
+// A toast with an Undo button, for a change the undo history can take back.
+function toast(text, canUndo = false) {
+  const t = $("#toast"); $("#toast-text").textContent = text; $("#toast-undo").hidden = !canUndo; t.classList.add("on");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("on"), canUndo ? 5000 : 1800);
+}
 const pending = f => f.new + f.changed;
-const groupOf = p => /(^|\/)(AGENTS|CLAUDE|CLAUDE\.local)\.md$|(^|\/)\.claude\/|(^|\/)(rules|skills|agents|output-styles)\/|(^|\/)hooks\/.*\/rules\.md$/.test(p) ? "Harness files"
-  : p === "GLOSSARY.md" ? "Glossary" : /(^|\/)(decisions|adr)\//i.test(p) ? "Decisions" : "Docs";
 
+// ---- The files as a folder tree. A folder holding only one folder shows as one row (`skills/pages`), so a deep path
+// doesn't cost a row per level. A folder is open when the person opened it, or, until they touch it, when it holds a
+// file to review or the file on screen.
+const FOLDERS_KEY = "kulmine.context.folders." + location.host;
+const folderChoices = (() => { try { return JSON.parse(localStorage.getItem(FOLDERS_KEY)) || {}; } catch { return {}; } })();
+function treeOf(files) {
+  const root = { folders: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.path.split("/");
+    let node = root;
+    for (const part of parts.slice(0, -1)) {
+      if (!node.folders.has(part)) node.folders.set(part, { folders: new Map(), files: [] });
+      node = node.folders.get(part);
+    }
+    node.files.push(f);
+  }
+  return root;
+}
+const folderFiles = node => [...node.files, ...[...node.folders.values()].flatMap(folderFiles)];
+function drawTree(node, prefix) {
+  const folders = [...node.folders.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
+    let label = name, path = prefix + name;
+    while (!child.files.length && child.folders.size === 1) {
+      const [[next, grandchild]] = child.folders;
+      label += "/" + next; path += "/" + next; child = grandchild;
+    }
+    const inside = folderFiles(child), n = inside.reduce((sum, f) => sum + pending(f), 0);
+    const open = folderChoices[path] ?? (n > 0 || inside.some(f => f.path === state.file));
+    return `<li><button type="button" class="folder" data-folder="${esc(path)}" aria-expanded="${open}">${icons.chevron}` +
+      `<span class="name">${esc(label)}</span><span class="count">${n ? `<b>${n}</b>` : ""}</span></button>` +
+      (open ? drawTree(child, path + "/") : "") + `</li>`;
+  });
+  const files = node.files.map(f => {
+    const n = pending(f), name = f.path.slice(f.path.lastIndexOf("/") + 1);
+    return `<li><button type="button" class="file" data-path="${esc(f.path)}" aria-current="${f.path === state.file}"><span class="dot${n ? "" : " done"}"></span>` +
+      `<span class="name">${esc(name)}</span><span class="count">${n ? `<b>${n}</b> to review` : "approved"}${f.comments ? ` · ${f.comments} open` : ""}</span></button></li>`;
+  });
+  return `<ul class="tree">${folders.join("")}${files.join("")}</ul>`;
+}
 function drawFiles() {
-  const groups = {};
-  for (const f of state.files) (groups[groupOf(f.path)] ??= []).push(f);
-  const order = ["Glossary", "Harness files", "Decisions", "Docs"];
   const total = state.files.reduce((n, f) => n + pending(f), 0);
   $("#where").textContent = `${state.project} · ${total} to review in ${state.files.filter(f => pending(f)).length} of ${state.files.length} files`;
-  $("#files").innerHTML = vaultEntry() + order.filter(g => groups[g]).map(g => `<div class="group"><h2>${g}</h2>${groups[g].map(f => {
-    const n = pending(f);
-    return `<button type="button" class="file" data-path="${esc(f.path)}" aria-current="${f.path === state.file}"><span class="dot${n ? "" : " done"}"></span>` +
-      `<span class="name">${f.path.includes("/") ? `<small>${esc(f.path.slice(0, f.path.lastIndexOf("/") + 1))}</small>` : ""}${esc(f.path.slice(f.path.lastIndexOf("/") + 1))}</span><span class="count">${n ? `<b>${n}</b> to review` : "approved"}${f.comments ? ` · ${f.comments} open` : ""}</span></button>`;
-  }).join("")}</div>`).join("") + (state.files.length ? "" : '<p class="empty">No markdown files in this repository.</p>');
+  const glossary = state.files.filter(f => f.path === "GLOSSARY.md"), others = state.files.filter(f => f.path !== "GLOSSARY.md");
+  $("#files").innerHTML = vaultEntry() +
+    (glossary.length ? `<div class="group"><h2>Glossary</h2>${drawTree(treeOf(glossary), "")}</div>` : "") +
+    (others.length ? `<div class="group"><h2>Files</h2>${drawTree(treeOf(others), "")}</div>` : "") +
+    (state.files.length ? "" : '<p class="empty">No markdown files in this repository.</p>');
 }
 // The vault's entry above the files: its name and the AI changes waiting, or how to connect one.
 function vaultEntry() {
@@ -238,7 +290,8 @@ function drawView() {
   $("#n-review").textContent = open.length; $("#n-all").textContent = state.sections.length;
   const shown = visible();
   view.innerHTML = `<div class="filehead"><h2>${esc(state.file)}</h2>` +
-    (open.length ? `<button type="button" class="btn primary" id="approve-file">${icons.check}Approve all ${open.length}</button>` : "") + `</div>` +
+    (open.length ? `<button type="button" class="btn primary" id="approve-file">${icons.check}Approve all ${open.length}</button>` : "") +
+    `<button type="button" class="ibtn" id="delete-file" aria-label="Delete this file" data-tip="Delete this file">${icons.delete}</button></div>` +
     `<p class="notice" id="notice"></p>` + lostView() + `<div class="sections">` +
     (shown.length ? shown.map(section).join("") : `<p class="empty">${state.only ? "Every section of this file is approved." : "No section matches."}</p>`) + `</div>`;
 }
@@ -457,14 +510,50 @@ async function replay(entry, yes) {
     if (s) await after(await api("/api/review/approve", { path: entry.path, key, text: s.text, approved: yes }));
   }
 }
-async function undo() { await partInFlight; const e = state.undo.pop(); if (!e) return; try { e.kind === "part" ? await flipPart(e, !e.disabled) : await replay(e, !e.yes); state.redo.push(e); toast("Undone"); } catch (err) { toast(err.message); } tools(); }
-async function redo() { await partInFlight; const e = state.redo.pop(); if (!e) return; try { e.kind === "part" ? await flipPart(e, e.disabled) : await replay(e, e.yes); state.undo.push(e); toast("Redone"); } catch (err) { toast(err.message); } tools(); }
+// ---- Deleting a file: it waits in the app's trash, out of the project, until an undo puts it back.
+async function appPost(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+async function filesChanged(d) {
+  state.files = d.files; state.version = d.version;
+  if (state.file && !state.files.some(f => f.path === state.file)) {
+    const next = state.files.find(f => pending(f) && f.path !== "GLOSSARY.md") || state.files.find(f => f.path !== "GLOSSARY.md");
+    if (next) return loadFile(next.path);
+    state.file = null; history.replaceState(null, "", location.pathname);
+  }
+  drawFiles(); drawView();
+}
+async function flipFile(entry, toDeleted) {
+  await filesChanged(await appPost(toDeleted ? "/api/context/delete" : "/api/context/restore", { path: entry.path }));
+  if (!toDeleted) await loadFile(entry.path);
+}
+async function deleteFile() {
+  const path = state.file;
+  try {
+    await flipFile({ path }, true);
+    state.undo.push({ kind: "file", path }); state.redo = []; tools();
+    toast(`Deleted ${path}`, true);
+  } catch (e) { $("#notice").textContent = e.message; }
+}
+async function undo() { await partInFlight; const e = state.undo.pop(); if (!e) return; try { e.kind === "file" ? await flipFile(e, false) : e.kind === "part" ? await flipPart(e, !e.disabled) : await replay(e, !e.yes); state.redo.push(e); toast("Undone"); } catch (err) { toast(err.message); } tools(); }
+async function redo() { await partInFlight; const e = state.redo.pop(); if (!e) return; try { e.kind === "file" ? await flipFile(e, true) : e.kind === "part" ? await flipPart(e, e.disabled) : await replay(e, e.yes); state.undo.push(e); toast("Redone"); } catch (err) { toast(err.message); } tools(); }
 function tools() { $("#undo").disabled = !state.undo.length; $("#redo").disabled = !state.redo.length; }
 
 $("#files").addEventListener("click", event => {
+  const folder = event.target.closest(".folder");
+  if (folder) {
+    folderChoices[folder.dataset.folder] = folder.getAttribute("aria-expanded") !== "true";
+    try { localStorage.setItem(FOLDERS_KEY, JSON.stringify(folderChoices)); } catch {}
+    drawFiles();
+    return $(`.folder[data-folder="${CSS.escape(folder.dataset.folder)}"]`)?.focus();
+  }
   const button = event.target.closest(".file");
   if (button) button.dataset.pane === "vault" ? openVault() : loadFile(button.dataset.path);
 });
+$("#toast-undo").addEventListener("click", () => { $("#toast").classList.remove("on"); undo(); });
 $("#view").addEventListener("change", e => {
   const box = e.target.closest("input[data-act]"); if (!box) return;
   if (box.dataset.act === "disable-item") disablePart({ line: +box.dataset.first, column: 0 }, { line: +box.dataset.last + 1, column: 0 }, "the instruction");
@@ -477,6 +566,7 @@ $("#view").addEventListener("click", async e => {
     if (heading) { const s = state.sections.find(x => x.key === heading.closest("article").dataset.key); return enablePart(state.placing, { after_line: s.line, line_text: s.text.split("\n")[0] }); }
   }
   if (e.target.closest("#approve-file")) return approveAll();
+  if (e.target.closest("#delete-file")) return deleteFile();
   const off = e.target.closest("[data-act=enable-inline]"); if (off) return enablePart(off.dataset.id);
   const place = e.target.closest("[data-act=place]"); if (place) return startPlacing(place.dataset.id);
   const b = e.target.closest("[data-act]"); if (!b) return;
