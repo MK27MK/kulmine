@@ -63,7 +63,11 @@ STOP_JUDGE = {
               f"at most {MAX_PAGE_CHARS}, any other answer at most {MAX_ANSWER_CHARS}. "
               "Keep a list the message uses for steps or parallel items, and keep each command the user may run in its "
               "own fenced block: never fold a list into a sentence or a fenced command into inline code. "
-              "When `last_assistant_message` is empty, return {\"ok\": true}."),
+              "When `last_assistant_message` is empty, return {\"ok\": true}. "
+              "A block costs the user a second copy of the message on screen, so flag only a violation that changes "
+              "what the user understands or does: an unanswered question, a false or missing fact, a step the user "
+              "must take that the message hides, a verdict left out. Wording, voice, term links and phrasing "
+              "preferences are not worth a rewrite: return {\"ok\": true} for them."),
     "fix": "rewrite your last chat message: ...",
 }
 

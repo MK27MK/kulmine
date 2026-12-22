@@ -17,8 +17,8 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 4. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
    `MAX_BLOCKS` times. Claude Code's own cap of 8 resets at every tool call, so it never ends a loop that runs tools
    between attempts; these limits count every attempt of the turn. Past a limit the turn ends, the user sees the
-   problems left as a `systemMessage`, and each is logged in `~/.kulmine/stop-unresolved.jsonl` (`UNRESOLVED_LOG`) for `kulmine:analyzing-sessions`. Past
-   the limits the judge is no longer called: its verdict could not block anyway.
+   problems left as a `systemMessage`, and each is logged in `~/.kulmine/stop-unresolved.jsonl` (`UNRESOLVED_LOG`).
+   Past the limits the judge only rechecks its open findings, so a fixed rewrite ends the turn clean.
 
 A turn is the work after one message the user typed (`turn_id` in `hooks/transcript.py`; `stop_hook_active` without
 a readable transcript).
@@ -41,10 +41,10 @@ from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
 MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.py"]
-MAX_MESSAGE_BLOCKS = 2
+# One rewrite only: Claude Code shows every attempt, so each block leaves another version of the message on screen.
+MAX_MESSAGE_BLOCKS = 1
 MAX_BLOCKS = 6
 SCRIPT_TIMEOUT_SECONDS = 40
-# Read by the Count of `kulmine:analyzing-sessions`, beside the corrections in `~/.kulmine/corrections/`.
 UNRESOLVED_LOG = Path.home() / ".kulmine" / "stop-unresolved.jsonl"
 
 RECHECK_FRAME = """You are kulmine's judge. Earlier in this turn you judged the chat message the agent ends its turn with, against the rules below, and asked for a rewrite with these findings:
@@ -63,7 +63,7 @@ Check only whether each finding above still holds for the rewritten message. Rai
 
 MERGED_REASON = "kulmine: fix all of these in one rewrite ({n_of_attempt} of {max_attempts}):\n\n{problems}"
 UNRESOLVED_MESSAGE = ("kulmine let the turn end with problems still open after {n_of_blocks} attempts; they are logged "
-                      "for kulmine:analyzing-sessions:\n{problems}")
+                      "in ~/.kulmine/stop-unresolved.jsonl:\n{problems}")
 
 
 def data_dir() -> Path:
@@ -169,7 +169,12 @@ def decision(event: dict, state: dict) -> dict | None:
         message = final_text
     problems = [reason for reason in (script_reason(script, event_text) for script in MESSAGE_SCRIPTS) if reason]
     can_block = has_blocks_left and state["n_of_message_blocks"] < MAX_MESSAGE_BLOCKS
-    judge_problem = judge_reason(message, user_words, state) if can_block else state["judge_findings"]
+    # Past the limits the judge rechecks its open findings once more, so a fixed rewrite ends the turn clean.
+    if can_block or (state["judge_findings"] and not state.get("is_rechecked_past_limits")):
+        state["is_rechecked_past_limits"] = not can_block
+        judge_problem = judge_reason(message, user_words, state)
+    else:
+        judge_problem = state["judge_findings"]
     if judge_problem:
         problems.append(judge_problem)
     if problems and can_block:

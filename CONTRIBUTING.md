@@ -60,7 +60,7 @@ Verification has three kinds of check: code, a model and the `kulmine:verifier` 
 
 Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it. Never block the end of a turn from a hook of its own: add the check to `hooks/stop/end_turn.py`, which caps the attempts per turn.
 
-In `app`, `skills/analyzing-sessions/scripts`, `skills/context-review/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
+In `app`, `skills/context-review/scripts`, `skills/domain-modeling/scripts`, `skills/pages/scripts` and `skills/tracking/scripts`:
 
 ```bash
 python3 -I -m unittest discover -p 'test_*.py'

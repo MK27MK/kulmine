@@ -19,7 +19,7 @@ call, so Claude Code's own cap on blocks never ends that loop. Here, per target 
    raised.
 3. The hook blocks a target at most `MAX_BLOCKS_PER_TARGET` times per turn, and the judge reviews it again only
    while it has blocks left. Findings still present after the last block go to `~/.kulmine/text-unresolved.jsonl`
-   (`UNRESOLVED_LOG`) for `kulmine:analyzing-sessions`, and the text passes.
+   (`UNRESOLVED_LOG`), and the text passes.
 
 A judge that fails lets the text pass.
 """

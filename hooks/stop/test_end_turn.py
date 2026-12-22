@@ -121,7 +121,7 @@ class EndTurn(unittest.TestCase):
         self.assertIn("systemMessage", outputs[MAX_MESSAGE_BLOCKS])
         logged = (self.cwd / ".kulmine" / "stop-unresolved.jsonl").read_text().splitlines()
         self.assertIn("drop the offer", json.loads(logged[0])["problems"][0])
-        self.assertEqual(len(self.judge_prompts()), MAX_MESSAGE_BLOCKS)
+        self.assertEqual(len(self.judge_prompts()), MAX_MESSAGE_BLOCKS + 1)
 
     def test_blocks_never_reach_claude_codes_cap(self):
         self.env["FAKE_JUDGE"] = "fail"
