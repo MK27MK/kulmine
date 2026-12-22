@@ -1,7 +1,8 @@
 export type MessageIds = string[]
+export type Replies = string[][]
 
 declare module 'claude-code' {
   interface PluginState {
-    'kulmine': { isTurnRunning: boolean; turnText: string; turnMessages: MessageIds; hiddenMessages: MessageIds; wasSentBack: boolean; isVerificationOff: boolean }
+    'kulmine': { isTurnRunning: boolean; turnReplies: Replies; hiddenReplies: string[]; hiddenMessages: MessageIds; wasSentBack: boolean; isVerificationOff: boolean }
   }
 }
