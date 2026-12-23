@@ -4,13 +4,20 @@ The words kulmine's harness, docs and sessions use.
 
 ## Language
 
-**Correction**:
-Anything the user says or does to undo or redirect the agent's work: a message that rejects it, an interruption, a commit of theirs over the agent's text.
-_Avoid_: Feedback, Complaint
+**Self-improvement layer**:
+The part of kulmine that makes the user and the agent better session after session: the KB keeps the knowledge of both, and past mistakes improve kulmine's own harness files.
 
-**Verification**:
-Every check a hook runs on the agent's work before it reaches the user: a code check, a model check or the `kulmine:verifier` subagent. A failed check sends the work back to the agent.
+**KB**:
+_Aliases_: Knowledge base
+The notes the user and the agent share across sessions: the user's own, and the agent's branch of them. The KB acts as a second brain for both, allowing agents to be truly stateful.
+_Avoid_: Vault
 
-**Model check**:
-A check of verification that a model runs with `claude -p` against rules in a `rules.md`, from the hook that also runs the code checks on the same text.
-_Avoid_: Judge
+**Verification layer**:
+The part of kulmine that checks a piece of work after the agent has done it. Two examples: the Stop hook that checks each reply, and the `kulmine:verifier` subagent that uses the app after a code change.
+
+**Human-agent interaction layer**:
+The part of kulmine through which the user communicates with the agent, reading, reviewing and steering its work: the chat, the HTML pages and the web app are example components of this layer.
+_Avoid_: Human-agent experience
+
+**Harness files**:
+The files that instruct an agent: `CLAUDE.md`, `AGENTS.md`, skills, subagents, rules, hooks, output styles, and commands

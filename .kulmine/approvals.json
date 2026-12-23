@@ -7,7 +7,38 @@
   },
   "comments": [],
   "glossary": {
-    "approved": {},
+    "approved": {
+      "Harness files": {
+        "name": "Harness files",
+        "aliases": "",
+        "definition": "The files that instruct an agent: `CLAUDE.md`, `AGENTS.md`, skills, subagents, rules, hooks, output styles, and commands",
+        "avoid": ""
+      },
+      "Human-agent interaction layer": {
+        "name": "Human-agent interaction layer",
+        "aliases": "",
+        "definition": "The part of kulmine through which the user communicates with the agent, reading, reviewing and steering its work: the chat, the HTML pages and the web app are example components of this layer.",
+        "avoid": "Human-agent experience"
+      },
+      "Self-improvement layer": {
+        "name": "Self-improvement layer",
+        "aliases": "",
+        "definition": "The part of kulmine that makes the user and the agent better session after session: the KB keeps the knowledge of both, and past mistakes improve kulmine's own harness files.",
+        "avoid": ""
+      },
+      "KB": {
+        "name": "KB",
+        "aliases": "Knowledge base",
+        "definition": "The notes the user and the agent share across sessions: the user's own, and the agent's branch of them. The KB acts as a second brain for both, allowing agents to be truly stateful.",
+        "avoid": "Vault"
+      },
+      "Verification layer": {
+        "name": "Verification layer",
+        "aliases": "",
+        "definition": "The part of kulmine that checks a piece of work after the agent has done it. Two examples: the Stop hook that checks each reply, and the `kulmine:verifier` subagent that uses the app after a code change.",
+        "avoid": ""
+      }
+    },
     "comments": []
   }
 }
