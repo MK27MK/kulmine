@@ -53,7 +53,8 @@ PORTS = range(41000, 49000)
 SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html"}
 # The review and the vault were screens of their own before they joined in Context: old links still land there.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
-SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js", "/comments.js")
+SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js",
+           "/comments.js")
 # Every page served under /pages/ gets the comments script, so a page stamped before comments existed takes them too.
 COMMENTS_TAG = b'<script src="/comments.js" defer></script>'
 # The page types that changed name: a page in the old folder keeps its address and shows among those of the new type.
@@ -254,6 +255,9 @@ class Handler(review.Handler):
                     return self.json(200, {"vault": str(connected_vault), "name": connected_vault.name,
                                            "folders": vault.readable_folders(connected_vault),
                                            "terms": vault.term_notes(connected_vault, body.get("terms") or [])})
+                if self.path == "/api/vault/link":
+                    return self.json(200, vault.follow_link(connected_vault, str(body.get("target") or ""),
+                                                            str(body.get("note") or "")))
                 if self.path == "/api/vault/note":
                     return self.json(200, vault.save_note(connected_vault, body.get("path") or "", str(body.get("content") or ""),
                                                           body.get("base"), str(body.get("from") or "")))

@@ -248,6 +248,7 @@ class WebApp(AppCase):
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
+        self.assertIn("export function showNote", self.get("/note_preview.js")[1])
         self.assertIn("export function createNoteEditor", self.get("/note_editor.js")[1])
         self.assertIn("export function openFolderPicker", self.get("/folder_picker.js")[1])
         terms = {"terms": [{"name": "Sharpe Ratio", "folder": "Finance"},
@@ -272,6 +273,66 @@ class WebApp(AppCase):
         self.assertEqual((self.vault / sharpe["path"]).read_text(), "Excess return over volatility.")
         for path in ["../escape.md", ".obsidian/app.md", "Finance/notes.txt", ""]:
             self.assertEqual(self.post("/api/vault/note", {"path": path, "content": "x", "base": None})[0], 400, path)
+
+    def add_notes(self, *notes: str) -> None:
+        """Notes whose content is their own path, in a connected vault."""
+        vault.connect(str(self.vault))
+        for note in notes:
+            (self.vault / note).parent.mkdir(parents=True, exist_ok=True)
+            (self.vault / note).write_text(note)
+
+    def test_a_link_opens_the_note_obsidian_opens(self) -> None:
+        self.add_notes("Finance/Overfitting.md", "Finance/Quant/Overfitting.md", "Learning/Models/Overfitting.md",
+                       "Learning/Models/Folds.md", "Volatility.md", "Finance/Quant/Volatility.md", "Finance/v1.2.md")
+
+        def opened(target: str, linking_note: str = "Finance/Quant/Sharpe ratio.md") -> str:
+            status, note = self.post("/api/vault/link", {"target": target, "note": linking_note})
+            self.assertEqual((status, note["exists"], note["content"]), (200, True, note["path"]), target)
+            return note["path"]
+
+        # Of three namesakes: the one under the linking note's folder, or else the one with the shortest path.
+        self.assertEqual(opened("overfitting"), "Finance/Quant/Overfitting.md")
+        self.assertEqual(opened("Overfitting", "Learning/Models/Folds.md"), "Learning/Models/Overfitting.md")
+        self.assertEqual(opened("Overfitting", "Volatility.md"), "Finance/Overfitting.md")
+        # A note at the vault's root wins over a namesake beside the linking note.
+        self.assertEqual(opened("Volatility"), "Volatility.md")
+        self.assertEqual(opened("Models/Overfitting.md"), "Learning/Models/Overfitting.md")
+        self.assertEqual(opened("/Finance/Overfitting"), "Finance/Overfitting.md")
+        self.assertEqual(opened("../Overfitting"), "Finance/Overfitting.md")
+        self.assertEqual(opened("./Volatility"), "Finance/Quant/Volatility.md")
+        self.assertEqual(opened("v1.2"), "Finance/v1.2.md")
+
+    def test_a_link_to_a_missing_note_proposes_the_path_obsidian_creates(self) -> None:
+        self.add_notes("Finance/Volatility.md")
+        settings = self.vault / ".obsidian" / "app.json"
+
+        def proposed(target: str) -> str:
+            status, note = self.post("/api/vault/link", {"target": target, "note": "Finance/Volatility.md"})
+            self.assertEqual((status, note["exists"], note["content"]), (200, False, None), target)
+            return note["path"]
+
+        self.assertEqual(proposed("Tail risk"), "Tail risk.md")
+        self.assertEqual(proposed("Finance/Options/Greeks"), "Finance/Options/Greeks.md")
+        self.assertEqual(proposed("../../../Risk: a draft"), "Risk a draft.md")
+        settings.write_text(json.dumps({"newFileLocation": "current"}))
+        self.assertEqual(proposed("Tail risk"), "Finance/Tail risk.md")
+        settings.write_text(json.dumps({"newFileLocation": "folder", "newFileFolderPath": "Finance/Quant"}))
+        self.assertEqual(proposed("Tail risk"), "Finance/Quant/Tail risk.md")
+        settings.write_text(json.dumps({"newFileLocation": "folder", "newFileFolderPath": "Gone"}))
+        self.assertEqual(proposed("Tail risk"), "Tail risk.md")
+
+    def test_a_link_to_an_excluded_folder_or_to_a_file_says_so(self) -> None:
+        self.add_notes("Health/Blood test.md", "recovery-codes.md")
+        (self.vault / "Finance" / "slides.pdf").write_bytes(b"%PDF")
+        vault.save_excluded(self.vault, ["Health", "recovery-codes.md"])
+
+        def refused(target: str) -> dict:
+            return self.post("/api/vault/link", {"target": target, "note": "Finance/Quant/Sharpe ratio.md"})[1]
+
+        self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a folder you excluded from kulmine."})
+        self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a folder you excluded from kulmine."})
+        self.assertEqual(refused("recovery-codes"), {"refused": "You excluded the note recovery-codes from kulmine."})
+        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it in Obsidian."})
 
     def test_the_vault_answer_lists_its_folders_for_the_folder_picker(self) -> None:
         vault.connect(str(self.vault))
@@ -438,6 +499,15 @@ class WebApp(AppCase):
         with self.assertRaises(vault.Invalid):
             vault.lint(self.vault, "Finance/Quant")
         self.assertIn("Finance/Quant/Sharpe ratio.md", vault.notes(self.vault))
+
+    def test_lint_reads_an_aliased_link_inside_a_table(self) -> None:
+        self.add_notes("Finance/Volatility.md")
+        (self.vault / "Finance" / "Ratios.md").write_text(
+            "| Ratio | Uses |\n| --- | --- |\n| [[Sharpe ratio\\|Sharpe]] | [[Volatility#Yearly\\|volatility]] |\n"
+            "| [[Omega ratio\\|Omega]] | losses |\n")
+        report = vault.lint(self.vault)
+        self.assertEqual(report["unresolved"], {"Omega ratio": ["Finance/Ratios.md"]})
+        self.assertEqual(report["orphans"], {})
 
     def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))
