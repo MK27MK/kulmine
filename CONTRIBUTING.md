@@ -20,6 +20,10 @@ Every command hook starts through `hooks/run_hook.py`, so a script renamed while
 
 Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/settings.py`, which the Settings screen lists. Name there the hook scripts that serve only that part: `run_hook.py` skips them while it is off.
 
+## The map of kulmine
+
+The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file. A new file needs an entry there, and `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
+
 ## Tests
 
 Each hook, skill script and app module has its tests beside it. In the root, this finds and runs them all:
