@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from require_verification import MAX_ROUNDS, is_code  # noqa: E402
+from transcript import is_writing_tool  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "require_verification.py"
 
@@ -201,6 +202,15 @@ class Classification(unittest.TestCase):
         self.assertFalse(is_code("docs/guide.py"))
         self.assertFalse(is_code(".claude/skills/verify/SKILL.md"))
         self.assertFalse(is_code("README.md"))
+
+
+class WritingTools(unittest.TestCase):
+    def test_a_linear_write_is_work_and_a_read_is_not(self):
+        for tool_name in ("save_issue", "CreateIssue", "BulkUpdateIssue", "PostComment", "UpsertProjectUpdateDraft"):
+            self.assertTrue(is_writing_tool({"name": f"mcp__linear-acme__{tool_name}"}), tool_name)
+        for tool_name in ("get_issue", "RetrieveEntities", "SearchEntities", "ListIssues"):
+            self.assertFalse(is_writing_tool({"name": f"mcp__linear-acme__{tool_name}"}), tool_name)
+
 
 if __name__ == "__main__":
     unittest.main()

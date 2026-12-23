@@ -5,9 +5,11 @@ Two events:
 
 - `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`, or `HARNESS_EDIT_JUDGE` for a harness file),
   per file. Files other than Markdown, HTML and code are skipped.
-- `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on an MCP tool that saves an issue, a
-  comment or a document: the text the call will publish (`PUBLISH_JUDGE`), per kind of call (`git commit`,
-  `gh pr`, the MCP tool's name). A block here denies the call.
+- `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
+  `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
+  (`PUBLISH_JUDGE`), per kind of call (`git commit`, `gh pr`, the MCP tool's name). A block here denies the call. Of an
+  MCP call only `PROSE_FIELDS` are judged, and of a patch only the lines it adds, since the agent did not write the
+  rest in this call.
 
 A judge that keeps no state meets every fix as new text and can find a new fault in each one. Every fix is a tool
 call, so Claude Code's own cap on blocks never ends that loop. Here, per target and turn (`turn_id`):
@@ -45,6 +47,8 @@ from transcript import turn_id  # noqa: E402
 MAX_BLOCKS_PER_TARGET = 2
 JUDGED_SUFFIXES = CODE_SUFFIXES | {".md", ".markdown", ".mdx", ".htm"}
 PUBLISHING_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(git\s+(?:commit|merge|tag)|gh\s+(?:pr|issue|release))\b")
+# The fields of an MCP call that hold prose, at any depth. The others hold ids, states and quotes of existing text.
+PROSE_FIELDS = {"title", "description", "body", "content", "formFieldValues"}
 UNRESOLVED_LOG = Path.home() / ".kulmine" / "text-unresolved.jsonl"
 VIOLATIONS_SCHEMA = {
     "type": "object",
@@ -65,15 +69,35 @@ def flat(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def strings_in(tool_input: object) -> str:
-    """Every string inside `tool_input`, one per line: the text an MCP call publishes."""
-    if isinstance(tool_input, str):
-        return tool_input
-    if isinstance(tool_input, dict):
-        return "\n".join(strings_in(field) for field in tool_input.values())
-    if isinstance(tool_input, list):
-        return "\n".join(strings_in(element) for element in tool_input)
+def added_lines(patch: str) -> str:
+    """The lines a v4a patch adds, without their `+`."""
+    return "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+
+
+def prose_in(value: object) -> str:
+    """Every string inside a prose field, one per line. Linear's updates give a field as a list of operations
+    (`{"type": "patch" | "replace" | "set" | "prepend" | "append", "value": ...}`): only their values are prose."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("type"), str) and isinstance(value.get("value"), str):
+        return added_lines(value["value"]) if value["type"] == "patch" else value["value"]
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return "\n".join(filter(None, map(prose_in, value)))
     return ""
+
+
+def published_prose(tool_input: object) -> list[str]:
+    """The text of each of the `PROSE_FIELDS` in an MCP call's input, in call order."""
+    if isinstance(tool_input, list):
+        return [text for element in tool_input for text in published_prose(element)]
+    if not isinstance(tool_input, dict):
+        return []
+    texts = []
+    for field, value in tool_input.items():
+        texts += [prose_in(value)] if field in PROSE_FIELDS else published_prose(value)
+    return [text for text in texts if text.strip()]
 
 
 def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
@@ -97,9 +121,9 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
         if not publishing:
             return None
         return PUBLISH_JUDGE, " ".join(publishing.group(1).split()), command, command
-    if re.fullmatch(r"mcp__.*__save_(issue|comment|document)", tool_name):
-        published_text = strings_in(tool_input)
-        return PUBLISH_JUDGE, tool_name, published_text, published_text
+    if tool_name.startswith("mcp__"):
+        published_text = "\n\n".join(published_prose(tool_input))
+        return (PUBLISH_JUDGE, tool_name, published_text, published_text) if published_text else None
     return None
 
 
@@ -134,8 +158,9 @@ def listed(violations: list[dict]) -> str:
 
 def judged_violations(judge: dict, event: dict, judged_text: str) -> list[dict]:
     """The violations the judge finds, each with a quote found in `judged_text`."""
-    arguments = json.dumps({"tool_name": event.get("tool_name"), "tool_input": event.get("tool_input")},
-                           ensure_ascii=False)
+    tool_name = str(event.get("tool_name") or "")
+    tool_input = {"text": judged_text} if tool_name.startswith("mcp__") else event.get("tool_input")
+    arguments = json.dumps({"tool_name": tool_name, "tool_input": tool_input}, ensure_ascii=False)
     verdict = ask_judge(judge_prompt(judge).replace("$ARGUMENTS", arguments), VIOLATIONS_SCHEMA)
     if not verdict or verdict["ok"]:
         return []

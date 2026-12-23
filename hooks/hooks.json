@@ -213,7 +213,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.*__save_(issue|comment|document)$",
+        "matcher": "^mcp__.*__(save_(issue|comment|document)|(Bulk)?(Create|Update)(Issue|Document|Project|ProjectMilestone|ProjectUpdate|Initiative|InitiativeUpdate)|Upsert(Project|Initiative)UpdateDraft|(Post|Edit)(PullRequest)?Comment|UpdatePullRequest|SubmitPullRequestReview)$",
         "hooks": [
           {
             "type": "command",
@@ -275,7 +275,7 @@
         ]
       },
       {
-        "matcher": "^mcp__linear-.*__get_issue$",
+        "matcher": "^mcp__linear-.*__(get_issue|RetrieveEntities)$",
         "hooks": [
           {
             "type": "command",

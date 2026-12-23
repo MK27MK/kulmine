@@ -13,7 +13,7 @@ FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
 NOT_TYPED = re.compile(r"<(pasted_content|system-reminder|attachment)\b[^>]*>.*?</\1\b[^>]*>", re.S)
 
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
-WRITE_MCP = re.compile(r"^mcp__.*__(save|create|update|delete|edit|write|publish|upload|send|merge)", re.I)
+WRITE_MCP = re.compile(r"^mcp__.*__(bulk_?)?(save|create|update|upsert|delete|edit|write|post|publish|submit|upload|send|merge)", re.I)
 WRITE_SHELL = re.compile(
     r"\bgit\s+(commit|push|merge|rebase|reset|checkout|switch)\b|\bsed\s+-i|\b(rm|mv|cp|tee|mkdir|touch)\s"
     r"|>>?\s*(?!/dev/null)[\w./~$\"']"
