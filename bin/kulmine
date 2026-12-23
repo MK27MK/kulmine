@@ -5,10 +5,10 @@
                                         server that stops after 30 minutes idle; prints its address and, if output
                                         is a terminal, opens it in the browser (--no-open: only print the address).
                                         Its screens: the home page with the project's pages, context (the review of
-                                        the markdown files and the Obsidian vault), glossary, flow (where each part
-                                        of kulmine enters the agentic loop), settings (the parts of kulmine the
-                                        project turns on and off), and each page:
-                                        SCREEN can be a page's file in .kulmine/pages
+                                        the markdown files and the Obsidian vault), glossary, architecture (the
+                                        layers of kulmine and the moments of a session in which each part acts),
+                                        settings (the parts of kulmine the project turns on and off), and each
+                                        page: SCREEN can be a page's file in .kulmine/pages
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
                                         comments) as JSON

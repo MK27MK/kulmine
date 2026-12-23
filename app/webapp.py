@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Serve kulmine's web app for a project: the home page with the project's pages, the context at `/context` (the review
-of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary`, the map of where each part of
-kulmine enters Claude Code's agentic loop at `/flow` and the parts the project turns on and off at `/settings`.
+of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary`, the layers of kulmine and the
+moments of a session in which each part acts at `/architecture` and the parts the project turns on and off at `/settings`.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
@@ -37,6 +37,7 @@ for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "skills" / "context-review" / "
     sys.path.insert(0, str(scripts))
 import ai_copy  # noqa: E402
 import approvals  # noqa: E402
+import architecture  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
 import review  # noqa: E402
@@ -50,10 +51,10 @@ PAGES = page_data.PAGES
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html",
-           "/settings": HERE / "settings.html"}
-# The review and the vault were screens of their own before they joined in Context: old links still land there.
-NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
+SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE,
+           "/architecture": HERE / "architecture.html", "/settings": HERE / "settings.html"}
+# Screens that joined another one: the review and the vault are in Context, the flow is in Architecture.
+NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault", "/flow": "/architecture#flow"}
 SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js", "/comments.js")
 # Every page served under /pages/ gets the comments script, so a page stamped before comments existed takes them too.
 COMMENTS_TAG = b'<script src="/comments.js" defer></script>'
@@ -179,6 +180,8 @@ class Handler(review.Handler):
             return self.json(200, {"collections": page_data.read(page)})
         if path == "/api/settings":
             return self.send_settings()
+        if path == "/api/architecture":
+            return self.json(200, {"project": self.store.root.name, **architecture.snapshot(self.store.root)})
         if path == "/api/vault":
             return self.json(200, vault.snapshot())
         if path == "/api/vault/known":
@@ -418,9 +421,10 @@ def failed(reason: str) -> int:
     return 1 if sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "flow": "Flow", "settings": "Settings"}
-# The names the screens had before the review and the vault joined in Context.
-SCREEN_BY_OLD_NAME = {"review": "context", "vault": "context#vault"}
+SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "architecture": "Architecture",
+                "settings": "Settings"}
+# The screens that joined another one, by the name they had.
+SCREEN_BY_OLD_NAME = {"review": "context", "vault": "context#vault", "flow": "architecture#flow"}
 
 
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:

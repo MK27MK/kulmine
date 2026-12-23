@@ -83,8 +83,9 @@ class AppCase(unittest.TestCase):
 
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
-        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"), ("/flow", "Flow"),
-                              ("/settings", "Settings"), ("/review", "Context"), ("/vault", "Context")]:
+        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"),
+                              ("/architecture", "Architecture"), ("/settings", "Settings"), ("/review", "Context"),
+                              ("/vault", "Context"), ("/flow", "Architecture")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
@@ -110,6 +111,15 @@ class WebApp(AppCase):
         self.assertEqual({page["path"]: page["type"] for page in listed},
                          {"plan/checkout.html": "plan", "domain-expansion/sharpe.html": "self-improvement"})
         self.assertEqual(self.get("/pages/domain-expansion/sharpe.html")[0], 200)
+
+    def test_the_architecture_shows_a_part_turned_off_in_the_settings(self) -> None:
+        def verifier() -> dict:
+            layers = json.loads(self.get("/api/architecture")[1])["layers"]
+            return next(part for layer in layers for part in layer["parts"] if part["id"] == "verifier")
+
+        self.assertEqual((verifier()["is_off"], verifier()["setting"]["choice"]), (False, "When needed"))
+        self.post("/api/settings", {"key": "verification", "option": "off"})
+        self.assertTrue(verifier()["is_off"])
 
     def test_the_settings_screen_reads_and_writes_the_projects_choices(self) -> None:
         def choice_by_key(answer: dict) -> dict:

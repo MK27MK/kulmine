@@ -84,7 +84,9 @@ class Choices(Project):
         settings.choose(self.root, "verification", "always")
         os.environ["KULMINE_VERIFY"] = "off"
         self.assertEqual(settings.chosen("verification", self.root), "off")
-        verification = settings.snapshot(self.root)["layers"][0]["settings"][0]
+        snapshot = settings.snapshot(self.root)
+        verification = next(setting for layer in snapshot["layers"] for setting in layer["settings"]
+                            if setting["key"] == "verification")
         self.assertEqual((verification["choice"], verification["switch"]), ("always", "KULMINE_VERIFY"))
 
 

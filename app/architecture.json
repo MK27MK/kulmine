@@ -1,0 +1,489 @@
+{
+  "layers": [
+    {
+      "name": "Self-improvement",
+      "summary": "You and the agent know more at every session: notes carry over, and a mistake improves the rules.",
+      "parts": [
+        {
+          "id": "notes",
+          "name": "Your notes",
+          "summary": "Each message brings the agent your notes on its subject.",
+          "setting": "kb_notes",
+          "pieces": [
+            {
+              "file": "hooks/vault/find_vault_notes.py",
+              "says": "Searches your KB for the message, by words and by meaning, and lists the best notes for the agent to read first.",
+              "files": ["app/semantic.py"]
+            },
+            {
+              "file": "rules/vault.md",
+              "says": "The agent starts from the knowledge your notes show and uses your words."
+            },
+            {
+              "file": "hooks/vault/suggest_vault_connect.py",
+              "says": "Tells you once how to connect a KB, while there is none."
+            },
+            {
+              "file": "app/vault.py",
+              "name": "kulmine vault",
+              "says": "Connects your KB, searches it, leaves out the folders you exclude and lists the gaps worth fixing.",
+              "files": ["app/vault_panel.js"]
+            }
+          ]
+        },
+        {
+          "id": "agent-notes",
+          "name": "The agent's notes",
+          "summary": "The agent writes in its own branch of your KB, and you take the changes you want.",
+          "pieces": [
+            {
+              "file": "hooks/vault/inject_profile.py",
+              "says": "Gives the agent its profile of you: your writing style and the edge of your knowledge in each field.",
+              "at": {
+                "SessionStart": "The profile enters the session, or a reminder to start one.",
+                "SubagentStart": "Every subagent gets the profile too."
+              }
+            },
+            {
+              "file": "app/ai_copy.py",
+              "says": "Keeps the agent's branch in a folder beside your KB and copies the changes you pick into yours."
+            },
+            {
+              "file": "hooks/vault/deny_vault_writes.py",
+              "says": "Keeps the agent out of your branch: only you write there."
+            }
+          ]
+        },
+        {
+          "id": "learning",
+          "name": "Learning a field",
+          "summary": "An explanation starts where your knowledge ends and leaves you new notes.",
+          "pieces": [
+            {
+              "file": "skills/self-improvement/SKILL.md",
+              "says": "Explains from the edge of your knowledge, raises the questions you didn't know to ask and proposes a note for each thing you learn."
+            },
+            {
+              "file": "app/terms.js",
+              "says": "Links each term on a page to its note, which you edit and save on the spot.",
+              "files": ["app/note_editor.js", "app/folder_picker.js"]
+            },
+            {
+              "file": "hooks/vault/require_page_terms.py",
+              "says": "Sends back a page on a field that leaves out the terms and their notes."
+            }
+          ]
+        },
+        {
+          "id": "harness-files",
+          "name": "Harness files",
+          "summary": "The files that instruct the agent stay few, clear and without repeats.",
+          "pieces": [
+            {
+              "file": "hooks/instructions/harness_files.py",
+              "says": "Shows the agent the rules for instructing agents before the session's first edit of a harness file.",
+              "files": ["hooks/instructions/rules.md"]
+            },
+            {
+              "file": "skills/instructing-agents/SKILL.md",
+              "says": "Reads all harness files together and fixes the faults one file alone can't show, like a rule written twice."
+            },
+            {
+              "file": "docs/common-ai-errors.md",
+              "says": "The errors agents repeat. Each change to kulmine names the one it fixes."
+            }
+          ]
+        },
+        {
+          "id": "corrections",
+          "name": "Your corrections",
+          "summary": "A comment you leave on a page fixes the cause, for the next pages too.",
+          "pieces": [
+            {
+              "file": "app/comments.js",
+              "says": "Lets you comment on any element of any page."
+            },
+            {
+              "file": "skills/page-comments/SKILL.md",
+              "says": "Answers each comment and fixes its cause: in kulmine when anyone would meet the defect, in the agent's notes when it is your taste."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Human-agent interaction",
+      "summary": "Everything you read, answer, review and set to steer the agent.",
+      "parts": [
+        {
+          "id": "chat",
+          "name": "Chat",
+          "summary": "A reply gives the result and your next step, in your language.",
+          "pieces": [
+            {
+              "file": "hooks/chat/hide_text_between_tools.tsx",
+              "says": "Shows one reply per turn, the final one, and hides the text between tool calls.",
+              "at": {
+                "Stop": "Notes whether a check sent the reply back.",
+                "Render": "Hides the replies sent back and the text between tool calls."
+              },
+              "files": ["types/index.d.ts"]
+            },
+            {
+              "file": "hooks/guides/inject_languages.py",
+              "says": "Tells the agent the languages you set for the chat, the work and the tracker.",
+              "at": {
+                "UserPromptSubmit": "The three languages come with each message.",
+                "SubagentStart": "Every subagent gets them too."
+              },
+              "files": ["skills/pages/scripts/pages.py"]
+            },
+            {
+              "file": "skills/wait-what/SKILL.md",
+              "says": "Says the last message again in short sentences, one idea each."
+            },
+            {
+              "file": "skills/critique/SKILL.md",
+              "says": "Gives an honest opinion on your last idea: the points you missed or got wrong."
+            }
+          ]
+        },
+        {
+          "id": "pages",
+          "name": "Pages",
+          "summary": "Anything long or interactive becomes a page you open in the web app.",
+          "pieces": [
+            {
+              "file": "skills/pages/SKILL.md",
+              "says": "Builds the page from one shared component, checks it at phone and desktop width and opens it."
+            },
+            {
+              "file": "skills/prototyping/SKILL.md",
+              "says": "Shows you options side by side, or a mockup to click, and brings your choice back to the agent."
+            },
+            {
+              "file": "skills/researching/SKILL.md",
+              "says": "Answers a question from primary sources, on a page that cites them."
+            },
+            {
+              "file": "skills/handoff/SKILL.md",
+              "says": "Writes a very short brief for the session that continues the work."
+            },
+            {
+              "file": "app/page_data.py",
+              "name": "kulmine page",
+              "says": "Keeps your answers and comments on each page, for the agent to read."
+            }
+          ]
+        },
+        {
+          "id": "questions",
+          "name": "Questions",
+          "summary": "Two or more questions come as an interview, one page with a recommended answer for each.",
+          "pieces": [
+            {
+              "file": "skills/interviewing/SKILL.md",
+              "says": "Asks until nothing ambiguous is left. The finished interview is the spec."
+            },
+            {
+              "file": "hooks/chat/limit_questions.py",
+              "says": "Sends two or more questions to an interview page instead of the chat."
+            }
+          ]
+        },
+        {
+          "id": "way-of-working",
+          "name": "Way of working",
+          "summary": "The agent decides as you would, for the long term or for an MVP.",
+          "setting": "solutions",
+          "pieces": [
+            {
+              "file": "rules/behavior.md",
+              "says": "How the agent works and decides."
+            },
+            {
+              "file": "rules/solutions/long-term.md",
+              "name": "solutions",
+              "says": "The project's choice: a solution that lasts, or the least that solves the problem.",
+              "files": ["rules/solutions/mvp.md"]
+            },
+            {
+              "file": "hooks/guides/inject_guides.py",
+              "says": "Brings the agent the guides, the rules no hook can check.",
+              "at": {
+                "SessionStart": "The guides and the chat rules enter the session. In the cloud, where no model check runs, the writing rules enter too.",
+                "SubagentStart": "Every subagent gets the guides too.",
+                "UserPromptSubmit": "A new choice between long term and MVP reaches an open session with your next message."
+              }
+            },
+            {
+              "file": "skills/orchestrate/SKILL.md",
+              "says": "Splits a large task across subagents and sessions."
+            }
+          ]
+        },
+        {
+          "id": "context-review",
+          "name": "Context review",
+          "summary": "You approve the docs the agent builds on. Until then they count as proposals.",
+          "setting": "context_marks",
+          "pieces": [
+            {
+              "file": "skills/context-review/SKILL.md",
+              "says": "Opens the Context screen, where you approve, compare and comment section by section, and answers your comments."
+            },
+            {
+              "file": "hooks/context/mark_unapproved_context.py",
+              "says": "Names the sections the agent just read that nobody approved, so it checks them first."
+            },
+            {
+              "file": "rules/context.md",
+              "says": "An unreviewed claim is a proposal, to check against the code or its source."
+            },
+            {
+              "file": "hooks/context/deny_approval_writes.py",
+              "says": "Keeps approvals yours: the agent can't write them.",
+              "files": ["hooks/context/rules.md"]
+            }
+          ]
+        },
+        {
+          "id": "shared-words",
+          "name": "Shared words",
+          "summary": "You and the agent call each thing by the same name.",
+          "pieces": [
+            {
+              "file": "skills/domain-modeling/SKILL.md",
+              "says": "Builds the project's glossary with you and sharpens its terms."
+            }
+          ]
+        },
+        {
+          "id": "web-app",
+          "name": "Web app",
+          "summary": "Pages, context, glossary, architecture and settings of a project, at one address on your computer.",
+          "pieces": [
+            {
+              "file": "app/webapp.py",
+              "name": "kulmine open",
+              "says": "Serves the screens from your computer and stops when you leave them.",
+              "files": ["app/nav.js", "app/home.html", "app/settings.html", "app/architecture.html", "app/architecture.py", "app/architecture.json"]
+            },
+            {
+              "file": "bin/kulmine",
+              "name": "kulmine",
+              "says": "Every command of kulmine, for you in a terminal and for the agent.",
+              "at": { "Tool": "The agent runs the commands with Bash." }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Verification",
+      "summary": "The agent's work is checked before it reaches you.",
+      "parts": [
+        {
+          "id": "verifier",
+          "name": "Verifier",
+          "summary": "After a code change, a separate agent uses the app as you would.",
+          "setting": "verification",
+          "pieces": [
+            {
+              "file": "agents/verifier.md",
+              "says": "Runs the app and uses it as you would. It knows your request and never sees the diff, so it can't take the author's word."
+            },
+            {
+              "file": "hooks/verify/require_verification.py",
+              "says": "Keeps a turn that changed code open until the verifier passes it.",
+              "at": {
+                "SessionStart": "Notes the code already changed before the session.",
+                "UserPromptSubmit": "Takes a snapshot of the changed code as the turn starts.",
+                "SubagentStart": "Gives the verifier your latest requests, word for word.",
+                "SubagentStop": "Ties the verdict to the code it saw.",
+                "Stop": "Asks for the verifier when the turn changed code, and lets go after three failed verdicts."
+              }
+            },
+            {
+              "file": "hooks/verify/verification_toggle.tsx",
+              "says": "A switch above the prompt turns the verifier off for one session.",
+              "at": { "Render": "Draws the switch above the prompt." }
+            }
+          ]
+        },
+        {
+          "id": "reply-checks",
+          "name": "Reply checks",
+          "summary": "A reply that is too long, unclear or misquotes you goes back once.",
+          "setting": "reply_checks",
+          "pieces": [
+            {
+              "file": "hooks/stop/end_turn.py",
+              "says": "Runs every check of the turn's end and sends the problems back together. A model reads the reply against the chat and writing rules.",
+              "has_model": true,
+              "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
+            },
+            {
+              "file": "hooks/chat/check_final_message.py",
+              "says": "Checks the length, the links, the code blocks and the quotes of the reply."
+            }
+          ]
+        },
+        {
+          "id": "writing-checks",
+          "name": "Writing checks",
+          "summary": "Files, commits, issues and comments follow the writing rules, and code follows the naming rules.",
+          "setting": "writing_checks",
+          "pieces": [
+            {
+              "file": "hooks/judge/judge_text.py",
+              "says": "A model reads each text against the writing rules, and code checks that every fix is in.",
+              "has_model": true,
+              "at": {
+                "PreToolUse": "Reads a commit, a pull request, an issue or a comment before it goes out.",
+                "PostToolUse": "Reads the text just written in a file."
+              },
+              "files": ["hooks/writing/rules.md"]
+            },
+            {
+              "file": "hooks/writing/check_written_text.py",
+              "says": "Sends back a variable name that says nothing, like `df` or `tmp`, and an em dash.",
+              "files": ["hooks/writing/stand_ins.py"]
+            },
+            {
+              "file": "hooks/writing/deny_unchecked_shell_writes.py",
+              "says": "Stops a shell command that would write a file past these checks."
+            }
+          ]
+        },
+        {
+          "id": "source-checks",
+          "name": "Source checks",
+          "summary": "A link or a file you give is a requirement: the agent stops when it doesn't open.",
+          "setting": "source_checks",
+          "pieces": [
+            {
+              "file": "hooks/sources/require_user_sources.py",
+              "says": "Follows each source you gave in the message.",
+              "at": {
+                "PreToolUse": "Stops every edit while a source you gave failed to open.",
+                "Stop": "Asks the agent to open a source it skipped, and to name one that failed."
+              },
+              "files": ["hooks/sources/rules.md"]
+            }
+          ]
+        },
+        {
+          "id": "claude-docs",
+          "name": "Claude Code docs",
+          "summary": "The agent reads the docs of Claude Code before it changes its configuration.",
+          "pieces": [
+            {
+              "file": "hooks/docs/read_claude_docs.py",
+              "says": "Stops an edit of Claude Code's configuration until the session has read its docs."
+            },
+            {
+              "file": "hooks/docs/mark_claude_docs_read.py",
+              "says": "Notes that the docs were read, which lifts the stop.",
+              "at": {
+                "PostToolUse": "The agent read the docs itself.",
+                "SubagentStop": "A guide subagent read them."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Issue tracking and Git",
+      "summary": "Work lives in Linear, code in Git, and neither piles up leftovers.",
+      "parts": [
+        {
+          "id": "issues",
+          "name": "Issues",
+          "summary": "Every piece of work starts from its issue and closes with it.",
+          "pieces": [
+            {
+              "file": "skills/issue-tracking/SKILL.md",
+              "says": "Finds or opens the issue before the work starts, keeps its pages inside it and moves it to Done."
+            },
+            {
+              "file": "hooks/guides/inject_tracker.py",
+              "says": "Names the Linear tools that reach this project's workspace.",
+              "at": {
+                "SessionStart": "The session learns the project's workspace.",
+                "SubagentStart": "Every subagent learns it too."
+              }
+            },
+            {
+              "file": "skills/issue-tracking/scripts/linear.py",
+              "name": "linear-kulmine",
+              "says": "Connects the project to its own Linear workspace.",
+              "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "base": {
+    "name": "Under every layer",
+    "summary": "The plugin that brings the four layers into Claude Code.",
+    "pieces": [
+      {
+        "file": "hooks/run_hook.py",
+        "says": "Starts each hook at its moment. A broken install lets the session go on.",
+        "files": ["hooks/hooks.json", "hooks/modules.tsx", ".claude-plugin/plugin.json"]
+      },
+      {
+        "file": "hooks/settings.py",
+        "says": "The parts a project turns on and off, with its choice for each."
+      },
+      {
+        "file": "hooks/transcript.py",
+        "says": "Reads the turn so far: your messages and the agent's tool calls."
+      },
+      {
+        "file": "hooks/shell.py",
+        "says": "Reads a shell command for the files it opens and writes."
+      },
+      {
+        "file": "hooks/vendor/vendor.py",
+        "says": "Brings kulmine to cloud sessions, which load no plugins, as a copy inside the project.",
+        "files": ["hooks/vendor/consumer-workflow.yml"]
+      }
+    ]
+  },
+  "moments": [
+    { "id": "SessionStart", "name": "Session starts", "says": "A session opens, resumes or has just been compacted.", "scope": "session" },
+    { "id": "UserPromptSubmit", "name": "You send a message", "says": "Your message is in, and the agent hasn't read it yet.", "scope": "turn" },
+    { "id": "PreToolUse", "name": "Before a tool", "says": "The agent is about to use a tool. A hook can stop it here and say why.", "scope": "loop" },
+    { "id": "Tool", "name": "Tool runs", "says": "The agent edits, runs a command, uses a skill or starts a subagent.", "scope": "loop" },
+    { "id": "PostToolUse", "name": "After a tool", "says": "The tool is done. A hook can send its result back with a remark.", "scope": "loop" },
+    { "id": "SubagentStart", "name": "Subagent starts", "says": "Another agent starts, knowing only the words it is given.", "scope": "loop" },
+    { "id": "SubagentStop", "name": "Subagent ends", "says": "The other agent hands in its report.", "scope": "loop" },
+    { "id": "Stop", "name": "Turn ends", "says": "The agent wants to end the turn. A hook can send it back to work.", "scope": "turn" },
+    { "id": "Render", "name": "Reply shows", "says": "Claude Code draws the reply and the row above the prompt.", "scope": "turn" }
+  ],
+  "returns": [
+    { "from": "SubagentStop", "to": "PreToolUse", "name": "Next tool", "says": "The agent uses another tool." },
+    { "from": "Stop", "to": "PreToolUse", "name": "Sent back", "says": "A check found a problem: the agent goes back to work." },
+    { "from": "Render", "to": "UserPromptSubmit", "name": "Next message", "says": "You write again, and a new turn starts." },
+    { "from": "Render", "to": "SessionStart", "name": "Compaction", "says": "A long session is summarized, and its start runs again." }
+  ],
+  "story": {
+    "request": "Add a date filter to the orders page.",
+    "steps": [
+      { "moment": "SessionStart", "file": "hooks/vault/inject_profile.py", "says": "The agent starts with its notes on you: how you write and how far you know the field." },
+      { "moment": "UserPromptSubmit", "file": "hooks/vault/find_vault_notes.py", "says": "Your note on filters in long lists comes along with the message." },
+      { "moment": "Tool", "file": "skills/issue-tracking/SKILL.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
+      { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "It reads `docs/orders.md`. Nobody approved the section on time zones, so it checks the code first." },
+      { "moment": "PostToolUse", "file": "hooks/writing/check_written_text.py", "says": "A variable called `df` comes back, and becomes `orders_in_range`." },
+      { "moment": "Stop", "file": "hooks/verify/require_verification.py", "says": "The code changed, so the turn can't end before someone has used it." },
+      { "moment": "Tool", "file": "agents/verifier.md", "says": "A second agent opens the orders page, picks two dates and sees that the last day is missing." },
+      { "moment": "SubagentStop", "file": "hooks/verify/require_verification.py", "says": "Verdict: FAIL. The agent fixes the filter, and the second verdict is a PASS." },
+      { "moment": "Stop", "file": "hooks/chat/check_final_message.py", "says": "The reply runs to 900 characters for a finished job. It goes back once." },
+      { "moment": "Render", "file": "hooks/chat/hide_text_between_tools.tsx", "says": "You read one short reply: the filter works, and the pull request waits for your review." }
+    ]
+  }
+}

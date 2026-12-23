@@ -18,8 +18,9 @@ from typing import NamedTuple
 
 ON, OFF = "on", "off"
 CONFIG = Path(".kulmine") / "config.json"
-VERIFICATION, INTERACTION, SELF_IMPROVEMENT, GIT = LAYERS = (
-    "Verification", "Human-agent interaction", "Self-improvement", "Issue tracking and Git")
+# The layers of kulmine, in the order the Settings and Architecture screens show them.
+SELF_IMPROVEMENT, INTERACTION, VERIFICATION, GIT = LAYERS = (
+    "Self-improvement", "Human-agent interaction", "Verification", "Issue tracking and Git")
 
 
 class Setting(NamedTuple):

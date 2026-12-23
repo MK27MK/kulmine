@@ -1,6 +1,6 @@
 // The web app's navigation, put at the top of every screen; each screen defines the colour variables it uses.
 {
-  const screens = [["/", "Home"], ["/context", "Context"], ["/glossary", "Glossary"], ["/flow", "Flow"],
+  const screens = [["/", "Home"], ["/context", "Context"], ["/glossary", "Glossary"], ["/architecture", "Architecture"],
     ["/settings", "Settings"]];
   const style = document.createElement("style");
   style.textContent = `

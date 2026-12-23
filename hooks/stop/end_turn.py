@@ -45,6 +45,8 @@ from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
 MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.py"]
+# Every script this hook runs, for the web app's map of kulmine (`app/architecture.py`).
+CHECK_SCRIPTS = [VERIFY_SCRIPT, *MESSAGE_SCRIPTS]
 # One rewrite only: Claude Code shows every attempt, so each block leaves another version of the message on screen.
 MAX_MESSAGE_BLOCKS = 1
 MAX_BLOCKS = 6
