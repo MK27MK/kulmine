@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Serve kulmine's web app for a project: the home page with the project's pages, the context at `/context` (the review
-of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary` and the map of where each part of kulmine enters Claude
-Code's agentic loop at `/flow`.
+of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary`, the map of where each part of
+kulmine enters Claude Code's agentic loop at `/flow` and the parts the project turns on and off at `/settings`.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
@@ -50,7 +50,8 @@ PAGES = page_data.PAGES
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html"}
+SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html",
+           "/settings": HERE / "settings.html"}
 # The review and the vault were screens of their own before they joined in Context: old links still land there.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
 SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js", "/comments.js")
@@ -417,14 +418,14 @@ def failed(reason: str) -> int:
     return 1 if sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "flow": "Flow"}
+SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "flow": "Flow", "settings": "Settings"}
 # The names the screens had before the review and the vault joined in Context.
 SCREEN_BY_OLD_NAME = {"review": "context", "vault": "context#vault"}
 
 
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
-    """Start or find the server of `root` and print the address of `screen` ("", "context", "glossary" or "flow", or
-    the old "review" and "vault")."""
+    """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, an old one, or a
+    page's path."""
     screen = SCREEN_BY_OLD_NAME.get(screen, screen)
     url = running(root)
     if url is None:
@@ -465,8 +466,8 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: context (the review and the vault), glossary, flow, or the file of a "
-                             "page in .kulmine/pages (default: the home page)")
+                        help="the screen to open: context (the review and the vault), glossary, flow, settings, or the "
+                             "file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
@@ -476,7 +477,7 @@ def main(argv: list[str]) -> int:
     if screen not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
         page = Path(screen).resolve()
         if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
-            parser.error(f"{screen} is neither context, glossary, flow nor a page in {root / PAGES}")
+            parser.error(f"{screen} is neither {', '.join(filter(None, SCREEN_NAMES))} nor a page in {root / PAGES}")
         screen = "pages/" + urllib.parse.quote(str(page.relative_to(root / PAGES)))
     return start(root, screen,
                  open_browser=not options.no_open and sys.stdout.isatty())

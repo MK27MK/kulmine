@@ -83,7 +83,7 @@ class AppCase(unittest.TestCase):
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
         for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"), ("/flow", "Flow"),
-                              ("/review", "Context"), ("/vault", "Context")]:
+                              ("/settings", "Settings"), ("/review", "Context"), ("/vault", "Context")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)

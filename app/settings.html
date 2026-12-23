@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<style>
+:root {
+  --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --fast: 125ms;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
+  color-scheme: dark } }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+button { font: inherit; color: inherit; }
+code { font: .92em/1 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 16px 96px; }
+h1 { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; margin: 0 0 8px; }
+.lead { margin: 0; color: var(--muted); max-width: 62ch; }
+h2 { font: 600 20px/1.3 var(--sans); margin: 40px 0 12px; }
+
+.parts { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.part { display: grid; grid-template-columns: 1fr auto; gap: 4px 32px; align-items: start; padding: 16px; }
+.part + .part { border-top: 1px solid var(--line); }
+.part label.name { font-weight: 600; justify-self: start; }
+.part label.name[for] { cursor: pointer; }
+.part p { grid-column: 1; margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 56ch; }
+.part .control { grid-column: 2; grid-row: 1 / span 3; }
+
+/* On and off share a switch, like the one above Claude Code's prompt: filled with the text color while on. */
+.switch { position: relative; display: block; width: 40px; height: 24px; padding: 0; border: 1px solid var(--faint); border-radius: 999px;
+  background: var(--soft); cursor: pointer; transition: background-color var(--fast), border-color var(--fast); }
+.switch::before { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted);
+  transition: transform var(--fast), background-color var(--fast); }
+.switch[aria-checked="true"] { background: var(--fg); border-color: var(--fg); }
+.switch[aria-checked="true"]::before { transform: translateX(16px); background: var(--bg); }
+.switch::after { content: ""; position: absolute; inset: -9px 0; }
+
+/* Three choices or two that are not on and off: one row of radio buttons. */
+.choices { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.choices label { position: relative; cursor: pointer; }
+.choices input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.choices span { display: block; padding: 0 12px; border-radius: 7px; font-size: 13px; line-height: 32px; white-space: nowrap; color: var(--muted);
+  transition: background-color var(--fast), color var(--fast); }
+.choices input:checked + span { background: var(--fg); color: var(--bg); }
+.choices input:focus-visible + span { outline: 2px solid var(--fg); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .choices input:not(:checked, :disabled):hover + span { color: var(--fg); } }
+.part.is-locked .control { opacity: .5; }
+.part.is-locked .control *, .part.is-locked label.name { cursor: not-allowed; }
+@media (max-width: 600px) { .part.has-choices { grid-template-columns: 1fr; }
+  .part.has-choices .control { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 8px; } }
+
+.error { margin: 32px 0 0; }
+.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px;
+  padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
+.toast button { height: 32px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 8px;
+  background: transparent; color: inherit; cursor: pointer; }
+kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .7; margin-left: 4px; }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::before, .choices span { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Settings</h1>
+  <p class="lead">The parts of kulmine that work in <span id="project">this project</span>. A choice applies at once, in the open
+    sessions too, and is saved in the project's <code>.kulmine/config.json</code>.</p>
+  <div id="layers"></div>
+  <p class="error" id="error" role="alert" hidden></p>
+</main>
+<div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-undo">Undo<kbd>⌘Z</kbd></button></div>
+<script>
+{
+const $ = selector => document.querySelector(selector);
+const esc = text => String(text ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const settingByKey = new Map();
+const isSwitch = setting => setting.options.map(({ option }) => option).join() === "on,off";
+const optionLabel = (setting, option) => setting.options.find(entry => entry.option === option).label;
+
+function control(setting) {
+  const id = `setting-${setting.key}`, disabled = setting.switch ? " disabled" : "";
+  if (isSwitch(setting)) return `<button type="button" class="switch" role="switch" id="${id}" aria-checked="false"${disabled}></button>`;
+  return `<div class="choices" role="radiogroup" aria-labelledby="${id}-name">${setting.options.map(({ option, label }) =>
+    `<label><input type="radio" name="${setting.key}" value="${esc(option)}"${disabled}><span>${esc(label)}</span></label>`).join("")}</div>`;
+}
+
+function part(setting) {
+  const id = `setting-${setting.key}`, target = isSwitch(setting) ? ` for="${id}"` : "";
+  return `<div class="part${isSwitch(setting) ? "" : " has-choices"}${setting.switch ? " is-locked" : ""}" data-key="${setting.key}">
+    <label class="name" id="${id}-name"${target}>${esc(setting.label)}</label>
+    <p>${esc(setting.description)}</p>
+    ${setting.switch ? `<p>Off in every project of this computer: the environment sets <code>${esc(setting.switch)}=off</code>.</p>` : ""}
+    <div class="control">${control(setting)}</div>
+  </div>`;
+}
+
+// The first answer draws the screen; the later ones only move the controls, so the keyboard keeps its place.
+function show({ project, layers }) {
+  const isFirst = !settingByKey.size;
+  for (const setting of layers.flatMap(layer => layer.settings)) settingByKey.set(setting.key, setting);
+  if (isFirst) {
+    $("#project").textContent = project;
+    document.title = `Settings · ${project}`;
+    $("#layers").innerHTML = layers.map(layer => `<section aria-label="${esc(layer.name)}"><h2>${esc(layer.name)}</h2>
+      <div class="parts">${layer.settings.map(part).join("")}</div></section>`).join("");
+  }
+  for (const [key, setting] of settingByKey) {
+    const option = setting.switch ? "off" : setting.choice;
+    if (isSwitch(setting)) $(`#setting-${key}`).setAttribute("aria-checked", String(option === "on"));
+    else for (const radio of document.querySelectorAll(`input[name="${key}"]`)) radio.checked = radio.value === option;
+  }
+}
+
+async function request(choice) {
+  const response = await fetch("/api/settings", choice
+    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(choice) }
+    : { cache: "no-store" });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error || response.statusText);
+  return answer;
+}
+async function load() {
+  try { show(await request()); $("#error").hidden = true; }
+  catch (error) { $("#error").textContent = `The settings can't be shown. ${error.message}`; $("#error").hidden = false; }
+}
+
+// ---- A change goes on the undo history; an undo or a redo is one more choice sent to the project.
+const done = [], undone = [];
+function toast(text, canUndo) {
+  $("#toast-text").textContent = text; $("#toast-undo").hidden = !canUndo; $("#toast").hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+}
+async function choose(key, option, message) {
+  try { show(await request({ key, option })); toast(message, done.length > 0); return true; }
+  catch (error) { show({ layers: [] }); toast(error.message); return false; }
+}
+const described = (key, option) => `${settingByKey.get(key).label}: ${optionLabel(settingByKey.get(key), option)}`;
+async function change(key, option) {
+  const step = { key, option, earlierOption: settingByKey.get(key).choice };
+  done.push(step);
+  if (await choose(key, option, described(key, option))) undone.length = 0; else done.splice(done.indexOf(step), 1);
+}
+async function undo() {
+  const step = done.pop(); if (!step) return;
+  if (await choose(step.key, step.earlierOption, described(step.key, step.earlierOption))) undone.push(step); else done.push(step);
+}
+async function redo() {
+  const step = undone.pop(); if (!step) return;
+  done.push(step);
+  if (!await choose(step.key, step.option, described(step.key, step.option))) { done.pop(); undone.push(step); }
+}
+
+$("#layers").addEventListener("click", event => {
+  const button = event.target.closest(".switch");
+  if (button) change(button.closest(".part").dataset.key, button.getAttribute("aria-checked") === "true" ? "off" : "on");
+});
+$("#layers").addEventListener("change", event => change(event.target.name, event.target.value));
+$("#toast-undo").addEventListener("click", undo);
+document.addEventListener("keydown", event => {
+  if (!event.metaKey && !event.ctrlKey) return;
+  const key = event.key.toLowerCase();
+  if (key === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); }
+  else if (key === "y") { event.preventDefault(); redo(); }
+});
+// Another tab or an editor may change the file meanwhile.
+addEventListener("focus", load);
+load();
+}
+</script>
+<script src="/nav.js"></script>
+</body>
+</html>

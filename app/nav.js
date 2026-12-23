@@ -1,6 +1,7 @@
 // The web app's navigation, put at the top of every screen; each screen defines the colour variables it uses.
 {
-  const screens = [["/", "Home"], ["/context", "Context"], ["/glossary", "Glossary"], ["/flow", "Flow"]];
+  const screens = [["/", "Home"], ["/context", "Context"], ["/glossary", "Glossary"], ["/flow", "Flow"],
+    ["/settings", "Settings"]];
   const style = document.createElement("style");
   style.textContent = `
 .appnav { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 16px; border-bottom: 1px solid var(--line);
@@ -9,7 +10,8 @@
 .appnav a.screen { color: var(--muted); text-decoration: none; padding: 8px 10px; border-radius: 7px; }
 .appnav a.screen:hover { color: var(--fg); background: var(--soft); }
 .appnav a.screen[aria-current="page"] { color: var(--fg); font-weight: 600; }
-@media (max-width: 420px) { .appnav { padding: 8px 12px; } .appnav .brand { margin-right: 8px; } .appnav a.screen { padding: 8px 6px; } }`;
+/* On a phone the tabs take the whole row: Home already leads where the name does. */
+@media (max-width: 460px) { .appnav { padding: 8px; } .appnav .brand { display: none; } .appnav a.screen { padding: 8px 6px; } }`;
   document.head.append(style);
   const nav = document.createElement("nav");
   nav.className = "appnav";

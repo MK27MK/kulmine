@@ -38,8 +38,8 @@ class Setting(NamedTuple):
 
 SETTINGS = (
     Setting("verification", VERIFICATION, "Verifier",
-            "A separate agent uses every code change as you would before the turn ends. When needed, it skips the changes "
-            "too small to check and the work you asked to be rough.",
+            "Before the turn ends, a separate agent checks a code change by using the app as you would. \"When needed\" "
+            "skips tiny changes and work you asked to be rough.",
             default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
             hooks=("verify/require_verification.py",)),
     Setting("reply_checks", VERIFICATION, "Reply checks",
