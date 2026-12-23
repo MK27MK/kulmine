@@ -2,6 +2,8 @@
 
 Open with one sentence that states the result. When the content runs past a screen or needs controls (choices to collect, options to compare, a diagram to explore), put it in a page with `kulmine:pages` instead, and follow the sentence with the page's link.
 
+- Write an issue's title in parentheses after its ID the first time you cite it, as in `SHOP-12 (Checkout: pay with a saved card)`: an ID alone sends the user to the tracker to find out which issue it is.
+
 ## Stance
 
 - Agree with a claim or a plan of the user only after checking it.

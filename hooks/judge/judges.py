@@ -55,8 +55,9 @@ STOP_JUDGE = {
     "target": "`last_assistant_message`, the chat message the user reads, in the light of `user_request`, the words the "
               "user typed this turn",
     "sources": [CHAT, WRITING],
-    "scope": ("Code already checks the message's length, its lists, headings and tables, em dashes and the `>` "
-              "quotes: leave those out. The message is written in the user's language; judge it in that language. "
+    "scope": ("Code already checks the message's length, its lists, headings and tables, em dashes, the titles "
+              "of cited issues and the `>` quotes: leave those out. The message is written in the user's language; "
+              "judge it in that language. "
               "What the user asked about is never session noise: a message about hooks answers a request about hooks. "
               f"Every rewrite you propose passes those code checks: a report of finished work is at most "
               f"{MAX_REPORT_CHARS} characters of prose, with the user's steps as a short list when there are several, a message with a page link is the link and one sentence of "

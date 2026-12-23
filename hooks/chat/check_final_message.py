@@ -15,9 +15,10 @@
 - **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
   belongs in a `kulmine:pages` page.
 
-Prose is the message without code blocks, inline code, URLs and `>` quotes of the user's words. A code block longer
-than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a noun ("what the user
-knows", `hooks/writing/stand_ins.py`) and a `>` quote that is not the user's words verbatim are always
+Prose is the message without code blocks, inline code, URLs, `>` quotes of the user's words and the titles of the issues
+it cites. A code block longer than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a
+noun ("what the user knows", `hooks/writing/stand_ins.py`), an issue of the project's tracker team cited for the first
+time with no title in parentheses after its ID and a `>` quote that is not the user's words verbatim are always
 sent back to be rewritten in place, and so is a reply with no `>` quote to a prompt that asks two or more questions (two `?` in the typed
 words): the agent quotes each request, or sends the reply again unchanged when the questions are one request. A
 message that asks the user two or more questions (two `?` in its prose) is sent back to `kulmine:interviewing`. Every
@@ -35,6 +36,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from guides.inject_languages import pages, project  # noqa: E402
 from transcript import FENCE, NOT_TYPED, read_turn  # noqa: E402
 from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
@@ -51,6 +53,8 @@ MARKDOWN_PAGE_LINK = re.compile(r"\[[^\]]*\]\(\s*" + PAGE_LINK.pattern + r"\s*\)
 LIST = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+\S")
 HEADING = re.compile(r"^\s*#{1,6}\s")
 TABLE = re.compile(r"^\s*\|.*\|\s*$")
+# An issue's ID, the end of its bold or link markup, and its title in parentheses, which may hold parentheses itself.
+TITLED_ISSUE = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]*-\d+[*_\]]*)\s*\((?:[^()\n]|\([^()\n]*\))+\)")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
 
@@ -84,13 +88,37 @@ ANSWER_REASON = (
 )
 
 
-def prose_of(text: str) -> str:
-    """The message's own words: no code, no URLs, no `>` quotes of the user."""
+def prose_with_titles(text: str) -> str:
+    """The message without code, URLs and `>` quotes of the user, with the titles of the issues it cites."""
     without_code = FENCE.sub("", text)
     lines = [line for line in without_code.splitlines() if not line.lstrip().startswith(">")]
     prose = INLINE_CODE.sub("C", "\n".join(lines))
     prose = MARKDOWN_LINK.sub(r"\1", prose)
     return URL.sub("L", prose)
+
+
+def prose_of(text: str) -> str:
+    """The message's own words: no code, no URLs, no `>` quotes of the user, no titles of cited issues, whose length,
+    dashes and question marks the agent does not choose."""
+    return TITLED_ISSUE.sub(r"\1", prose_with_titles(text))
+
+
+def untitled_issues(text: str, team: str) -> list[str]:
+    """The IDs of `team`'s issues whose first mention in the message has no title in parentheses after it."""
+    prose = prose_with_titles(text)
+    first_mentions: dict[str, re.Match] = {}
+    for mention in re.finditer(rf"(?<![\w-]){re.escape(team)}-\d+\b", prose):
+        first_mentions.setdefault(mention.group(0), mention)
+    return [issue for issue, mention in first_mentions.items() if not TITLED_ISSUE.match(prose, mention.start())]
+
+
+def tracker_team(cwd: str | None) -> str | None:
+    """The key that starts the IDs of the project's issues (`tracker.team` in `.kulmine/config.json`), or None."""
+    try:
+        tracker = pages.config(project(Path(cwd or os.getcwd())))["tracker"]
+    except (OSError, ValueError):
+        return None
+    return tracker["team"] if tracker else None
 
 
 def words_beside_page_link(text: str) -> str | None:
@@ -111,11 +139,15 @@ def flat(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def always_problems(text: str, prompt: str, is_retry: bool = False) -> list[str]:
-    """What breaks the style in any message: an em dash, a quote that is not the user's words verbatim. A retry
-    (`stop_hook_active`) skips the check for unquoted questions, whose way out is sending the same message again, and so
-    does an answer in a page, where the questions are answered."""
+def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None) -> list[str]:
+    """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote that is not
+    the user's words verbatim. A retry (`stop_hook_active`) skips the check for unquoted questions, whose way out is
+    sending the same message again, and so does an answer in a page, where the questions are answered."""
     found = []
+    untitled = untitled_issues(text, team) if team else []
+    if untitled:
+        found.append(f"cites {', '.join(untitled)} without the title: write the issue's title, as the tracker has it, "
+                     "in parentheses after the ID (the title does not count toward the message's length)")
     if "\u2014" in prose_of(EM_DASH_ENTITY.sub("\u2014", text)):
         found.append("uses an em dash")
     phrases = new_stand_ins(prose_of(text), user_words=NOT_TYPED.sub("", prompt or ""))
@@ -189,16 +221,17 @@ def main() -> None:
     message = event.get("last_assistant_message")
     if not isinstance(message, str):
         message = final_text
+    style_problems = always_problems(message, prompt, bool(event.get("stop_hook_active")), tracker_team(event.get("cwd")))
     words = words_beside_page_link(message)
     if words is not None:
-        found = page_problems(message, words) + always_problems(message, prompt, bool(event.get("stop_hook_active")))
+        found = page_problems(message, words) + style_problems
         if found:
             reason = PAGE_REASON.format(problem=", ".join(found), limit=MAX_PAGE_CHARS)
             print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return
     is_report = has_written and not is_question(prompt)
     form_problems = problems(message, is_report)
-    found = form_problems + always_problems(message, prompt, bool(event.get("stop_hook_active")))
+    found = form_problems + style_problems
     if found:
         template = REPORT_REASON if is_report else ANSWER_REASON if form_problems else REWRITE_REASON
         reason = template.format(problem=", ".join(found), limit=MAX_REPORT_CHARS)

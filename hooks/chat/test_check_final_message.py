@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from check_final_message import (MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS, always_problems, is_question,
-                                 page_problems, problems, read_turn, words_beside_page_link)  # noqa: E402
+                                 page_problems, problems, read_turn, untitled_issues, words_beside_page_link)  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "check_final_message.py"
 QUESTIONS_SCRIPT = Path(__file__).parent / "limit_questions.py"
@@ -299,6 +299,50 @@ class AlwaysProblems(unittest.TestCase):
         self.assertTrue(always_problems("Should it cache? For how long?", ""))
         self.assertEqual(always_problems("Should it cache for an hour?", ""), [])
         self.assertEqual(always_problems("See https://a.io/x?y=1 and https://a.io/z?w=2.", ""), [])
+
+
+class CitedIssues(unittest.TestCase):
+    TITLED = "Merge SHOP-12 (Checkout: pay with a saved card) first."
+
+    def test_an_id_without_a_title_is_sent_back(self) -> None:
+        for message in ("Merge SHOP-12 first.", "Merge **SHOP-12** first.", "- SHOP-12: pay with a saved card",
+                        "Merge [SHOP-12](https://linear.app/a/issue/SHOP-12) first.",
+                        "Merge SHOP-12 (https://linear.app/a/issue/SHOP-12) first."):
+            self.assertEqual(untitled_issues(message, "SHOP"), ["SHOP-12"], message)
+        self.assertIn("cites SHOP-12 without the title", always_problems("Merge SHOP-12.", "", team="SHOP")[0])
+
+    def test_an_id_with_its_title_passes(self) -> None:
+        for message in (self.TITLED, "**SHOP-12** (Checkout: pay with a saved card)",
+                        "[SHOP-12](https://linear.app/a/issue/SHOP-12) (Checkout: pay with a saved card)",
+                        "[SHOP-12 (Checkout: pay with a saved card)](https://linear.app/a/issue/SHOP-12)",
+                        "SHOP-12 (Checkout: pay with a card (saved))", "SHOP-12 (Skills: rename `cart`)"):
+            self.assertEqual(untitled_issues(message, "SHOP"), [], message)
+
+    def test_only_the_first_mention_needs_the_title(self) -> None:
+        self.assertEqual(untitled_issues(f"{self.TITLED} Then close SHOP-12.", "SHOP"), [])
+        self.assertEqual(untitled_issues(f"Close SHOP-12. {self.TITLED}", "SHOP"), ["SHOP-12"])
+        self.assertEqual(untitled_issues(f"{self.TITLED} Then SHOP-13.", "SHOP"), ["SHOP-13"])
+
+    def test_code_quotes_and_other_ids_are_no_citations(self) -> None:
+        for message in ("Run `git switch SHOP-12`.", "> close SHOP-12\nDone.", "The file is UTF-8.", "WORKSHOP-12 is over."):
+            self.assertEqual(untitled_issues(message, "SHOP"), [], message)
+
+    def test_a_title_counts_neither_as_length_nor_as_a_question(self) -> None:
+        titled = "SHOP-12 (Search: index reviews too?) and SHOP-13 (Cart: keep it for a month?) are open. "
+        self.assertEqual(always_problems(titled, "", team="SHOP"), [])
+        self.assertEqual(problems(titled + "a" * (MAX_REPORT_CHARS - 40), is_report=True), [])
+
+    def test_the_hook_reads_the_team_from_the_project(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            event = {"last_assistant_message": "Merge SHOP-12 first.", "cwd": folder}
+            self.assertIsNone(run_hook(event))
+            config = Path(folder) / ".kulmine" / "config.json"
+            config.parent.mkdir()
+            config.write_text(json.dumps({"tracker": {"kind": "linear", "team": "SHOP"}}), encoding="utf-8")
+            self.assertIn("SHOP-12", run_hook(event)["reason"])
+            self.assertIsNone(run_hook({**event, "last_assistant_message": self.TITLED}))
+            config.write_text("{broken", encoding="utf-8")
+            self.assertIsNone(run_hook(event))
 
 
 class FailedWrites(unittest.TestCase):
