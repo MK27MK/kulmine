@@ -11,15 +11,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HOOKS = Path(__file__).resolve().parents[1]
+for folder in ("judge", "stop"):
+    sys.path.insert(0, str(HOOKS / folder))
+from call_judge import SIGNED_OUT_NOTICE  # noqa: E402
 from end_turn import MAX_BLOCKS, MAX_MESSAGE_BLOCKS  # noqa: E402
 
-HOOKS = Path(__file__).resolve().parents[1]
 SCRIPT = HOOKS / "stop" / "end_turn.py"
 RUN_HOOK = HOOKS / "run_hook.py"
 
-# A stand-in for `claude -p`: logs each prompt and answers by `FAKE_JUDGE` (fail, pass, fix, broken). "fix" fails the
-# first judgment and passes every recheck.
+# A stand-in for `claude -p`: logs each prompt and judges the reply by `FAKE_JUDGE` (fail, pass, fix, broken, signed
+# out). "fix" fails the first judgment and passes every recheck.
 FAKE_JUDGE = """#!/usr/bin/env python3
 import json, os, sys
 prompt = sys.stdin.read()
@@ -27,6 +29,9 @@ with open(os.environ["FAKE_JUDGE_LOG"], "a") as log:
     log.write(json.dumps(prompt) + "\\n")
 mode = os.environ["FAKE_JUDGE"]
 if mode == "broken":
+    sys.exit(1)
+if mode == "signed out":
+    print(json.dumps({"type": "result", "is_error": True, "result": "Not logged in \\u00b7 Please run /login"}))
     sys.exit(1)
 is_ok = mode == "pass" or (mode == "fix" and "<findings>" in prompt)
 verdict = {"ok": True} if is_ok else {"ok": False, "reason": "kulmine: rewrite your last chat message: drop the offer."}
@@ -160,6 +165,12 @@ class EndTurn(unittest.TestCase):
         outputs = [self.stop(is_active=False) for _ in range(6)]
         n_of_blocks = sum(1 for hook_output in outputs if hook_output and hook_output.get("decision") == "block")
         self.assertEqual(n_of_blocks, MAX_MESSAGE_BLOCKS)
+
+    def test_a_signed_out_claude_is_told_once_a_day(self):
+        self.env["FAKE_JUDGE"] = "signed out"
+        self.assertEqual(self.stop(is_active=False), {"systemMessage": SIGNED_OUT_NOTICE})
+        self.type_prompt("And how long does it keep it?")
+        self.assertIsNone(self.stop(is_active=False))
 
 
 class RunHook(unittest.TestCase):

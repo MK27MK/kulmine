@@ -74,6 +74,8 @@ Each project turns parts of kulmine on and off on the app's Settings screen (`ku
 
 Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the notes and the guides.
 
+The model checks run through the `claude` command. While it is signed out they let every text pass, and kulmine tells you once a day; `claude auth login` in a terminal turns them on again.
+
 ## Cloud sessions
 
 Claude Code sessions in the cloud don't load plugins, so without this they run without kulmine. A project that wants kulmine there keeps a copy of it in `vendor/kulmine`, and a GitHub Actions workflow keeps that copy current and registers its hooks in the project's `.claude/settings.json`, active only in cloud sessions (locally the plugin does the job).

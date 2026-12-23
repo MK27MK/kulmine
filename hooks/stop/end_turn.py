@@ -14,7 +14,7 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
    (`STOP_JUDGE` in `judge/judges.py`), called with `claude -p` by `judge/call_judge.py`. On each rewrite it checks only whether its
    first findings are fixed and raises nothing new, so the open findings can only shrink. A judge that fails (no
    `claude`, a timeout, an error, an unreadable answer) lets the message pass, and so does a project that turned the
-   reply checks off (`reply_checks` in `settings.py`).
+   reply checks off (`reply_checks` in `settings.py`). The user hears once a day that `claude` is signed out.
 4. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
    `MAX_BLOCKS` times. Claude Code's own cap of 8 resets at every tool call, so it never ends a loop that runs tools
    between attempts; these limits count every attempt of the turn. Past a limit the turn ends, the user sees the
@@ -38,7 +38,7 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
-from call_judge import ask_judge  # noqa: E402
+from call_judge import ask_judge, signed_out_notice  # noqa: E402
 from settings import is_on  # noqa: E402
 from transcript import read_turn, turn_id  # noqa: E402
 from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
@@ -191,12 +191,13 @@ def decision(event: dict, state: dict) -> dict | None:
         listed = "\n\n".join(f"{n_of_problem}. {problem}" for n_of_problem, problem in enumerate(problems, 1))
         return {"decision": "block", "reason": MERGED_REASON.format(
             n_of_attempt=state["n_of_message_blocks"], max_attempts=MAX_MESSAGE_BLOCKS, problems=listed)}
+    notices = [signed_out_notice()]
     unresolved = ([verify_reason] if verify_reason else []) + problems
-    if not unresolved:
-        return None
-    log_unresolved(event, unresolved)
-    listed = "\n".join("- " + shortened(problem.splitlines()[0]) for problem in unresolved)
-    return {"systemMessage": UNRESOLVED_MESSAGE.format(n_of_blocks=state["n_of_blocks"], problems=listed)}
+    if unresolved:
+        log_unresolved(event, unresolved)
+        listed = "\n".join("- " + shortened(problem.splitlines()[0]) for problem in unresolved)
+        notices.append(UNRESOLVED_MESSAGE.format(n_of_blocks=state["n_of_blocks"], problems=listed))
+    return {"systemMessage": "\n".join(filter(None, notices))} if any(notices) else None
 
 
 def main() -> None:
