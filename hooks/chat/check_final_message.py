@@ -80,7 +80,7 @@ REWRITE_REASON = ("kulmine: your last chat message {problem}. Rewrite it in the 
                   "not apologize, do not mention this check and do not repeat the old text.")
 ANSWER_REASON = (
     "kulmine: your last chat message {problem}. Move the content into a page with the skill that fits it: "
-    "`kulmine:domain-expansion` for an explanation of a concept, a method or a convention (a why question, a "
+    "`kulmine:self-improvement` for an explanation of a concept, a method or a convention (a why question, a "
     "comparison of two methods), `kulmine:interviewing` for questions, `kulmine:prototyping` for options, "
     "`kulmine:researching` for research, `kulmine:pages` for anything else. Open it and leave in chat only its "
     "link. Write in the language of the user's last message, do not apologize, do not mention this check and do not "

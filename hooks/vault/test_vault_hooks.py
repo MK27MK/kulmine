@@ -159,8 +159,8 @@ class VaultHooks(unittest.TestCase):
         self.connect()
         self.assertEqual(self.run_hook("suggest_vault_connect.py", start), "")
 
-    def test_a_domain_expansion_page_without_terms_is_sent_back(self):
-        page = self.base / ".kulmine" / "pages" / "domain-expansion" / "state.html"
+    def test_a_self_improvement_page_without_terms_is_sent_back(self):
+        page = self.base / ".kulmine" / "pages" / "self-improvement" / "state.html"
         page.parent.mkdir(parents=True)
         page.write_text("<h1>State</h1>")
         payload = {"tool_name": "Write", "tool_input": {"file_path": str(page)}}
@@ -168,6 +168,11 @@ class VaultHooks(unittest.TestCase):
         self.connect()
         reason = json.loads(self.run_hook("require_page_terms.py", payload))["reason"]
         self.assertIn("kulmine-terms", reason)
+        page_under_the_former_name = self.base / ".kulmine" / "pages" / "domain-expansion" / "state.html"
+        page_under_the_former_name.parent.mkdir(parents=True)
+        page_under_the_former_name.write_text("<h1>State</h1>")
+        self.assertIn("kulmine-terms", self.run_hook(
+            "require_page_terms.py", {"tool_input": {"file_path": str(page_under_the_former_name)}}))
         page.write_text('<script type="application/json" id="kulmine-terms">[]</script><script src="/terms.js"></script>')
         self.assertEqual(self.run_hook("require_page_terms.py", payload), "")
         terms = [{"name": "Kelly", "note": "Bet $f = p - q/b$ of the bankroll."},

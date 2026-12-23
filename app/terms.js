@@ -1,4 +1,4 @@
-// Links each term of a domain-expansion page to its note in the user's Obsidian vault, at the term's first mention on
+// Links each term of a self-improvement page to its note in the user's Obsidian vault, at the term's first mention on
 // the page: later mentions stay plain text, so the page doesn't fill up with links.
 // The page lists its terms in <script type="application/json" id="kulmine-terms">, each
 // {"name", "aliases", "folder", "note"}: `folder` is where a new note goes, `note` the markdown the agent proposes.

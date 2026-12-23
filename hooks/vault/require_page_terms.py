@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Send back a domain-expansion page that lacks its terms, so each one links to the user's note on it.
+"""Send back a self-improvement page that lacks its terms, so each one links to the user's note on it.
 
-`PostToolUse` on `Edit|Write`: with a vault connected, a page under `.kulmine/pages/domain-expansion/` must hold the
-`<script type="application/json" id="kulmine-terms">` block and load `/terms.js`, which links every term to the
-user's note, or to the note the agent proposes. A missing piece is sent back to the agent, and so is a proposed note
-with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$` and `$$…$$`. Silent with no vault connected or
-with `KULMINE_STYLE=off`.
+`PostToolUse` on `Edit|Write`: with a vault connected, a page under `.kulmine/pages/self-improvement/` (or
+`domain-expansion/`, the skill's former name) must hold the `<script type="application/json" id="kulmine-terms">` block
+and load `/terms.js`, which links every term to the user's note, or to the note the agent proposes. A missing piece is
+sent back to the agent, and so is a proposed note with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$`
+and `$$…$$`. Silent with no vault connected or with `KULMINE_STYLE=off`.
 """
 
 import json
@@ -17,7 +17,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import vault  # noqa: E402
 
-PAGES = (".kulmine", "pages", "domain-expansion")
+PAGES = (".kulmine", "pages")
+PAGE_TYPES = {"self-improvement", "domain-expansion"}
 TERMS_BLOCK = 'id="kulmine-terms"'
 TERMS_SCRIPT = '<script src="/terms.js"></script>'
 REASON = ("kulmine: {name} has no {missing}. List the page's technical terms from the simplest to the most advanced "
@@ -26,9 +27,10 @@ REASON = ("kulmine: {name} has no {missing}. List the page's technical terms fro
           f"`{TERMS_SCRIPT}`.")
 
 
-def is_domain_expansion_page(path: Path) -> bool:
+def is_self_improvement_page(path: Path) -> bool:
     parts = path.parts
-    return path.suffix == ".html" and any(parts[index:index + 3] == PAGES for index in range(len(parts)))
+    return path.suffix == ".html" and any(parts[index:index + 2] == PAGES and parts[index + 2] in PAGE_TYPES
+                                          for index in range(len(parts) - 2))
 
 
 def main() -> None:
@@ -39,7 +41,7 @@ def main() -> None:
     except (OSError, ValueError):
         return
     page = Path(str((payload.get("tool_input") or {}).get("file_path") or ""))
-    if not is_domain_expansion_page(page) or vault.connected() is None:
+    if not is_self_improvement_page(page) or vault.connected() is None:
         return
     try:
         html = page.read_text(encoding="utf-8")

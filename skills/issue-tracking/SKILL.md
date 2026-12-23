@@ -1,9 +1,9 @@
 ---
-name: tracking
+name: issue-tracking
 description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks what to do next, and to re-read an issue's page.
 ---
 
-# Tracking
+# Issue tracking
 
 `python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`). If `tracker` is `null` this skill does nothing: pages stay in `.kulmine/pages/` and go into git. Otherwise the tracker is `tracker.kind` (currently only `linear`) and the team is `tracker.team`. The session start says which Linear tools reach the project's workspace; if it says the project is not connected, follow `linear-configuration.md`.
 
@@ -40,7 +40,7 @@ If a team lacks one, create it with `CreateIssueLabel` using the table row as it
 
 ## Pages in issues
 
-Work pages have an issue: `interviewing` specs, plans, prototypes, research, reviews. Domain-expansion pages and throwaway reports stay in the web app only.
+Work pages have an issue: `interviewing` specs, plans, prototypes, research, reviews. Self-improvement pages and throwaway reports stay in the web app only.
 
 1. The file is a working copy in `.kulmine/pages/`, outside git: `pages.py path` creates it as usual.
 2. After every update upload it to the issue's Resources (`PrepareFileUpload`, PUT with `curl --data-binary`, `CreateAttachmentFromUpload`) with the issue's title, and remove the previous version with `DeleteAttachment`.

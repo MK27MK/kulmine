@@ -7,7 +7,7 @@ description: Builds and opens a kulmine HTML page, the format in which the agent
 
 Every page is a project file served by kulmine's local web app: the file is the context you hand to whoever works next (a new session, a subagent, a reviewer), the web app is where the user opens it.
 
-1. **Place.** `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" path <type> <name>` prints `.kulmine/pages/<type>/<name>.html` and creates its folder. Types: `interview`, `domain-expansion`, `prototype`, `research`, `plan`, `review`, `report`. With a tracker in the config (`pages.py config`) the folder is outside git and the page lives in its issue: follow `kulmine:tracking`; without one, the folder goes into git.
+1. **Place.** `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" path <type> <name>` prints `.kulmine/pages/<type>/<name>.html` and creates its folder. Types: `interview`, `self-improvement`, `prototype`, `research`, `plan`, `review`, `report`. With a tracker in the config (`pages.py config`) the folder is outside git and the page lives in its issue: follow `kulmine:issue-tracking`; without one, the folder goes into git.
 2. **Cut.** A page is worth its effect on the reader divided by the effort it asks of them: decide its content before you write it.
    - State the page's one answer to the user's question in a sentence; that sentence opens the page.
    - Keep a block only if the reader needs it to accept or use that answer.

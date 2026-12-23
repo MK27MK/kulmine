@@ -122,8 +122,13 @@ const arrows = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
   forward: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
 };
-// A page type is the folder it sits in, like `domain-expansion`: shown as "Domain expansion".
-const typeLabel = type => type ? (type[0].toUpperCase() + type.slice(1)).replaceAll("-", " ") : "Other pages";
+// A page type is the folder it sits in, like `user-story`: shown as "User story", unless its name keeps its hyphen.
+const HYPHENATED_TYPES = new Set(["self-improvement"]);
+const typeLabel = type => {
+  if (!type) return "Other pages";
+  const label = type[0].toUpperCase() + type.slice(1);
+  return HYPHENATED_TYPES.has(type) ? label : label.replaceAll("-", " ");
+};
 const pageUrl = page => "/pages/" + page.path.split("/").map(encodeURIComponent).join("/");
 
 const icons = {

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tell the agent which Linear tools reach the project's own workspace, or that the user must connect it.
 
-`SessionStart` and `SubagentStart`: the status `skills/tracking/scripts/linear.py` reports for the project, such as
-the `mcp__linear-<workspace>__*` tools to use, or `kulmine linear` to connect the workspace. Silent for a project
+`SessionStart` and `SubagentStart`: the status `skills/issue-tracking/scripts/linear.py` reports for the project, such
+as the `mcp__linear-<workspace>__*` tools to use, or `kulmine linear` to connect the workspace. Silent for a project
 without a tracker and with `KULMINE_STYLE=off`.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(ROOT / "skills" / "tracking" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "issue-tracking" / "scripts"))
 import linear  # noqa: E402
 from inject_languages import project  # noqa: E402
 

@@ -78,7 +78,7 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "vault": PLUGIN / "app" / "vault.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
-            "linear": PLUGIN / "skills" / "tracking" / "scripts" / "linear.py",
+            "linear": PLUGIN / "skills" / "issue-tracking" / "scripts" / "linear.py",
             "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py"}
 
 

@@ -25,7 +25,7 @@ import vault  # noqa: E402
 DENY = ("{name} is in the user's branch of the Obsidian vault, which only the user writes. Write in your own branch "
         "instead: `kulmine vault ai path` brings in the user's latest notes and prints the AI copy's folder, where you "
         "index, lint, refactor and add notes freely, one commit per change. A note the user would learn by writing "
-        "goes in the `kulmine-terms` block of a page (`kulmine:domain-expansion`), where the user edits and saves it.")
+        "goes in the `kulmine-terms` block of a page (`kulmine:self-improvement`), where the user edits and saves it.")
 
 
 DENY_HISTORY = ("`{command}` changes the history of the user's branch of the Obsidian vault, which only the user "

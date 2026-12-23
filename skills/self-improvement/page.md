@@ -1,4 +1,4 @@
-# The domain-expansion page
+# The self-improvement page
 
 ## Sources
 
@@ -20,7 +20,7 @@ Assess the user's competence in the domain from their prompt and their notes, an
 
 ## Content
 
-Build the page with `kulmine:pages`, type `domain-expansion`.
+Build the page with `kulmine:pages`, type `self-improvement`.
 
 - Answer the question the user asked first, in one sentence at the top.
 - Start from their notes and their own words, and build on the knowledge the notes already hold instead of re-explaining it.

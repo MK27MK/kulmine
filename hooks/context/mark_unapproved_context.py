@@ -10,7 +10,7 @@ unreviewed context is a proposal lives in `rules/context.md`; this hook supplies
   them): the unreviewed sections of the file just read, with the approved text of the changed ones.
 - on a Linear `RetrieveEntities`, or `get_issue` on a server with the older tools: when the agent acts in Linear as its
   own user (`kulmine linear --agent`), which of the issues read that user wrote with no person's edit since
-  (`skills/tracking/scripts/linear.py`).
+  (`skills/issue-tracking/scripts/linear.py`).
 
 Context read through Grep is not seen. The hook stays silent with `KULMINE_CONTEXT=off`.
 """
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "context-review" / "scripts"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "tracking" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "issue-tracking" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import approvals  # noqa: E402
 import linear  # noqa: E402

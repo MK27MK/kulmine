@@ -54,6 +54,8 @@ NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
 SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js", "/comments.js")
 # Every page served under /pages/ gets the comments script, so a page stamped before comments existed takes them too.
 COMMENTS_TAG = b'<script src="/comments.js" defer></script>'
+# The page types that changed name: a page in the old folder keeps its address and shows among those of the new type.
+TYPE_BY_OLD_TYPE = {"domain-expansion": "self-improvement"}
 
 
 def with_comments(html: bytes) -> bytes:
@@ -71,7 +73,8 @@ def pages(root: Path) -> list[dict]:
         head = page.read_text(encoding="utf-8", errors="replace")[:4000]
         title = TITLE.search(head)
         relative = page.relative_to(root / PAGES)
-        found.append({"path": str(relative), "type": relative.parts[0] if len(relative.parts) > 1 else "",
+        folder = relative.parts[0] if len(relative.parts) > 1 else ""
+        found.append({"path": str(relative), "type": TYPE_BY_OLD_TYPE.get(folder, folder),
                       "title": html.unescape(" ".join(title[1].split())) if title else page.stem, "modified": page.stat().st_mtime})
     return sorted(found, key=lambda page: -page["modified"])
 
