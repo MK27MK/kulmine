@@ -1,11 +1,11 @@
 ---
 name: page-comments
-description: Answers the comments the user left on kulmine pages and fixes their cause, in kulmine itself when any user would meet the same defect, in the agent's branch of the user's vault when it is this user's preference, and sets up the daily task that runs the page-comments skill. Use it when the user mentions comments on a page or asks to resolve them, and when a scheduled task starts it.
+description: Answers the comments the user left on kulmine pages and fixes the cause of each. Use it when the user mentions comments on a page, asks to have comments resolved, once or every day, and when a scheduled task starts it.
 ---
 
 # Page comments
 
-Every page kulmine's web app serves takes comments: the user selects a passage, writes a comment and replies in its thread. Each comment is the user's correction of the agent's work, so it is evidence of a defect in the harness or of a preference the agent lacked.
+Each comment on a page is the user's correction of the agent's work: evidence of a defect in the harness or of a preference the agent lacked. Fix that cause, so the user never writes the same comment twice.
 
 Threads waiting for you, on every page of every project, one JSON line each (`page`, `comment`, `quote`, `section`, `thread`):
 
