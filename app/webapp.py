@@ -32,13 +32,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-for scripts in (HERE, PLUGIN / "skills" / "context-review" / "scripts", PLUGIN / "skills" / "domain-modeling" / "scripts"):
+for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "skills" / "context-review" / "scripts",
+                PLUGIN / "skills" / "domain-modeling" / "scripts"):
     sys.path.insert(0, str(scripts))
 import ai_copy  # noqa: E402
 import approvals  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
 import review  # noqa: E402
+import settings  # noqa: E402
 import vault  # noqa: E402
 
 SERVERS = page_data.HOME / "servers"
@@ -174,6 +176,8 @@ class Handler(review.Handler):
             if page is None:
                 return self.json(404, {"error": "no such page"})
             return self.json(200, {"collections": page_data.read(page)})
+        if path == "/api/settings":
+            return self.send_settings()
         if path == "/api/vault":
             return self.json(200, vault.snapshot())
         if path == "/api/vault/known":
@@ -227,6 +231,8 @@ class Handler(review.Handler):
             return self.change_page()
         if self.path in ("/api/context/delete", "/api/context/restore"):
             return self.change_context_file()
+        if self.path == "/api/settings":
+            return self.change_setting()
         if not self.path.startswith("/api/vault/"):
             return super().do_POST()
         self.last_seen[0] = time.time()
@@ -310,6 +316,25 @@ class Handler(review.Handler):
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary()})
+
+    def send_settings(self) -> None:
+        """Sends the parts of kulmine with the project's choice for each."""
+        try:
+            self.json(200, {"project": self.store.root.name, **settings.snapshot(self.store.root)})
+        except (settings.Invalid, OSError) as error:
+            self.json(400, {"error": str(error)})
+
+    def change_setting(self) -> None:
+        """Writes one choice of the project: `{key, option}`, answered with every setting."""
+        self.last_seen[0] = time.time()
+        if not self.local() or self.headers.get(HEADER) != "1":
+            return self.send(403, b"forbidden", "text/plain")
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+            settings.choose(self.store.root, str(body.get("key") or ""), str(body.get("option") or ""))
+        except (ValueError, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.send_settings()
 
     def save_page_data(self) -> None:
         """One write to a page's store: `{page, collection, operation, id, doc}`, answered with the whole store."""

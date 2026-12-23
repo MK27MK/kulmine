@@ -22,7 +22,8 @@ class HarnessPaths(unittest.TestCase):
     def test_the_files_that_instruct_an_agent_are_harness_files(self):
         for path in ("CLAUDE.md", "docs/CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", "skills/checkout/SKILL.md",
                      "skills/checkout/payments.md", ".claude/skills/deploy/SKILL.md", ".claude/rules/tests.md",
-                     "rules/behavior.md", "agents/reviewer.md", ".claude/agents/reviewer.md", "output-styles/terse.md",
+                     "rules/behavior.md", "rules/solutions/mvp.md", ".claude/rules/api/errors.md",
+                     "agents/reviewer.md", ".claude/agents/reviewer.md", "output-styles/terse.md",
                      ".claude/commands/ship.md", "hooks/chat/rules.md"):
             self.assertTrue(harness_files.is_harness_path(path), path)
 

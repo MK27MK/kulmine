@@ -12,7 +12,7 @@ unreviewed context is a proposal lives in `rules/context.md`; this hook supplies
   own user (`kulmine linear --agent`), which of the issues read that user wrote with no person's edit since
   (`skills/issue-tracking/scripts/linear.py`).
 
-Context read through Grep is not seen. The hook stays silent with `KULMINE_CONTEXT=off`.
+Context read through Grep is not seen.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def main() -> None:
     if not isinstance(event, dict):
         return
     name = event.get("hook_event_name", "")
-    if os.environ.get("KULMINE_CONTEXT") == "off" or not event.get("session_id"):
+    if not event.get("session_id"):
         return
     root = approvals.git_root(Path(event.get("cwd") or os.getcwd()))
     if not (root / ".git").exists():

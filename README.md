@@ -70,7 +70,9 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `language` has three parts: `tracker` for issues (default English), `work` for what gets committed, code, docs, commits and PRs (default English), `chat` for the chat and pages (default `adaptive`, the language of the user's last message). Each takes a language code; the old single string still works and sets `tracker` and `work`. With `tracker`, work pages live in the issues; without it, they stay in `.kulmine/pages/`. Run `kulmine linear` in the project to connect it to its own Linear workspace: it asks once per workspace for a personal API key and fills in `workspace`, so projects in different workspaces never share a Linear sign-in. With `kulmine linear --agent` the agent gets its own Linear user (an OAuth app) instead of acting as you, and an issue it wrote that no person has edited counts as unreviewed context.
 
-Set `KULMINE_STYLE=off` in the environment to silence the code checks on style (the model checks keep running), `KULMINE_VERIFY=off` to skip the verifier.
+Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context and the notes from your vault. There you also choose between long-term solutions and an MVP. The choices are saved under `settings` in the same file, and an open session follows them from your next message.
+
+Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the notes and the guides.
 
 ## Cloud sessions
 

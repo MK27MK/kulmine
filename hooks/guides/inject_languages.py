@@ -12,18 +12,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "hooks"))
 sys.path.insert(0, str(ROOT / "skills" / "pages" / "scripts"))
 import pages  # noqa: E402
+from settings import project  # noqa: E402
 
 EVENTS = {"UserPromptSubmit", "SubagentStart"}
-
-
-def project(start: Path) -> Path:
-    """The nearest folder, from `start` upwards, with `.kulmine/config.json`; `start` itself when there is none."""
-    for folder in (start, *start.parents):
-        if (folder / ".kulmine" / "config.json").is_file():
-            return folder
-    return start
 
 
 def languages(cwd: Path) -> str:

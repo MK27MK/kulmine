@@ -25,8 +25,6 @@ message that asks the user two or more questions (two `?` in its prose) is sent 
 check is code and every problem it names can be fixed, so it reports each wrong attempt, `stop_hook_active` or not.
 `hooks/stop/end_turn.py` runs it and decides whether to block: it merges these problems with the model check's and caps the
 attempts per turn.
-
-Silent with `KULMINE_STYLE=off`.
 """
 
 from __future__ import annotations
@@ -38,7 +36,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from guides.inject_languages import pages, project  # noqa: E402
+from guides.inject_languages import pages  # noqa: E402
+from settings import project  # noqa: E402
 from transcript import FENCE, NOT_TYPED, read_turn  # noqa: E402
 from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
@@ -211,8 +210,6 @@ def is_question(prompt: str) -> bool:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin)
     except ValueError:

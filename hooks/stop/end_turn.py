@@ -13,7 +13,8 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 3. **Judge.** A model judges the first final message of the turn against the chat and writing rules
    (`STOP_JUDGE` in `judge/judges.py`), called with `claude -p` by `judge/call_judge.py`. On each rewrite it checks only whether its
    first findings are fixed and raises nothing new, so the open findings can only shrink. A judge that fails (no
-   `claude`, a timeout, an error, an unreadable answer) lets the message pass.
+   `claude`, a timeout, an error, an unreadable answer) lets the message pass, and so does a project that turned the
+   reply checks off (`reply_checks` in `settings.py`).
 4. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
    `MAX_BLOCKS` times. Claude Code's own cap of 8 resets at every tool call, so it never ends a loop that runs tools
    between attempts; these limits count every attempt of the turn. Past a limit the turn ends, the user sees the
@@ -38,6 +39,7 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
 from call_judge import ask_judge  # noqa: E402
+from settings import is_on  # noqa: E402
 from transcript import read_turn, turn_id  # noqa: E402
 from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
@@ -171,8 +173,10 @@ def decision(event: dict, state: dict) -> dict | None:
         message = final_text
     problems = [reason for reason in (script_reason(script, event_text) for script in MESSAGE_SCRIPTS) if reason]
     can_block = has_blocks_left and state["n_of_message_blocks"] < MAX_MESSAGE_BLOCKS
+    if not is_on("reply_checks", event.get("cwd")):
+        judge_problem = None
     # Past the limits the judge rechecks its open findings once more, so a fixed rewrite ends the turn clean.
-    if can_block or (state["judge_findings"] and not state.get("is_rechecked_past_limits")):
+    elif can_block or (state["judge_findings"] and not state.get("is_rechecked_past_limits")):
         state["is_rechecked_past_limits"] = not can_block
         judge_problem = judge_reason(message, user_words, state)
     else:

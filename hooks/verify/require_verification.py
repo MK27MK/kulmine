@@ -21,9 +21,9 @@ verdict is needed and records it, chosen by `hook_event_name`:
 Code is every file `is_code` accepts that differs from the starting commit, committed or not; a turn asks for a
 verdict only on the files this session's own tool calls wrote (`written_by_session`), since several sessions may
 share one checkout. State lives in
-`$CLAUDE_PLUGIN_DATA/verify/`, one file per session. Silent with `KULMINE_VERIFY=off`, in a session whose switch file
-`verify/off/<session>` exists (written by the toggle above the prompt, `verification_toggle.tsx`), and outside a plugin
-install (the vendored copy in cloud sessions has no verifier agent).
+`$CLAUDE_PLUGIN_DATA/verify/`, one file per session. Silent in a session whose switch file `verify/off/<session>`
+exists (written by the toggle above the prompt, `verification_toggle.tsx`), and outside a plugin install (the vendored
+copy in cloud sessions has no verifier agent).
 """
 
 from __future__ import annotations
@@ -299,7 +299,7 @@ def add_context(event_name: str, text: str) -> None:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_VERIFY") == "off" or not os.environ.get("CLAUDE_PLUGIN_ROOT"):
+    if not os.environ.get("CLAUDE_PLUGIN_ROOT"):
         return
     try:
         event = json.load(sys.stdin)

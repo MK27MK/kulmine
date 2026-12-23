@@ -67,7 +67,7 @@ class EndTurn(unittest.TestCase):
                  "transcript_path": str(self.transcript), "stop_hook_active": is_active,
                  "last_assistant_message": message}
         completed = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(event), capture_output=True,
-                                   text=True, check=True, env=self.env)
+                                   text=True, check=True, env=self.env, cwd=self.cwd)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
     def judge_prompts(self):
@@ -106,6 +106,13 @@ class EndTurn(unittest.TestCase):
     def test_a_missing_judge_lets_the_message_pass(self):
         self.env["KULMINE_JUDGE_COMMAND"] = str(self.cwd / "no-such-judge")
         self.assertIsNone(self.stop(is_active=False))
+
+    def test_a_project_without_reply_checks_ends_the_turn_unjudged(self):
+        self.env["FAKE_JUDGE"] = "fail"
+        (self.cwd / ".kulmine").mkdir()
+        (self.cwd / ".kulmine" / "config.json").write_text('{"settings": {"reply_checks": "off"}}')
+        self.assertIsNone(self.stop("It keeps the answer \u2014 for an hour.", is_active=False))
+        self.assertEqual(self.judge_prompts(), [])
 
     def test_code_checks_and_judge_go_back_in_one_block(self):
         self.env["FAKE_JUDGE"] = "fail"

@@ -56,7 +56,7 @@ class Glossary(unittest.TestCase):
         self.project = glossary.Project(self.root)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), glossary.Handler)
         glossary.Handler.project = self.project
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_address[1]}"

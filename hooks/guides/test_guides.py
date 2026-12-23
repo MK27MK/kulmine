@@ -2,6 +2,8 @@
 """The guides and languages the `inject_*` hooks put in the context. Run with
 `python3 -I -m unittest discover -s hooks/guides`."""
 
+from __future__ import annotations
+
 import json
 import os
 import subprocess
@@ -14,74 +16,112 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import inject_guides  # noqa: E402
 import inject_languages  # noqa: E402
+from settings import choose  # noqa: E402
+
+LONG_TERM, MVP = (inject_guides.text(inject_guides.solutions_guide(solutions)) for solutions in ("long-term", "mvp"))
 
 
-def run_hook(script: str, event: str, cwd: Path = HERE) -> str:
+def run_hook(script: str, event: str, cwd: Path, data_folder: Path | None = None) -> str:
     env = {name: setting for name, setting in os.environ.items() if name not in {"KULMINE_STYLE", "CLAUDE_CODE_REMOTE"}}
+    env["CLAUDE_PLUGIN_DATA"] = str(data_folder or cwd / "plugin-data")
     return subprocess.run([sys.executable, "-I", str(HERE / script)], input=json.dumps(
-        {"hook_event_name": event, "cwd": str(cwd)}), env=env, capture_output=True, text=True, check=True).stdout
+        {"hook_event_name": event, "cwd": str(cwd), "session_id": "s1"}), env=env, capture_output=True, text=True,
+        check=True).stdout
 
 
-def context(script: str, event: str) -> str:
-    hook_output = run_hook(script, event)
+def context(script: str, event: str, cwd: Path) -> str:
+    hook_output = run_hook(script, event, cwd)
     return json.loads(hook_output)["hookSpecificOutput"]["additionalContext"] if hook_output else ""
 
 
-class LanguagesTest(unittest.TestCase):
-    def test_defaults_without_config(self):
-        with tempfile.TemporaryDirectory() as folder:
-            languages = inject_languages.languages(Path(folder))
-            self.assertIn("chat and pages in the language of the user's last message", languages)
-            self.assertIn("issue tracker (titles, descriptions, comments) in `en`", languages)
-            self.assertIn("in `en`.", languages)
-            self.assertIn("The chat keeps its language even right after you read", languages)
-
-    def test_config_found_from_a_subfolder(self):
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / ".kulmine").mkdir()
-            (Path(folder) / ".kulmine/config.json").write_text(
-                '{"language": {"tracker": "it", "work": "de", "chat": "fr"}}')
-            (Path(folder) / "src").mkdir()
-            languages = inject_languages.languages(Path(folder) / "src")
-            self.assertIn("pages in `fr`", languages)
-            self.assertIn("comments) in `it`", languages)
-            self.assertIn("PRs) in `de`", languages)
-
-    def test_broken_config_falls_back_to_defaults(self):
-        with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / ".kulmine").mkdir()
-            (Path(folder) / ".kulmine/config.json").write_text("{")
-            self.assertIn("in `en`", inject_languages.languages(Path(folder)))
-
-    def test_languages_reach_every_prompt_and_subagent_only(self):
-        self.assertIn("Languages:", context("inject_languages.py", "UserPromptSubmit"))
-        self.assertIn("Languages:", context("inject_languages.py", "SubagentStart"))
-        self.assertEqual(run_hook("inject_languages.py", "SessionStart"), "")
+class Project(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
 
 
-class GuidesTest(unittest.TestCase):
-    def test_the_main_session_also_carries_the_chat_rules_and_a_subagent_only_the_guides(self):
-        chat_rules = inject_guides.CHAT.read_text(encoding="utf-8").strip()
-        writing_rules = inject_guides.JUDGED[1].read_text(encoding="utf-8").strip()
-        session_guides = context("inject_guides.py", "SessionStart")
+class LanguagesTest(Project):
+    def write_config(self, text: str) -> None:
+        (self.root / ".kulmine").mkdir()
+        (self.root / ".kulmine/config.json").write_text(text)
+
+    def test_defaults_without_config(self) -> None:
+        languages = inject_languages.languages(self.root)
+        self.assertIn("chat and pages in the language of the user's last message", languages)
+        self.assertIn("issue tracker (titles, descriptions, comments) in `en`", languages)
+        self.assertIn("in `en`.", languages)
+        self.assertIn("The chat keeps its language even right after you read", languages)
+
+    def test_config_found_from_a_subfolder(self) -> None:
+        self.write_config('{"language": {"tracker": "it", "work": "de", "chat": "fr"}}')
+        (self.root / "src").mkdir()
+        languages = inject_languages.languages(self.root / "src")
+        self.assertIn("pages in `fr`", languages)
+        self.assertIn("comments) in `it`", languages)
+        self.assertIn("PRs) in `de`", languages)
+
+    def test_broken_config_falls_back_to_defaults(self) -> None:
+        self.write_config("{")
+        self.assertIn("in `en`", inject_languages.languages(self.root))
+
+    def test_languages_reach_every_prompt_and_subagent_only(self) -> None:
+        self.assertIn("Languages:", context("inject_languages.py", "UserPromptSubmit", self.root))
+        self.assertIn("Languages:", context("inject_languages.py", "SubagentStart", self.root))
+        self.assertEqual(run_hook("inject_languages.py", "SessionStart", self.root), "")
+
+
+class GuidesTest(Project):
+    def test_the_main_session_also_carries_the_chat_rules_and_a_subagent_only_the_guides(self) -> None:
+        chat_rules, writing_rules = (inject_guides.text(rule) for rule in inject_guides.JUDGED)
+        session_guides = context("inject_guides.py", "SessionStart", self.root)
         self.assertIn(chat_rules, session_guides)
         self.assertNotIn(writing_rules, session_guides)
-        subagent_guides = context("inject_guides.py", "SubagentStart")
-        self.assertEqual(subagent_guides, inject_guides.rules())
+        subagent_guides = context("inject_guides.py", "SubagentStart", self.root)
+        self.assertEqual(subagent_guides, inject_guides.rules(self.root))
         self.assertNotIn(chat_rules, subagent_guides)
-        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit"), "")
 
-    def test_cloud_sessions_also_carry_the_judged_rules(self):
-        cloud_guides = inject_guides.rules(is_cloud=True)
+    def test_cloud_sessions_also_carry_the_judged_rules(self) -> None:
+        cloud_guides = inject_guides.rules(self.root, is_cloud=True)
         for rule in inject_guides.JUDGED:
-            self.assertIn(rule.read_text(encoding="utf-8").strip(), cloud_guides)
+            self.assertIn(inject_guides.text(rule), cloud_guides)
 
-    def test_judged_rules_are_the_ones_the_judges_read(self):
+    def test_judged_rules_are_the_ones_the_judges_read(self) -> None:
         sys.path.insert(0, str(inject_guides.ROOT / "hooks" / "judge"))
         import judges
         sources = {source.partition("#")[0] for judge in [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.PUBLISH_JUDGE]
                    for source in judge["sources"]}
         self.assertEqual({str(rule.relative_to(inject_guides.ROOT)) for rule in inject_guides.JUDGED}, sources)
+
+    def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_vault(self) -> None:
+        vault_guide = inject_guides.text(inject_guides.KB_GUIDE)
+        self.assertIn(vault_guide, inject_guides.rules(self.root))
+        choose(self.root, "kb_notes", "off")
+        self.assertNotIn(vault_guide, inject_guides.rules(self.root))
+
+
+class SolutionsTest(Project):
+    def test_each_kind_of_solution_has_its_own_guide(self) -> None:
+        self.assertIn(LONG_TERM, inject_guides.rules(self.root))
+        choose(self.root, "solutions", "mvp")
+        guides = inject_guides.rules(self.root)
+        self.assertIn(MVP, guides)
+        self.assertNotIn(LONG_TERM, guides)
+
+    def test_a_switch_reaches_an_open_session_once(self) -> None:
+        context("inject_guides.py", "SessionStart", self.root)
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+        choose(self.root, "solutions", "mvp")
+        self.assertIn(MVP, context("inject_guides.py", "UserPromptSubmit", self.root))
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+        choose(self.root, "solutions", "long-term")
+        self.assertIn(LONG_TERM, context("inject_guides.py", "UserPromptSubmit", self.root))
+
+    def test_a_session_whose_choice_cannot_be_remembered_hears_no_switch(self) -> None:
+        blocked = self.root / "blocked"
+        blocked.write_text("a file where the plugin's data folder should be")
+        choose(self.root, "solutions", "mvp")
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root, data_folder=blocked), "")
 
 
 if __name__ == "__main__":

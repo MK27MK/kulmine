@@ -54,7 +54,8 @@ class AppCase(unittest.TestCase):
         webapp.Handler.project = webapp.glossary.Project(self.root)
         webapp.Handler.store = webapp.approvals.Store(self.root)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), webapp.Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # The server looks for a shutdown at every poll: with the default half second, each test would end by waiting for it.
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def tearDown(self) -> None:
@@ -99,6 +100,29 @@ class WebApp(AppCase):
         self.assertEqual(served_page.count('<script src="/comments.js" defer></script>'), 1)
         self.assertEqual(self.get("/comments.js")[0], 200)
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
+
+    def test_a_page_in_the_folder_of_a_renamed_type_shows_among_those_of_the_new_type(self) -> None:
+        old_folder = self.root / ".kulmine" / "pages" / "domain-expansion"
+        old_folder.mkdir()
+        (old_folder / "sharpe.html").write_text("<!doctype html><title>What the Sharpe ratio measures</title>")
+        listed = json.loads(self.get("/api/pages")[1])["pages"]
+        self.assertEqual({page["path"]: page["type"] for page in listed},
+                         {"plan/checkout.html": "plan", "domain-expansion/sharpe.html": "self-improvement"})
+        self.assertEqual(self.get("/pages/domain-expansion/sharpe.html")[0], 200)
+
+    def test_the_settings_screen_reads_and_writes_the_projects_choices(self) -> None:
+        def choice_by_key(answer: dict) -> dict:
+            return {setting["key"]: setting["choice"] for layer in answer["layers"] for setting in layer["settings"]}
+
+        config = self.root / ".kulmine" / "config.json"
+        config.write_text('{"language": "it"}')
+        self.assertEqual(choice_by_key(json.loads(self.get("/api/settings")[1]))["verification"], "auto")
+        status, changed = self.post("/api/settings", {"key": "verification", "option": "off"})
+        self.assertEqual((status, choice_by_key(changed)["verification"]), (200, "off"))
+        self.assertEqual(json.loads(config.read_text()), {"language": "it", "settings": {"verification": "off"}})
+        self.assertEqual(self.post("/api/settings", {"key": "verification", "option": "sometimes"})[0], 400)
+        config.write_text("{")
+        self.assertEqual(self.get("/api/settings")[0], 400)
 
     def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"

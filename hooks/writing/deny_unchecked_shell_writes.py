@@ -7,8 +7,6 @@ with Edit or Write instead, where `check_written_text.py` and the edit judge rea
 folder, such as a scratchpad, stay free, and so does the `kulmine:verifier` agent, which has no file tools. It also
 denies a `git commit`, `gh pr|issue` or `gh api` text in a form the judges' `if` conditions miss
 (`unjudged_publishing`), and a commit, pull request or issue text with an em dash.
-
-Silent with `KULMINE_STYLE=off`.
 """
 
 from __future__ import annotations
@@ -137,8 +135,6 @@ def deny_reason(command: str, cwd: Path) -> str | None:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin)
         tool_input = event.get("tool_input") or {}

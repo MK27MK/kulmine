@@ -14,11 +14,10 @@ text past this check is denied by `deny_unchecked_shell_writes.py`.
 
 The rules live in `rules.md` beside this script; the agent meets them only through this hook and the model checks.
 
-A model checks the rest of the rules (`hooks/judge/judges.py`). Silent with `KULMINE_STYLE=off`.
+A model checks the rest of the rules (`hooks/judge/judges.py`).
 """
 
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -89,8 +88,6 @@ def problems(file_path: str, new_text: str, old_text: str = "", user_words: str 
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin)
         tool_input = event.get("tool_input") or {}

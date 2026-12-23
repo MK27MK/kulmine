@@ -5,11 +5,10 @@
 `domain-expansion/`, the skill's former name) must hold the `<script type="application/json" id="kulmine-terms">` block
 and load `/terms.js`, which links every term to the user's note, or to the note the agent proposes. A missing piece is
 sent back to the agent, and so is a proposed note with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$`
-and `$$…$$`. Silent with no vault connected or with `KULMINE_STYLE=off`.
+and `$$…$$`. Silent with no vault connected.
 """
 
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -34,8 +33,6 @@ def is_self_improvement_page(path: Path) -> bool:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         payload = json.load(sys.stdin)
     except (OSError, ValueError):

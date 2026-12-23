@@ -6,11 +6,10 @@ the vault.
 (`vault.search`, which ranks each note's title and text with BM25, the standard full-text relevance formula) and puts the paths of the best matches in the context, with the
 instruction to read them before answering. Below them come the notes the agent added or changed on its own branch, in the AI copy
 (`vault.search` with `agents`), marked as weaker than the user's. A message whose words match no note adds nothing. Silent with
-no vault connected or with `KULMINE_STYLE=off`.
+no vault connected.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -47,8 +46,6 @@ def context(connected_vault: Path, prompt: str) -> str:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         payload = json.load(sys.stdin)
     except (OSError, ValueError):

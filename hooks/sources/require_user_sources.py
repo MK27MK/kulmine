@@ -13,8 +13,7 @@ whose only job is to open it (a read, a fetch, an MCP tool, a lone `curl` or `wg
   so the agent decides it, and sending the same message again ends it. A file merely named and never opened passes: a
   path in a sentence is often context, not a request to read. Code in the user's words holds no sources.
 
-The rules live in `rules.md` beside this script; the agent meets them only through this hook. Silent with
-`KULMINE_STYLE=off`.
+The rules live in `rules.md` beside this script; the agent meets them only through this hook.
 """
 
 from __future__ import annotations
@@ -169,8 +168,6 @@ def check(event: dict) -> dict | None:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin)
     except ValueError:
