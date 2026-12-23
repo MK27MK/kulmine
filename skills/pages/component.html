@@ -154,7 +154,8 @@
       save.disabled = true;
       var text = compose(title), list = order.filter(function (id) { return items[id]; }).map(function (id) { return { id: id, label: items[id].label, value: items[id].value, note: items[id].note }; });
       writeStore("replies", "latest", { text: text, items: list, extra: extra, at: new Date().toISOString() })
-        .then(function () { say("Saved ✓ Type \"done\" in the chat.", true); }, function (e) { say("Not saved (" + ((e && e.message) || "error") + "): use Copy."); })
+        // The agent has the free text now: the next round opens with an empty field.
+        .then(function () { draft.extra = ""; persist(); say("Saved ✓ Type \"done\" in the chat.", true); }, function (e) { say("Not saved (" + ((e && e.message) || "error") + "): use Copy."); })
         .then(function () { save.disabled = false; });
     });
     el.querySelector('[data-act="copy"]').addEventListener("click", function () {
@@ -168,7 +169,8 @@
     var id = el.getAttribute("data-k-id"), label = el.getAttribute("data-k-label") || id;
     var opts = (el.getAttribute("data-k-options") || "keep,drop").split(",").map(function (s) { return s.trim(); });
     var row = document.createElement("div"); row.className = "k k-options";
-    var cur = (draft.options || {})[id] || "";
+    var cur = (draft.options || {})[id];
+    if (opts.indexOf(cur) === -1) cur = ""; // A later version of the page can offer other options under the same id.
     opts.forEach(function (o) {
       var b = document.createElement("button"); b.type = "button"; b.className = "k-option" + (o === cur ? " k-on" : ""); b.textContent = o;
       b.setAttribute("aria-pressed", o === cur);
@@ -186,8 +188,11 @@
 
   function interview(root, cfg) {
     var Q = cfg.questions, A = cfg.areas || {};
-    var saved = (draft.iv || {})[root.id || "iv"];
-    var answers = saved && saved.length === Q.length ? saved : Q.map(function () { return null; });
+    /* An answer is kept under its question as it was asked, options included: a later round on the same page opens with
+       the answers to the questions it repeats and asks all the others. */
+    var keys = Q.map(function (q) { return [q.area, q.short, q.topic, q.q, !!q.multi].concat(q.opts.map(function (o) { return o.t; })).join("\n"); });
+    var kept = draft.answers = draft.answers || {};
+    var answers = keys.map(function (key) { return kept[key] || null; });
     var current = answers.findIndex(function (a) { return !a; }); if (current < 0) current = Q.length;
     var moving = false;
     root.classList.add("k");
@@ -197,8 +202,8 @@
     function count() { return answers.filter(Boolean).length; }
     function text(q, a) { return q.multi ? (a.list.length ? a.list.join(", ") : "none from the list") + (a.extra ? "; also: " + a.extra : "") : a.text + (a.custom ? " [my own words]" : ""); }
     function sync() {
-      draft.iv = draft.iv || {}; draft.iv[root.id || "iv"] = answers; persist();
-      Q.forEach(function (q, i) { var a = answers[i]; put("iv:" + q.id, q.topic || q.q, a ? text(q, a) : "", a && a.note); });
+      Q.forEach(function (q, i) { var a = answers[i]; kept[keys[i]] = a; put("iv:" + q.id, q.topic || q.q, a ? text(q, a) : "", a && a.note); });
+      persist();
     }
     function drawRail() {
       var h = '<div class="k-eyebrow">Progress</div>';
