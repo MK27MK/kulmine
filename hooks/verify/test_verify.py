@@ -57,11 +57,6 @@ class Hook(unittest.TestCase):
             transcript.write(json.dumps({"type": "assistant", "message": {"role": "assistant",
                                                                          "content": [tool_use]}}) + "\n")
 
-    def add_skill(self):
-        skill = self.repo / ".claude" / "skills" / "verify" / "SKILL.md"
-        skill.parent.mkdir(parents=True)
-        skill.write_text("Start with `python3 app.py`.\n")
-
     def run_hook(self, event_name, env=None, **fields):
         event = {"session_id": "s1", "cwd": str(self.repo), "hook_event_name": event_name,
                  "transcript_path": self.transcript, **fields}
@@ -79,19 +74,16 @@ class Hook(unittest.TestCase):
                              agent_transcript_path="")
 
     def test_unchanged_code_ends_the_turn(self):
-        self.add_skill()
         (self.repo / "README.md").write_text("more docs\n")
         self.assertIsNone(self.stop())
 
     def test_changed_code_needs_a_verifier(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         reason = self.stop()["reason"]
         self.assertIn("kulmine:verifier", reason)
         self.assertIn("app.py", reason)
 
     def test_pass_for_the_current_code_ends_the_turn(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         self.assertIsNone(self.verdict("All flows work.\n\nVerdict: PASS"))
         self.assertIsNone(self.stop())
@@ -99,7 +91,6 @@ class Hook(unittest.TestCase):
         self.assertIn("kulmine:verifier", self.stop()["reason"])
 
     def test_a_turn_that_changes_no_code_ends_even_with_unverified_code(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         self.assertIsNotNone(self.stop())
         self.run_hook("UserPromptSubmit", prompt="What does the hook do?")
@@ -108,7 +99,6 @@ class Hook(unittest.TestCase):
         self.assertIn("app.py", self.stop()["reason"])
 
     def test_only_the_files_changed_in_the_turn_are_listed(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         self.run_hook("UserPromptSubmit", prompt="Add a server")
         self.write("server.py", "print('server')\n")
@@ -117,28 +107,23 @@ class Hook(unittest.TestCase):
         self.assertNotIn("app.py", reason)
 
     def test_code_another_session_wrote_ends_the_turn(self):
-        self.add_skill()
         (self.repo / "app.py").write_text("print('written by another session')\n")
         self.assertIsNone(self.stop())
 
     def test_code_a_shell_command_wrote_counts(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n", {"command": "sed -i '' 's/v1/v2/' app.py"})
         self.assertIn("app.py", self.stop()["reason"])
 
     def test_a_git_checkout_claims_every_changed_file(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n", {"command": "git checkout other-branch"})
         self.assertIn("app.py", self.stop()["reason"])
 
     def test_committed_code_still_counts(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         git(self.repo, "commit", "-q", "-am", "change")
         self.assertIsNotNone(self.stop())
 
     def test_fail_sends_the_report_back_until_the_round_cap(self):
-        self.add_skill()
         for n_of_round in range(1, MAX_ROUNDS + 1):
             self.write("app.py", f"print({n_of_round})\n")
             self.verdict("The export button does nothing.\n\nVerdict: FAIL")
@@ -149,24 +134,22 @@ class Hook(unittest.TestCase):
                 self.assertIsNone(reason)
 
     def test_report_without_verdict_is_sent_back(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         self.assertEqual(self.verdict("Looks fine.")["decision"], "block")
         self.assertIsNotNone(self.stop())
 
     def test_a_verifier_without_verdict_is_sent_back_at_most_twice(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         hook_outputs = [self.verdict("Looks fine.") for _ in range(4)]
         self.assertEqual(sum(1 for hook_output in hook_outputs if hook_output), 2)
 
-    def test_missing_skill_is_asked_once_then_the_verifier_runs_anyway(self):
+    def test_a_project_without_a_verify_skill_goes_straight_to_the_verifier(self):
         self.write("app.py", "print('v2')\n")
-        self.assertIn("/verify", self.stop()["reason"])
-        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        reason = self.stop()["reason"]
+        self.assertIn("kulmine:verifier", reason)
+        self.assertNotIn("SKILL.md", reason)
 
     def test_paused_turn_ends_and_a_closing_question_does_not(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         self.assertIsNone(self.stop(background_tasks=[{"id": "1", "type": "subagent", "agent_type": "kulmine:verifier"}]))
         self.assertIsNotNone(self.run_hook("Stop", last_assistant_message="Which store should the export use?"))
@@ -177,7 +160,6 @@ class Hook(unittest.TestCase):
         self.assertIsNone(self.run_hook("SubagentStart", agent_type="Explore"))
 
     def test_silent_while_the_session_has_turned_verification_off(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         switch = Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify" / "off" / "s1"
         switch.parent.mkdir(parents=True)
@@ -187,7 +169,6 @@ class Hook(unittest.TestCase):
         self.assertIn("kulmine:verifier", self.stop()["reason"])
 
     def test_silent_outside_a_plugin_install(self):
-        self.add_skill()
         self.write("app.py", "print('v2')\n")
         env = {key: value for key, value in self.env.items() if key != "CLAUDE_PLUGIN_ROOT"}
         self.assertIsNone(self.run_hook("Stop", env=env, last_assistant_message="Done."))

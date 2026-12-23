@@ -8,10 +8,9 @@ verdict is needed and records it, chosen by `hook_event_name`:
 - `SessionStart`: remembers the commit the session starts from and the code changes already in the working tree.
 - `UserPromptSubmit`: remembers the content of the changed code files as the turn starts.
 - `Stop`: blocks the end of a turn that changed code while that code has no `Verdict: PASS` from the verifier for
-  its current content. A turn that changed no code ends freely, even after an earlier turn left code unverified. A project without `.claude/skills/verify/SKILL.md` is asked once per session to record one,
-  and is verified without it afterwards. Lets the turn end while background work or a scheduled wakeup is pending
-  (the session is paused, not delivering), and after
-  `MAX_ROUNDS` failed verdicts since the last pass, so that a defect the author cannot fix reaches the user
+  its current content. A turn that changed no code ends freely, even after an earlier turn left code unverified. Lets
+  the turn end while background work or a scheduled wakeup is pending (the session is paused, not delivering), and
+  after `MAX_ROUNDS` failed verdicts since the last pass, so that a defect the author cannot fix reaches the user
   instead of looping.
 - `SubagentStart` (verifier only): quotes the user's latest requests in the verifier's context, so the prompt the
   author wrote for it cannot narrow what it checks.
@@ -43,7 +42,6 @@ from transcript import is_writing_tool, typed_text  # noqa: E402
 VERIFIER = "kulmine:verifier"
 MAX_ROUNDS = 3
 N_OF_REQUESTS = 3
-SKILL = Path(".claude") / "skills" / "verify" / "SKILL.md"
 VERDICT = re.compile(r"^\W*verdict\W+(pass|fail)\b", re.I | re.M)
 # Files whose change can alter what the running program does; docs, pages, harness files and data are left out.
 CODE_SUFFIXES = {
@@ -66,14 +64,6 @@ FAIL_REASON = (
     "kulmine: the verifier found defects in the current code (round {round} of {max_rounds}):\n\n{report}\n\n"
     "Fix them, then start `kulmine:verifier` again with the user's request. After round {max_rounds} the turn may "
     "end: then the page you deliver opens with the defects still open and their screenshots, never with \"done\"."
-)
-SKILL_REASON = (
-    "kulmine: this session changed the code ({files}), and the project has no `.claude/skills/verify/SKILL.md`, the "
-    "recipe a verifier needs to use the app. Run `/verify` so it records one, then add to it: every top-level screen "
-    "to open on each run; the main user flows; a smoke script that opens every screen and fails on a console error, "
-    "a failed request, a loading state visible for over 30 s, an empty chart or table where data exists, or text "
-    "that overflows its box; for changes to data, a check comparing old and new output on a sample. Every bug the "
-    "user finds after a delivery becomes one more flow there. Then start `kulmine:verifier` with the user's request."
 )
 MAX_NO_VERDICT_BLOCKS = 2
 NO_VERDICT_REASON = (
@@ -246,9 +236,6 @@ def stop_decision(root: Path, state: dict, event: dict) -> str | None:
     n_of_failed_rounds = rounds_since_pass(state)
     if n_of_failed_rounds >= MAX_ROUNDS:
         return None
-    if not (root / SKILL).is_file() and not state.get("skill_asked"):
-        state["skill_asked"] = True
-        return SKILL_REASON.format(files=listing(turn_paths))
     last = verdicts[-1] if verdicts else None
     if last and last["verdict"] == "fail" and last["code"] == code:
         return FAIL_REASON.format(round=n_of_failed_rounds, max_rounds=MAX_ROUNDS, report=last["report"])
