@@ -202,7 +202,8 @@ def starting_marker(vault: Path) -> Path:
 
 
 def start_server(vault: Path) -> None:
-    """Start the server in the background, detached from the hook that asked, unless one is still starting."""
+    """Start the server in the background, detached from the hook that asked, unless one is still starting or the cache
+    can't be written: a command in Claude Code's sandbox can neither reach a server nor start one."""
     if not VENV_PYTHON.exists():
         return
     marker = starting_marker(vault)
@@ -211,12 +212,14 @@ def start_server(vault: Path) -> None:
             return
     except OSError:
         pass
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.touch()
-    log = CACHE / "semantic" / "server.log"
-    log.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        log = (CACHE / "semantic" / "server.log").open("a")
+    except OSError:
+        return
     subprocess.Popen([str(VENV_PYTHON), str(Path(__file__).resolve()), "serve", str(vault)], stdin=subprocess.DEVNULL,
-                     stdout=log.open("a"), stderr=subprocess.STDOUT, start_new_session=True)
+                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
 
 def query(vault: Path, text: str, n_of_notes: int = 10, index: str = "vault") -> list[dict] | None:

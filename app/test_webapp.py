@@ -22,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -349,6 +350,23 @@ class WebApp(AppCase):
                          ["Finance/Sortino ratio.md", "Finance/Quant/Sharpe ratio.md"])
         self.assertEqual(vault.search(self.vault, "volatility"), [])
         self.assertEqual(vault.search(self.vault, "the and of"), [])
+
+    def test_search_ranks_by_words_when_the_cache_is_read_only(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        cache = self.root.parent / "cache"
+        python = cache / "venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.touch()
+        cache.chmod(0o500)
+        try:
+            with mock.patch.multiple(semantic, CACHE=cache, VENV_PYTHON=python), \
+                    mock.patch.object(semantic.subprocess, "Popen") as popen:
+                found_notes = [match["path"] for match in vault.search(self.vault, "sharpe ratio")]
+        finally:
+            cache.chmod(0o700)
+        self.assertEqual(found_notes, ["Finance/Quant/Sharpe ratio.md"])
+        popen.assert_not_called()
 
     def test_search_finds_a_note_by_its_aliases_and_summary(self) -> None:
         (self.vault / "Finance" / "Sortino ratio.md").write_text(
