@@ -24,6 +24,8 @@ verdict only on the files this session's own tool calls wrote (`written_by_sessi
 share one checkout. State lives in `$CLAUDE_PLUGIN_DATA/verify/`, one file per session. Silent in a session whose
 switch file `verify/off/<session>` exists (written by the toggle above the prompt, `verification_toggle.tsx`), and
 outside a plugin install (the vendored copy in cloud sessions has no verifier agent).
+
+With the argument `row` it prints the state that toggle's row shows.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from transcript import NOT_TYPED, is_typed_entry, is_writing_tool, queued_prompt
 VERIFIER = "kulmine:verifier"
 MAX_ROUNDS = 3
 N_OF_REQUESTS = 3
+SKILL = Path(".claude") / "skills" / "verify" / "SKILL.md"
 VERDICT = re.compile(r"^\W*verdict\W+(pass|fail)\b", re.I | re.M)
 # Files whose change can alter the running program's behavior; docs, pages, harness files and data are left out.
 CODE_SUFFIXES = {
@@ -454,6 +457,15 @@ def report_of(event: dict) -> str:
     return str(event.get("last_assistant_message") or "")
 
 
+def row_state() -> dict | None:
+    """The state the row above the prompt shows, or None outside a repository, where nothing is verified."""
+    root = repo_root(Path.cwd())
+    if root is None:
+        return None
+    return {"choice": chosen("verification"), "hasSkill": (root / SKILL).is_file(),
+            "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
+
+
 def send(hook_output: dict | None) -> None:
     if hook_output:
         print(json.dumps(hook_output, ensure_ascii=False))
@@ -462,6 +474,8 @@ def send(hook_output: dict | None) -> None:
 def main() -> None:
     if not os.environ.get("CLAUDE_PLUGIN_ROOT"):
         return
+    if sys.argv[1:] == ["row"]:
+        return send(row_state())
     try:
         event = json.load(sys.stdin)
     except ValueError:

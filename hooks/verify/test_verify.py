@@ -480,6 +480,33 @@ class WhenNeeded(Session):
         self.assertEqual(self.questions(), [])
 
 
+class Row(Session):
+    """The state the row above the prompt asks the script for (`verification_toggle.tsx`)."""
+
+    def row(self):
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
+        return self.run_script("row")
+
+    def test_the_row_gets_the_projects_choice_the_skill_and_the_switch(self):
+        self.assertEqual(self.row(), {"choice": "auto", "hasSkill": False, "isSwitchedOff": False})
+        self.choose("always")
+        self.write(".claude/skills/verify/SKILL.md", "Start with `python3 app.py`.\n")
+        switch = Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify" / "off" / "s1"
+        switch.parent.mkdir(parents=True)
+        switch.write_text("")
+        self.assertEqual(self.row(), {"choice": "always", "hasSkill": True, "isSwitchedOff": True})
+
+    def test_no_row_where_nothing_is_verified(self):
+        self.choose("off")
+        self.assertIsNone(self.row())
+        self.choose("auto")
+        self.env["KULMINE_VERIFY"] = "off"
+        self.assertIsNone(self.row())
+        del self.env["KULMINE_VERIFY"]
+        self.repo = self.repo.parent
+        self.assertIsNone(self.row())
+
+
 class Classification(unittest.TestCase):
     def test_code_files(self):
         self.assertTrue(is_code("frontend/src/chart.tsx"))
