@@ -12,22 +12,24 @@ import unittest
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
-for folder in ("judge", "stop"):
+for folder in ("judge", "stop", "verify"):
     sys.path.insert(0, str(HOOKS / folder))
-from call_judge import SIGNED_OUT_NOTICE  # noqa: E402
-from end_turn import MAX_BLOCKS, MAX_MESSAGE_BLOCKS  # noqa: E402
+from call_judge import JUDGE_TIMEOUT_SECONDS, SIGNED_OUT_NOTICE  # noqa: E402
+from end_turn import (MAX_BLOCKS, MAX_MESSAGE_BLOCKS, MESSAGE_SCRIPTS, SCRIPT_TIMEOUT_SECONDS,  # noqa: E402
+                      VERIFY_TIMEOUT_SECONDS)
+from require_verification import SKIP_NOTICE, SKIP_TIMEOUT_SECONDS  # noqa: E402
 
 SCRIPT = HOOKS / "stop" / "end_turn.py"
 RUN_HOOK = HOOKS / "run_hook.py"
 
 # A stand-in for `claude -p`: logs each prompt and judges the reply by `FAKE_JUDGE` (fail, pass, fix, broken, signed
-# out). "fix" fails the first judgment and passes every recheck.
+# out). "fix" fails the first judgment and passes every recheck. `FAKE_SKIP` is its reason to skip the verifier.
 FAKE_JUDGE = """#!/usr/bin/env python3
 import json, os, sys
 prompt = sys.stdin.read()
 with open(os.environ["FAKE_JUDGE_LOG"], "a") as log:
     log.write(json.dumps(prompt) + "\\n")
-mode = os.environ["FAKE_JUDGE"]
+mode, skip_reason = os.environ["FAKE_JUDGE"], os.environ.get("FAKE_SKIP", "")
 if mode == "broken":
     sys.exit(1)
 if mode == "signed out":
@@ -35,6 +37,8 @@ if mode == "signed out":
     sys.exit(1)
 is_ok = mode == "pass" or (mode == "fix" and "<findings>" in prompt)
 verdict = {"ok": True} if is_ok else {"ok": False, "reason": "kulmine: rewrite your last chat message: drop the offer."}
+if "needs the verifier" in prompt:
+    verdict = {"ok": bool(skip_reason), "reason": skip_reason}
 print(json.dumps({"type": "result", "is_error": False, "structured_output": verdict}))
 """
 
@@ -79,6 +83,23 @@ class EndTurn(unittest.TestCase):
         if not self.judge_log.exists():
             return []
         return [json.loads(line) for line in self.judge_log.read_text().splitlines()]
+
+    def change_code(self):
+        """Move the session into a repository and an install with the verifier, and change its code in this turn."""
+        self.cwd = self.cwd.resolve() / "app"
+        self.cwd.mkdir()
+        self.env["CLAUDE_PLUGIN_ROOT"] = str(HOOKS.parent)
+        for arguments in (["init", "-q"], ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q",
+                                           "--allow-empty", "-m", "start"]):
+            subprocess.run(["git", "-C", str(self.cwd), *arguments], check=True, capture_output=True)
+        event = {"session_id": "s1", "hook_event_name": "SessionStart", "cwd": str(self.cwd)}
+        subprocess.run([sys.executable, str(RUN_HOOK), "verify/require_verification.py"], input=json.dumps(event),
+                       text=True, check=True, env=self.env, cwd=self.cwd)
+        stylesheet = self.cwd / "style.css"
+        stylesheet.write_text("h1 { font-size: 13px }\n")
+        with self.transcript.open("a") as transcript:
+            transcript.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "w1", "name": "Write", "input": {"file_path": str(stylesheet)}}]}}) + "\n")
 
     def test_a_clean_message_ends_the_turn(self):
         self.assertIsNone(self.stop(is_active=False))
@@ -166,11 +187,38 @@ class EndTurn(unittest.TestCase):
         n_of_blocks = sum(1 for hook_output in outputs if hook_output and hook_output.get("decision") == "block")
         self.assertEqual(n_of_blocks, MAX_MESSAGE_BLOCKS)
 
+    def test_the_reply_waits_for_the_verifier(self):
+        self.change_code()
+        self.assertIn("kulmine:verifier", self.stop(is_active=False)["reason"])
+        self.assertEqual(len(self.judge_prompts()), 1)
+
+    def test_a_skipped_verifier_is_told_once_after_the_rewrite(self):
+        self.change_code()
+        self.env.update(FAKE_JUDGE="fix", FAKE_SKIP="the change is one font size")
+        self.assertEqual(set(self.stop(is_active=False)), {"decision", "reason"})
+        self.assertEqual(self.stop(), {"systemMessage": SKIP_NOTICE.format(reason="the change is one font size")})
+        self.assertIsNone(self.stop())
+
+    def test_a_turn_that_ends_with_open_problems_tells_the_skipped_verifier_too(self):
+        self.change_code()
+        self.env.update(FAKE_JUDGE="fail", FAKE_SKIP="the change is one font size")
+        self.stop(is_active=False)
+        notice = self.stop()["systemMessage"]
+        self.assertIn("skipped the verifier", notice)
+        self.assertIn("problems still open", notice)
+
     def test_a_signed_out_claude_is_told_once_a_day(self):
         self.env["FAKE_JUDGE"] = "signed out"
         self.assertEqual(self.stop(is_active=False), {"systemMessage": SIGNED_OUT_NOTICE})
         self.type_prompt("And how long does it keep it?")
         self.assertIsNone(self.stop(is_active=False))
+
+    def test_the_longest_run_fits_in_the_time_of_the_hook(self):
+        [[entry]] = [group["hooks"] for group in json.loads((HOOKS / "hooks.json").read_text())["hooks"]["Stop"]]
+        longest_run_seconds = (VERIFY_TIMEOUT_SECONDS + len(MESSAGE_SCRIPTS) * SCRIPT_TIMEOUT_SECONDS
+                               + JUDGE_TIMEOUT_SECONDS)
+        self.assertLess(longest_run_seconds, entry["timeout"])
+        self.assertLess(SKIP_TIMEOUT_SECONDS, VERIFY_TIMEOUT_SECONDS)
 
 
 class RunHook(unittest.TestCase):

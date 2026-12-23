@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The call to `claude -p`: the notice that the model checks are off while nobody is signed in.
+"""The call to `claude -p`: its time limit, and the notice that the model checks are off while nobody is signed in.
 Run with `python3 -I -m unittest discover -s hooks/judge`."""
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ WRONG_API_KEY = {**EXPIRED, "api_error_status": 401, "result": "Invalid API key 
 OVERLOADED = {**EXPIRED, "api_error_status": 529, "result": "API Error: 529 Overloaded."}
 
 FAKE_CLAUDE = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
+time.sleep(float(os.environ.get("FAKE_DELAY_SECONDS", 0)))
 answer = os.environ["FAKE_ANSWER"]
 print(answer)
 sys.exit(1 if json.loads(answer)["is_error"] else 0)
@@ -90,6 +91,14 @@ class CallJudge(unittest.TestCase):
         self.assertIsNone(self.ask(EXPIRED))
         self.assertIsNone(call_judge.signed_out_notice())
         self.assertEqual(self.ask(VERDICT), {"ok": True})
+
+    def test_a_slow_judge_is_given_up_after_the_callers_limit(self) -> None:
+        os.environ["FAKE_ANSWER"] = json.dumps(VERDICT)
+        self.assertEqual(call_judge.ask_judge("Judge this.", timeout_seconds=30), {"ok": True})
+        os.environ["FAKE_DELAY_SECONDS"] = "30"
+        started_at = time.time()
+        self.assertIsNone(call_judge.ask_judge("Judge this.", timeout_seconds=0.5))
+        self.assertLess(time.time() - started_at, 10)
 
 
 if __name__ == "__main__":

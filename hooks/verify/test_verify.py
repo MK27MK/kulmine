@@ -1,32 +1,38 @@
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
-from require_verification import MAX_ROUNDS, is_code  # noqa: E402
+from require_verification import MAX_DIFF_CHARS, MAX_KEPT_BYTES, MAX_ROUNDS, is_code  # noqa: E402
 from transcript import is_writing_tool  # noqa: E402
 
-SCRIPT = Path(__file__).parent / "require_verification.py"
+HOOKS = Path(__file__).resolve().parents[1]
+
+# A stand-in for `claude -p`: logs each prompt and prints `FAKE_ANSWER`, the whole answer of the command.
+FAKE_JUDGE = """#!/usr/bin/env python3
+import json, os, sys
+with open(os.environ["FAKE_JUDGE_LOG"], "a") as log:
+    log.write(json.dumps(sys.stdin.read()) + "\\n")
+print(os.environ["FAKE_ANSWER"])
+"""
 
 
 def git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
 
 
-def write_transcript(folder: Path, entries: list[dict]) -> str:
-    path = folder / "transcript.jsonl"
-    path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
-    return str(path)
+class Session(unittest.TestCase):
+    """A session in a throwaway repository, each event sent to the hook through `run_hook.py`, as Claude Code does."""
 
-
-class Hook(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        base = Path(self.tmp.name)
+        base = Path(self.tmp.name).resolve()
         self.repo = base / "app"
         self.repo.mkdir()
         git(self.repo, "init", "-q")
@@ -36,43 +42,76 @@ class Hook(unittest.TestCase):
         (self.repo / "README.md").write_text("docs\n")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "start")
-        self.env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(SCRIPT.parents[2]), "CLAUDE_PLUGIN_DATA": str(base / "data")}
-        self.env.pop("KULMINE_VERIFY", None)
-        self.transcript = write_transcript(base, [
-            {"type": "user", "message": {"role": "user", "content": "Make the export button work"}},
-            {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]}},
-        ])
+        judge = base / "judge.py"
+        judge.write_text(FAKE_JUDGE)
+        judge.chmod(judge.stat().st_mode | stat.S_IEXEC)
+        self.judge_log = base / "judge.log"
+        self.env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(HOOKS.parent), "CLAUDE_PLUGIN_DATA": str(base / "data"),
+                    "HOME": str(base), "KULMINE_JUDGE_COMMAND": str(judge), "FAKE_JUDGE_LOG": str(self.judge_log)}
+        for name in ("KULMINE_VERIFY", "KULMINE_HOOKS", "CLAUDE_CODE_REMOTE"):
+            self.env.pop(name, None)
+        self.judge_says(is_skipped=False)
+        self.transcript = base / "transcript.jsonl"
+        self.n_of_prompts = 0
+        self.log({"type": "user", "message": {"role": "user", "content": "Make the export button work"}},
+                 {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]}})
         self.run_hook("SessionStart")
 
     def tearDown(self):
         self.tmp.cleanup()
 
+    def log(self, *entries):
+        with self.transcript.open("a") as transcript:
+            transcript.write("".join(json.dumps(entry) + "\n" for entry in entries))
+
     def write(self, name, text, tool_input=None):
         """Write `name` in the repo, with the session's `Write` call for it in the transcript."""
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
         (self.repo / name).write_text(text)
         tool_input = tool_input or {"file_path": str(self.repo / name), "content": text}
         tool_use = {"type": "tool_use", "id": f"w{name}", "name": "Bash" if "command" in tool_input else "Write",
                     "input": tool_input}
-        with open(self.transcript, "a") as transcript:
-            transcript.write(json.dumps({"type": "assistant", "message": {"role": "assistant",
-                                                                         "content": [tool_use]}}) + "\n")
+        self.log({"type": "assistant", "message": {"role": "assistant", "content": [tool_use]}})
 
-    def run_hook(self, event_name, env=None, **fields):
-        event = {"session_id": "s1", "cwd": str(self.repo), "hook_event_name": event_name,
-                 "transcript_path": self.transcript, **fields}
-        completed = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(event), capture_output=True,
-                                   text=True, check=True, env=env or self.env)
+    def choose(self, option):
+        (self.repo / ".kulmine").mkdir(exist_ok=True)
+        (self.repo / ".kulmine" / "config.json").write_text(json.dumps({"settings": {"verification": option}}))
+
+    def judge_says(self, is_skipped, reason=""):
+        self.env["FAKE_ANSWER"] = json.dumps({"is_error": False, "structured_output": {"ok": is_skipped, "reason": reason}})
+
+    def questions(self):
+        """The JSON on the last line of each prompt the judge received."""
+        if not self.judge_log.exists():
+            return []
+        return [json.loads(json.loads(prompt).splitlines()[-1]) for prompt in self.judge_log.read_text().splitlines()]
+
+    def run_script(self, *arguments, event=None):
+        completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), "verify/require_verification.py", *arguments],
+                                   input=json.dumps(event or {}), capture_output=True, text=True, check=True, env=self.env,
+                                   cwd=self.repo)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
+    def run_hook(self, event_name, **fields):
+        return self.run_script(event={"session_id": "s1", "cwd": str(self.repo), "hook_event_name": event_name,
+                                      "transcript_path": str(self.transcript), **fields})
+
+    def type_prompt(self, words):
+        """The user types `words` while the session is idle."""
+        self.n_of_prompts += 1
+        self.run_hook("UserPromptSubmit", prompt=words, prompt_id=f"p{self.n_of_prompts}")
+        self.log({"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": words}})
+
     def stop(self, **fields):
-        event = {"stop_hook_active": False, "last_assistant_message": "Done.", "background_tasks": [],
-                 "session_crons": [], **fields}
-        return self.run_hook("Stop", **event)
+        return self.run_hook("Stop", **{"stop_hook_active": False, "last_assistant_message": "Done.",
+                                        "background_tasks": [], "session_crons": [], **fields})
 
     def verdict(self, report):
         return self.run_hook("SubagentStop", agent_type="kulmine:verifier", last_assistant_message=report,
                              agent_transcript_path="")
 
+
+class Verifier(Session):
     def test_unchanged_code_ends_the_turn(self):
         (self.repo / "README.md").write_text("more docs\n")
         self.assertIsNone(self.stop())
@@ -93,14 +132,14 @@ class Hook(unittest.TestCase):
     def test_a_turn_that_changes_no_code_ends_even_with_unverified_code(self):
         self.write("app.py", "print('v2')\n")
         self.assertIsNotNone(self.stop())
-        self.run_hook("UserPromptSubmit", prompt="What does the hook do?")
+        self.type_prompt("What does the hook do?")
         self.assertIsNone(self.stop())
         self.write("app.py", "print('v3')\n")
         self.assertIn("app.py", self.stop()["reason"])
 
     def test_only_the_files_changed_in_the_turn_are_listed(self):
         self.write("app.py", "print('v2')\n")
-        self.run_hook("UserPromptSubmit", prompt="Add a server")
+        self.type_prompt("Add a server")
         self.write("server.py", "print('server')\n")
         reason = self.stop()["reason"]
         self.assertIn("server.py", reason)
@@ -123,6 +162,77 @@ class Hook(unittest.TestCase):
         git(self.repo, "commit", "-q", "-am", "change")
         self.assertIsNotNone(self.stop())
 
+    def test_code_in_the_first_commit_of_a_repository_counts(self):
+        self.repo = self.repo.parent / "new shop"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        self.run_hook("SessionStart", session_id="s2")
+        self.write("app.py", "print('v1')\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "start")
+        self.write("server.py", "print('server')\n")
+        reason, question = self.stop(session_id="s2")["reason"], self.questions()[0]
+        for path, line in (("app.py", "+print('v1')"), ("server.py", "+print('server')")):
+            self.assertIn(path, reason)
+            self.assertIn(line, question["diff"])
+
+    def test_code_in_a_worktree_the_session_enters_during_the_turn_counts(self):
+        self.type_prompt("Make the export button work")
+        git(self.repo, "worktree", "add", "-q", "-b", "export", str(self.repo.parent / "export"))
+        self.repo = self.repo.parent / "export"
+        self.write("app.py", "print('v2')\n")
+        git(self.repo, "commit", "-q", "-am", "change")
+        self.write("server.py", "print('server')\n")
+        self.run_hook("UserPromptSubmit", prompt="In CSV, please", prompt_id=f"p{self.n_of_prompts}")
+        reason, question = self.stop()["reason"], self.questions()[0]
+        for path, line in (("app.py", "+print('v2')"), ("server.py", "+print('server')")):
+            self.assertIn(path, reason)
+            self.assertIn(line, question["diff"])
+        self.type_prompt("What does the hook do?")
+        self.assertIsNone(self.stop())
+
+    def test_code_that_passed_in_a_worktree_stays_passed_once_merged(self):
+        checkout, worktree = self.repo, self.repo.parent / "export"
+        self.type_prompt("Make the export button work")
+        git(checkout, "worktree", "add", "-q", "-b", "export", str(worktree))
+        self.repo = worktree
+        self.write("app.py", "print('v2')\n")
+        git(self.repo, "commit", "-q", "-am", "change")
+        self.assertIsNotNone(self.stop())
+        self.verdict("All flows work.\n\nVerdict: PASS")
+        self.type_prompt("Merge it")
+        self.repo = checkout
+        git(self.repo, "merge", "-q", "export")
+        self.write("app.py", "print('v2')\n", {"command": "git merge export"})
+        self.assertIsNone(self.stop())
+        self.write("app.py", "print('v3')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+
+    def test_the_older_commits_of_a_worktree_the_session_enters_do_not_count(self):
+        worktree = self.repo.parent / "export"
+        with mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2020-01-01T00:00:00"):
+            git(self.repo, "worktree", "add", "-q", "-b", "export", str(worktree))
+            (worktree / "coupon.py").write_text("print('coupon')\n")
+            git(worktree, "add", ".")
+            git(worktree, "commit", "-q", "-m", "older work")
+        self.type_prompt("Go on with the export")
+        self.repo = worktree
+        self.write("app.py", "print('v2')\n", {"command": "git merge main"})
+        reason = self.stop()["reason"]
+        self.assertIn("app.py", reason)
+        self.assertNotIn("coupon.py", reason)
+
+    def test_code_in_a_file_with_an_accented_name_counts(self):
+        self.write("città.py", "print('Roma')\n")
+        self.assertIn("città.py", self.stop()["reason"])
+
+    def test_the_state_of_a_session_idle_for_a_month_is_deleted(self):
+        folder = Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify"
+        self.run_hook("SessionStart", session_id="s2")
+        os.utime(folder / "s1.json", (0, 0))
+        self.run_hook("SessionStart", session_id="s3")
+        self.assertEqual(sorted(path.name for path in folder.iterdir()), ["s2.json", "s3.json"])
+
     def test_fail_sends_the_report_back_until_the_round_cap(self):
         for n_of_round in range(1, MAX_ROUNDS + 1):
             self.write("app.py", f"print({n_of_round})\n")
@@ -132,6 +242,15 @@ class Hook(unittest.TestCase):
                 self.assertIn("export button does nothing", reason["reason"])
             else:
                 self.assertIsNone(reason)
+
+    def test_the_rounds_start_over_with_the_users_next_message(self):
+        self.write("app.py", "print('v2')\n")
+        for _ in range(MAX_ROUNDS):
+            self.verdict("The export button does nothing.\n\nVerdict: FAIL")
+        self.assertIsNone(self.stop())
+        self.type_prompt("Leave the export, add a search field")
+        self.write("app.py", "print('v3')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
 
     def test_report_without_verdict_is_sent_back(self):
         self.write("app.py", "print('v2')\n")
@@ -154,10 +273,21 @@ class Hook(unittest.TestCase):
         self.assertIsNone(self.stop(background_tasks=[{"id": "1", "type": "subagent", "agent_type": "kulmine:verifier"}]))
         self.assertIsNotNone(self.run_hook("Stop", last_assistant_message="Which store should the export use?"))
 
-    def test_verifier_gets_the_users_request(self):
-        context = self.run_hook("SubagentStart", agent_type="kulmine:verifier")
-        self.assertIn("> Make the export button work", context["hookSpecificOutput"]["additionalContext"])
-        self.assertIsNone(self.run_hook("SubagentStart", agent_type="Explore"))
+    def test_the_report_of_a_background_verifier_keeps_the_turn_open(self):
+        self.type_prompt("Make the export button work")
+        self.write("app.py", "print('v2')\n")
+        self.assertIsNone(self.stop(background_tasks=[{"id": "1", "type": "subagent"}]))
+        self.verdict("The export button does nothing.\n\nVerdict: FAIL")
+        for prompt in ("<task-notification>\n<status>completed</status>\n</task-notification>",
+                       "Another Claude session sent a message:\n<agent-message from=\"a1\">Report</agent-message>"):
+            self.run_hook("UserPromptSubmit", prompt=prompt, prompt_id=f"id of {prompt[:9]}")
+            self.assertIn("export button does nothing", self.stop()["reason"])
+
+    def test_a_message_queued_while_the_agent_works_keeps_the_turn_open(self):
+        self.type_prompt("Make the export button work")
+        self.write("app.py", "print('v2')\n")
+        self.run_hook("UserPromptSubmit", prompt="In CSV, please", prompt_id=f"p{self.n_of_prompts}")
+        self.assertIn("app.py", self.stop()["reason"])
 
     def test_silent_while_the_session_has_turned_verification_off(self):
         self.write("app.py", "print('v2')\n")
@@ -168,10 +298,186 @@ class Hook(unittest.TestCase):
         switch.unlink()
         self.assertIn("kulmine:verifier", self.stop()["reason"])
 
+    def test_silent_where_the_project_or_the_environment_turned_it_off(self):
+        self.write("app.py", "print('v2')\n")
+        self.choose("off")
+        self.assertIsNone(self.stop())
+        self.choose("auto")
+        self.assertIsNotNone(self.stop())
+        self.env["KULMINE_VERIFY"] = "off"
+        self.assertIsNone(self.stop())
+
     def test_silent_outside_a_plugin_install(self):
         self.write("app.py", "print('v2')\n")
-        env = {key: value for key, value in self.env.items() if key != "CLAUDE_PLUGIN_ROOT"}
-        self.assertIsNone(self.run_hook("Stop", env=env, last_assistant_message="Done."))
+        del self.env["CLAUDE_PLUGIN_ROOT"]
+        self.assertIsNone(self.stop())
+
+
+class UserRequests(Session):
+    def context(self):
+        hook_output = self.run_hook("SubagentStart", agent_type="kulmine:verifier")
+        return hook_output["hookSpecificOutput"]["additionalContext"]
+
+    def test_the_verifier_gets_the_users_request(self):
+        self.assertIn("> Make the export button work", self.context())
+        self.assertIsNone(self.run_hook("SubagentStart", agent_type="Explore"))
+
+    def test_words_beside_the_apps_own_text_count(self):
+        self.type_prompt("<system-reminder>The user opened app.py</system-reminder>\nExport it as CSV")
+        self.type_prompt("<pasted_content id=\"1\">\nTypeError: no store\n</pasted_content id=\"1\">\nFix this error")
+        self.log({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "Keep the old button too"}})
+        context = self.context()
+        for words in ("> Export it as CSV", "> TypeError: no store", "> Fix this error", "> Keep the old button too"):
+            self.assertIn(words, context)
+        self.assertNotIn("The user opened", context)
+
+    def test_a_command_counts_only_for_the_words_after_it(self):
+        self.type_prompt("<command-message>shop:sketch</command-message>\n<command-name>/shop:sketch</command-name>\n"
+                         "<command-args>three rough carts</command-args>")
+        for words in ("<command-name>/compact</command-name>\n<command-args></command-args>",
+                      "<bash-input>ls</bash-input>", "[Request interrupted by user]"):
+            self.log({"type": "user", "message": {"role": "user", "content": words}})
+        context = self.context()
+        self.assertIn("> /shop:sketch three rough carts", context)
+        self.assertIn("> Make the export button work", context)
+        for noise in ("compact", "bash-input", "interrupted"):
+            self.assertNotIn(noise, context)
+
+
+class WhenNeeded(Session):
+    """The choice "When needed": a model reads the change of the turn and may let it go unverified."""
+
+    def change_a_font(self, size=13):
+        self.write("style.css", f"h1 {{\n  font-size: {size}px;\n}}\n")
+
+    def test_a_skipped_change_ends_the_turn_with_the_reason(self):
+        self.judge_says(is_skipped=True, reason="the change is\none font size.")
+        self.change_a_font()
+        self.assertEqual(self.stop(), {"systemMessage": "kulmine skipped the verifier: the change is one font size."})
+
+    def test_the_judge_reads_the_users_words_and_the_change_of_this_turn(self):
+        self.write("app.py", "print('a big change of an hour ago')\n")
+        self.type_prompt("Make the title smaller")
+        self.change_a_font()
+        self.stop()
+        question = self.questions()[0]
+        self.assertEqual(question["user_messages"], ["Make the export button work", "Make the title smaller"])
+        self.assertIn("+  font-size: 13px;", question["diff"])
+        self.assertNotIn("an hour ago", question["diff"])
+        self.assertTrue(question["is_diff_whole"])
+        self.assertEqual(question["other_files"], [])
+
+    def test_a_file_changed_before_the_turn_shows_the_lines_of_the_turn(self):
+        for is_committed in (False, True):
+            with self.subTest(is_committed=is_committed):
+                lines = [f"print({n_of_line}, {is_committed})" for n_of_line in range(20)]
+                self.write("app.py", "\n".join(lines))
+                if is_committed:
+                    git(self.repo, "commit", "-q", "-am", "change")
+                self.type_prompt("Greet the user first")
+                self.write("app.py", "\n".join(["print('hello')", *lines]))
+                self.stop()
+                changed_lines = [line for line in self.questions()[-1]["diff"].splitlines()
+                                 if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
+                self.assertEqual(changed_lines, ["+print('hello')"])
+
+    def test_a_deleted_file_shows_its_lines(self):
+        self.type_prompt("Drop the script")
+        (self.repo / "app.py").unlink()
+        self.log({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "r", "name": "Bash", "input": {"command": "rm app.py"}}]}})
+        self.stop()
+        self.assertIn("-print('v1')", self.questions()[0]["diff"])
+
+    def test_a_change_too_long_to_show_is_marked(self):
+        self.write("app.py", "print('v2')\n" * MAX_DIFF_CHARS)
+        self.stop()
+        question = self.questions()[0]
+        self.assertEqual((len(question["diff"]), question["is_diff_whole"]), (MAX_DIFF_CHARS, False))
+
+    def test_a_file_too_large_to_keep_is_named(self):
+        self.write("app.py", "#" * MAX_KEPT_BYTES + "\n#\n")
+        self.type_prompt("Greet the user")
+        self.write("app.py", "#" * MAX_KEPT_BYTES + "\nprint('hello')\n")
+        self.stop()
+        question = self.questions()[0]
+        self.assertIn("app.py", question["diff"])
+        self.assertFalse(question["is_diff_whole"])
+
+    def test_the_other_files_of_the_turn_are_named(self):
+        self.write("old.yaml", "currency: USD\n")
+        self.type_prompt("Make the title smaller")
+        self.change_a_font()
+        self.write("shop.yaml", "currency: EUR\n")
+        self.write("docs/fonts.md", "Titles are small.\n")
+        (self.repo / "other-session.yaml").write_text("currency: GBP\n")
+        self.stop()
+        self.assertEqual(self.questions()[0]["other_files"], ["shop.yaml"])
+
+    def test_a_long_message_keeps_both_ends(self):
+        self.type_prompt("Sketch a cart. " + "It holds products. " * 200 + "Throw it away after.")
+        self.change_a_font()
+        self.stop()
+        message = self.questions()[0]["user_messages"][-1]
+        self.assertTrue(message.startswith("Sketch a cart.") and message.endswith("Throw it away after."))
+        self.assertLess(len(message), 700)
+
+    def test_a_change_the_judge_wants_verified_blocks_the_turn(self):
+        self.change_a_font()
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+
+    def test_no_verdict_means_the_verifier_runs(self):
+        self.change_a_font()
+        no_verdicts = ["", "not JSON", json.dumps({"is_error": True, "result": "Not logged in"}),
+                       json.dumps({"is_error": False, "structured_output": {"ok": True}}),
+                       json.dumps({"is_error": False, "structured_output": {"ok": True, "reason": " "}})]
+        for n_of_answer, answer in enumerate(no_verdicts):
+            with self.subTest(answer=answer):
+                self.type_prompt("Make the title smaller")
+                self.change_a_font(size=20 + n_of_answer)
+                self.env["FAKE_ANSWER"] = answer
+                self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.type_prompt("Make the title smaller")
+        self.change_a_font(size=40)
+        self.env["KULMINE_JUDGE_COMMAND"] = str(self.repo / "no-such-command")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+
+    def test_always_verifies_without_asking(self):
+        self.choose("always")
+        self.judge_says(is_skipped=True, reason="the change is one font size")
+        self.change_a_font()
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.assertEqual(self.questions(), [])
+
+    def test_the_answer_holds_while_the_code_stays_the_same(self):
+        self.judge_says(is_skipped=True, reason="the change is one font size")
+        self.change_a_font()
+        first_output = self.stop()
+        self.judge_says(is_skipped=False)
+        self.assertEqual(self.stop(), first_output)
+        self.assertEqual(len(self.questions()), 1)
+        self.write("app.py", "print('v2')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.assertEqual(len(self.questions()), 2)
+
+    def test_a_turn_that_needs_the_verifier_needs_it_to_the_end(self):
+        self.write("app.py", "print('v2')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.judge_says(is_skipped=True, reason="the change is one word")
+        self.write("app.py", "print('v3')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.assertEqual(len(self.questions()), 1)
+        self.type_prompt("Fix the typo")
+        self.write("app.py", "print('v4')\n")
+        self.assertIn("systemMessage", self.stop())
+
+    def test_the_fix_of_a_defect_is_verified_without_asking(self):
+        self.judge_says(is_skipped=True, reason="the change is one word")
+        self.write("app.py", "print('v2')\n")
+        self.verdict("The export button does nothing.\n\nVerdict: FAIL")
+        self.write("app.py", "print('v3')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.assertEqual(self.questions(), [])
 
 
 class Classification(unittest.TestCase):

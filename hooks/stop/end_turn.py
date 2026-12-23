@@ -7,7 +7,7 @@ until Claude Code's own cap on consecutive blocks ended the turn. This hook runs
 itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 
 1. **Verifier.** `verify/require_verification.py` first: while it asks for `kulmine:verifier`, the final message is
-   not written yet, so nothing else is checked.
+   not written yet, so nothing else is checked. Its notice of a skipped verifier reaches the user when the turn ends.
 2. **Message checks.** `chat/check_final_message.py`, `sources/require_user_sources.py` and the judge, whose findings
    go back together in one block, so the agent fixes them in one rewrite.
 3. **Judge.** A model judges the first final message of the turn against the chat and writing rules
@@ -48,7 +48,10 @@ MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.
 # One rewrite only: Claude Code shows every attempt, so each block leaves another version of the message on screen.
 MAX_MESSAGE_BLOCKS = 1
 MAX_BLOCKS = 6
-SCRIPT_TIMEOUT_SECONDS = 40
+# `hooks.json` gives this hook 240 s. Its longest run takes 205: 75 for the verifier's script, 45 of them for its own
+# question to a model, 20 for each of the two message scripts and 90 for the judge of the message.
+VERIFY_TIMEOUT_SECONDS = 75
+SCRIPT_TIMEOUT_SECONDS = 20
 UNRESOLVED_LOG = Path.home() / ".kulmine" / "stop-unresolved.jsonl"
 
 RECHECK_FRAME = """You are kulmine's judge. Earlier in this turn you judged the chat message the agent ends its turn with, against the rules below, and asked for a rewrite with these findings:
@@ -97,25 +100,27 @@ def save_state(session: str, state: dict) -> bool:
 
 
 def new_turn() -> dict:
-    return {"n_of_blocks": 0, "n_of_message_blocks": 0, "is_judged": False, "judge_findings": None}
+    return {"n_of_blocks": 0, "n_of_message_blocks": 0, "is_judged": False, "judge_findings": None, "verify_notice": None}
+
+
+def script_answer(script: str, event_text: str, timeout_seconds: float = SCRIPT_TIMEOUT_SECONDS) -> dict:
+    """The JSON a check script prints, or {} when it prints none or fails."""
+    try:
+        completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), script], input=event_text,
+                                   capture_output=True, text=True, timeout=timeout_seconds)
+        answer = json.loads(completed.stdout) if completed.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def block_reason(answer: dict) -> str | None:
+    """The reason a script's answer gives to keep the turn going, or None when it lets the turn end."""
+    return str(answer["reason"]) if answer.get("decision") == "block" and answer.get("reason") else None
 
 
 def script_reason(script: str, event_text: str) -> str | None:
-    """The reason a check script gives to keep the turn going, or None when it lets the turn end or fails."""
-    try:
-        completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), script], input=event_text,
-                                   capture_output=True, text=True, timeout=SCRIPT_TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if completed.returncode != 0 or not completed.stdout.strip():
-        return None
-    try:
-        decision = json.loads(completed.stdout)
-    except ValueError:
-        return None
-    if isinstance(decision, dict) and decision.get("decision") == "block" and decision.get("reason"):
-        return str(decision["reason"])
-    return None
+    return block_reason(script_answer(script, event_text))
 
 
 def judge_reason(message: str, user_words: str, state: dict) -> str | None:
@@ -163,7 +168,8 @@ def decision(event: dict, state: dict) -> dict | None:
     """The hook's output for this attempt to end the turn. Updates `state`."""
     event_text = json.dumps(event, ensure_ascii=False)
     has_blocks_left = state["n_of_blocks"] < MAX_BLOCKS
-    verify_reason = script_reason(VERIFY_SCRIPT, event_text)
+    verify_answer = script_answer(VERIFY_SCRIPT, event_text, VERIFY_TIMEOUT_SECONDS)
+    verify_reason = block_reason(verify_answer)
     if verify_reason and has_blocks_left:
         state["n_of_blocks"] += 1
         return {"decision": "block", "reason": verify_reason}
@@ -191,7 +197,10 @@ def decision(event: dict, state: dict) -> dict | None:
         listed = "\n\n".join(f"{n_of_problem}. {problem}" for n_of_problem, problem in enumerate(problems, 1))
         return {"decision": "block", "reason": MERGED_REASON.format(
             n_of_attempt=state["n_of_message_blocks"], max_attempts=MAX_MESSAGE_BLOCKS, problems=listed)}
-    notices = [signed_out_notice()]
+    # The verifier's script repeats its notice at every attempt to end the turn; the user reads it once.
+    verify_notice = verify_answer.get("systemMessage")
+    notices = [None if verify_notice == state["verify_notice"] else verify_notice, signed_out_notice()]
+    state["verify_notice"] = verify_notice
     unresolved = ([verify_reason] if verify_reason else []) + problems
     if unresolved:
         log_unresolved(event, unresolved)
