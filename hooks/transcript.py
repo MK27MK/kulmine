@@ -5,6 +5,8 @@ notes or compaction summaries, plus the messages queued while the turn ran; past
 inside them are not the user's own words (`NOT_TYPED`).
 """
 
+from __future__ import annotations
+
 import json
 import re
 

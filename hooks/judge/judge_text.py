@@ -26,6 +26,8 @@ call, so Claude Code's own cap on blocks never ends that loop. Here, per target 
 A judge that fails lets the text pass.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

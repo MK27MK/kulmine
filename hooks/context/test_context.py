@@ -2,6 +2,8 @@
 """What `mark_unapproved_context.py` tells the agent about unreviewed context, and the writes
 `deny_approval_writes.py` denies. Run with `python3 -I -m unittest discover -s hooks/context`."""
 
+from __future__ import annotations
+
 import contextlib
 import io
 import json

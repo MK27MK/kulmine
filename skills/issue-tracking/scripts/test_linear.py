@@ -1,6 +1,8 @@
 """`kulmine linear`: the project files it writes and the status line the hook shows. Run with
 `python3 -I -m unittest discover -p 'test_*.py'` in this folder."""
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys

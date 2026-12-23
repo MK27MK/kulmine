@@ -7,6 +7,8 @@ command touches, as the command names them (relative paths stay relative to the 
 A heredoc's body is text, not commands, and is left out. A command that does not parse names no path.
 """
 
+from __future__ import annotations
+
 import re
 import shlex
 from pathlib import Path, PurePath

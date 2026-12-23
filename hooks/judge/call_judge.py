@@ -8,6 +8,8 @@ the caller lets the text pass. The judge stays off in cloud sessions (`CLAUDE_CO
 `KULMINE_JUDGE_COMMAND` replaces `claude` (tests use it); `KULMINE_JUDGE_MODEL` picks the model.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import shutil

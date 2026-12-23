@@ -17,6 +17,8 @@ The rules live in `rules.md` beside this script; the agent meets them only throu
 `KULMINE_STYLE=off`.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

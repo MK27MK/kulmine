@@ -16,6 +16,8 @@ The component lives in `component.html`, next to this folder. The page stays a s
 so the agent never rewrites the component by hand.
 """
 
+from __future__ import annotations
+
 import argparse
 import difflib
 import hashlib

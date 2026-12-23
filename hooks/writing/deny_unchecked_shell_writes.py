@@ -11,6 +11,8 @@ denies a `git commit`, `gh pr|issue` or `gh api` text in a form the judges' `if`
 Silent with `KULMINE_STYLE=off`.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

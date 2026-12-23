@@ -13,6 +13,8 @@ check of `hooks/judge/judge_text.py` then reads every edit of a harness file aga
 periodic review of the `instructing-agents` skill.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

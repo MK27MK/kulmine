@@ -24,6 +24,8 @@ A turn is the work after one message the user typed (`turn_id` in `hooks/transcr
 a readable transcript).
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

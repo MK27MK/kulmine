@@ -26,6 +26,8 @@ share one checkout. State lives in
 install (the vendored copy in cloud sessions has no verifier agent).
 """
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os

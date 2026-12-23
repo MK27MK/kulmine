@@ -2,6 +2,8 @@
 """When `check_written_text.py` sends an edit back and `deny_unchecked_shell_writes.py` denies a shell command. Run
 with `python3 -I -m unittest discover -s hooks/writing`."""
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
