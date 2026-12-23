@@ -42,7 +42,7 @@ The vault works as an [LLM wiki](https://gist.github.com/karpathy/442a6bf5559148
 
 The agent learns from its mistakes too. Show it the same task done badly and done well, as two branches or two commits, and `self-improvement` finds the causes in the sessions behind the bad one and writes the procedure that gets the task right the first time. It keeps the procedure only if a fresh agent works better with it than without.
 
-For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `writing-fix` (the repo's text rewritten to the writing rules) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
+For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `critique` (an honest opinion on your last idea), `page-comments` (an answer to each comment you leave on a page) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills).
 
 ## Installation
 
