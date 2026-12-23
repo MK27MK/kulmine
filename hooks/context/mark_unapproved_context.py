@@ -8,8 +8,9 @@ unreviewed context is a proposal lives in `rules/context.md`; this hook supplies
 
 - on `Read`, and on `Bash` for each file a command prints (`cat`, `head`, `sed -n`, as `hooks/shell.py` reads
   them): the unreviewed sections of the file just read, with the approved text of the changed ones.
-- on a Linear `get_issue`: when the agent acts in Linear as its own user (`kulmine linear --agent`), whether that
-  user wrote the issue with no person's edit since (`skills/tracking/scripts/linear.py`).
+- on a Linear `RetrieveEntities`, or `get_issue` on a server with the older tools: when the agent acts in Linear as its
+  own user (`kulmine linear --agent`), which of the issues read that user wrote with no person's edit since
+  (`skills/tracking/scripts/linear.py`).
 
 Context read through Grep is not seen. The hook stays silent with `KULMINE_CONTEXT=off`.
 """
@@ -30,7 +31,8 @@ import linear  # noqa: E402
 import shell  # noqa: E402
 
 APPROVED_TEXT_LIMIT = 600
-GET_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__get_issue$")
+READ_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__(get_issue|RetrieveEntities)$")
+ISSUE_URL = re.compile(r"/issue/([A-Za-z0-9]+-\d+)")
 
 READ = "kulmine context review: in `{path}`, a person has not approved the current text of {listing}.{approved}"
 ISSUE = ("kulmine context review: your own Linear user wrote {issue} and no person has edited its description "
@@ -50,6 +52,20 @@ def after_read(store: approvals.Store, path: str) -> str | None:
                        for s in unreviewed if s["status"] == "changed" and s.get("approved"))
     noun = "these sections" if path != approvals.GLOSSARY else "these terms"
     return READ.format(path=path, listing=f"{noun}: " + ", ".join(label(s) for s in unreviewed), approved=approved)
+
+
+def read_issues(tool_input: dict) -> list[str]:
+    """The issues a `READ_ISSUE` call names: `get_issue` takes one `id`, `RetrieveEntities` a list of `entities` of
+    several types, whose id may be an issue's URL."""
+    entities = tool_input.get("entities")
+    if entities is None:
+        entities = [{"type": "Issue", "id": tool_input.get("id")}]
+    if not isinstance(entities, list):
+        return []
+    issue_ids = [str(entity.get("id") or "") for entity in entities
+                 if isinstance(entity, dict) and entity.get("type") == "Issue"]
+    return list(dict.fromkeys(url[1] if (url := ISSUE_URL.search(issue_id)) else issue_id
+                              for issue_id in issue_ids if issue_id))
 
 
 def output(event: str, text: str) -> None:
@@ -82,10 +98,11 @@ def main() -> None:
                  if path and (approvals.is_context(path) or path == approvals.GLOSSARY)]
         if any(marks):
             output(name, "\n\n".join(filter(None, marks)))
-    elif name == "PostToolUse" and GET_ISSUE.match(str(event.get("tool_name"))):
-        issue = str(tool_input.get("id") or "")
-        if issue and linear.proposal(GET_ISSUE.match(event["tool_name"])["workspace"], issue):
-            output(name, ISSUE.format(issue=issue))
+    elif name == "PostToolUse" and (read_issue := READ_ISSUE.match(str(event.get("tool_name")))):
+        proposals = linear.proposals(read_issue["workspace"], read_issues(tool_input))
+        marks = [ISSUE.format(issue=issue) for issue in proposals]
+        if marks:
+            output(name, "\n\n".join(marks))
 
 
 if __name__ == "__main__":

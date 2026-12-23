@@ -13,8 +13,8 @@ Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/wri
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
   rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
   (`hooks/instructions/harness_files.py`).
-- `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that saves an issue, a
-  comment or a document will publish, against the writing rules (`hooks/judge/judge_text.py`).
+- `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
+  comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
 No judge is a prompt hook: a prompt hook keeps no state, so it judges every rewrite from scratch and can raise a new
 fault each time without end. The hooks call each judge from code (`call_judge.py`), keep its findings per turn and

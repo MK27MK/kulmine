@@ -2,15 +2,22 @@
 """What `mark_unapproved_context.py` tells the agent about unreviewed context, and the writes
 `deny_approval_writes.py` denies. Run with `python3 -I -m unittest discover -s hooks/context`."""
 
+import contextlib
+import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import mark_unapproved_context  # noqa: E402
+
 SCRIPT = HERE / "mark_unapproved_context.py"
 GUARD = HERE / "deny_approval_writes.py"
 
@@ -49,10 +56,36 @@ class Hook(unittest.TestCase):
         store.approve_file({"path": "AGENTS.md", "sections": {s["key"]: s["text"] for s in store.file_status("AGENTS.md")}})
         self.assertIsNone(self.read("AGENTS.md"))
 
-    def test_an_issue_is_marked_only_when_linear_says_the_agent_wrote_it(self) -> None:
-        # Without credentials for the workspace, linear.proposal answers None: nothing is said.
-        self.assertIsNone(self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "mcp__linear-acme__get_issue",
-                                         "tool_input": {"id": "ENG-1"}}))
+    def read_from_linear(self, tool_name: str, tool_input: dict, agent_issues: set[str]) -> str:
+        """The hook's words on a read from the workspace `acme`, where the agent wrote `agent_issues`."""
+        event = {"session_id": "s1", "cwd": str(self.root), "hook_event_name": "PostToolUse",
+                 "tool_name": f"mcp__linear-acme__{tool_name}", "tool_input": tool_input}
+        with mock.patch.object(mark_unapproved_context.linear, "proposals", side_effect=lambda workspace, issue_ids: [
+                issue_id for issue_id in issue_ids if workspace == "acme" and issue_id in agent_issues]), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps(event))), \
+                contextlib.redirect_stdout(io.StringIO()) as stdout:
+            mark_unapproved_context.main()
+        return json.loads(stdout.getvalue())["hookSpecificOutput"]["additionalContext"] if stdout.getvalue() else ""
+
+    def test_the_issues_the_agent_wrote_are_marked_among_the_entities_read(self) -> None:
+        text = self.read_from_linear("RetrieveEntities", {"entities": [
+            {"type": "Project", "id": "ENG-9"}, {"type": "Issue", "id": "ENG-1"}, {"type": "Issue", "id": "ENG-2"},
+            {"type": "Issue", "id": "https://linear.app/acme/issue/ENG-3/some-title"}]}, {"ENG-1", "ENG-3", "ENG-9"})
+        self.assertEqual(re.findall(r"wrote (\S+)", text), ["ENG-1", "ENG-3"])
+
+    def test_an_issue_read_with_the_older_tool_is_marked(self) -> None:
+        self.assertIn("wrote ENG-1", self.read_from_linear("get_issue", {"id": "ENG-1"}, {"ENG-1"}))
+
+    def test_an_issue_is_not_marked_without_credentials_for_the_agent(self) -> None:
+        self.assertIsNone(self.run_hook({"hook_event_name": "PostToolUse",
+                                         "tool_name": "mcp__linear-acme__RetrieveEntities",
+                                         "tool_input": {"entities": [{"type": "Issue", "id": "ENG-1"}]}}))
+
+    def test_the_hook_runs_on_both_read_tools(self) -> None:
+        groups = json.loads((HERE.parent / "hooks.json").read_text())["hooks"]["PostToolUse"]
+        matchers = [group["matcher"] for group in groups if "mark_unapproved_context" in json.dumps(group["hooks"])]
+        for tool_name in ("RetrieveEntities", "get_issue"):
+            self.assertTrue(any(re.search(matcher, f"mcp__linear-acme__{tool_name}") for matcher in matchers), tool_name)
 
     def test_files_outside_the_context_are_ignored(self) -> None:
         (self.root / "src" / "app.py").write_text("print(1)\n")
