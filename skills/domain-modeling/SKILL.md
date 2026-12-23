@@ -1,64 +1,23 @@
 ---
 name: domain-modeling
-description: Build and sharpen a project's domain model. Use when discussing codebase terminology, or writing or editing a GLOSSARY.md.
+description: Gives each thing in the project one name shared by people and agents, defined in GLOSSARY.md. Use it when a term is vague or used in two senses, when discussing the codebase's terminology, and when writing or editing a GLOSSARY.md.
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" *)
 ---
 
 # Domain Modeling
 
-Actively build and sharpen the project's domain model as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and writing terms into the glossary the moment they crystallise. (Merely *reading* `GLOSSARY.md` for vocabulary is not this skill: that's a one-line habit any skill can do. This skill is for when you're changing the model, not just consuming it.)
+People and agents understand each other when each thing in the project has one name, defined in the `GLOSSARY.md` at its root. A `GLOSSARY-MAP.md` there means one glossary per context, at the paths it lists.
 
-## File structure
-
-Most repos have a single context:
-
-```
-/
-├── GLOSSARY.md
-└── src/
-```
-
-If a `GLOSSARY-MAP.md` exists at the root, the repo has multiple contexts. The map points to where each one lives:
-
-```
-/
-├── GLOSSARY-MAP.md
-└── src/
-    ├── ordering/
-    │   └── GLOSSARY.md
-    └── billing/
-        └── GLOSSARY.md
-```
-
-Create files lazily: only when you have something to write. If no `GLOSSARY.md` exists, create one when the first term is resolved.
-
-## During the session
-
-### Challenge against the glossary
-
-When the user uses a term that conflicts with the existing language in `GLOSSARY.md`, call it out immediately. "Your glossary defines 'cancellation' as X, but you seem to mean Y. Which is it?"
-
-### Sharpen fuzzy language
-
-When the user uses vague or overloaded terms, propose a precise canonical term. "You're saying 'account': do you mean the Customer or the User? Those are different things."
-
-### Discuss concrete scenarios
-
-When domain relationships are being discussed, stress-test them with specific scenarios. Invent scenarios that probe edge cases and force the user to be precise about the boundaries between concepts.
-
-### Cross-reference with code
-
-When the user states how something works, check whether the code agrees. If you find a contradiction, surface it: "Your code cancels entire Orders, but you just said partial cancellation is possible. Which is right?"
-
-### Update GLOSSARY.md inline
-
-When a term is resolved, update `GLOSSARY.md` right there. Don't batch these up: capture them as they happen. Use the format in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
-
-`GLOSSARY.md` should be totally devoid of implementation details. Do not treat `GLOSSARY.md` as a spec, a scratch pad, or a repository for implementation decisions. It is a glossary and nothing else.
+- Point out at once a term used against its definition: "Your glossary defines a cancellation as the whole order, and you seem to mean one item. Which is it?"
+- Propose one precise term for a vague or overloaded one: "By 'account', do you mean the Customer or the User?"
+- Test the relationship between two terms on a concrete edge case that forces a precise boundary.
+- Compare the user's account of the project with the code and raise a contradiction: "Your code cancels entire orders, and you said a partial cancellation is possible. Which is right?"
+- Write a term in the glossary the moment it is settled, in the format of [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md); the first term creates the file.
+- Keep implementation details, specs and decisions out of the glossary.
 
 ## The glossary page
 
-`scripts/glossary.py` serves the root `GLOSSARY.md` as a local page where the user edits, comments on and approves terms, at `/glossary` of kulmine's web app (`app/webapp.py`). Approvals and comments live under `glossary` in `.kulmine/approvals.json`. The page reads only the root `GLOSSARY.md`, not the per-context ones a `GLOSSARY-MAP.md` points to.
+The user edits, comments on and approves the terms of the root `GLOSSARY.md` at `/glossary` of kulmine's web app.
 
 Open comments the user left on the page, one JSON line each:
 
