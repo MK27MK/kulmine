@@ -10,3 +10,5 @@ CLAUDE.local.md
 video/
 skills-lock.json
 .kulmine/config.json
+# Claude Code writes it, with `.claude-plugin/types/`, when it runs the plugin from this folder.
+/tsconfig.json
