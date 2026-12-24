@@ -118,8 +118,13 @@ class Shop:
         with mock.patch.dict(os.environ, {**self.environment, **variables}), contextlib.redirect_stdout(printed):
             if "CLAUDE_PID" not in variables:
                 os.environ.pop("CLAUDE_PID", None)
-            leftovers.main([*flags, "--root", str(self.root)])
+            self.exit_code = leftovers.main([*flags, "--root", str(self.root)])
         return printed.getvalue()
+
+    def listed(self, *names: str | Path) -> list[str]:
+        """The names as the list prints them, each with its commit."""
+        printed = self.run()
+        return [re.search(rf"^- [a-z ]+ ({re.escape(str(name))}@\w+): ", printed, re.M)[1] for name in names]
 
     def delete_all(self, **variables: str) -> str:
         """Name every branch and worktree there is: work in danger must stay even then."""
@@ -150,7 +155,7 @@ class ShopTest(unittest.TestCase):
 
     def verdict(self, printed: str, name: str | Path) -> str:
         """What the script says of a branch or a worktree."""
-        found = re.search(rf"^- [a-z ]+ {re.escape(str(name))} at \w+: (.*)$", printed, re.M)
+        found = re.search(rf"^- [a-z ]+ {re.escape(str(name))}@\w+: (.*)$", printed, re.M)
         self.assertIsNotNone(found, f"nothing about {name} in:\n{printed}")
         return found[1]
 
@@ -438,7 +443,7 @@ class NamedTest(ShopTest):
     def test_only_the_named_ones_go(self):
         self.shop.finished("cart", "showroom", "v2")  # merged alike: nothing here tells that showroom deploys
         search = self.shop.worktree("search")
-        self.assertIn("- remote branch origin/showroom at", self.shop.run().split("Stay:")[0])
+        self.assertIn("- remote branch origin/showroom@", self.shop.run().split("Stay:")[0])
         printed = self.shop.run("--delete", "cart", "origin/cart")
         self.assertEqual(self.shop.branches(), {"main", "showroom", "v2", "search"})
         self.assertEqual(self.shop.remote_branches(), {"main", "showroom", "v2"})
@@ -455,9 +460,16 @@ class NamedTest(ShopTest):
         self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
 
     def test_without_a_name_nothing_can_be_deleted(self):
-        for flags in (["--delete"], ["--unmerged"]):
+        for flags in (["--delete"], ["--unmerged"], ["--delete", "main", "--unmerged"]):
             with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.shop.run(*flags)
+
+    def test_a_name_outside_the_list_is_reported(self):
+        self.shop.finished("cart")
+        printed = self.shop.run("--delete", "cart", "crat", "origin/crat@1a2b3c4d5e6f")
+        self.assertTrue(printed.endswith("Not in the list:\n- crat\n- origin/crat\n"), printed)
+        self.assertEqual(self.shop.exit_code, 1)
+        self.assertEqual(self.shop.branches(), {"main"})
 
 
 class BroughtBackTest(ShopTest):
@@ -469,13 +481,14 @@ class BroughtBackTest(ShopTest):
         self.shop.git("update-ref", "-d", "refs/heads/gift-note", folder=self.shop.remote)
         folder = self.shop.worktree("old", "--detach", "main~1")
         names = [str(folder), "cart", "origin/cart", "wishlist", "origin/wishlist", "origin/gift-note"]
-        undos = re.findall(r"^  undo: (.*)$", self.shop.run("--delete", *names, "--unmerged"), re.M)
+        listed = self.shop.listed(*names)
+        undos = re.findall(r"^  undo: (.*)$", self.shop.run("--delete", *listed, "--unmerged"), re.M)
         self.assertEqual(len(undos), len(names))
         now = time.time()
         for undo in undos:
             self.shop.paste(undo, moment=int(now) + 1)
         with mock.patch.object(leftovers.time, "time", return_value=now + 8 * leftovers.DAY):
-            for printed in (self.shop.run(), self.shop.run("--delete", *names, "--unmerged")):
+            for printed in (self.shop.run(), self.shop.run("--delete", *listed, "--unmerged")):
                 for name in names:
                     self.assertIn("it came back after its deletion 8 days ago", self.verdict(printed, name))
         self.assertEqual(self.shop.branches(), {"main", "cart", "wishlist"})
@@ -501,7 +514,7 @@ class GivenUpTest(ShopTest):
         self.shop.branch("wishlist", 9)
         commit = self.shop.git("rev-parse", "gift-note")
         folder = self.shop.worktree("gift-note", "gift-note")
-        names = ("--delete", str(folder), "gift-note", "origin/gift-note")
+        names = ("--delete", *self.shop.listed(folder, "gift-note", "origin/gift-note"))
         self.assertIn("2 commits are missing from origin/main", self.verdict(self.shop.run(*names), "gift-note"))
         self.assertTrue(folder.exists())
         printed = self.shop.run(*names, "--unmerged")
@@ -523,12 +536,30 @@ class GivenUpTest(ShopTest):
         self.shop.git("stash", "push", "--quiet", "--include-untracked")
         self.shop.git("switch", "--quiet", "main")
         cart = self.shop.root.parent / "shop-cart"
-        printed = self.shop.run("--delete", str(cart), "cart", "gh-pages", "search", "--unmerged")
+        printed = self.shop.run("--delete", *self.shop.listed(cart, "cart", "gh-pages", "search"), "--unmerged")
         for name, reason in {cart: "uncommitted changes or untracked files", "cart": f"it is checked out in {cart}",
                              "gh-pages": "its name marks a branch the project keeps",
                              "search": "a stash was made on it"}.items():
             self.assertIn(reason, self.verdict(printed, name))
         self.assertEqual(self.shop.branches(), {"main", "cart", "gh-pages", "search"})
+
+    def test_the_word_of_the_user_counts_for_the_commit_they_judged(self):
+        self.shop.branch("cart", 1)
+        self.shop.branch("search", 5)
+        names = self.shop.listed("cart", "origin/cart", "origin/search")
+        colleague = self.shop.root.parent / "colleague"
+        self.shop.git("clone", "--quiet", str(self.shop.remote), str(colleague))
+        self.shop.git("switch", "--quiet", "cart", folder=colleague)
+        self.shop.reprice(9, "9 euro", colleague)
+        self.shop.git("push", "--quiet", "origin", "cart", folder=colleague)
+        self.shop.git("fetch", "--quiet")
+        self.shop.git("branch", "--delete", "--force", "search")
+        self.shop.git("branch", "--no-track", "origin/search", "cart")  # a local branch called like the remote one
+        printed = self.shop.run("--delete", *names, "--unmerged")
+        judged = names[1].rpartition("@")[2]
+        self.assertIn(f"it has moved from {judged}, the commit you named", self.verdict(printed, "origin/cart"))
+        self.assertEqual(self.shop.branches(), {"main", "origin/search"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
 
 
 class RemoteTest(ShopTest):
@@ -854,7 +885,7 @@ class ListingTest(ShopTest):
         before = files()
         printed = self.shop.run()
         self.assertEqual(files(), before)
-        going = re.findall(r"^- (.*) at \w{40}: ", printed.split("Stay:")[0], re.M)
+        going = re.findall(r"^- (.*)@\w{12}: ", printed.split("Stay:")[0], re.M)
         self.assertEqual(going, [f"worktree {search}", "branch cart", "branch search", "remote branch origin/cart"])
         self.assertNotIn("undo", printed)
 
@@ -873,8 +904,9 @@ class ListingTest(ShopTest):
     def test_an_empty_list_says_so(self):
         self.assertEqual(self.shop.run(),
                          "Can go, by origin/main as it is in this clone:\n- nothing\nStay:\n- nothing\n")
-        self.assertEqual(self.shop.delete_all(),
-                         "Deleted, and each undo works for 30 days:\n- nothing\nStay:\n- nothing\n")
+        self.assertEqual(self.shop.run("--delete", "cart"),
+                         "Deleted, and each undo works for 30 days:\n- nothing\nStay:\n- nothing\n"
+                         "Not in the list:\n- cart\n")
 
 
 if __name__ == "__main__":
