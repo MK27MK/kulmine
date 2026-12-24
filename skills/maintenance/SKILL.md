@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Maintenance
 
-After a run the project's context, harness files and issues match today's code, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue.
+After a run the project's context, harness files and issues match today's code, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
 
 ## The run
 
@@ -18,8 +18,9 @@ After a run the project's context, harness files and issues match today's code, 
 - Remove that worktree at the end of the run.
 - Open a draft pull request if the project works with pull requests.
 - Run the `kulmine` commands and write the page in the project's folder, where the user's comments are.
-- Leave that folder's changes uncommitted: a commit would land on the branch the user has open.
+- Leave that folder's changes uncommitted, even when a check asks for a commit: it would land on the branch the user has open.
 - Leave alone the files and issues of a session at work.
+- Keep the private content of the sessions out of the page, commits, the pull request, issues and rules: other people read them.
 - End every run, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
 
 ## Docs and harness files
@@ -41,14 +42,18 @@ After a run the project's context, harness files and issues match today's code, 
 - List the finished ones with `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox (`CLAUDE_SKILL_DIR` is this file's folder).
 - Delete them by name, with `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
-- Ask the user about an unfamiliar branch name, and about the files or commits that alone keep a finished worktree.
+- Ask the user about an unfamiliar branch name, and about each file or uncommitted change that alone keeps a finished worktree.
+- Discard a file or change the user gives up, unless it changed since the question: a later run then finds the worktree finished.
+- Put a commit that alone keeps a finished worktree on a branch of its own.
 - Ask the user whether to merge, keep or delete each other branch with commits the default one lacks, once it has stood still for two weeks.
-- Delete a branch the user gives up, with its remote copy and its worktree, with `--delete <names> --unmerged`.
+- Leave alone a branch that came back after its deletion: the user has decided.
+- Merge into this run's branch each branch the user wants merged.
+- Delete a branch the user gives up, with its remote copy and its worktree, with `--delete <names> --unmerged <date of the page that asked>`: a branch that moved since then stays.
 
 ## Recurring mistakes
 
 - Read the user's messages in the project's sessions with `python3 "${CLAUDE_SKILL_DIR}/scripts/user_messages.py" --root <the project's folder>`: they start at the last run, or at `--since <date>`.
-- For each new correction among them, unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
+- For each new correction among them, and each unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) of the same sessions, look for others like it in the month before.
 - Propose a rule only for a mistake several sessions repeat, with the corrections it would have prevented and its file: one of kulmine's when any project would meet the mistake.
 - Write an accepted rule of kulmine's on a branch of its own in kulmine's git checkout (where `~/.claude/skills/kulmine` points), by that checkout's `AGENTS.md`, for the user to review and merge.
 
@@ -58,13 +63,12 @@ After a run the project's context, harness files and issues match today's code, 
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
-- Leave out the private content of the sessions.
-- Without a new fix, deletion or question, end with one line in the chat and no page.
+- Without a new fix, deletion, question or fault in the code, end with one line in the chat and no page.
 
 ## The schedule
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
 
-> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished. My answers on its pages also let you delete the branches I give up, and commit the kulmine rules I accept on a branch in kulmine's checkout.
+> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
 
 Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.
