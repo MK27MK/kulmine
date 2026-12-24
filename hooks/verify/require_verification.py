@@ -23,9 +23,9 @@ verdict is needed and records it, chosen by `hook_event_name`:
 
 Code is every file `is_code` accepts, committed or not; a turn asks for a verdict only when this session's own tool
 calls wrote some (`written_by_session`), since several sessions may share one checkout. State lives in
-`$CLAUDE_PLUGIN_DATA/verify/`, one file per session. Silent in a session whose switch file `verify/off/<session>`
-exists (written by the toggle above the prompt, `verification_toggle.tsx`), and outside a plugin install (the vendored
-copy in cloud sessions has no verifier agent).
+`$CLAUDE_PLUGIN_DATA/verify/`, one file per session, which keeps every failed verdict for the review of the mistakes
+that recur. Silent in a session whose switch file `verify/off/<session>` exists (written by the toggle above the prompt,
+`verification_toggle.tsx`), and outside a plugin install (the vendored copy in cloud sessions has no verifier agent).
 
 With the argument `row` it prints the state that toggle's row shows.
 """
@@ -270,8 +270,8 @@ def load(session: str) -> dict:
         state = {}
     if "checkouts" in state:
         return state
-    return {"checkouts": {}, "settled": {}, "found": {}, "failures": [], "judged": None, "prompt_id": None,
-            "turn_started_at": None, "is_turn_over": True, "tasks": [], "old_tasks": []}
+    return {"checkouts": {}, "settled": {}, "found": {}, "failures": [], "n_of_past_failures": 0, "judged": None,
+            "prompt_id": None, "turn_started_at": None, "is_turn_over": True, "tasks": [], "old_tasks": []}
 
 
 def save(session: str, state: dict) -> None:
@@ -316,7 +316,7 @@ def settle(state: dict, found: dict) -> None:
     """Make the code as `found` the base: it needs no verdict any more, nor does the same code merged into another
     checkout."""
     state["settled"].update(found["code"])
-    state.update(failures=[], judged=None)
+    state.update(n_of_past_failures=len(state["failures"]), judged=None)
     if found["root"] in state["checkouts"]:
         state["checkouts"][found["root"]].update(base=found["snapshot"], changes_at_turn_start={}, is_owed=False)
 
@@ -339,7 +339,8 @@ def open_turn(state: dict) -> None:
         if state["is_turn_over"] and not checkout["has_code_left"]:
             checkout["base"] = snapshot(Path(root))
         checkout["changes_at_turn_start"] = changes_since(Path(root), checkout["base"])
-    state.update(turn_started_at=time.time(), is_turn_over=False, failures=[], judged=None)
+    state.update(turn_started_at=time.time(), is_turn_over=False, n_of_past_failures=len(state["failures"]),
+                 judged=None)
 
 
 def close_turn(state: dict) -> None:
@@ -452,7 +453,7 @@ def block(reason: str) -> dict:
 
 def stop_decision(root: Path, state: dict, event: dict) -> dict | None:
     """The hook's output at the end of the turn: a block that keeps it going, a notice that lets it end, or None."""
-    checkout, failures = state["checkouts"][str(root)], state["failures"]
+    checkout, failures = state["checkouts"][str(root)], state["failures"][state["n_of_past_failures"]:]
     changes = changes_since(root, checkout["base"])
     code = unsettled_code(state, changes)
     own_code = written_by_session(root, event.get("transcript_path"), list(code))
@@ -583,7 +584,7 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
     if verdicts[-1].lower() == "pass":
         settle(state, found)
     else:
-        state["failures"].append({"code": found["code"], "report": report.strip()[-4000:]})
+        state["failures"].append({"at": time.time(), "code": found["code"], "report": report.strip()[-4000:]})
     return None
 
 

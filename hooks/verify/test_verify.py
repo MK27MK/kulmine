@@ -309,6 +309,17 @@ class Verifier(Session):
                 self.verdict(PASS)
                 self.assertIsNone(self.stop())
 
+    def test_every_failed_verdict_stays_on_record_while_the_rounds_start_over(self):
+        for n_of_change in range(2):
+            self.write("app.py", f"print({n_of_change})\n")
+            self.verdict(FAIL)
+            self.assertIn(f"round 1 of {MAX_ROUNDS}", self.stop()["reason"])
+            self.verdict(PASS)
+        self.type_prompt("Add a server")
+        state = json.loads((Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify" / "s1.json").read_text())
+        self.assertEqual([failure["report"] for failure in state["failures"]], [FAIL, FAIL])
+        self.assertTrue(all(failure["at"] for failure in state["failures"]))
+
     def test_report_without_verdict_is_sent_back(self):
         self.write("app.py", "print('v2')\n")
         self.assertEqual(self.verdict("Looks fine.")["decision"], "block")
