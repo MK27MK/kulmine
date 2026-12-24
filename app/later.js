@@ -3,7 +3,7 @@
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
 // The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
-import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, takenAt, toast, uiElement} from "/shared.js";
 import {byPlaceOnPage, createOutline, describe, findPassages, goTo, isInScripts, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
 
 const COLLECTION = "later";
@@ -35,14 +35,12 @@ addStyle(`
   &.k-clock.k-slim svg { width: 14px; height: 14px; }
   &.k-clock.k-pinned { z-index: 45; }
 
-  /* The bar takes a strip off the bottom of the window, and the page ends above it. */
-  &.k-step { position: fixed; left: 0; right: 0; bottom: 0; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line);
-    background: var(--k-bg); }
+  &.k-step { position: fixed; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line); background: var(--k-bg); }
   &.k-step:focus-visible { outline-offset: -2px; }
   &.k-step p { max-width: 640px; margin: 0 auto; padding: 8px 8px 0; font-size: 12px; color: var(--k-muted); text-align: center; }
   &.k-step p:empty { display: none; }
-  &.k-step div { display: flex; align-items: center; justify-content: center; gap: 8px; }
-  &.k-step div div { gap: 0; }
+  &.k-step div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; }
+  &.k-step div div { flex-wrap: nowrap; gap: 0; }
   .k-step-place { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }`, `
   /* The page's own box in the corner, which leads to its news, rises above the strip. */
   .k-news { margin-bottom: var(--k-dock, 0px); }
@@ -241,9 +239,11 @@ function createStepper() {
     button("read").disabled = at < 0;
     if (at >= 0 && current.passage?.anchor.checkVisibility()) outline.show(current.passage);
     else outline.hide();
-    // The last lines of the page scroll clear of the bar.
+    // The strip lies above the page's own buttons at the bottom of the window, and the page's last lines scroll clear of it.
+    const {left, right, depth} = takenAt("bottom");
+    Object.assign(element.style, {left: `${left}px`, right: `${right}px`, bottom: `${depth}px`});
     root.style.paddingBottom = `calc(${rootPaddingBottom} + ${element.offsetHeight}px)`;
-    root.style.setProperty("--k-dock", `${element.offsetHeight}px`);
+    root.style.setProperty("--k-dock", `${depth + element.offsetHeight}px`);
   }
 
   function close() {

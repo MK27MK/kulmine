@@ -44,9 +44,9 @@ addStyle(`
   &.k-ui-tip.k-ui-first { animation: k-ui-appear 125ms var(--k-enter); }
   kbd { margin-left: 8px; font: 12px/1 system-ui, sans-serif; opacity: .7; }
 
-  &.k-ui-toast { position: fixed; left: 0; right: 0; bottom: calc(16px + var(--k-dock, 0px)); z-index: 75; width: max-content;
-    max-width: calc(100vw - 16px); margin: 0 auto; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 4px 4px 16px;
-    border-radius: 12px; background: var(--k-ink); color: var(--k-bg); animation: k-ui-rise 200ms var(--k-enter); }
+  &.k-ui-toast { position: fixed; z-index: 75; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
+    min-height: 48px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--k-ink); color: var(--k-bg);
+    animation: k-ui-rise 200ms var(--k-enter); }
   &.k-ui-toast:empty { display: none; }
   &.k-ui-toast span:only-child { padding-right: 12px; }
   &.k-ui-toast button { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; cursor: pointer;
@@ -135,6 +135,28 @@ document.addEventListener("keydown", event => {
   closers.at(-1)();
 });
 
+// ---- The bars of the page itself: a header, a sidebar or some buttons that stay in the window while the page scrolls.
+// The height of kulmine's own bar.
+const BAR_PX = 48;
+
+/** The pixels the page's own bars take at the `edge` of the window, "top" or "bottom": `{left, right, depth}`, from the
+ * sides and from the edge. A layer that fills the window counts for nothing, because it leaves no free part. */
+export function takenAt(edge) {
+  const {clientWidth} = document.documentElement;
+  const taken = {left: 0, right: 0, depth: 0};
+  // The box with the page's news, `.k-news`, rises above kulmine's strip by itself.
+  for (const pageBar of document.body.querySelectorAll(":not(.k-news)")) {
+    if (getComputedStyle(pageBar).position !== "fixed" || !pageBar.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+    const {left, top, right, bottom, width} = pageBar.getBoundingClientRect();
+    const [nearEdgeOffset, farEdgeOffset] = edge === "top" ? [top, bottom] : [innerHeight - bottom, innerHeight - top];
+    if (nearEdgeOffset >= BAR_PX || farEdgeOffset <= 0 || !width) continue;
+    if (width > clientWidth / 2) taken.depth = Math.max(taken.depth, farEdgeOffset < innerHeight / 2 ? farEdgeOffset : 0);
+    else if (left + right > clientWidth) taken.right = Math.max(taken.right, clientWidth - left);
+    else taken.left = Math.max(taken.left, right);
+  }
+  return taken;
+}
+
 // ---- The side panel: one at a time, opened by the button `opener`.
 let panel = null;
 
@@ -179,6 +201,9 @@ export function toast(text, undo = null) {
     toastBox.insertAdjacentHTML("beforeend", '<button type="button">Undo<kbd>⌘Z</kbd></button>');
     toastBox.querySelector("button").addEventListener("click", undoToast);
   }
+  // The strip of the marks gives in `--k-dock` the height it reaches, the page's own bars included.
+  const {left, right, depth} = takenAt("bottom");
+  Object.assign(toastBox.style, {left: `${left + 8}px`, right: `${right + 8}px`, bottom: `calc(16px + var(--k-dock, ${depth}px))`});
   if (!toastBox.isConnected) attach(toastBox);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, TOAST_MS);

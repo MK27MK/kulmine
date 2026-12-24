@@ -3,7 +3,7 @@
 // of the shared component, or none.
 // The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
 // the pointer over a passage shows the last two beside it, where they cover nothing of the page.
-import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, showMark, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, showMark, takenAt, toast, uiElement} from "/shared.js";
 import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage,
   wordsOf} from "/passages.js";
 import {startComments} from "/comments.js";
@@ -13,7 +13,7 @@ addStyle(`
   /* They stand before the body: could their text be selected, Select All would stop at it. */
   &.k-bar, &.k-beside { -webkit-user-select: none; user-select: none; }
 
-  &.k-bar { position: absolute; top: 0; right: 0; display: flex; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
+  &.k-bar { position: absolute; display: flex; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
   &.k-bar button { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--k-line);
     border-radius: 999px; background: var(--k-surface); font-weight: 600; cursor: pointer; }
   &.k-bar button:active { transform: scale(.96); }
@@ -52,6 +52,13 @@ bar.innerHTML = [["comment", "Comments"], ["later", "For later"]].map(([name, la
 // It lies in the room the web app keeps above the page's body, and comes first on the way of the Tab key.
 document.body.before(bar);
 const [commentsButton, laterButton] = bar.children;
+// A header or a button that the page keeps at the top of the window would cover the bar.
+function placeBar() {
+  const {right: rightPx, depth: topPx} = takenAt("top");
+  Object.assign(bar.style, {right: `${rightPx}px`, top: `${topPx}px`});
+}
+placeBar();
+for (const change of ["load", "resize"]) addEventListener(change, placeBar);
 // A page that fills the window and never scrolls ends below it now: it scrolls to its last lines.
 const root = document.documentElement;
 if ([root, document.body].some(element => ["hidden", "clip"].includes(getComputedStyle(element).overflowY))) root.style.overflowY = "auto";
