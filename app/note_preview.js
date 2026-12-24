@@ -194,6 +194,17 @@ function settle(note, found) {
   return kept;
 }
 
+// Reads a note without edits again: the user may have changed it in Obsidian, or written a missing one in any folder.
+async function reread(note) {
+  if (!note.path || note.title !== null || hasEdits(note)) return;
+  const {path, loaded, exists} = note;
+  const target = exists ? `/${path.replace(/\.md$/, "")}` : nameOf(note);
+  const found = await post("/api/vault/link", {target, note: path}).catch(() => ({}));
+  if (!found.exists && found.path !== path || note.path !== path || note.loaded !== loaded) return;
+  settle(note, found);
+  render();
+}
+
 function showLinks(note) {
   for (const link of note.links) {
     link.dataset.exists = String(note.exists);
@@ -432,7 +443,7 @@ export function showNote(asked, element) {
   placeAnew();
   element.setAttribute("aria-expanded", "true");
   requestAnimationFrame(() => preview.classList.add("k-open"));
-  if (!isUnsavedPassage(note)) return;
+  if (!isUnsavedPassage(note)) return reread(note);
   anchorByNote.set(note, anchor);
   refreshPlace(note);
   // On a touch screen the keyboard would cover half of the page.
@@ -517,7 +528,9 @@ function moveTo(note, byKey, view) {
 
 function back(byKey) {
   const last = trail.pop();
-  if (last) turnTo(last.note, byKey, {place: last.place});
+  if (!last) return;
+  turnTo(last.note, byKey, {place: last.place});
+  reread(last.note);
 }
 
 function turnTo(note, byKey, view) {
