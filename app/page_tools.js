@@ -239,11 +239,14 @@ toolbar.addEventListener("focusin", () => select(selected.range));
 toolbar.addEventListener("click", event => {
   const tool = event.target.closest("button")?.dataset.act;
   if (!tool) return;
-  use(tool, selected, event.detail === 0);
-  // A second click on the mark takes it away; a comment and a note go on elsewhere.
-  if (tool === "later") return;
-  getSelection().removeAllRanges();
-  hideToolbar();
+  const passage = selected;
+  // A second click on the mark takes it away; a comment and a note go on in a field. Safari sends the keys to the field only
+  // when the selection is cleared before the focus moves there.
+  if (tool !== "later") {
+    getSelection().removeAllRanges();
+    hideToolbar();
+  }
+  use(tool, passage, event.detail === 0);
 });
 document.addEventListener("mouseup", event => {
   if (event.target.closest?.(".k-ui, .k-note")) return;
