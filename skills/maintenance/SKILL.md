@@ -1,0 +1,64 @@
+---
+name: maintenance
+description: Keeps the project's docs, decisions, glossary, harness files and issues true to the code, deletes the branches and worktrees of finished work, turns recurring mistakes into proposed rules, and leaves the user one page with the decisions only they can take. Runs when the user calls it, or by itself every two days.
+disable-model-invocation: true
+---
+
+# Maintenance
+
+After a run the project's context, harness files and issues match today's code, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue.
+
+## The run
+
+- Carry out the user's new answers on the earlier pages: `kulmine page data <file> replies`, for each `.kulmine/pages/report/maintenance-*.html`.
+- Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
+- Fix at once every fault the code or git proves, one commit per cause.
+- Work on the last run's branch, brought up to date, or after its merge on a new `maintenance-<date>`, cut from the latest default branch.
+- Keep the branch in a worktree under `.claude/worktrees/` until the run ends: a session may be at work in the user's checkout.
+- Open a draft pull request if the project works with pull requests.
+- Run the `kulmine` commands and write the page in the project's folder, where the user's comments are.
+- Leave that folder's changes uncommitted: a commit would land on the branch the user has open.
+- Leave alone the files and issues of a session at work.
+- End every run, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
+
+## Docs and harness files
+
+- Act on the user's open comments (`kulmine review comments`, `kulmine glossary comments`; `reply` answers one).
+- Check each claim in docs, decisions, glossary and other markdown against the code or its source.
+- When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
+- Do the review of `kulmine:instructing-agents`, on this run's branch and page.
+
+## Issues
+
+- Correct each state and blocker git contradicts.
+- Ask the user about each issue duplicated, overtaken by events or in progress for a month without a change.
+- Give every other issue the title and label `kulmine:issue-tracking` asks for, one of the team's existing projects, and the relation to each issue it blocks.
+- Run without an issue of your own: one every two days would bury the user's.
+
+## Branches and worktrees
+
+- List the finished ones with `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox (`CLAUDE_SKILL_DIR` is this file's folder).
+- Delete them by name, with `--delete`.
+- Keep each branch that deploys or holds a version: the script reads it as merged work.
+- Ask the user about an unfamiliar branch name, and about the files or commits that alone keep a finished worktree.
+
+## Recurring mistakes
+
+- In this project's sessions, for each new correction by the user (`~/.claude/projects/`, read with `${CLAUDE_SKILL_DIR}/../../hooks/transcript.py`), unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
+- Propose a rule only for a mistake several sessions repeat, with the corrections it would have prevented and its file: one of kulmine's when any project would meet the mistake.
+
+## The page
+
+- Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
+- Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
+- Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
+- Leave out the private content of the sessions.
+- Without a new fix, deletion or question, end with one line in the chat and no page.
+
+## The schedule
+
+When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
+
+> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished.
+
+Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.
