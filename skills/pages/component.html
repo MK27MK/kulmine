@@ -109,11 +109,13 @@
   var draft = load();
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(draft)); } catch (e) {} }
   function changed() { listeners.forEach(function (f) { f(); }); }
+  // An option may hold a comma.
+  function listed(options) { return options.join("; "); }
 
   function put(id, label, value, note) {
     if (order.indexOf(id) === -1) order.push(id);
     if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length && !note)) delete items[id];
-    else items[id] = { label: label, value: Array.isArray(value) ? value.join(", ") : String(value), note: note || "" };
+    else items[id] = { label: label, value: Array.isArray(value) ? listed(value) : String(value), note: note || "" };
     changed();
   }
 
@@ -209,7 +211,7 @@
     var rail = root.querySelector(".k-rail"), stage = root.querySelector("section");
     function area(q) { return A[q.area] || { label: q.area || "", color: "" }; }
     function count() { return answers.filter(Boolean).length; }
-    function text(q, a) { return q.multi ? (a.list.length ? a.list.join(", ") : "none from the list") + (a.extra ? "; also: " + a.extra : "") : a.text + (a.custom ? " [my own words]" : ""); }
+    function text(q, a) { return q.multi ? (a.list.length ? listed(a.list) : "none from the list") + (a.extra ? "; also: " + a.extra : "") : a.text + (a.custom ? " [my own words]" : ""); }
     function sync() {
       Q.forEach(function (q, i) { var a = answers[i]; kept[keys[i]] = a; put("iv:" + q.id, q.topic || q.q, a ? text(q, a) : "", a && a.note); });
       persist();
