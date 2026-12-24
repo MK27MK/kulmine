@@ -3,7 +3,7 @@
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
 // The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
-import {addStyle, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, toast, uiElement} from "/shared.js";
 import {byPlaceOnPage, createOutline, describe, findPassages, goTo, isInScripts, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
 
 const COLLECTION = "later";
@@ -211,7 +211,7 @@ function createStepper() {
     ${iconButton("list", "All marks")}${iconButton("close", "Close", {shortcut: "Esc"})}</div></div>`;
   // The last lines of the page scroll clear of the bar.
   const space = uiElement("div", "k-step-space");
-  document.body.append(space, element);
+  attach(space, element);
   const button = action => element.querySelector(`[data-act="${action}"]`);
   let current = null;
   // The place of the current mark in the list, which the next one takes once the current is read.
@@ -281,9 +281,6 @@ function createStepper() {
 
 // ---- The marks of the page the user is on.
 const REFRESH_MS = 250;
-const isOurs = node => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest(".k-ui, .k-note") !== null;
-const isOfPage = ({target, addedNodes, removedNodes}) =>
-  !isOurs(target) && (!addedNodes.length && !removedNodes.length || [...addedNodes, ...removedNodes].some(node => !node.classList?.contains("k-ui")));
 
 /** Starts the marks of the page: `button` opens the finder, `store` is the page's store. */
 export function startMarks({store, button}) {
@@ -319,7 +316,7 @@ export function startMarks({store, button}) {
       element.innerHTML = icon("marked");
       element.style.color = place.ink;
       pin(element, place);
-      document.body.append(element);
+      attach(element);
       clocks.push({element, passage, place});
     }
   }
@@ -355,7 +352,7 @@ export function startMarks({store, button}) {
     if (here.marks.length) timer ||= setTimeout(() => { timer = 0; refresh(); }, REFRESH_MS);
   };
   new ResizeObserver(refreshSoon).observe(document.body);
-  new MutationObserver(changes => { if (changes.some(isOfPage)) refreshSoon(); }).observe(document.body,
+  new MutationObserver(refreshSoon).observe(document.body,
     {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"]});
   document.addEventListener("scroll", event => {
     if (event.target !== document) refreshSoon();

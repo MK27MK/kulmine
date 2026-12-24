@@ -108,18 +108,24 @@ class WebApp(AppCase):
             page.write_text(before + after)
             self.assertEqual(self.get("/pages/plan/checkout.html")[1], before + webapp.TOOLS_TAG.decode() + after)
 
-    def test_every_script_a_page_loads_is_served_with_the_scripts_it_imports(self) -> None:
-        def scripts_from(script: str) -> set[str]:
-            status, source = self.get(script)
-            self.assertEqual(status, 200, script)
-            return set(re.findall(r'(?:from |import\()"(/[a-z_]+\.js)"', source))
-
-        loaded, waiting = set(), {"/page_tools.js", "/terms.js"}
+    def source_by_script_of_a_page(self) -> dict[str, str]:
+        source_by_script, waiting = {}, {"/page_tools.js", "/terms.js"}
         while waiting:
             script = waiting.pop()
-            loaded.add(script)
-            waiting |= scripts_from(script) - loaded
+            status, source_by_script[script] = self.get(script)
+            self.assertEqual(status, 200, script)
+            waiting |= set(re.findall(r'(?:from |import\()"(/[a-z_]+\.js)"', source_by_script[script])) - set(source_by_script)
+        return source_by_script
+
+    def test_every_script_a_page_loads_is_served_with_the_scripts_it_imports(self) -> None:
+        loaded = set(self.source_by_script_of_a_page())
         self.assertTrue({"/comments.js", "/later.js", "/page_markdown.js", "/note_editor.js", "/folder_picker.js"} <= loaded, loaded)
+
+    def test_kulmine_puts_its_elements_beside_the_body_of_a_page(self) -> None:
+        """Inside a body laid out in columns they would change the page's layout, and the page's layout would move them."""
+        inside = r'document\.body\??\.(append|prepend|insertBefore|insertAdjacent\w+\("(afterbegin|beforeend))'
+        for script, source in {"the tag": webapp.TOOLS_TAG.decode(), **self.source_by_script_of_a_page()}.items():
+            self.assertNotRegex(source, inside, script)
 
     def test_a_page_in_the_folder_of_a_renamed_type_shows_among_those_of_the_new_type(self) -> None:
         old_folder = self.root / ".kulmine" / "pages" / "domain-expansion"

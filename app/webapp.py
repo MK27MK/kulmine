@@ -56,10 +56,10 @@ NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
 SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js",
            "/page_tools.js", "/shared.js", "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
-# keeps the room of their bar from the start, so that the page never moves under the reader. A page shown inside another,
-# like a thumbnail on the home page, loads none of them.
+# keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
+# inside another, like a thumbnail on the home page, loads none of them.
 TOOLS_TAG = b"""<script>if (window.self === window.top) {
-  document.body?.insertAdjacentHTML("afterbegin", '<div id="k-room" style="height: 48px"></div>');
+  document.body?.insertAdjacentHTML("beforebegin", '<div id="k-room" style="height: 48px; user-select: none"></div>');
   addEventListener("DOMContentLoaded", () => import("/page_tools.js"));
 }</script>"""
 BODY_TAG = re.compile(rb"<body[^>]*>", re.I)

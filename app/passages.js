@@ -4,7 +4,7 @@
 // section), `elements` are the ones the passage covers, `range` is the text of a selection or a term.
 // `describe` turns a passage into the words kept in the page's store, `findPassages` turns them back into the passages
 // after an agent rewrote the page, and `placeBeside` finds the free place next to a passage for a control of kulmine's.
-import {addStyle, uiElement} from "/shared.js";
+import {addStyle, attach, uiElement} from "/shared.js";
 
 export const HEADINGS = "h1, h2, h3, h4, h5, h6";
 export const PICTURES = "img, svg, canvas, video, iframe";
@@ -24,8 +24,8 @@ const SMALL_CARD_LENGTH = 240;
 // ---- The passage around a point of the page.
 /** The smallest passage around `element`, or null over blank space and over a control the user works with. */
 export function passageAt(element) {
-  // The html element has no passage, and neither has an element its own click removed.
-  if (!document.body.contains(element) || element.closest(`${KULMINE}, ${WORKED}`)) return null;
+  // Outside the body are kulmine's own elements, and the elements their own click removed.
+  if (!document.body.contains(element) || element.closest(WORKED)) return null;
   let found = null;
   for (let around = element; around && around !== document.body; around = around.parentElement) {
     const passage = passageFrom(around);
@@ -391,7 +391,7 @@ export function createOutline() {
       const to = Math.min(document.documentElement.clientWidth - 2, right + OUTLINE_GAP);
       Object.assign(box.style, {width: `${to - from}px`, height: `${bottom - top + 2 * OUTLINE_GAP}px`});
       pin(box, {left: from, top: top - OUTLINE_GAP});
-      if (!box.isConnected) document.body.append(box);
+      if (!box.isConnected) attach(box);
     },
     hide: () => box.remove(),
   };

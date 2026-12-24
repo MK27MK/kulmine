@@ -3,13 +3,16 @@
 // of the shared component, or none.
 // The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
 // the pointer over a passage shows the last two beside it, where they cover nothing of the page.
-import {addStyle, closeOnEscape, hideTip, icon, iconButton, post, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, toast, uiElement} from "/shared.js";
 import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage,
   wordsOf} from "/passages.js";
 import {startComments} from "/comments.js";
 import {startMarks} from "/later.js";
 
 addStyle(`
+  /* They stand before the body: could their text be selected, Select All would stop at it. */
+  &.k-bar, &.k-beside { -webkit-user-select: none; user-select: none; }
+
   &.k-bar { display: flex; justify-content: flex-end; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
   &.k-bar button { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--k-line);
     border-radius: 999px; background: var(--k-surface); font-weight: 600; cursor: pointer; }
@@ -44,10 +47,13 @@ addStyle(`
 const bar = uiElement("div", "k-bar");
 bar.innerHTML = [["comment", "Comments"], ["later", "For later"]].map(([name, label]) =>
   `<button type="button" aria-expanded="false">${icon(name)}<span>${label}</span><span class="k-count"></span></button>`).join("");
-// The web app keeps this room at the top of the page.
+// The web app keeps this room above the page's body.
 document.getElementById("k-room")?.remove();
-document.body.prepend(bar);
+document.body.before(bar);
 const [commentsButton, laterButton] = bar.children;
+// A page that fills the window and never scrolls ends below it now: it scrolls to its last lines.
+const root = document.documentElement;
+if ([root, document.body].some(element => ["hidden", "clip"].includes(getComputedStyle(element).overflowY))) root.style.overflowY = "auto";
 
 // ---- The page's store: the collections of page_data.py, read again every few seconds while the page shows, so the
 // agent's answers appear without a reload.
@@ -211,7 +217,7 @@ function showToolbar(passage) {
   showMark(toolbar, passage);
   loadNotes();
   if (!toolbar.isConnected) {
-    document.body.append(toolbar);
+    attach(toolbar);
     forgetEscape = closeOnEscape(hideToolbar);
   }
   const {top, bottom} = passage.range.getBoundingClientRect();

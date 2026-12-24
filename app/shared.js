@@ -75,6 +75,10 @@ export function uiElement(tag, className, attributes = {}) {
   return element;
 }
 
+/** Puts elements of kulmine's on the page, after its body: inside it the page's layout would move them, and they would
+ * change the page's layout. */
+export const attach = (...elements) => document.documentElement.append(...elements);
+
 /** The answer of the web app to a write. A failure carries the reason the app gives, or that the app is not running. */
 export async function post(path, body, options = {}) {
   const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"},
@@ -130,7 +134,7 @@ export function openPanel({title, opener, onClose}) {
   element.innerHTML = `<header class="k-ui-head"><h2>${escapeHtml(title)}</h2>${iconButton("close", "Close", {shortcut: "Esc"})}</header>`;
   const closeAndReturn = () => closePanel({isFocusReturned: true});
   element.querySelector("button").addEventListener("click", closeAndReturn);
-  document.body.append(element);
+  attach(element);
   opener.setAttribute("aria-expanded", "true");
   panel = {element, opener, onClose, forgetEscape: closeOnEscape(closeAndReturn)};
   return element;
@@ -164,7 +168,7 @@ export function toast(text, undo = null) {
     toastBox.insertAdjacentHTML("beforeend", '<button type="button">Undo<kbd>⌘Z</kbd></button>');
     toastBox.querySelector("button").addEventListener("click", undoToast);
   }
-  if (!toastBox.isConnected) document.body.append(toastBox);
+  if (!toastBox.isConnected) attach(toastBox);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, TOAST_MS);
   return () => { if (message.isConnected) hideToast(); };
@@ -205,7 +209,7 @@ function showTip(control, isAnimated = false) {
   tip.classList.toggle("k-ui-first", isAnimated);
   tipOwner = control;
   tip.innerHTML = escapeHtml(control.dataset.tip) + (control.dataset.key ? `<kbd>${escapeHtml(control.dataset.key)}</kbd>` : "");
-  document.body.append(tip);
+  attach(tip);
   const box = control.getBoundingClientRect();
   const right = document.documentElement.clientWidth - tip.offsetWidth - 8;
   tip.style.left = `${Math.max(8, Math.min(right, box.left + box.width / 2 - tip.offsetWidth / 2))}px`;

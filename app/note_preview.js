@@ -5,7 +5,7 @@
 // A note the vault lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the vault as it happens. A passage of the page opens under a title the user can change. When the
 // vault has a note with that title, the passage goes at its end, and there too the user's save writes it.
-import {closeOnEscape, icon, post, toast} from "/shared.js";
+import {attach, closeOnEscape, icon, post, toast} from "/shared.js";
 
 const style = document.createElement("style");
 style.textContent = `
@@ -89,7 +89,7 @@ preview.innerHTML = `
 </div>
 <div class="k-note-editor"></div>
 <p class="k-note-status" role="status"></p>`;
-document.body.append(preview);
+attach(preview);
 const [backButton, pathButton, newLabel, laterButton, saveButton, titleField, editorBox, status] =
   ["back", "path", "new", "later", "save", "title", "editor", "status"].map(name => preview.querySelector(`.k-note-${name}`));
 
