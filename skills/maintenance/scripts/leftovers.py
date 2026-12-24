@@ -16,8 +16,8 @@ The proof is the content, since a squash or a rebase rewrites the commits.
 Nobody uses it when for IDLE_DAYS no commit, file or Claude Code session has touched it and no process works in it. A
 sandbox hides the other processes, so inside one every worktree stays.
 
-`git worktree remove` deletes without a word ignored files, edits hidden from `git status`, commits left behind on a
-detached HEAD and a rebase in progress: a worktree that holds one of them stays.
+`git worktree remove` deletes without a word ignored files, edits hidden from `git status`, commits a reset or a detached
+HEAD left behind and a rebase in progress: a worktree that holds one of them stays.
 """
 
 from __future__ import annotations
