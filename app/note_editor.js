@@ -345,6 +345,10 @@ function tableData(text) {
   return {rows: [lines[0], ...lines.slice(2)].filter(Boolean).map(split), align};
 }
 
+// The note's properties: the fields between the two `---` lines at its start.
+const PROPERTIES = /^---\n[\w-]+:[\s\S]*?\n---(?=\n|$)/;
+const endOfProperties = text => PROPERTIES.exec(text)?.[0].length ?? 0;
+
 // ---- The decorations, rebuilt from the document, the selection and the focus on every change.
 const setFocus = StateEffect.define();
 const katexLoaded = StateEffect.define();
@@ -401,8 +405,14 @@ function buildDecorations(state) {
     replace(from, to, {widget: new ImageWidget(src, alt, size, block), block});
   };
 
+  // The properties serve the search: they show, as written, only when the cursor is on them.
+  const propertiesTo = endOfProperties(text);
+  if (propertiesTo && !editing(0, propertiesTo)) replace(0, propertiesTo, {block: true});
+  for (let line = 1; propertiesTo && line <= lineOf(propertiesTo); line++) lineClass(state.doc.line(line).from, "k-md-syntax");
+
   tree.iterate({enter: node => {
     const {name, from, to} = node;
+    if (to <= propertiesTo) return false;
     const heading = /^ATXHeading(\d)$/.exec(name);
     if (heading) {
       lineClass(from, `k-md-h k-md-h${heading[1]}`);
