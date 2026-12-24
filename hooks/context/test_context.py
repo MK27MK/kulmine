@@ -51,6 +51,12 @@ class Hook(unittest.TestCase):
                               "tool_input": {"command": "sed -n 1,40p AGENTS.md | head"}})
         self.assertIn("«Agents › Rules» (never approved)", bash["hookSpecificOutput"]["additionalContext"])
 
+    def test_a_command_that_prints_context_and_then_fails_marks_it(self) -> None:
+        hook_output = self.run_hook({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "error": "Exit code 1",
+                                     "tool_input": {"command": "cat AGENTS.md; grep cart src/app.py"}})["hookSpecificOutput"]
+        self.assertIn("«Agents › Rules» (never approved)", hook_output["additionalContext"])
+        self.assertEqual(hook_output["hookEventName"], "PostToolUseFailure")
+
     def test_the_shell_reads_context_from_any_folder(self) -> None:
         docs = self.root / "docs"
         docs.mkdir()

@@ -7,7 +7,8 @@ unreviewed context is a proposal lives in `rules/context.md`; this hook supplies
 `deny_approval_writes.py` keeps the agent from approving. `PostToolUse`:
 
 - on `Read`, and on `Bash` for each file a command prints (`cat`, `head`, `sed -n`, as `hooks/shell.py` reads
-  them): the unreviewed sections of the file just read, with the approved text of the changed ones.
+  them): the unreviewed sections of the file just read, with the approved text of the changed ones. A command that prints a
+  file and then fails arrives as `PostToolUseFailure`.
 - on a Linear `RetrieveEntities`, or `get_issue` on a server with the older tools: when the agent acts in Linear as its
   own user (`kulmine linear --agent`), which of the issues read that user wrote with no person's edit since
   (`skills/issue-tracking/scripts/linear.py`).
@@ -87,7 +88,7 @@ def main() -> None:
         return
     store = approvals.Store(root)
     tool_input = event.get("tool_input") or {}
-    if name == "PostToolUse" and event.get("tool_name") in {"Read", "Bash"}:
+    if name in {"PostToolUse", "PostToolUseFailure"} and event.get("tool_name") in {"Read", "Bash"}:
         if event["tool_name"] == "Read":
             file_paths = [str(tool_input.get("file_path") or "")]
         else:
