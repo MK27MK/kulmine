@@ -4,7 +4,8 @@
 Two events:
 
 - `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`, or `HARNESS_EDIT_JUDGE` for a harness file),
-  per file. The hook skips throwaway code (`is_scratch`) and the files other than Markdown, HTML and code.
+  per file, with the file's name when the call creates an agent hook. The hook skips throwaway code
+  (`is_scratch`) and the files other than Markdown, HTML and code.
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
   `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
   (`PUBLISH_JUDGE`), per text: a turn may open many issues, so the call after a refusal is a rewrite only when it keeps
@@ -112,6 +113,23 @@ def published_prose(tool_input: object, prose_fields: set[str]) -> list[str]:
     return [text for text in texts if text.strip()]
 
 
+def agent_hook_name(file_path: str) -> str:
+    """The file's name when it is a code file among agent hooks, else "". Agent hooks live in `.claude/hooks/` or, in a
+    plugin, beside or below its `hooks.json`; a React hook lives in another `hooks/` folder."""
+    file = Path(file_path)
+    is_test = file.name.startswith("test_") or ".test." in file.name
+    is_in_hooks_folder = any(folder.name == "hooks" and (folder.parent.name == ".claude" or (folder / "hooks.json").is_file())
+                             for folder in file.parents)
+    return file.name if is_in_hooks_folder and file.suffix.lower() in CODE_SUFFIXES and not is_test else ""
+
+
+def new_hook_name(event: dict) -> str:
+    """The name of the agent hook's file this call created, or "" for any other call."""
+    if event.get("tool_name") != "Write" or (event.get("tool_response") or {}).get("type") == "update":
+        return ""
+    return agent_hook_name(str((event.get("tool_input") or {}).get("file_path") or ""))
+
+
 def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
     """The judge, the target, the judged text and the text a fix is checked against, or None for a call no judge
     reads."""
@@ -127,7 +145,9 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
             file_text = Path(file_path).read_text(encoding="utf-8")
         except OSError:
             file_text = ""
-        return HARNESS_EDIT_JUDGE if is_harness_file(file_path) else EDIT_JUDGE, file_path, added_text, file_text
+        # A fix of a hook's name is a new file, so the finding stays open while the agent keeps editing the old file.
+        return (HARNESS_EDIT_JUDGE if is_harness_file(file_path) else EDIT_JUDGE, file_path,
+                f"{new_hook_name(event)}\n{added_text}", f"{agent_hook_name(file_path)}\n{file_text}")
     if tool_name == "Bash":
         command = str(tool_input.get("command") or "")
         publishing = PUBLISHING_COMMAND.search(command)
@@ -174,7 +194,9 @@ def judged_violations(judge: dict, event: dict, judged_text: str) -> list[dict]:
     """The violations the judge finds, each with a quote found in `judged_text`."""
     tool_name = str(event.get("tool_name") or "")
     tool_input = {"text": judged_text} if tool_name.startswith("mcp__") else event.get("tool_input")
-    arguments = json.dumps({"tool_name": tool_name, "tool_input": tool_input}, ensure_ascii=False)
+    hook_name = new_hook_name(event)
+    arguments = json.dumps({**({"new_hook_name": hook_name} if hook_name else {}),
+                            "tool_name": tool_name, "tool_input": tool_input}, ensure_ascii=False)
     verdict = ask_judge(judge_prompt(judge).replace("$ARGUMENTS", arguments), VIOLATIONS_SCHEMA)
     if not verdict or verdict["ok"]:
         return []
