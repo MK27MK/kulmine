@@ -27,7 +27,7 @@ const engine = (on: any, verification: Verification | null | 'no python3', draft
   on('prompt.read', () => ({ value: { text: seen.draft ?? '', cursor: seen.draft?.length ?? 0 } }))
   on('prompt.fill', (_: any, e: any) => {
     if (seen.draft === null) return { isFilled: false }
-    seen.draft = e.mode === 'append' ? seen.draft + e.text : e.text
+    seen.draft = (e.mode === 'append' ? seen.draft : '') + e.text
     return { isFilled: true, text: seen.draft, cursor: seen.draft.length }
   })
   on('ui.toast', (_: any, toast: any) => { seen.toasts.push(toast.text); return { value: undefined } })
