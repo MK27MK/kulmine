@@ -501,15 +501,18 @@ class WorktreeTest(ShopTest):
         self.assertIn("a stash was made on a detached commit", self.verdict(self.shop.delete_all(), detached))
 
     def test_a_worktree_used_in_the_last_days_stays(self):
-        written, moved, waiting = (self.shop.worktree(name) for name in ("written", "moved", "waiting"))
+        written, moved, waiting, left = (self.shop.worktree(name) for name in ("written", "moved", "waiting", "left"))
         os.utime(written / "catalog.txt", (YESTERDAY, YESTERDAY))
         self.shop.git("switch", "--quiet", "--detach", folder=moved, moment=YESTERDAY)
         self.shop.git("switch", "--quiet", "moved", folder=moved, moment=YESTERDAY)
         self.shop.age(moved)
-        transcript = self.shop.sessions / re.sub(r"\W|_", "-", str(waiting)) / "session.jsonl"
-        transcript.parent.mkdir(parents=True)
-        transcript.write_text("{}\n")
-        os.utime(transcript, (YESTERDAY, YESTERDAY))
+        # A session keeps its transcript under the project it started in, wherever it moves.
+        for name, folder, moment in (("shop/subagents/today", waiting / "docs", YESTERDAY), ("shop/old", left, LONG_AGO)):
+            transcript = self.shop.sessions / f"{name}.jsonl"
+            transcript.parent.mkdir(parents=True, exist_ok=True)
+            transcript.write_text("".join(json.dumps({"cwd": str(place)}, separators=(",", ":")) + "\n"
+                                          for place in (self.shop.root, folder, self.shop.root)))
+            os.utime(transcript, (moment, moment))
         printed = self.shop.delete_all()
         for folder in (written, moved, waiting):
             with self.subTest(folder.name):

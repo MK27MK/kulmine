@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import functools
 import json
 import os
 import re
@@ -98,14 +99,6 @@ def last_write(folder: Path) -> float:
 
     return max(os.lstat(os.path.join(parent, name)).st_mtime
                for parent, folders, files in os.walk(folder, onerror=stop) for name in (".", *folders, *files))
-
-
-def last_session(folder: Path) -> float:
-    """When a Claude Code session in this folder last wrote its transcript: it may wait there for days for the user."""
-    projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    name = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(folder))[:200]
-    return max((transcript.stat().st_mtime for project in (name, f"{name}-*")
-                for transcript in projects.glob(f"{project}/*.jsonl")), default=0)
 
 
 def filtered_work(folder: Path) -> str | None:
@@ -193,6 +186,16 @@ class Repository:
                             for argument in ("-c", f"{driver}=false")] + ["merge-tree", "--write-tree"]
         self.trial_objects = {"GIT_OBJECT_DIRECTORY": trial_folder,
                               "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(self.git_folder / "objects")}
+
+    @functools.cached_property
+    def recent_sessions(self) -> list[tuple[Path, float]]:
+        """Each folder a Claude Code session of the last days worked in, with the moment the session was last active. A
+        session may wait days for the user in a folder it moved to: its transcript stays where the session started."""
+        projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        transcripts = [(path, path.stat().st_mtime) for path in projects.rglob("*.jsonl")]
+        return [(Path(os.path.realpath(json.loads(folder))), moment)
+                for path, moment in transcripts if is_recent(moment)
+                for folder in set(re.findall(rb'"cwd":\s*("(?:[^"\\]|\\.)*")', path.read_bytes()))]
 
     def git(self, *arguments: str, typed: str = "") -> str:
         return git(self.folder, *arguments, typed=typed)
@@ -329,7 +332,8 @@ class Repository:
         left_behind = self.left_behind(folder)
         if left_behind:
             return f"commit {left_behind[:7]}, left behind there on no branch, exists nowhere else"
-        touched = max(last_move(folder, "HEAD"), last_write(folder), last_session(folder))
+        sessions = [moment for used, moment in self.recent_sessions if used.is_relative_to(folder)]
+        touched = max(last_move(folder, "HEAD"), last_write(folder), *sessions)
         if is_recent(touched):
             return f"it was used {ago(touched)}"
         claude = os.environ.get("CLAUDE_PID")
