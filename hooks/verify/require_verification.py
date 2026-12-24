@@ -17,9 +17,10 @@ verdict is needed and records it, chosen by `hook_event_name`:
   lines that differ from the base: a small, plain change and work the user wants rough end the turn with a notice
   (`skip_reason`).
 - `SubagentStart` (verifier only): remembers the code the verifier finds, and quotes the user's latest requests in its
-  context, so the prompt the author wrote for it cannot narrow what it checks.
+  context, so the prompt the author wrote for it cannot narrow what it checks. After a failed round it quotes that
+  round's report too, so the verifier rechecks the defects instead of starting over.
 - `SubagentStop` (verifier only): records a fail, or makes the code the verifier found the base when the verdict is a
-  pass. Sends the verifier back when its report has no verdict line.
+  pass. Verifiers that ran side by side share one round. Sends the verifier back when its report has no verdict line.
 
 Code is every file `is_code` accepts (`code_snapshot.py`), committed or not; a turn asks for a verdict only when this
 session's own tool calls wrote some (`written_by_session`), since several sessions may share one checkout. State lives
@@ -64,7 +65,7 @@ LAST_MESSAGE = (
 )
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
-    "deliver it, start the `kulmine:verifier` agent with the user's request as its prompt, word for word, and "
+    "deliver it, start one `kulmine:verifier` agent with the user's request as its prompt, word for word, and "
     "nothing about what you changed or how you checked it, and wait for its verdict. Fix every defect it reports "
     f"and start it again; the hook records its verdict, so don't report a pass yourself. {LAST_MESSAGE}"
 )
@@ -76,13 +77,19 @@ FAIL_REASON = (
 )
 MAX_NO_VERDICT_BLOCKS = 2
 NO_VERDICT_REASON = (
-    "kulmine: your report has no verdict line. End it with `Verdict: PASS` if you found no defect and ran every flow "
-    "the request touches, `Verdict: FAIL` otherwise."
+    "kulmine: your report has no verdict line. End it with `Verdict: PASS` if every requested behaviour works and the "
+    "change broke nothing, `Verdict: FAIL` otherwise."
 )
 CONTEXT = (
     "kulmine: the user's latest requests in this session, quoted from the transcript. Verify the work against them; "
     "where the prompt you were given narrows or rephrases them, these win.\n\n{requests}"
 )
+RECHECK_CONTEXT = (
+    "kulmine: an earlier verifier failed this work, and its author has fixed it since. Check that each defect in the "
+    "report below is gone and that its fix broke nothing in the same flow. Run in full only what the report says it could "
+    "not verify and a request it does not cover. Leave the rest: it has been checked.\n\n{report}"
+)
+MAX_REPORT_CHARACTERS = 4000
 # Claude Code shows the agent only the beginning of a hook's text past 10,000 characters.
 MAX_QUOTE_CHARACTERS = 9500
 
@@ -319,14 +326,14 @@ def report_of(event: dict) -> str:
     return str(event.get("last_assistant_message") or "")
 
 
-def verifier_context(event: dict) -> dict | None:
-    """The user's latest requests, for the context of the verifier that starts."""
-    requests = latest_requests(event.get("transcript_path"))
-    if not requests:
-        return None
-    quoted = "\n\n".join("> " + request.replace("\n", "\n> ") for request in requests)
-    return {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": CONTEXT.format(
-        requests=without_middle(quoted, MAX_QUOTE_CHARACTERS))}}
+def verifier_context(state: dict, event: dict) -> dict | None:
+    """The user's latest requests, and the report of the turn's last failed round, for the verifier that starts."""
+    failures = state["failures"][state["n_of_past_failures"]:]
+    recheck = RECHECK_CONTEXT.format(report=failures[-1]["report"]) if failures else ""
+    quoted = "\n\n".join("> " + request.replace("\n", "\n> ") for request in latest_requests(event.get("transcript_path")))
+    requests = CONTEXT.format(requests=without_middle(quoted, MAX_QUOTE_CHARACTERS - len(recheck))) if quoted else ""
+    context = "\n\n".join(filter(None, [requests, recheck]))
+    return {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": context}} if context else None
 
 
 def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
@@ -342,7 +349,14 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
     if verdicts[-1].lower() == "pass":
         settle(state, found)
     else:
-        state["failures"].append({"at": time.time(), "code": found["code"], "report": report.strip()[-4000:]})
+        failures = state["failures"][state["n_of_past_failures"]:]
+        failure = {"at": time.time(), "code": found["code"], "report": report.strip()[-MAX_REPORT_CHARACTERS:]}
+        if failures and found["snapshot"]["at"] < failures[-1]["at"]:
+            # This verifier ran beside the one that failed last: both reports belong to one round.
+            side_by_side = [failures[-1]["report"], failure["report"]]
+            failure["report"] = "\n\n".join(without_middle(one_report, MAX_REPORT_CHARACTERS // 2) for one_report in side_by_side)
+            state["failures"].pop()
+        state["failures"].append(failure)
     return None
 
 
@@ -384,7 +398,7 @@ def main() -> None:
         hook_output = stop_decision(root, state, event)
     elif root and name == "SubagentStart" and event.get("agent_type") == VERIFIER:
         state["found"][str(event.get("agent_id"))] = found_code(root, state)
-        hook_output = verifier_context(event)
+        hook_output = verifier_context(state, event)
     elif root and name == "SubagentStop" and event.get("agent_type") == VERIFIER:
         hook_output = record_verdict(root, state, event)
     save(session, state)

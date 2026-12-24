@@ -116,6 +116,11 @@ class Session(unittest.TestCase):
         return self.run_hook("SubagentStop", agent_type="kulmine:verifier", last_assistant_message=report,
                              agent_transcript_path="", **fields)
 
+    def verifier_starts(self, agent_id):
+        """The context the verifier `agent_id` starts with."""
+        hook_output = self.run_hook("SubagentStart", agent_type="kulmine:verifier", agent_id=agent_id)
+        return hook_output["hookSpecificOutput"]["additionalContext"]
+
     def add_worktree(self, branch="export"):
         """A new worktree beside the checkout, on its own branch."""
         git(self.repo, "worktree", "add", "-q", "-b", branch, str(self.repo.parent / branch))
@@ -303,6 +308,35 @@ class Verifier(Session):
                 self.assertIn("export button does nothing", reason["reason"])
             else:
                 self.assertIsNone(reason)
+
+    def test_the_next_verifier_gets_the_report_of_the_failed_round(self):
+        self.write("app.py", "print('v2')\n")
+        self.assertNotIn("export button does nothing", self.verifier_starts("a1"))
+        self.verdict(FAIL, agent_id="a1")
+        self.write("app.py", "print('v3')\n")
+        recheck_context = self.verifier_starts("a2")
+        self.assertIn("> Make the export button work", recheck_context)
+        self.assertIn("export button does nothing", recheck_context)
+        self.verdict(PASS, agent_id="a2")
+        self.type_prompt("Add a search field")
+        self.assertNotIn("export button does nothing", self.verifier_starts("a3"))
+
+    def test_the_context_of_a_recheck_fits_what_claude_code_shows(self):
+        self.type_prompt("Fix the export. " + "x" * 20_000)
+        self.write("app.py", "print('v2')\n")
+        self.verdict("y" * 20_000 + "\n\nVerdict: FAIL")
+        self.assertLess(len(self.verifier_starts("a1")), 10_000)
+
+    def test_verifiers_side_by_side_share_one_round(self):
+        self.write("app.py", "print('v2')\n")
+        for agent_id in ("a1", "a2"):
+            self.verifier_starts(agent_id)
+        self.verdict(FAIL, agent_id="a1")
+        self.verdict("The search is empty.\n\nVerdict: FAIL", agent_id="a2")
+        reason = self.stop()["reason"]
+        self.assertIn(f"round 1 of {MAX_ROUNDS}", reason)
+        self.assertIn("export button does nothing", reason)
+        self.assertIn("search is empty", reason)
 
     def test_the_rounds_start_over_with_the_next_task(self):
         for prompt in ("Leave the export, add a search field",
