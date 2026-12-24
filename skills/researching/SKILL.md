@@ -7,6 +7,7 @@ The user decides and acts on findings they can trust, without doing the reading.
 
 - Answer from primary sources (official docs, source code, specs, first-party APIs), and follow every claim back to its source.
 - Write the findings on a page with `kulmine:pages`, type `research`.
-- Follow the answer with the claims the user needs to decide or act, each with its source linked, and keep the others one click away.
+- Open the page on an executive summary: the answer and the claims the user needs to decide or act, each with its source linked.
+- Let one switch extend the summary to every claim.
 - When the research supports a choice, name the field's default and the reason for following or leaving it.
 - Reply with the answer in one sentence and the page's address.
