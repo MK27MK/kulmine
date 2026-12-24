@@ -15,10 +15,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 import unittest
 import urllib.error
@@ -575,6 +577,35 @@ class WebApp(AppCase):
             cache.chmod(0o700)
         self.assertEqual(found_notes, ["Finance/Quant/Sharpe ratio.md"])
         popen.assert_not_called()
+
+    def test_a_message_waits_once_for_a_server_too_slow_to_answer(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as cache, \
+                mock.patch.multiple(semantic, socket_path=lambda kb_folder: Path(cache) / "s", QUERY_TIMEOUT=0.2,
+                                    VENV_PYTHON=Path(sys.executable), paused_until=0.0), \
+                mock.patch.object(semantic, "start_server") as start_server, \
+                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as slow_server:
+            slow_server.bind(str(semantic.socket_path(self.kb)))
+            slow_server.listen()
+            started_at = time.monotonic()
+            answers = [semantic.query(self.kb, "sharpe", index=index) for index in ("kb", "ai")]
+            waited_seconds = time.monotonic() - started_at
+        self.assertEqual(answers, [None, None])
+        self.assertLess(waited_seconds, 0.35)
+        start_server.assert_not_called()
+
+    def test_a_search_server_no_one_asks_ends(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as cache, \
+                mock.patch.multiple(semantic, socket_path=lambda kb_folder: Path(cache) / "s", IDLE_SECONDS=0.1,
+                                    starting_marker=lambda kb_folder: Path(cache) / "starting", Indexes=mock.Mock(),
+                                    load_model=lambda: lambda texts: []):
+            server = threading.Thread(target=semantic.serve, args=(self.kb,), daemon=True)
+            server.start()
+            server.join(5)
+            self.assertFalse(server.is_alive())
 
     def test_search_finds_a_note_by_its_aliases_and_summary(self) -> None:
         (self.kb / "Finance" / "Sortino ratio.md").write_text(

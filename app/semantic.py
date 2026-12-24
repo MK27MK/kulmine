@@ -4,7 +4,8 @@
 `semantic.py serve` keeps the model and the index of the connected KB loaded and answers on a unix socket;
 `semantic.py search QUERY` asks it (or ranks in-process when no server runs); `semantic.py index` rebuilds the index.
 `kb.search` calls `query`. It answers in a fraction of a second when the server runs; otherwise it returns None and starts the
-server in the background for the next message, so the hook never waits for a model to load.
+server in the background for the next message, so the hook never waits for a model to load. The loaded model takes about
+2 GB of memory, so a server no one asks for `IDLE_SECONDS` ends.
 
 The model runs in kulmine's own environment, `$KULMINE_CACHE/venv` (default `~/.cache/kulmine/venv`), which
 `semantic.py install` creates with uv and fastembed (ONNX, no PyTorch). Without it, every function here returns None
@@ -39,6 +40,7 @@ QUERY_PREFIX, PASSAGE_PREFIX = ("query: ", "passage: ") if "e5" in MODEL else ("
 SECTION = re.compile(r"(?m)^(?=#{1,6}\s)")
 MAX_SECTION_CHARS = 1500
 QUERY_TIMEOUT = 0.8
+IDLE_SECONDS = 20 * 60
 
 
 def socket_path(kb: Path) -> Path:
@@ -178,9 +180,15 @@ def serve(kb: Path) -> None:
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(path))
     server.listen()
+    server.settimeout(IDLE_SECONDS)
     starting_marker(kb).unlink(missing_ok=True)
     while True:
-        connection, _ = server.accept()
+        try:
+            connection, _ = server.accept()
+        except socket.timeout:
+            # A client finds the closed socket and starts a new server.
+            server.close()
+            return
         with connection:
             try:
                 answer = indexes.answer(json.loads(connection.makefile().readline()))
@@ -222,11 +230,18 @@ def start_server(kb: Path) -> None:
                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
 
+# A server too slow for one query, as when its memory is swapped out, is too slow for the next one too, and the user waits
+# for both: after a timeout this process asks it nothing until `paused_until`, on the clock of `time.monotonic`.
+SLOW_SERVER_PAUSE_SECONDS = 10
+paused_until = 0.0
+
+
 def query(kb: Path, text: str, n_of_notes: int = 10, index: str = "kb") -> list[dict] | None:
     """The notes closest to `text` by meaning, from the running server, in the KB or, with `index` set to `ai`, in
-    the agent's branch beside it; None when no server answers in time, in which case it starts one for the next
-    message, or when a server too old for the `ai` index answers."""
-    if not VENV_PYTHON.exists():
+    the agent's branch beside it; None when no server answers in time, or none runs, in which case it starts one for the
+    next message, or when a server too old for the `ai` index answers."""
+    global paused_until
+    if time.monotonic() < paused_until or not VENV_PYTHON.exists():
         return None
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.settimeout(QUERY_TIMEOUT)
@@ -238,7 +253,9 @@ def query(kb: Path, text: str, n_of_notes: int = 10, index: str = "kb") -> list[
             return answer.get("matches") if isinstance(answer, dict) and answer.get("index") == "ai" else None
         return answer if isinstance(answer, list) else None
     except (OSError, ValueError):
-        if not isinstance(sys.exc_info()[1], socket.timeout):
+        if isinstance(sys.exc_info()[1], socket.timeout):
+            paused_until = time.monotonic() + SLOW_SERVER_PAUSE_SECONDS
+        else:
             start_server(kb)
         return None
     finally:
