@@ -109,8 +109,8 @@ export const icon = name =>
 
 /** The HTML of an icon button: `label` is its tooltip and its name for a screen reader, `shortcut` its key, `popup` its
  * `aria-haspopup`. */
-export const iconButton = (name, label, {action = name, shortcut = "", popup = ""} = {}) =>
-  `<button type="button" class="k-ui-icon" data-act="${action}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"`
+export const iconButton = (name, label, {shortcut = "", popup = ""} = {}) =>
+  `<button type="button" class="k-ui-icon" data-act="${name}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"`
   + `${shortcut && ` data-key="${escapeHtml(shortcut)}"`}${popup && ` aria-haspopup="${popup}"`}>${icon(name)}</button>`;
 
 /** Shows on the clock button of a passage whether the passage is marked for later. */

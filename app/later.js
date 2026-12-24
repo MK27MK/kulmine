@@ -71,12 +71,11 @@ async function readPage({path, modified, marks}) {
     .sort((first, second) => first.order - second.order || first.at.localeCompare(second.at));
 }
 
-/** Reads the marks of every page of the project again and shows them; answers how many there are. */
-export async function loadMarks() {
+// Reads the marks of every page of the project again and shows them.
+async function loadMarks() {
   const answer = await (await fetch("/api/marks", {cache: "no-store"})).json();
   pages = await Promise.all(answer.pages.map(async page => ({...page, marks: page.path === here?.path ? [] : await readPage(page)})));
   showMarks();
-  return allMarks().length;
 }
 
 function showMarks() {

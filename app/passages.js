@@ -418,8 +418,8 @@ export function createOutline() {
 }
 
 // ---- The free place beside a passage. Boxes are in the window's coordinates.
-/** The shapes a control takes: two buttons side by side, one above the other, or one above the other in a narrow margin. */
-export const SHAPES = {row: {width: 56, height: 28}, column: {width: 28, height: 56}, slim: {width: 16, height: 48}};
+// The shapes a control takes: two buttons side by side, one above the other, or one above the other in a narrow margin.
+const SHAPES = {row: {width: 56, height: 28}, column: {width: 28, height: 56}, slim: {width: 16, height: 48}};
 const GAP = 8;
 
 /** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, ink, isPinned}`: the margin
@@ -430,9 +430,9 @@ export function placeBeside(passage, taken = []) {
   const {kind, anchor} = passage;
   const own = kind === "section" ? [anchor] : passage.elements;
   const clip = clipAround(anchor);
-  const box = shared(boxOf(own), clip);
+  const box = overlapOf(boxOf(own), clip);
   if (!box) return null;
-  const lines = own.flatMap(element => linesIn(element, kind === "entry")).filter(line => shared(line, clip));
+  const lines = own.flatMap(element => linesIn(element, kind === "entry")).filter(line => overlapOf(line, clip));
   const pictures = own.flatMap(element => [element, ...element.querySelectorAll("*")])
     .filter(element => element.matches(`${PICTURES}, ${CONTROLS}`)).map(element => element.getBoundingClientRect());
   const firstLine = kind === "figure" || !lines.length ? {...box, bottom: box.top + SHAPES.row.height} : lines[0];
@@ -477,7 +477,7 @@ export function placeBeside(passage, taken = []) {
     const place = {shape, left, top, right: left + width, bottom: top + height};
     // Only the icons have to clear the lines above and below, which may be closer than a button is tall.
     const icons = {...place, top: top + 4, bottom: place.bottom - 4};
-    if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => shared(barrier, icons))) continue;
+    if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => overlapOf(barrier, icons))) continue;
     return {...place, ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
   }
   return null;
@@ -510,8 +510,8 @@ function boxOf(elements) {
 /** The box of a whole passage. */
 export const boxOfPassage = ({range, elements}) => range ? range.getBoundingClientRect() : boxOf(elements);
 
-/** The part two boxes share, null when it is a pixel or less. */
-export function shared(first, second) {
+// The part two boxes have in common, null when it is a pixel or less.
+function overlapOf(first, second) {
   const part = {left: Math.max(first.left, second.left), top: Math.max(first.top, second.top),
     right: Math.min(first.right, second.right), bottom: Math.min(first.bottom, second.bottom)};
   return part.right - part.left > 1 && part.bottom - part.top > 1 ? part : null;
