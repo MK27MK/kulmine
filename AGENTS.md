@@ -14,4 +14,4 @@
 
 ## Before committing
 
-`claude plugin validate .` with no errors or warnings, except the missing `version` (omitted on purpose, so every commit on main reaches auto-update) and the missing icon; every description at most 1,024 characters, with no `<` or `>`. The commit message names the error type it fixes, a `###` heading of [docs/common-ai-errors.md](docs/common-ai-errors.md) or `other`, like `(Verbosity)`, so `git log --grep` lists the fixes for an error type.
+`claude plugin validate .` with no errors or warnings, except the missing `version` (omitted on purpose, so every commit on main reaches auto-update), the root `CLAUDE.md` (it instructs the sessions of this checkout) and the missing icon; every description at most 1,024 characters, with no `<` or `>`. The commit message names the error type it fixes, a `###` heading of [docs/common-ai-errors.md](docs/common-ai-errors.md) or `other`, like `(Verbosity)`, so `git log --grep` lists the fixes for an error type.
