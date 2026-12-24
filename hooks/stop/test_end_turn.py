@@ -8,7 +8,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -165,46 +164,65 @@ class EndTurn(unittest.TestCase):
 
     def work_in_a_repository(self):
         """Move the session into a repository with one commit."""
+        self.git("init", "-q", "shop")
         self.cwd = self.cwd / "shop"
-        for arguments in (["init", "-q", str(self.cwd)], ["commit", "-q", "--allow-empty", "-m", "Start"]):
-            subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *arguments], check=True,
-                           cwd=self.cwd if self.cwd.exists() else self.cwd.parent)
+        self.git("commit", "-q", "--allow-empty", "-m", "Start")
+
+    def git(self, *arguments):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *arguments], check=True, cwd=self.cwd)
+
+    def record(self, content):
+        with self.transcript.open("a") as transcript:
+            transcript.write(json.dumps({"type": "assistant", "cwd": str(self.cwd), "message": {"content": [content]},
+                                         "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
 
     def write(self, name):
-        """Have the session write a file. It changes a moment after the call, as with the real tool."""
-        tool_use = {"type": "tool_use", "id": f"toolu_{name}", "name": "Write",
-                    "input": {"file_path": str(self.cwd / name)}}
-        with self.transcript.open("a") as transcript:
-            transcript.write(json.dumps({"type": "assistant", "message": {"content": [tool_use]},
-                                         "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
-        time.sleep(0.02)
+        """Have the session write a file."""
+        self.record({"type": "tool_use", "id": f"toolu_{name}", "name": "Write",
+                     "input": {"file_path": str(self.cwd / name)}})
         (self.cwd / name).write_text("new\n")
 
-    def test_uncommitted_changes_hold_the_turn_once(self):
+    def commit(self, name):
+        """Have the session commit a file."""
+        self.record({"type": "tool_use", "id": f"toolu_commit_{name}", "name": "Bash",
+                     "input": {"command": f"git add {name} && git commit -qm 'Add {name}'"}})
+        self.git("add", name)
+        self.git("commit", "-q", "-m", f"Add {name}")
+
+    def test_a_request_to_commit_waits_for_the_next_commit(self):
         self.work_in_a_repository()
         self.write("cart.py")
-        self.assertIn("`cart.py`", self.stop(is_active=False)["reason"])
+        self.assertIn("- `cart.py` on", self.stop(is_active=False)["reason"])
         self.write("tax.py")
         self.assertIsNone(self.stop())
         self.type_prompt("Thanks. Now the tip?")
-        reason = self.stop(is_active=False)["reason"]
-        self.assertIn("`tax.py`", reason)
-        self.assertNotIn("`cart.py`", reason)
-        self.type_prompt("Thanks")
+        self.write("tip.py")
         self.assertIsNone(self.stop(is_active=False))
+        self.commit("tax.py")
+        self.assertIn("- `tip.py` on", self.stop()["reason"])
+        self.commit("tip.py")
+        self.assertIsNone(self.stop())
 
-    def test_the_verifier_comes_before_the_commit(self):
+    def test_the_requests_to_commit_of_a_turn_have_a_limit(self):
+        self.work_in_a_repository()
+        n_of_requests = 0
+        for n_of_file in range(MAX_BLOCKS + 1):
+            self.write(f"{n_of_file}.py")
+            n_of_requests += (self.stop(is_active=n_of_file > 0) or {}).get("decision") == "block"
+            self.commit(f"{n_of_file}.py")
+        self.assertEqual(n_of_requests, MAX_BLOCKS)
+
+    def test_the_verifier_comes_before_the_commit_and_its_requests_leave_room_for_one(self):
         self.work_in_a_repository()
         self.env["CLAUDE_PLUGIN_ROOT"] = str(HOOKS.parent)
         subprocess.run([sys.executable, str(HOOKS / "verify" / "require_verification.py")], check=True, env=self.env,
                        input=json.dumps({"session_id": "s1", "hook_event_name": "SessionStart", "cwd": str(self.cwd)}),
                        text=True)
         self.write("cart.py")
-        self.assertIn("verifier", self.stop(is_active=False)["reason"])
-        switch = self.data / "verify" / "off" / "s1"
-        switch.parent.mkdir(parents=True)
-        switch.touch()
+        for n_of_attempt in range(MAX_BLOCKS):
+            self.assertIn("verifier", self.stop(is_active=n_of_attempt > 0)["reason"])
         self.assertIn("uncommitted", self.stop()["reason"])
+        self.assertIn("systemMessage", self.stop())
 
 
 class RunHook(unittest.TestCase):

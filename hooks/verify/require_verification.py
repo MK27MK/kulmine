@@ -210,9 +210,10 @@ def stop_decision(root: Path, state: dict, event: dict) -> str | None:
     if event.get("background_tasks") or event.get("session_crons"):
         return None
     paths, code = current(root, state)
-    calls = writing_calls(event.get("transcript_path"))
-    turn_paths = list(written_by_session(root, calls, changed_in_turn(root, state, paths)))
-    if not code or not turn_paths:
+    changed_paths = changed_in_turn(root, state, paths) if code else []
+    calls = writing_calls(event.get("transcript_path")) if changed_paths else []
+    turn_paths = list(written_by_session(root, calls, changed_paths))
+    if not turn_paths:
         return None
     verdicts = state.get("verdicts", [])
     if any(v["verdict"] == "pass" and v["code"] == code for v in verdicts):

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,8 @@ from note_commits import START_DELAY_SECONDS  # noqa: E402
 from settings import choose  # noqa: E402
 
 IDENTITY = {f"GIT_{role}_{part}": "dev@example.com" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}
+SHELL = shutil.which("zsh") or "bash"  # The Bash tool runs the user's shell: zsh on a Mac.
+EMPTY_COMMIT = "git commit -q --allow-empty"
 
 
 class Repository(unittest.TestCase):
@@ -56,25 +59,40 @@ class Repository(unittest.TestCase):
         self.git("add", name)
         self.git("commit", "-q", "-m", title, seconds_ago=seconds_ago)
 
+    def save(self, name: str) -> None:
+        """Have the user save a file, once the agent's last call is over: the transcript's times stop at the millisecond."""
+        time.sleep(0.01)
+        (self.root / name).write_text("by the user\n")
+
     def record(self, entry: dict, transcript: Path | None = None, at: float | None = None) -> None:
-        """Add an entry to the session's transcript, or to `transcript`, written a second ago or at `at`."""
+        """Add an entry to the session's transcript, or to `transcript`, written now or at `at`."""
         file = transcript or self.transcript
         file.parent.mkdir(parents=True, exist_ok=True)
-        moment = datetime.fromtimestamp(at or time.time() - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-        with file.open("a", encoding="utf-8") as entries:
-            entries.write(json.dumps({"timestamp": moment, "cwd": str(self.root), **entry}, ensure_ascii=False) + "\n")
+        moment = datetime.fromtimestamp(at or time.time(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        with file.open("a", encoding="utf-8") as transcript_file:
+            json.dump({"timestamp": moment, "cwd": str(self.root), **entry}, transcript_file, ensure_ascii=False)
+            transcript_file.write("\n")
 
-    def call(self, tool: str, transcript: Path | None = None, at: float | None = None, **tool_input: str) -> None:
-        """Record a tool call."""
-        self.record({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": f"toolu_{uuid4().hex}", "name": tool, "input": tool_input}]}}, transcript, at)
+    def call(self, tool: str, transcript: Path | None = None, at: float | None = None, cwd: Path | None = None,
+             **tool_input: str) -> str:
+        """Record a tool call and return its id."""
+        tool_use_id = f"toolu_{uuid4().hex}"
+        self.record({"type": "assistant", "cwd": str(cwd or self.root), "message": {"content": [
+            {"type": "tool_use", "id": tool_use_id, "name": tool, "input": tool_input}]}}, transcript, at)
+        return tool_use_id
 
-    def write(self, name: str, text: str = "new\n", **recorded: object) -> None:
+    def finish(self, tool_use_id: str, transcript: Path | None = None, **fields: object) -> None:
+        """Record the result of a tool call."""
+        self.record({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": tool_use_id, "content": ""}]}, **fields}, transcript)
+
+    def write(self, name: str, text: str = "new\n", transcript: Path | None = None) -> None:
         """Have the session write `name`, a path from the shop's folder."""
         path = self.root / name
-        self.call("Write", file_path=str(path), content=text, **recorded)
+        tool_use_id = self.call("Write", transcript, file_path=str(path), content=text)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+        self.finish(tool_use_id, transcript)
 
     def run_hook(self, script: str, event: dict) -> dict | None:
         completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), script], input=json.dumps(event),
@@ -82,13 +100,19 @@ class Repository(unittest.TestCase):
         self.assertEqual((completed.returncode, completed.stderr), (0, ""))
         return json.loads(completed.stdout) if completed.stdout else None
 
-    def run_command(self, command: str, session: str = "s1", agent: str | None = None, folder: Path | None = None) -> dict:
-        """Run the agent's Bash command and return the event Claude Code sends after it."""
-        started = time.time()
-        completed = subprocess.run(["bash", "-c", command], cwd=folder or self.root, env={**self.env, **IDENTITY},
+    def run_command(self, command: str, session: str = "s1", agent: str | None = None, folder: Path | None = None,
+                    seconds_waited: int = 0) -> dict:
+        """Run the agent's Bash command, as if it had started `seconds_waited` ago, and return the event Claude Code sends
+        after it."""
+        transcript = self.transcript.with_name(f"{session}.jsonl")
+        author_transcript = transcript.with_suffix("") / "subagents" / f"agent-{agent}.jsonl" if agent else transcript
+        started = time.time() - seconds_waited
+        tool_use_id = self.call("Bash", author_transcript, started, folder, command=command)
+        completed = subprocess.run([SHELL, "-c", command], cwd=folder or self.root, env={**self.env, **IDENTITY},
                                    capture_output=True, text=True)
-        event = {"session_id": session, "transcript_path": str(self.transcript), "cwd": str(folder or self.root),
-                 "tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1",
+        self.finish(tool_use_id, author_transcript)
+        event = {"session_id": session, "transcript_path": str(transcript), "cwd": str(folder or self.root),
+                 "tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": tool_use_id,
                  "duration_ms": int((time.time() - started) * 1000)}
         if agent:
             event.update(agent_id=agent, agent_type="Explore")
@@ -268,44 +292,60 @@ class NotedCommits(Repository):
 
 
 class RequiredCommit(Repository):
-    def setUp(self) -> None:
-        super().setUp()
-        self.record({"type": "user", "message": {"content": "Fix the cart"}})
-
     def reason(self, **fields: object) -> str | None:
         event = {"session_id": "s1", "transcript_path": str(self.transcript), "cwd": str(self.root),
                  "hook_event_name": "Stop", "stop_hook_active": False, "background_tasks": [], "session_crons": [],
                  "last_assistant_message": "Fixed.", **fields}
         return (self.run_hook("git/require_commit.py", event) or {}).get("reason")
 
+    def places(self, **fields: object) -> list[str]:
+        """The lines of the request that name the uncommitted files."""
+        return re.findall(r"^- (`.*? on .*)$", self.reason(**fields) or "", re.M)
+
     def test_files_of_any_kind_left_on_the_default_branch(self) -> None:
         self.write("cart.py")
         self.write("docs/cart.md")
-        reason = self.reason()
-        self.assertIn("- `cart.py`, `docs/cart.md` on `main`, the default branch\n", reason)
-        self.assertIn("Commit every change you make", reason)
+        self.assertEqual(self.places(), ["`cart.py`, `docs/cart.md` on the default branch `main`"])
+        self.assertIn("Commit every change you make", self.reason())
 
     def test_on_another_branch_and_on_a_detached_head(self) -> None:
         self.write("cart.py")
         self.git("switch", "-q", "-c", "coupon")
-        self.assertIn("- `cart.py` on `coupon`\n", self.reason())
+        self.assertEqual(self.places(), ["`cart.py` on `coupon`"])
         self.git("switch", "-q", "--detach")
-        self.assertIn("- `cart.py` on a detached HEAD\n", self.reason())
+        self.assertEqual(self.places(), ["`cart.py` on a detached HEAD"])
 
     def test_the_remotes_default_branch_counts_over_the_usual_names(self) -> None:
         self.git("branch", "-m", "trunk")
         self.git("clone", "-q", str(self.root), str(self.base / "clone"))
         self.root = self.base / "clone"
         self.write("cart.py")
-        self.assertIn("on `trunk`, the default branch", self.reason())
+        self.assertEqual(self.places(), ["`cart.py` on the default branch `trunk`"])
         self.git("switch", "-q", "-c", "main")
-        self.assertIn("on `main`\n", self.reason())
+        self.assertEqual(self.places(), ["`cart.py` on `main`"])
+
+    def test_a_default_branch_named_in_the_users_configuration(self) -> None:
+        self.git("config", "init.defaultBranch", "develop")
+        self.git("branch", "-m", "develop")
+        self.write("cart.py")
+        self.assertEqual(self.places(), ["`cart.py` on the default branch `develop`"])
+
+    def test_a_long_list_of_files_is_cut(self) -> None:
+        self.run_command("mkdir pages && touch pages/{a..l}.md")
+        self.assertIn(", `pages/j.md` and 2 more on the default branch `main`", self.reason())
+
+    def test_new_files_stay_out_where_the_user_hides_them(self) -> None:
+        self.git("config", "status.showUntrackedFiles", "no")
+        self.write("notes.md")
+        self.assertIsNone(self.reason())
+        self.write("cart.py")
+        self.assertEqual(self.places(), ["`cart.py` on the default branch `main`"])
 
     def test_the_first_commit_of_a_repository_stays_on_its_branch(self) -> None:
         self.root = self.base / "blog"
         self.git("init", "-q", "-b", "main", str(self.root), folder=self.base)
         self.write("post.md")
-        self.assertIn("- `post.md` on `main`\n", self.reason())
+        self.assertEqual(self.places(), ["`post.md` on `main`"])
 
     def test_committed_and_ignored_files_let_the_turn_end(self) -> None:
         (self.root / ".gitignore").write_text("*.log\n")
@@ -315,81 +355,127 @@ class RequiredCommit(Repository):
         self.git("commit", "-q", "-am", "Fix the cart")
         self.assertIsNone(self.reason())
 
-    def test_a_file_asked_about_counts_again_once_written_again(self) -> None:
-        now = time.time()
-        self.write("cart.py", at=now - 5)
-        self.assertIn("- `cart.py` on", self.reason(commit_asked_at=now - 9))
-        self.assertIsNone(self.reason(commit_asked_at=now - 3))
-        self.write("tax.py")
-        self.assertIn("- `tax.py` on", self.reason(commit_asked_at=now - 3))
-        self.write("cart.py", "newer\n")
-        self.assertIn("- `cart.py`, `tax.py` on", self.reason(commit_asked_at=now - 3))
-
-    def test_other_peoples_changes_are_theirs(self) -> None:
-        self.commit_by_hand("tax.py", "Add the tax", seconds_ago=60)
-        (self.root / "cart.py").write_text("by the user\n")
-        self.call("Bash", command="git checkout main")
-        self.assertIsNone(self.reason())
-        self.write("tax.py")
-        self.assertIn("- `tax.py` on", self.reason())
-
-    def test_a_file_written_right_after_its_commit_counts(self) -> None:
-        self.commit_by_hand("cart.py", "By hand")
-        self.write("cart.py", at=time.time())
-        self.assertIn("- `cart.py` on", self.reason())
-
-    def test_a_later_edit_by_hand_on_a_committed_file_is_the_users(self) -> None:
+    def test_after_a_request_the_check_waits_for_a_commit(self) -> None:
         self.write("cart.py")
-        self.git("commit", "-q", "-am", "Fix the cart")
-        (self.root / "cart.py").write_text("by the user\n")
+        self.write("tax.py")
+        asked_at = time.time()
+        self.write("coupon.py")
+        self.assertIsNone(self.reason(commit_asked_at=asked_at))
+        self.run_command("git add tax.py && git commit -qm 'Add the tax'")
+        self.assertEqual(self.places(commit_asked_at=asked_at), ["`coupon.py` on the default branch `main`"])
+
+    def test_after_a_commit_that_failed_the_request_stays_open(self) -> None:
+        self.write("cart.py")
+        asked_at = time.time()
+        (self.root / ".git" / "hooks" / "pre-commit").write_text("#!/bin/sh\nexit 1\n")
+        (self.root / ".git" / "hooks" / "pre-commit").chmod(0o755)
+        self.run_command("git commit -qam 'Fix the cart'")
+        self.assertEqual(self.places(commit_asked_at=asked_at), ["`cart.py` on the default branch `main`"])
+
+    def test_the_changes_of_the_user_stay_with_the_user(self) -> None:
+        self.commit_by_hand("tax.py", "Add the tax", seconds_ago=60)
+        self.run_command("git checkout main")
+        self.save("cart.py")
+        self.run_command("sleep 0.1; cat tax.py", seconds_waited=5)
         self.assertIsNone(self.reason())
+        self.write("tax.py")
+        self.assertEqual(self.places(), ["`tax.py` on the default branch `main`"])
+
+    def test_a_file_the_user_saves_over_the_agents_change_counts_until_a_commit(self) -> None:
+        self.write("cart.py")
+        self.save("cart.py")
+        self.assertEqual(self.places(), ["`cart.py` on the default branch `main`"])
+        self.run_command("git switch -qc coupon && git commit -qam 'Fix the cart' && git switch -q main")
+        self.save("cart.py")
+        self.assertIsNone(self.reason())
+
+    def test_the_commit_of_a_merge_holds_the_conflict_the_agent_settled(self) -> None:
+        self.git("switch", "-q", "-c", "coupon")
+        self.commit_by_hand("cart.py", "Coupon", seconds_ago=60)
+        self.git("switch", "-q", "main")
+        self.commit_by_hand("cart.py", "Tax", seconds_ago=60)
+        self.run_command("git merge -q coupon")
+        self.write("cart.py")
+        self.run_command("git commit -qam 'Merge the coupon'")
+        self.save("cart.py")
+        self.assertIsNone(self.reason())
+
+    def test_a_change_a_later_commit_left_out(self) -> None:
+        self.write("cart.py", "first\n")
+        self.run_command("git add cart.py")
+        self.write("cart.py", "second\n")
+        self.run_command("git commit -qm 'Fix the cart'")
+        self.assertEqual(self.places(), ["`cart.py` on the default branch `main`"])
 
     def test_a_subagents_files_count(self) -> None:
         self.write("cart.py", transcript=self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl")
-        self.assertIn("- `cart.py` on", self.reason())
+        self.assertEqual(self.places(), ["`cart.py` on the default branch `main`"])
 
     def test_deleted_and_renamed_files(self) -> None:
         for name in ("tax.py", "[id].py"):
             self.commit_by_hand(name, f"Add {name}", seconds_ago=60)
-        self.call("Bash", command="git mv tax.py vat.py && rm '[id].py'")
-        self.git("mv", "tax.py", "vat.py")
-        self.git("rm", "-q", "--", ":(literal)[id].py")
-        self.assertIn("- `[id].py`, `vat.py` on", self.reason())
+        self.run_command("git mv tax.py vat.py && rm '[id].py'")
+        self.assertEqual(self.places(), ["`[id].py`, `tax.py`, `vat.py` on the default branch `main`"])
 
-    def test_worktrees_and_submodules_the_session_wrote_in(self) -> None:
-        self.git("worktree", "add", "-q", "-b", "coupon", ".worktrees/coupon")
+    def test_every_checkout_the_session_wrote_in(self) -> None:
+        self.run_command("git worktree add -q -b coupon .worktrees/coupon")
+        self.git("init", "-q", "-b", "main", str(self.base / "blog"))
+        self.write(".worktrees/coupon/coupon.py")
+        self.write("../blog/post.md")
+        self.assertEqual(self.places(), ["`../blog/post.md` on `main`", "`.worktrees/coupon/coupon.py` on `coupon`"])
+        self.assertEqual(self.places(cwd=str(self.base)), [
+            "`blog/post.md` on `main`", "`shop/.worktrees/coupon/coupon.py` on `coupon`"])
+        choose(self.base / "blog", "commits", "off")
+        self.assertEqual(self.places(), ["`.worktrees/coupon/coupon.py` on `coupon`"])
+
+    def test_a_worktree_the_agent_works_in_with_commands(self) -> None:
+        self.git("worktree", "add", "-q", "-b", "coupon", str(self.base / "coupon"))
+        (self.base / "format.sh").write_text("echo formatted > $1\n")
+        self.run_command("sh ../format.sh cart.py", folder=self.base / "coupon")
+        self.save("cart.py")
+        self.assertEqual(self.places(), ["`../coupon/cart.py` on `coupon`"])
+        self.run_command("cd ../coupon && echo new > tax.py")
+        self.save("tax.py")
+        self.assertEqual(self.places(), ["`../coupon/cart.py`, `../coupon/tax.py` on `coupon`"])
+
+    def test_a_submodule_and_its_commit(self) -> None:
         self.git("clone", "-q", str(self.root), str(self.base / "lib"))
         self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.base / "lib"), "lib")
         self.git("commit", "-q", "-m", "Add the library")
-        self.write(".worktrees/coupon/coupon.py")
         self.write("lib/cart.py")
-        reason = self.reason()
-        self.assertIn("- `.worktrees/coupon/coupon.py` on `coupon`\n", reason)
-        self.assertIn("- `lib/cart.py` on `main`, the default branch\n", reason)
+        self.assertEqual(self.places(), ["`lib/cart.py` on the default branch `main`"])
+        self.run_command("git commit -qam 'Fix the library'", folder=self.root / "lib")
+        self.assertEqual(self.places(), ["`lib` on the default branch `main`"])
+        self.run_command("git commit -qam 'Take the fixed library'")
+        self.write("lib/cart.py", "newer\n")
+        self.assertEqual(self.places(), ["`lib/cart.py` on the default branch `main`"])
 
-    def test_another_repository_is_left_alone(self) -> None:
-        self.git("init", "-q", str(self.base / "blog"))
-        self.write("../blog/post.md")
+    def test_a_throwaway_repository_in_a_temporary_folder(self) -> None:
+        self.env["TMPDIR"] = str(self.base / "tmp")
+        self.git("init", "-q", "-b", "main", str(self.base / "tmp" / "lab"))
+        self.write("../tmp/lab/try.py")
         self.assertIsNone(self.reason())
+        self.assertEqual(self.places(cwd=str(self.base / "tmp" / "lab")), ["`try.py` on `main`"])
 
-    def test_silent_while_something_is_under_way(self) -> None:
+    def test_silent_while_agents_are_at_work_and_during_a_merge(self) -> None:
         self.git("switch", "-q", "-c", "coupon")
         self.commit_by_hand("cart.py", "Coupon", seconds_ago=60)
         self.git("switch", "-q", "main")
         self.commit_by_hand("cart.py", "Tax", seconds_ago=60)
         self.write("tax.py")
-        self.assertIsNone(self.reason(background_tasks=[{"id": "b1", "type": "shell"}]))
-        self.assertIsNone(self.reason(session_crons=[{"id": "c1"}]))
+        for kind in ("subagent", "workflow"):
+            self.assertIsNone(self.reason(background_tasks=[{"id": "b1", "type": kind}]), kind)
         for command in ("merge", "rebase"):
             subprocess.run(["git", command, "-q", "coupon"], cwd=self.root, env={**self.env, **IDENTITY},
                            capture_output=True)
             self.assertIsNone(self.reason(), command)
             self.git(command, "--abort")
-        self.assertIsNotNone(self.reason())
+        self.assertIsNotNone(self.reason(background_tasks=[{"id": "b1", "type": "shell"}], session_crons=[{"id": "c1"}]))
 
     def test_silent_outside_a_repository_and_while_turned_off(self) -> None:
+        self.write("../notes.md")
+        self.assertIsNone(self.reason())
         self.write("cart.py")
-        self.assertIsNone(self.reason(cwd=str(self.base)))
         choose(self.root, "commits", "off")
         self.assertIsNone(self.reason())
 

@@ -7,9 +7,9 @@ until Claude Code's own cap on consecutive blocks ended the turn. This hook runs
 itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 
 1. **Verifier.** `verify/require_verification.py` first: while it asks for `kulmine:verifier`, the final message is
-   not written yet, so nothing else is checked. Then `git/require_commit.py`, which holds the turn at most once: an
-   agent that still leaves its changes uncommitted follows the user's word. The time of that request is the only state
-   kept from turn to turn.
+   not written yet, so nothing else is checked. Then `git/require_commit.py`, whose first request of the turn passes the
+   limits below, since the verifier may have used them up. The time of its last request is the only state kept from
+   turn to turn.
 2. **Message checks.** `chat/check_final_message.py`, `sources/require_user_sources.py` and the judge, whose findings
    go back together in one block, so the agent fixes them in one rewrite.
 3. **Judge.** A model judges the first final message of the turn against the chat and writing rules
@@ -42,7 +42,7 @@ sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
 from call_judge import ask_judge  # noqa: E402
 from settings import is_on  # noqa: E402
-from transcript import read_turn, turn_id  # noqa: E402
+from transcript import read_turn, shortened, turn_id  # noqa: E402
 from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
@@ -144,13 +144,6 @@ def judge_reason(message: str, user_words: str, state: dict) -> str | None:
     return str(verdict["reason"])
 
 
-def shortened(line: str, max_chars: int = 200) -> str:
-    """`line` cut at the last whole word within `max_chars`, with an ellipsis when cut."""
-    if len(line) <= max_chars:
-        return line
-    return line[:max_chars].rsplit(" ", 1)[0] + "…"
-
-
 def log_unresolved(event: dict, problems: list[str]) -> None:
     """Append the problems to `UNRESOLVED_LOG`; a log that cannot be written loses the line, never the turn's end."""
     try:
@@ -171,7 +164,7 @@ def decision(event: dict, state: dict) -> dict | None:
     if verify_reason and has_blocks_left:
         state["n_of_blocks"] += 1
         return {"decision": "block", "reason": verify_reason}
-    if not verify_reason and has_blocks_left and not state["is_commit_asked"]:
+    if has_blocks_left or not state["is_commit_asked"]:
         commit_reason = script_reason(COMMIT_SCRIPT, json.dumps({**event, "commit_asked_at": state["commit_asked_at"]}))
         if commit_reason:
             state["n_of_blocks"] += 1

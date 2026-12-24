@@ -66,7 +66,7 @@ class Hook(unittest.TestCase):
         event = {"session_id": "s1", "cwd": str(self.repo), "hook_event_name": event_name,
                  "transcript_path": self.transcript, **fields}
         completed = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(event), capture_output=True,
-                                   text=True, check=True, env=env or self.env)
+                                   text=True, check=True, env=env or self.env, cwd=self.repo)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
     def stop(self, **fields):

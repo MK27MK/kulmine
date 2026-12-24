@@ -41,11 +41,7 @@ class Blame(Repository):
 
     def commit(self, title: str, session: str = "s1", is_noted: bool = True) -> str:
         """Commit every change as `session` does, and return the commit as the answer shows it."""
-        transcript = self.transcript.with_name(f"{session}.jsonl")
-        command = f"git add -A && git commit -qm '{title}'"
-        self.call("Bash", transcript, command=command)
-        event = self.run_command(command, session)
-        self.record({"type": "user", "message": {"content": [{"type": "tool_result", "content": ""}]}}, transcript)
+        event = self.run_command(f"git add -A && git commit -qm '{title}'", session)
         if is_noted:
             self.run_hook("git/note_commits.py", event)
         return self.shown_commit()
@@ -221,7 +217,7 @@ class Blame(Repository):
 
     def test_a_line_committed_by_hand_right_before_the_session_wrote_the_file(self) -> None:
         self.commit_by_hand("cart.py", "tax = 22")
-        self.write("cart.py", "Start\ntax = 22\ndiscount = 10\n", at=time.time())
+        self.write("cart.py", "Start\ntax = 22\ndiscount = 10\n")
         self.commit("Cart: add a discount")
         self.assertEqual(self.authors(), {"line 1": UNKNOWN, "line 2": UNKNOWN, "line 3": "Shop cart"})
 
