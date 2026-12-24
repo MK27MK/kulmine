@@ -5,9 +5,10 @@ skips those scripts and `guides/inject_guides.py` leaves those guides out. A hoo
 `chosen(key, folder)` or `is_on(key, folder)`. The web app's Settings screen shows the list and writes a choice with
 `choose`; its Architecture screen shows the same names, and the files that are off.
 
-The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"verification": "off"}}`. A
-part the file leaves out takes its default, and so does every part when the file can't be read. An environment switch
-(`Setting.switch`) set to `off` turns the part off in every project, with the files `FILES_BY_SWITCH` adds to it.
+The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"verification": "off"}}`: the
+one in the repository's main checkout (`folder_of_choices`), so that a choice reaches the worktrees too. A part the file
+leaves out takes its default, and so does every part when the file can't be read. An environment switch (`Setting.switch`)
+set to `off` turns the part off in every project, with the files `FILES_BY_SWITCH` adds to it.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ import json
 import os
 from pathlib import Path
 from typing import NamedTuple
+
+from repository import main_checkout
 
 ON, OFF = "on", "off"
 CONFIG = Path(".kulmine") / "config.json"
@@ -105,9 +108,16 @@ def project(start: Path) -> Path:
     return start
 
 
+def folder_of_choices(start: Path) -> Path:
+    """The folder whose configuration file holds the choices for the project around `start`: the main checkout of its
+    repository, since a worktree may have a copy of the file from another branch, or none. Outside a repository, the
+    `project`."""
+    return main_checkout(str(start)) or project(start)
+
+
 def read_config(folder: Path) -> dict:
-    """The project's configuration file as written; empty when there is none."""
-    file = project(folder) / CONFIG
+    """The configuration file with the project's choices, as written; empty when there is none."""
+    file = folder_of_choices(folder) / CONFIG
     try:
         config = json.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -138,7 +148,7 @@ def chosen(key: str, folder: Path | str | None = None) -> str:
         return OFF
     try:
         return choice(setting, read_config(Path(folder or os.getcwd())))
-    except (Invalid, OSError):
+    except (ValueError, OSError):
         return setting.default
 
 
@@ -166,7 +176,7 @@ def choose(folder: Path, key: str, option: str) -> None:
         del choice_by_key[key]
     if choice_by_key:
         config["settings"] = choice_by_key
-    file = (project(folder) / CONFIG).resolve()
+    file = (folder_of_choices(folder) / CONFIG).resolve()
     file.parent.mkdir(parents=True, exist_ok=True)
     # The file changes in one step: a hook may read it at any moment.
     new_file = file.with_name(f"{file.name}.{os.getpid()}.new")
@@ -174,10 +184,15 @@ def choose(folder: Path, key: str, option: str) -> None:
     new_file.replace(file)
 
 
+def project_name(folder: Path) -> str:
+    """The name of the project the choices belong to: in a worktree, the one of the main checkout."""
+    return folder_of_choices(folder).resolve().name
+
+
 def snapshot(folder: Path) -> dict:
-    """The parts by layer with the project's choice for each, and the file that holds the choices."""
+    """The parts by layer with the project's choice for each, the project's name and the file that holds the choices."""
     config = read_config(folder)
-    return {"file": str(project(folder) / CONFIG), "layers": [
+    return {"project": project_name(folder), "file": str(folder_of_choices(folder) / CONFIG), "layers": [
         {"name": layer, "settings": [
             {"key": setting.key, "label": setting.label, "description": setting.description,
              "options": [{"option": option, "label": label} for option, label in setting.options.items()],

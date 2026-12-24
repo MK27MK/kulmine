@@ -1,14 +1,13 @@
 """The git checkout around a folder, for the hooks that must know it on every tool call.
 
-`checkout`, `git_folder` and `common_folder` read the files git leaves on disk, so a hook that has nothing to do starts no
-process. A checkout is the main folder of a repository, one of its worktrees, or a submodule.
+`checkout`, `main_checkout`, `git_folder` and `common_folder` read the files git leaves on disk, so a hook that has nothing
+to do starts no process. A checkout is the main folder of a repository, one of its worktrees, or a submodule.
 """
 
 from __future__ import annotations
 
 import os
 import re
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 from string import Template
@@ -24,6 +23,8 @@ QUOTE_INSIDE_PATH = re.compile(r"""(?<=[\w}])["'](?=/)""")  # As in `"$ROOT"/car
 
 def git(root: Path, *arguments: str) -> str | None:
     """The output of a git command run in `root`, or None when it fails."""
+    # Loading this module takes 5 ms, and every hook imports this file: most of them run no git command.
+    import subprocess
     try:
         completed = subprocess.run(["git", "--no-optional-locks", "-C", str(root), *arguments], capture_output=True,
                                    encoding="utf-8", errors="replace", timeout=20)
@@ -67,7 +68,7 @@ def git_folder(root: Path) -> Path:
     pointer = root / ".git"
     if pointer.is_dir():
         return pointer
-    return (root / pointer.read_text(encoding="utf-8").partition("gitdir:")[2].strip()).resolve()
+    return (root / os.fsdecode(pointer.read_bytes()).partition("gitdir:")[2].strip()).resolve()
 
 
 def common_folder(root: Path) -> Path:
@@ -77,3 +78,13 @@ def common_folder(root: Path) -> Path:
         return (folder / (folder / "commondir").read_text(encoding="utf-8").strip()).resolve()
     except FileNotFoundError:
         return folder.resolve()
+
+
+def main_checkout(folder: str) -> Path | None:
+    """The main folder of the repository around `folder`, also from one of its worktrees; the checkout itself in a submodule
+    and in a worktree of a bare repository. None outside a repository."""
+    checkout_root = checkout(folder)
+    if checkout_root is None:
+        return None
+    git_common_folder = common_folder(checkout_root)
+    return git_common_folder.parent if git_common_folder.name == ".git" else checkout_root

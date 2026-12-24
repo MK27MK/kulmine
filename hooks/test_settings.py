@@ -91,6 +91,53 @@ class Choices(Project):
         self.assertEqual((verification["choice"], verification["switch"]), ("always", "KULMINE_VERIFY"))
 
 
+class ChoicesOfARepository(Project):
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("init", "-q")
+        self.git("commit", "-q", "--allow-empty", "-m", "Start")
+
+    def git(self, *arguments: str) -> None:
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *arguments], cwd=self.root, check=True)
+
+    def test_a_worktree_follows_the_main_checkout_whatever_file_its_branch_holds(self) -> None:
+        self.write_config('{"settings": {"verification": "off"}}')
+        for branch, commands in (("ignores-the-file", ()),
+                                 ("commits-the-file", (("add", ".kulmine"), ("commit", "-qm", "Add the file")))):
+            for command in commands:
+                self.git(*command)
+            for worktree in (self.root / ".claude" / "worktrees" / branch, self.root.parent / f"shop-{branch}"):
+                with self.subTest(worktree=str(worktree.relative_to(self.root.parent))):
+                    self.git("worktree", "add", "-q", "--detach", str(worktree))
+                    settings.choose(self.root, "verification", "always")
+                    self.assertEqual(settings.chosen("verification", worktree), "always")
+                    settings.choose(worktree, "verification", "off")
+                    self.assertEqual(settings.chosen("verification", self.root / "src"), "off")
+                    snapshot = settings.snapshot(worktree)
+                    self.assertEqual((snapshot["project"], snapshot["file"]), ("shop", str(self.config)))
+
+    def test_only_the_file_of_the_main_checkout_holds_the_choices(self) -> None:
+        for folder in (self.root.parent, self.root / "src"):
+            (folder / ".kulmine").mkdir()
+            (folder / ".kulmine" / "config.json").write_text('{"settings": {"verification": "off"}}')
+        self.assertEqual(settings.chosen("verification", self.root / "src"), "auto")
+        settings.choose(self.root / "src", "verification", "always")
+        self.assertEqual(json.loads(self.config.read_text()), {"settings": {"verification": "always"}})
+
+    def test_a_submodule_and_a_worktree_of_a_bare_repository_choose_for_themselves(self) -> None:
+        settings.choose(self.root, "verification", "off")
+        submodule, bare_worktree = self.root / "theme", self.root.parent / "blog"
+        (self.root / ".git" / "modules").mkdir()
+        self.git("init", "-q", "--separate-git-dir", str(self.root / ".git" / "modules" / "theme"), str(submodule))
+        self.git("clone", "-q", "--bare", ".", "../blog.git")
+        self.git("-C", "../blog.git", "worktree", "add", "-q", "--detach", str(bare_worktree))
+        for checkout in (submodule, bare_worktree):
+            self.assertEqual(settings.chosen("verification", checkout), "auto")
+            settings.choose(checkout, "verification", "always")
+            self.assertTrue((checkout / ".kulmine" / "config.json").is_file())
+        self.assertEqual(settings.chosen("verification", self.root), "off")
+
+
 class HooksOff(Project):
     def is_denied(self, **environment: str) -> bool:
         completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), "chat/limit_questions.py"],

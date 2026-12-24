@@ -202,7 +202,8 @@ class Handler(review.Handler):
         if path == "/api/settings":
             return self.send_settings()
         if path == "/api/architecture":
-            return self.json(200, {"project": self.store.root.name, **architecture.snapshot(self.store.root)})
+            root = self.store.root
+            return self.json(200, {"project": settings.project_name(root), **architecture.snapshot(root)})
         if path == "/api/vault":
             return self.json(200, vault.snapshot())
         if path == "/api/vault/known":
@@ -346,7 +347,7 @@ class Handler(review.Handler):
         root = self.store.root
         try:
             request = None if verify_skill.has_verify_skill(root, root) else verify_skill.REQUEST.read_text(encoding="utf-8")
-            self.json(200, {"project": root.name, "verify_skill_request": request, **settings.snapshot(root)})
+            self.json(200, {"verify_skill_request": request, **settings.snapshot(root)})
         except (settings.Invalid, OSError) as error:
             self.json(400, {"error": str(error)})
 
