@@ -433,6 +433,13 @@ class UserRequests(Session):
             self.assertIn(words, context)
         self.assertNotIn("The user opened", context)
 
+    def test_a_long_request_reaches_the_verifier_with_its_two_ends(self):
+        self.type_prompt("Import these prices\n" + "apple 1.20\n" * 1000 + "and leave the apples out")
+        verifier_context = self.context()
+        self.assertLess(len(verifier_context), 10_000)
+        for words in ("> Import these prices", "> and leave the apples out"):
+            self.assertIn(words, verifier_context)
+
     def test_a_command_counts_only_for_the_words_after_it(self):
         self.type_prompt("<command-message>shop:sketch</command-message>\n<command-name>/shop:sketch</command-name>\n"
                          "<command-args>three rough carts</command-args>")
