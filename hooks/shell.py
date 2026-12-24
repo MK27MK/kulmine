@@ -24,6 +24,8 @@ HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1(?P<rest>[^\n]*)\n(?P<body>.
 # backslash, a comment, and the number of a redirect, as in `2>`.
 UNQUOTED_SIGN = re.compile(r"""(?P<quoted>'[^']*'|"(?:\\.|[^"\\])*"|\\[^\n])|(?P<end>\n)|\\\n|(?<![^\s;&|()])#[^\n]*|"""
                            r"""(?<!\S)\d+(?=[<>])""", re.S)
+# An operator as a plain word, which `shlex` strips of its quotes: the `'>'` of `grep '>' notes.txt`, the `\;` of `find -exec`.
+QUOTED_OPERATOR = re.compile(r"""['"\\]([();<>|&]+)['"]?""")
 STEP_OPERATORS = {";", "&&", "||", "|", "&", "(", ")", "|&"}
 # An operator inside a run of them, such as `);`.
 OPERATOR = re.compile(r"&>>|&>|&&|\|\||\|&|>>|>\||>&|<<<|<<|<&|<>|[();<>|&]")
@@ -73,14 +75,21 @@ def without_text_bodies(command: str) -> str:
     return HEREDOC.sub(lambda heredoc: heredoc[0] if is_script(heredoc) else first_line(heredoc), command)
 
 
+def for_shlex(part: re.Match) -> str:
+    """A part of the command, rewritten so that `shlex` reads it as a shell does. A space keeps a quoted operator a word."""
+    if part["quoted"]:
+        operator = QUOTED_OPERATOR.fullmatch(part["quoted"])
+        return f"' {operator[1]}'" if operator else part["quoted"]
+    return " ; " if part["end"] else ""
+
+
 @lru_cache(maxsize=None)
 def steps(command: str) -> list[list[str]]:
     """The command's simple commands, each as its words and redirects, with `(` and `)` around the ones of a subshell. A
     script in a heredoc replaces the tag."""
     without_bodies = HEREDOC.sub(lambda heredoc: f"<< {shlex.quote(heredoc['body'])}{heredoc['rest']}"
                                  if is_script(heredoc) else first_line(heredoc), command)
-    one_line = UNQUOTED_SIGN.sub(lambda part: part["quoted"] or (" ; " if part["end"] else ""), without_bodies)
-    lexer = shlex.shlex(one_line, posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(UNQUOTED_SIGN.sub(for_shlex, without_bodies), posix=True, punctuation_chars=True)
     lexer.whitespace_split, lexer.commenters = True, ""
     found = [[]]
     try:

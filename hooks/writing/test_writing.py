@@ -216,8 +216,8 @@ class Shell(unittest.TestCase):
             self.assertIsNone(run_shell(command), command)
 
     def test_reads_and_writes_outside_the_project_pass(self) -> None:
-        for command in ("cat docs/guide.md", "echo hi > /tmp/notes.md", "echo hi > \"$TMPDIR/notes.md\"",
-                        "git log > history.txt", "python3 -m unittest 2>&1 | tail"):
+        for command in ("cat docs/guide.md", "grep '>' notes.md", 'grep -c ">>" notes.md', "grep \\> notes.md",
+                        "echo hi > /tmp/notes.md", "echo hi > \"$TMPDIR/notes.md\"", "git log > history.txt", "python3 -m unittest 2>&1 | tail"):
             self.assertIsNone(run_shell(command), command)
 
 
@@ -278,7 +278,8 @@ class ShellBesideThrowawayCode(unittest.TestCase):
             "ls SCRATCH && \\\n  cp SCRATCH/measure.py scripts/",
             'for script in measure.py stock.py; do cp "$TMPDIR/$script" scripts/; done',
             'if [ -f "$TMPDIR/measure.py" ]; then cp "$TMPDIR/measure.py" scripts/; fi',
-            "if ! ls scripts/measure.py; then { cp SCRATCH/measure.py scripts/; }; fi"))
+            "if ! ls scripts/measure.py; then { cp SCRATCH/measure.py scripts/; }; fi",
+            "find src \\( -name a -o -name b \\) -exec cat {} \\; > notes.md", "echo '>' > notes.md", "echo pears>notes.md"))
         self.assert_denied(False, (
             "# cp SCRATCH/measure.py scripts/\nls", "ls scripts  # > notes.md",
             "cd SCRATCH && for fruit in pear fig; do sed -i '' 's/3/4/' $fruit.py; done"))
