@@ -116,21 +116,25 @@ const missingVerifySkill = `<div class="missing" id="verify-skill" hidden>
   <button type="button" id="copy-request">Copy the request for one</button>
   <textarea id="request" aria-label="The request for a verify skill" readonly hidden></textarea></div>`;
 
-// The first answer draws the screen; the later ones only move the controls, so the keyboard keeps its place.
-function show({ project, layers, verify_skill_request: verifySkillRequest }) {
-  const isFirst = !settingByKey.size;
-  for (const setting of layers.flatMap(layer => layer.settings)) settingByKey.set(setting.key, setting);
-  if (isFirst) {
-    $("#project").textContent = project;
-    document.title = `Settings · ${project}`;
-    $("#layers").innerHTML = layers.map(layer => `<section aria-label="${esc(layer.name)}"><h2>${esc(layer.name)}</h2>
-      <div class="parts">${layer.settings.map(part).join("")}</div></section>`).join("");
+// An answer that changes the parts, as after an update of kulmine, draws them and empties the undo history, whose steps may name a
+// part that is gone. Any other answer only moves the controls, so the keyboard keeps its place.
+let lastAnswer, drawnMarkup;
+function show(answer) {
+  const { project, layers, verify_skill_request: verifySkillRequest } = lastAnswer = answer;
+  $("#project").textContent = project;
+  document.title = `Settings · ${project}`;
+  const partsMarkup = layers.map(layer => `<section aria-label="${esc(layer.name)}"><h2>${esc(layer.name)}</h2>
+    <div class="parts">${layer.settings.map(part).join("")}</div></section>`).join("");
+  if (partsMarkup !== drawnMarkup) {
+    $("#layers").innerHTML = drawnMarkup = partsMarkup;
+    settingByKey.clear(); done.length = undone.length = 0;
   }
+  for (const setting of layers.flatMap(layer => layer.settings)) settingByKey.set(setting.key, setting);
   for (const [key, setting] of settingByKey) {
     const option = setting.switch ? "off" : setting.choice;
     if (isSwitch(setting)) $(`#setting-${key}`).setAttribute("aria-checked", String(option === "on"));
     else for (const radio of document.querySelectorAll(`input[name="${key}"]`)) radio.checked = radio.value === option;
-    if (key === "verification" && verifySkillRequest !== undefined) {
+    if (key === "verification") {
       $("#request").value = verifySkillRequest ?? "";
       $("#verify-skill").hidden = !verifySkillRequest || option === "off";
     }
@@ -167,7 +171,7 @@ function toast(text, canUndo) {
 async function choose(key, option, message) {
   try { show(await request({ key, option })); toast(message, done.length > 0); return true; }
   catch (error) {
-    if (error instanceof LostServer) showProblem(error); else { show({ layers: [] }); toast(error.message); }
+    if (error instanceof LostServer) showProblem(error); else { show(lastAnswer); toast(error.message); }
     return false;
   }
 }
