@@ -25,4 +25,4 @@ Each user connects one KB, their own, and kulmine reads it in every project. The
 
 - A note the team needs goes into the project context as a doc, a decision or a glossary term.
 - A lesson for the agents of one project goes into its harness files.
-- If a team wants its docs found by the subject of each message, as notes are, kulmine's search extends to those docs.
+- kulmine's search reads the user's KB alone. A team that wants its docs found by the subject of each message, as notes are, first has to extend the search to them.

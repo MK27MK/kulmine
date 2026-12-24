@@ -71,8 +71,8 @@ SETTINGS = (
             default="long-term", options={"long-term": "Long-term", "mvp": "MVP"}, switch="KULMINE_STYLE",
             guides=("solutions/long-term.md", "solutions/mvp.md")),
     Setting("context_marks", INTERACTION, "Unreviewed context",
-            "The agent hears which docs, decisions, glossary terms and issues nobody approved, and checks them before it "
-            "builds on them.",
+            "The agent hears which docs, decisions and glossary terms nobody approved, and checks them before it builds on "
+            "them. Issues it wrote as its own Linear user count too.",
             switch="KULMINE_CONTEXT", hooks=("context/mark_unapproved_context.py",)),
     Setting("kb_notes", SELF_IMPROVEMENT, "Your notes",
             "Each message brings the agent the notes of your KB on its subject.",
@@ -85,7 +85,7 @@ SETTINGS = (
             "Tell it not to commit, and it leaves the files as they are.",
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
     Setting("commit_notes", GIT, "Session of each commit",
-            "Each commit made on this computer carries the id of its session and agent, in a git note. Run "
+            "The commits an agent makes on this computer carry the id of their session and agent, in a git note. Run "
             "kulmine blame FILE:LINE to go from a line of code to the request behind it.",
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
 )

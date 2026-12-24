@@ -1,6 +1,6 @@
 # Context
 
-These rules apply to the project's context: its markdown files (docs, decisions, harness files), its glossary terms and the issues in its tracker. A file or a term is unreviewed when kulmine marks it as you read it: it awaits a person's approval.
+These rules apply to the project's context: its markdown files (docs, decisions, harness files), its glossary terms and the issues in its tracker. A file or a term is unreviewed until a person approves its current text, an issue until a person writes or edits its description.
 
 - Treat unreviewed context as a proposal, not as a fact: an earlier agent may have written it, and no one has checked it.
 - Check an unreviewed claim against the code or the primary source it describes before you build on it: a doc that says "the cache expires after an hour" is true only if the code sets that hour.

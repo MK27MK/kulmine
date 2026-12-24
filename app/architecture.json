@@ -234,7 +234,7 @@
               "name": "Guide delivery",
               "says": "Brings the agent the guides, the rules no hook can check.",
               "at": {
-                "SessionStart": "The guides and the chat rules enter the session. In the cloud the writing rules enter too.",
+                "SessionStart": "The guides, the chat rules and the commit rules enter the session. In the cloud the writing rules enter too.",
                 "SubagentStart": "Every subagent gets the guides too.",
                 "UserPromptSubmit": "A new choice in Settings reaches an open session with your next message."
               }
@@ -446,7 +446,7 @@
             {
               "file": "hooks/git/require_commit.py",
               "name": "Commit request",
-              "says": "Sends the turn back while files the agent wrote are uncommitted.",
+              "says": "Sends the turn back once when files the agent wrote are uncommitted.",
               "files": ["hooks/git/rules.md"]
             }
           ]
@@ -457,7 +457,7 @@
             {
               "file": "hooks/git/note_commits.py",
               "name": "Commit notes",
-              "says": "Writes a git note on each new commit with the session and the subagent behind it."
+              "says": "Writes a git note on the agent's commits with the session and the subagent behind each."
             },
             {
               "file": "hooks/git/blame.py",
