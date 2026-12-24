@@ -234,7 +234,7 @@ class ComponentTest(unittest.TestCase):
 
     def test_an_option_may_hold_a_comma(self):
         for options, labels in (("Drop it|Leave it, for now", ["Drop it", "Leave it, for now"]),
-                                ("keep, drop", ["keep", "drop"])):
+                                ("Leave it, for now|", ["Leave it, for now"]), ("keep, drop", ["keep", "drop"])):
             with self.subTest(options):
                 choice = f"{{ getAttribute: name => name === 'data-k-options' ? {json.dumps(options)} : 'draft', appendChild() {{}} }}"
                 self.assertEqual(self.printed(f"choices = [{choice}]",
