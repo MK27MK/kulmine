@@ -7,8 +7,8 @@ The words kulmine's harness, docs and sessions use.
 **Self-improvement layer**:
 The part of kulmine that makes the user and the agent better session after session: the KB keeps the knowledge of both, and past mistakes improve kulmine's own harness files.
 
-**KB**:
-_Aliases_: Knowledge base
+**Knowledge Base**:
+_Aliases_: KB
 The notes the user and the agent share across sessions: the user's own, and the agent's branch of them. The KB acts as a second brain for both, allowing agents to be truly stateful.
 _Avoid_: Vault
 
@@ -21,3 +21,6 @@ _Avoid_: Human-agent experience
 
 **Harness files**:
 The files that instruct an agent: `CLAUDE.md`, `AGENTS.md`, skills, subagents, rules, hooks, output styles, and commands
+
+**Project context**:
+The written knowledge of a project: its docs, briefs, decisions, glossary terms, tracker issues and any other `*.md` file about the project in general, but not its harness files, which instruct the agent.
