@@ -8,7 +8,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -160,6 +162,49 @@ class EndTurn(unittest.TestCase):
         outputs = [self.stop(is_active=False) for _ in range(6)]
         n_of_blocks = sum(1 for hook_output in outputs if hook_output and hook_output.get("decision") == "block")
         self.assertEqual(n_of_blocks, MAX_MESSAGE_BLOCKS)
+
+    def work_in_a_repository(self):
+        """Move the session into a repository with one commit."""
+        self.cwd = self.cwd / "shop"
+        for arguments in (["init", "-q", str(self.cwd)], ["commit", "-q", "--allow-empty", "-m", "Start"]):
+            subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *arguments], check=True,
+                           cwd=self.cwd if self.cwd.exists() else self.cwd.parent)
+
+    def write(self, name):
+        """Have the session write a file. It changes a moment after the call, as with the real tool."""
+        tool_use = {"type": "tool_use", "id": f"toolu_{name}", "name": "Write",
+                    "input": {"file_path": str(self.cwd / name)}}
+        with self.transcript.open("a") as transcript:
+            transcript.write(json.dumps({"type": "assistant", "message": {"content": [tool_use]},
+                                         "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
+        time.sleep(0.02)
+        (self.cwd / name).write_text("new\n")
+
+    def test_uncommitted_changes_hold_the_turn_once(self):
+        self.work_in_a_repository()
+        self.write("cart.py")
+        self.assertIn("`cart.py`", self.stop(is_active=False)["reason"])
+        self.write("tax.py")
+        self.assertIsNone(self.stop())
+        self.type_prompt("Thanks. Now the tip?")
+        reason = self.stop(is_active=False)["reason"]
+        self.assertIn("`tax.py`", reason)
+        self.assertNotIn("`cart.py`", reason)
+        self.type_prompt("Thanks")
+        self.assertIsNone(self.stop(is_active=False))
+
+    def test_the_verifier_comes_before_the_commit(self):
+        self.work_in_a_repository()
+        self.env["CLAUDE_PLUGIN_ROOT"] = str(HOOKS.parent)
+        subprocess.run([sys.executable, str(HOOKS / "verify" / "require_verification.py")], check=True, env=self.env,
+                       input=json.dumps({"session_id": "s1", "hook_event_name": "SessionStart", "cwd": str(self.cwd)}),
+                       text=True)
+        self.write("cart.py")
+        self.assertIn("verifier", self.stop(is_active=False)["reason"])
+        switch = self.data / "verify" / "off" / "s1"
+        switch.parent.mkdir(parents=True)
+        switch.touch()
+        self.assertIn("uncommitted", self.stop()["reason"])
 
 
 class RunHook(unittest.TestCase):

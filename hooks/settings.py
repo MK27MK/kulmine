@@ -66,6 +66,10 @@ SETTINGS = (
             switch="KULMINE_STYLE",
             hooks=("vault/find_vault_notes.py", "vault/inject_profile.py", "vault/suggest_vault_connect.py",
                    "vault/require_page_terms.py")),
+    Setting("commits", GIT, "Commits",
+            "The agent commits every change it makes before the turn ends, on a new branch when you are on the default one. "
+            "Tell it not to commit, and it leaves the files as they are.",
+            switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 

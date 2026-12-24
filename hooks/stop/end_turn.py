@@ -7,7 +7,9 @@ until Claude Code's own cap on consecutive blocks ended the turn. This hook runs
 itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 
 1. **Verifier.** `verify/require_verification.py` first: while it asks for `kulmine:verifier`, the final message is
-   not written yet, so nothing else is checked.
+   not written yet, so nothing else is checked. Then `git/require_commit.py`, which holds the turn at most once: an
+   agent that still leaves its changes uncommitted follows the user's word. The time of that request is the only state
+   kept from turn to turn.
 2. **Message checks.** `chat/check_final_message.py`, `sources/require_user_sources.py` and the judge, whose findings
    go back together in one block, so the agent fixes them in one rewrite.
 3. **Judge.** A model judges the first final message of the turn against the chat and writing rules
@@ -44,6 +46,7 @@ from transcript import read_turn, turn_id  # noqa: E402
 from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
+COMMIT_SCRIPT = "git/require_commit.py"
 MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.py"]
 # One rewrite only: Claude Code shows every attempt, so each block leaves another version of the message on screen.
 MAX_MESSAGE_BLOCKS = 1
@@ -97,7 +100,8 @@ def save_state(session: str, state: dict) -> bool:
 
 
 def new_turn() -> dict:
-    return {"n_of_blocks": 0, "n_of_message_blocks": 0, "is_judged": False, "judge_findings": None}
+    return {"n_of_blocks": 0, "is_commit_asked": False, "n_of_message_blocks": 0, "is_judged": False,
+            "judge_findings": None}
 
 
 def script_reason(script: str, event_text: str) -> str | None:
@@ -167,6 +171,12 @@ def decision(event: dict, state: dict) -> dict | None:
     if verify_reason and has_blocks_left:
         state["n_of_blocks"] += 1
         return {"decision": "block", "reason": verify_reason}
+    if not verify_reason and has_blocks_left and not state["is_commit_asked"]:
+        commit_reason = script_reason(COMMIT_SCRIPT, json.dumps({**event, "commit_asked_at": state["commit_asked_at"]}))
+        if commit_reason:
+            state["n_of_blocks"] += 1
+            state.update(is_commit_asked=True, commit_asked_at=time.time())
+            return {"decision": "block", "reason": commit_reason}
     message = event.get("last_assistant_message")
     user_words, final_text, _ = read_turn(event.get("transcript_path"))
     if not isinstance(message, str):
@@ -210,7 +220,8 @@ def main() -> None:
     state = load_state(session)
     key = turn_id(event.get("transcript_path"))
     is_same_turn = state.get("turn") == key if key else bool(event.get("stop_hook_active"))
-    state = {**new_turn(), **(state if is_same_turn else {}), "turn": key}
+    state = {**new_turn(), "commit_asked_at": state.get("commit_asked_at", 0), **(state if is_same_turn else {}),
+             "turn": key}
     hook_output = decision(event, state)
     if save_state(session, state) and hook_output:
         print(json.dumps(hook_output, ensure_ascii=False))

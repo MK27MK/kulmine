@@ -38,7 +38,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from transcript import is_writing_tool, typed_text  # noqa: E402
+from transcript import typed_text, writing_calls, written_by_session  # noqa: E402
 
 VERIFIER = "kulmine:verifier"
 MAX_ROUNDS = 3
@@ -53,8 +53,6 @@ CODE_SUFFIXES = {
 }
 CODE_NAMES = {"package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Package.swift", "Gemfile", "Dockerfile"}
 NOT_CODE_DIRS = {".claude", ".kulmine", ".github", "docs", "vendor", "node_modules"}
-# Git commands that change working-tree files without naming them.
-TREE_REWRITE = re.compile(r"\bgit\s+(checkout|switch|merge|rebase|reset|pull|stash|apply|am|cherry-pick|revert|restore)\b")
 
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
@@ -193,31 +191,6 @@ def changed_in_turn(root: Path, state: dict, paths: list[str]) -> list[str]:
     return sorted(path for path in set(now) | set(turn_start) if now.get(path, "<clean>") != turn_start.get(path))
 
 
-def written_by_session(root: Path, transcript_path: str | None, paths: list[str]) -> list[str]:
-    """The `paths` this session's own tool calls wrote: a file an `Edit`, `Write` or `NotebookEdit` call names, or a
-    file a writing shell command names by path or file name. A git command that rewrites the working tree claims every
-    path. Another session working in the same checkout writes the rest. Without a readable transcript, every path."""
-    entries = read_entries(transcript_path)
-    if not entries:
-        return paths
-    written_files, commands = set(), []
-    for entry in entries:
-        for block in (entry.get("message") or {}).get("content") or []:
-            if not isinstance(block, dict) or block.get("type") != "tool_use" or not is_writing_tool(block):
-                continue
-            tool_input = block.get("input") or {}
-            file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
-            if file_path:
-                written_files.add(str((root / file_path).resolve()) if not os.path.isabs(file_path)
-                                  else str(Path(file_path).resolve()))
-            elif block.get("name") == "Bash":
-                commands.append(str(tool_input.get("command", "")))
-    if any(TREE_REWRITE.search(command) for command in commands):
-        return paths
-    return [path for path in paths if str((root / path).resolve()) in written_files
-            or any(path in command or Path(path).name in command for command in commands)]
-
-
 def rounds_since_pass(state: dict) -> int:
     n_of_rounds = 0
     for verdict in reversed(state.get("verdicts", [])):
@@ -237,7 +210,8 @@ def stop_decision(root: Path, state: dict, event: dict) -> str | None:
     if event.get("background_tasks") or event.get("session_crons"):
         return None
     paths, code = current(root, state)
-    turn_paths = written_by_session(root, event.get("transcript_path"), changed_in_turn(root, state, paths))
+    calls = writing_calls(event.get("transcript_path"))
+    turn_paths = list(written_by_session(root, calls, changed_in_turn(root, state, paths)))
     if not code or not turn_paths:
         return None
     verdicts = state.get("verdicts", [])

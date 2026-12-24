@@ -126,6 +126,16 @@ class Hook(unittest.TestCase):
         self.write("app.py", "print('v2')\n", {"command": "sed -i '' 's/v1/v2/' app.py"})
         self.assertIn("app.py", self.stop()["reason"])
 
+    def test_code_a_subagent_wrote_counts(self):
+        self.add_skill()
+        main_transcript = self.transcript
+        subagents = Path(main_transcript).with_suffix("") / "subagents"
+        subagents.mkdir(parents=True)
+        self.transcript = str(subagents / "agent-a1.jsonl")
+        self.write("app.py", "print('v2')\n")
+        self.transcript = main_transcript
+        self.assertIn("app.py", self.stop()["reason"])
+
     def test_a_git_checkout_claims_every_changed_file(self):
         self.add_skill()
         self.write("app.py", "print('v2')\n", {"command": "git checkout other-branch"})
