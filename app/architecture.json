@@ -327,7 +327,7 @@
               "at": {
                 "SessionStart": "Notes the code as the session finds it.",
                 "UserPromptSubmit": "Notes the code as the turn starts.",
-                "SubagentStart": "Gives the verifier your latest requests, word for word.",
+                "SubagentStart": "Gives the verifier your latest requests and the report of a failed round, word for word.",
                 "SubagentStop": "Ties the verdict to the code the verifier found.",
                 "Stop": "Asks for the verifier when the change needs it, and lets go after three failed verdicts."
               }
