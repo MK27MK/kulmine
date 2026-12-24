@@ -246,6 +246,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(decision["decision"], "block")
         self.assertIn("report of finished work", decision["reason"])
         self.assertIn("Keep a contradiction you found between the code and a doc", decision["reason"])
+        self.assertIn("Keep each result the user already had that your change altered", decision["reason"])
         self.assertIn("Keep your reason for leaving the field's standard", decision["reason"])
         self.assertIn("the line on the features an MVP leaves out", decision["reason"])
 
