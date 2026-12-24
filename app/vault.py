@@ -624,25 +624,33 @@ def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True
     return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
 
 
-def is_named(vault: Path, note: str, query: str) -> bool:
-    """Whether the query names the note: each of its words is in the file's name, or in one alias."""
-    query_words = set(words(query))
+def note_names(vault: Path, note: str) -> list[str]:
+    """The names of the note, `comparable`: its file's name and its aliases."""
     try:
         aliases = frontmatter((vault / note).read_text(encoding="utf-8", errors="replace")).get("aliases") or []
     except OSError:
-        return False
-    return any(query_words <= set(words(note_name)) for note_name in [Path(note).stem, *aliases])
+        return []
+    return [comparable(name) for name in [Path(note).stem, *aliases]]  # type: ignore[misc]
+
+
+def is_named(vault: Path, note: str, query: str) -> bool:
+    """Whether the query names the note: it is one of the note's names, or one of them holds each of its words."""
+    query_words = set(words(query))
+    return any(comparable(query.strip()) == name or (query_words and query_words <= set(words(name)))
+               for name in note_names(vault, note))
 
 
 def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | None = None) -> list[dict]:
     """The notes of the vault that best match `query`, best first, ranked by BM25 (the standard full-text
     ranking): a query word counts more the rarer it is across the notes and the more often the note uses it, less in a
-    long note. A note qualifies when its title holds a query word or its text holds two, and comes back when it scores
-    at least half the best: a query that shares one stray word with a note's text finds nothing. With `among`, only
-    those notes come back, against the best of them, while the rarity of each word still counts every note."""
+    long note. A note whose name or alias is the query itself ("PCA", or "DD", too short for `words`) comes first. Any
+    other note qualifies when its title holds a query word or its text holds two, and comes back when it scores at
+    least half the best: a query that shares one stray word with a note's text finds nothing. With `among`, only those
+    notes come back, against the best of them, while the rarity of each word still counts every note."""
     query_words = set(words(query))
+    whole_query = comparable(query.strip())
     vault_notes = notes(vault)
-    if not query_words or not vault_notes:
+    if not whole_query or not vault_notes:
         return []
     counts_by_note = {}
     for note in vault_notes:
@@ -654,7 +662,10 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | 
     average_length = sum(sum(counts.values()) for counts in counts_by_note.values()) / max(n_of_documents, 1) or 1
     n_of_notes_by_word = {word: sum(1 for counts in counts_by_note.values() if word in counts) for word in query_words}
     scored_notes = []
+    notes_with_that_name = set()
     for note, counts in counts_by_note.items():
+        if among is not None and note not in among:
+            continue
         length = sum(counts.values())
         score = 0.0
         matched_words = []
@@ -667,11 +678,15 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | 
             score += inverse_frequency * frequency * (BM25_K1 + 1) / (
                 frequency + BM25_K1 * (1 - BM25_B + BM25_B * length / average_length))
             matched_words.append(word)
-        if (among is None or note in among) and (len(matched_words) >= 2 or query_words & set(title_words(note))):
+        # The words of a note's names are among its words, so a note that misses a query word has another name.
+        if len(matched_words) == len(query_words) and whole_query in note_names(vault, note):
+            notes_with_that_name.add(note)
+        if note in notes_with_that_name or len(matched_words) >= 2 or query_words & set(title_words(note)):
             scored_notes.append({"path": note, "score": round(score, 2), "words": sorted(matched_words)})
-    scored_notes.sort(key=lambda match: -match["score"])
-    best_score = scored_notes[0]["score"] if scored_notes else 0
-    return [match for match in scored_notes if match["score"] >= best_score * MIN_SHARE_OF_BEST][:n_of_notes]
+    scored_notes.sort(key=lambda match: (match["path"] not in notes_with_that_name, -match["score"]))
+    best_score = max((match["score"] for match in scored_notes), default=0)
+    return [match for match in scored_notes if match["path"] in notes_with_that_name
+            or match["score"] >= best_score * MIN_SHARE_OF_BEST][:n_of_notes]
 
 
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
