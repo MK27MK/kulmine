@@ -571,7 +571,8 @@ const theme = EditorView.theme({
   "&.cm-focused": {outline: "none"},
   ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.55", overflow: "auto", overscrollBehavior: "contain"},
   ".cm-placeholder": {color: "var(--muted, #6b6b6b)"},
-  ".cm-content": {padding: "0", caretColor: "currentColor"},
+  // A long line of code scrolls in its own box, and the text around it stays.
+  ".cm-content": {minWidth: "0", padding: "0", caretColor: "currentColor"},
   ".cm-line": {padding: "0"},
   ".cm-cursor": {borderLeftColor: "currentColor"},
   ".k-md-h": {fontWeight: "650", lineHeight: "1.3"},
