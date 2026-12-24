@@ -864,9 +864,12 @@ function followPointer(order) {
 }
 index.addEventListener("focusin", event => { if (event.target.matches(".name:focus-visible")) pointAt(layerAt(event.target)); });
 index.addEventListener("focusout", () => pointAt(-1));
-const light = kind => { for (const dot of all(".dot, .mark, .acting > circle", $("main"))) dot.classList.toggle("is-unlit", Boolean(kind) && dot.dataset.kind !== kind); };
-$("#legend").addEventListener("pointerover", event => light(event.target.closest("li")?.dataset.shows));
-$("#legend").addEventListener("pointerleave", () => light());
+let litKind;
+function light(kind) {
+  if (kind === litKind) return;
+  litKind = kind;
+  for (const dot of all(".dot, .mark, .acting > circle", $("main"))) dot.classList.toggle("is-unlit", Boolean(kind) && dot.dataset.kind !== kind);
+}
 
 // ---- The explanation of a piece: on hover, on focus, or with a tap.
 let explained = null, isPinned = false, waiting;
@@ -911,10 +914,11 @@ function hideTip() {
 }
 const later = (action, delay) => { clearTimeout(waiting); waiting = setTimeout(action, delay); };
 
-// Only a move of the mouse points: a file that comes under a still one stays quiet.
+// Only a move of the mouse points: a file or a kind that comes under a still one stays quiet.
 let aimed;
 function aim(target) {
   followPointer(layerAt(target));
+  light(target?.closest("#legend li")?.dataset.shows);
   const anchor = target?.closest(".piece, .acting > circle, .way, .hits .reach");
   if (isPinned || anchor === aimed) return;
   aimed = anchor;
