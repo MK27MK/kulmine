@@ -204,6 +204,17 @@ class FinishedBranchTest(ShopTest):
         self.assertEqual(self.shop.branches(), {"main"})
         self.assertEqual(self.shop.remote_branches(), {"main"})
 
+    def test_a_squashed_branch_goes_whatever_its_files_are_called(self):
+        self.shop.git("switch", "--quiet", "--create", "notes")
+        self.shop.write(":notes.txt", "call the supplier\n")
+        self.shop.commit("Call the supplier")
+        self.shop.git("switch", "--quiet", "main")
+        self.shop.git("merge", "--quiet", "--squash", "notes")
+        self.shop.commit("Add the notes")
+        self.shop.push()
+        self.shop.delete_all()
+        self.assertEqual(self.shop.branches(), {"main"})
+
     def test_without_a_remote_the_local_default_branch_decides(self):
         self.shop.branch("done", 1, is_pushed=False)
         self.shop.branch("open", 2, is_pushed=False)
@@ -233,6 +244,15 @@ class UnfinishedBranchTest(ShopTest):
                          "2 commits are missing from origin/main, last moved 30 days ago")
         self.assertIn("1 commit is missing from origin/main, merged only into the local main",
                       self.verdict(printed, "only-local"))
+
+    def test_a_branch_with_a_history_of_its_own_stays_and_stops_nothing(self):
+        self.shop.finished("cart")
+        self.shop.git("switch", "--quiet", "--orphan", "website")
+        self.shop.write("index.html", "<h1>The shop</h1>\n")
+        self.shop.commit("Open the website")
+        self.shop.git("switch", "--quiet", "main")
+        self.assertIn("1 commit is missing from origin/main", self.verdict(self.shop.delete_all(), "website"))
+        self.assertEqual(self.shop.branches(), {"main", "website"})
 
     def test_a_branch_the_default_one_reverted_stays(self):
         self.shop.finished("replaced", "restored", "merged")
@@ -339,6 +359,10 @@ class KeptBranchTest(ShopTest):
         printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "cart"})
         self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
+        self.assertIn("it may have an open pull request", self.verdict(printed, "cart"))
+        (self.shop.programs / "gh").unlink()
+        (self.shop.programs / "git").symlink_to(shutil.which("git"))
+        printed = self.shop.delete_all(PATH=str(self.shop.programs))
         self.assertIn("it may have an open pull request", self.verdict(printed, "cart"))
 
     def test_a_branch_with_a_stash_stays(self):
@@ -459,6 +483,27 @@ class RemoteTest(ShopTest):
         self.assertIn("does not appear to be a git repository", complaint.getvalue())
         self.assertEqual(self.shop.branches(), {"main", "cart"})
 
+    def test_offline_the_list_goes_by_the_default_branch_git_remembers(self):
+        self.shop.finished("cart")
+        self.shop.git("remote", "set-head", "origin", "main")
+        shutil.move(self.shop.remote, self.shop.remote.with_name("moved.git"))
+        self.assertIn("merged into origin/main", self.verdict(self.shop.run(), "cart"))
+
+    def test_the_remote_can_have_any_name(self):
+        self.shop.finished("cart")
+        self.shop.git("remote", "rename", "origin", "github")
+        self.assertIn("merged into github/main", self.verdict(self.shop.delete_all(), "cart"))
+        self.assertEqual(self.shop.remote_branches(), {"main"})
+
+    def test_without_a_remote_an_unknown_default_branch_stops_the_run(self):
+        self.shop.branch("cart")
+        self.shop.git("remote", "remove", "origin")
+        self.shop.git("branch", "--move", "main", "storefront")
+        with contextlib.redirect_stderr(io.StringIO()) as complaint:
+            self.assertEqual(self.shop.delete_all(), "")
+        self.assertIn("the default branch is unknown", complaint.getvalue())
+        self.assertEqual(self.shop.branches(), {"storefront", "cart"})
+
 
 class WorktreeTest(ShopTest):
     def test_a_clean_and_idle_worktree_goes_with_its_branch(self):
@@ -512,22 +557,45 @@ class WorktreeTest(ShopTest):
                 self.assertIn(reason, self.verdict(printed, folder))
         self.assertEqual(self.shop.branches(), {"main", *names})
 
+    def test_a_worktree_with_an_operation_of_git_waiting_in_it_stays(self):
+        markers = ("rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
+                   "BISECT_LOG")
+        folders = [self.shop.worktree(f"waiting-{number}") for number in range(len(markers))]
+        for folder, marker in zip(folders, markers):
+            self.shop.write(f".git/worktrees/{folder.name}/{marker}", self.shop.git("rev-parse", "HEAD") + "\n")
+        printed = self.shop.delete_all()
+        for folder, marker in zip(folders, markers):
+            with self.subTest(marker):
+                self.assertIn("a rebase, a merge or a bisect is waiting", self.verdict(printed, folder))
+
+    @unittest.skipIf(os.getuid() == 0, "root reads every folder")
+    def test_a_worktree_with_a_folder_nobody_can_read_stays(self):
+        cart = self.shop.worktree("cart")
+        photos = self.shop.write("photos.local/cart.txt", "a photo", cart).parent
+        self.shop.age(cart)
+        photos.chmod(0)
+        self.addCleanup(photos.chmod, 0o755)
+        self.assertIn("it cannot be checked", self.verdict(self.shop.delete_all(), cart))
+
     def test_a_worktree_stays_when_a_filter_hides_a_change_from_git_status(self):
         for name, command in {"results.clean": "sed /result/d", "results.smudge": "cat", "shifted.clean": "tr a-z b-za",
-                              "shifted.smudge": "tr b-za a-z"}.items():
+                              "shifted.smudge": "tr b-za a-z", "lfs.clean": "echo pointer", "lfs.smudge": "cat"}.items():
             self.shop.git("config", f"filter.{name}", command)
-        self.shop.write(".gitattributes", "sales.txt filter=results\nprices.txt filter=shifted\n")
-        self.shop.write("sales.txt", "sum the sales\n")
-        self.shop.write("prices.txt", "one euro\n")
+        self.shop.write(".gitattributes", "*.txt filter=results\nprices.txt filter=shifted\nphoto.txt filter=lfs\n")
+        for name, text in {"sales.txt": "sum the sales\n", "prices.txt": "one euro\n", "photo.txt": "a photo\n"}.items():
+            self.shop.write(name, text)
+        (self.shop.root / "latest.txt").symlink_to("sales.txt")
         self.shop.commit("Sum the sales")
         self.shop.push()
-        computed, untouched = self.shop.worktree("computed"), self.shop.worktree("untouched")
+        computed, decorated = self.shop.worktree("computed"), self.shop.worktree("decorated")
         self.shop.write("sales.txt", "sum the sales\nresult: 42 euro\n", computed)
-        self.shop.git("add", "sales.txt", folder=computed)
-        self.shop.age(computed)
+        self.shop.write("photo.txt", "another photo\n", decorated)
+        for folder in (computed, decorated):
+            self.shop.git("add", "--all", folder=folder)
+            self.shop.age(folder)
         self.assertIn("hides from git the content of sales.txt", self.verdict(self.shop.delete_all(), computed))
         self.assertTrue(computed.exists())
-        self.assertFalse(untouched.exists())
+        self.assertFalse(decorated.exists())
 
     def test_a_worktree_goes_when_its_files_and_commits_are_elsewhere_or_replaced(self):
         self.shop.write("same.local", "from the main folder")
@@ -540,6 +608,8 @@ class WorktreeTest(ShopTest):
         self.shop.program("gpg", r"printf '\n[GNUPG:] SIG_CREATED \n' >&2; echo '-----BEGIN PGP SIGNATURE-----'")
         self.shop.git("config", "log.showSignature", "true")
         self.shop.git("commit", "--quiet", "--gpg-sign", "--amend", "--message", "Price the cart", folder=cart)
+        self.shop.git("config", "filter.results.clean", "cat")
+        self.shop.write(".git/info/attributes", ".gitignore filter=results\n")
         self.shop.git("sparse-checkout", "set", "--no-cone", "/catalog.txt", folder=cart)
         self.assertFalse((cart / ".gitignore").exists())
         self.shop.merge("cart")

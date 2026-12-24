@@ -137,7 +137,7 @@ def ignored_work(folder: Path, main_folder: Path) -> str | None:
 
 def uncommitted_work(folder: Path, main_folder: Path) -> str | None:
     """The work a worktree holds beyond its commits, or None."""
-    if git(folder, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
+    if git(folder, "status", "--porcelain", "--untracked-files=all"):
         return "it holds uncommitted changes or untracked files"
     git_folder = Path(git(folder, "rev-parse", "--absolute-git-dir"))
     if any((git_folder / name).exists() for name in IN_PROGRESS):
@@ -266,7 +266,7 @@ class Repository:
             later = self.git("rev-list", "--ancestry-path", "--topo-order", "--reverse", f"{commit}..{self.default}")
             return next(holder for holder in [commit, *later.splitlines()] if holder in self.mainline)
         base = attempt(self.folder, "merge-base", self.default, commit).stdout.strip()
-        paths = self.git("diff-tree", "-r", "-z", "--name-only", "--no-renames", base, commit) if base else ""
+        paths = self.git("diff-tree", "-r", "-z", "--name-only", base, commit) if base else ""
         if not paths:
             return None
         listing = self.git("--literal-pathspecs", "rev-list", "--first-parent", "--reverse", "--no-commit-header",
