@@ -135,11 +135,13 @@ export function openFinder({opener, read = markAsRead}) {
     const html = groups.map(({page, marks}) => `<section><h3>${page.path === here?.path ? "This page" : escapeHtml(page.title)}</h3>
       <ul>${marks.map(entryHtml).join("")}</ul></section>`).join("") || (isLoaded ? `<p class="k-ui-empty">${nothing}</p>` : "");
     if (html === shownHtml) return;
-    // The entry in use keeps the focus; once it is read, the entry that takes its place gets it.
+    // The entry in use keeps the focus; once it is read, the entry that takes its place gets it. After the last entry the
+    // Close button gets it: in the search field ⌘Z would undo the typing instead of bringing the mark back.
     const inUse = list.contains(document.activeElement) ? document.activeElement.closest(".k-mark") : null;
     const index = inUse && links().findIndex(link => link.closest(".k-mark") === inUse);
     list.innerHTML = shownHtml = html;
-    if (inUse) (list.querySelector(`[data-id="${inUse.dataset.id}"] a`) || links()[index] || links().at(-1) || search).focus({preventScroll: true});
+    if (inUse) (list.querySelector(`[data-id="${inUse.dataset.id}"] a`) || links()[index] || links().at(-1)
+      || panel.querySelector('[data-act="close"]')).focus({preventScroll: true});
   }
 
   function readFrom(element) {
