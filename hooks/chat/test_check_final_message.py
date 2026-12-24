@@ -97,7 +97,9 @@ class Problems(unittest.TestCase):
 
     def test_long_code_block_is_sent_back(self):
         code = "\n".join(f"line {n}" for n in range(30))
-        self.assertTrue(problems(f"```\n{code}\n```", is_report=False))
+        for opening_fence, closing_fence in (("```", "```"), ("1. ```", "   ```"), ("~~~", "~~~")):
+            with self.subTest(opening_fence):
+                self.assertTrue(problems(f"{opening_fence}\n{code}\n{closing_fence}", is_report=False))
 
 
 PAGE = "http://127.0.0.1:43117/pages/report/export-csv.html"
