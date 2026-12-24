@@ -71,7 +71,7 @@ SETTINGS = (
             "Tell it not to commit, and it leaves the files as they are.",
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
     Setting("commit_notes", GIT, "Session of each commit",
-            "Each commit carries the id of the session and agent that made it, in a git note on this computer. Run "
+            "Each commit made on this computer carries the id of its session and agent, in a git note. Run "
             "kulmine blame FILE:LINE to go from a line of code to the request behind it.",
             hooks=("git/note_commits.py",)),
 )
