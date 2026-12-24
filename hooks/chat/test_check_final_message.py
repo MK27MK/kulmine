@@ -238,6 +238,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(decision["decision"], "block")
         self.assertIn("report of finished work", decision["reason"])
         self.assertIn("Keep a contradiction you found between the code and a doc", decision["reason"])
+        self.assertIn("Keep your reason for leaving the field's standard", decision["reason"])
 
     def test_a_background_task_notification_is_not_the_users_message(self):
         message = "The toggle is on the settings page and the verifier passed it."
