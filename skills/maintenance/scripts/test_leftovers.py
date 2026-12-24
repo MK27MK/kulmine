@@ -460,6 +460,39 @@ class NamedTest(ShopTest):
                 self.shop.run(*flags)
 
 
+class BroughtBackTest(ShopTest):
+    def test_what_somebody_brings_back_after_its_deletion_stays_when_named_again(self):
+        self.shop.finished("cart")
+        self.shop.branch("wishlist", 9)
+        self.shop.branch("gift-note", 13)
+        self.shop.git("branch", "--delete", "--force", "gift-note")
+        self.shop.git("update-ref", "-d", "refs/heads/gift-note", folder=self.shop.remote)
+        folder = self.shop.worktree("old", "--detach", "main~1")
+        names = [str(folder), "cart", "origin/cart", "wishlist", "origin/wishlist", "origin/gift-note"]
+        undos = re.findall(r"^  undo: (.*)$", self.shop.run("--delete", *names, "--unmerged"), re.M)
+        self.assertEqual(len(undos), len(names))
+        now = time.time()
+        for undo in undos:
+            self.shop.paste(undo, moment=int(now) + 1)
+        with mock.patch.object(leftovers.time, "time", return_value=now + 8 * leftovers.DAY):
+            for printed in (self.shop.run(), self.shop.run("--delete", *names, "--unmerged")):
+                for name in names:
+                    self.assertIn("it came back after its deletion 8 days ago", self.verdict(printed, name))
+        self.assertEqual(self.shop.branches(), {"main", "cart", "wishlist"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "cart", "wishlist"})
+        self.assertTrue(folder.exists())
+
+    def test_a_branch_whose_deletion_failed_goes_at_the_next_try(self):
+        self.shop.finished("cart")
+        hook = self.shop.write(".git/hooks/reference-transaction", "#!/bin/sh\ngrep -q 0000000.*refs/heads/cart || exit 0\n"
+                                                                   "test \"$1\" != prepared\n")
+        hook.chmod(0o755)
+        self.assertIn("deleting it failed", self.verdict(self.shop.run("--delete", "cart"), "cart"))
+        hook.unlink()
+        self.shop.run("--delete", "cart")
+        self.assertEqual(self.shop.branches(), {"main"})
+
+
 class GivenUpTest(ShopTest):
     """The user's word deletes a branch whose work the default branch lacks."""
 

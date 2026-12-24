@@ -11,13 +11,15 @@
 Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. With `--unmerged`
 the user's word replaces the proof that the work was merged, and every other check stays. The caller judges the names,
 since a branch that deploys or holds a version looks as finished as a merged one. The reflog of refs/kulmine/deleted lists
-each deleted commit and keeps it from `git gc`, so its undo works for 30 days.
+each deletion and keeps its commit from `git gc`, so the undo works for 30 days.
 
 Work is finished when the default branch holds it, the remote's when there is a remote, and has not reverted it since.
 The proof is the content, since a squash or a rebase rewrites the commits.
 
 Nobody uses it when for IDLE_DAYS no commit, file or Claude Code session has touched it and no process works in it. A
 sandbox hides the other processes, so inside one every worktree stays.
+
+What somebody brings back after its deletion stays while that log remembers it, also when the user gave it up before.
 
 `git worktree remove` deletes without a word ignored files, files in the folder of a submodule, edits hidden from `git
 status`, commits a reset or a detached HEAD left behind and a rebase in progress: a worktree that holds one of them stays.
@@ -197,6 +199,10 @@ class Leftover:
     proof: str | None
     reason_to_stay: str | None = None
 
+    @property
+    def title(self) -> str:
+        return f"{self.kind} {self.name}"
+
 
 class Repository:
     """A repository, with the facts all the verdicts share."""
@@ -229,6 +235,18 @@ class Repository:
                             for argument in ("-c", f"{driver}=false")] + ["merge-tree", "--write-tree"]
         self.trial_objects = {"GIT_OBJECT_DIRECTORY": trial_folder,
                               "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(self.git_folder / "objects")}
+
+    @functools.cached_property
+    def deletion_times(self) -> dict[tuple[str, str], int]:
+        """When this script last deleted each branch and worktree, by its title and its commit."""
+        log = attempt(self.folder, "log", "-g", "--format=%ct%x09%P%x09%s", DELETED, "--").stdout
+        entries = [line.split("\t", 2) for line in log.splitlines()]
+        return {(title, commit): int(moment) for moment, commit, title in reversed(entries)}
+
+    def return_after_deletion(self, leftover: Leftover, moved: float) -> str | None:
+        """Why a branch or a worktree stays that somebody brought back after this script had deleted it."""
+        deleted = self.deletion_times.get((leftover.title, leftover.commit))
+        return f"it came back after its deletion {ago(deleted)}" if deleted and moved >= deleted else None
 
     @functools.cached_property
     def recent_sessions(self) -> list[tuple[Path, float]]:
@@ -358,11 +376,14 @@ class Repository:
                    if move.startswith(("reset: ", "checkout: "))]
         return next(filter(self.is_only_copy, dict.fromkeys(commits)), None)
 
-    def reason_to_keep(self, name: str, ref: str, commit: str, upstream: str = "") -> str | None:
-        """Why a branch stays, wherever it is checked out."""
+    def reason_to_keep(self, branch: Leftover, name: str, ref: str, upstream: str = "") -> str | None:
+        """Why a branch stays, wherever it is checked out. Its name here is the one it has in its own repository."""
         moved = last_move(self.folder, ref)
-        if not self.proof(commit) and ref.split("/", 2)[2] not in self.given_up:
-            return f"{self.missing(commit)}, last moved {ago(moved)}"
+        return_after_deletion = self.return_after_deletion(branch, moved)
+        if return_after_deletion:
+            return return_after_deletion
+        if not branch.proof and branch.name not in self.given_up:
+            return f"{self.missing(branch.commit)}, last moved {ago(moved)}"
         if LONG_LIVED.fullmatch(name):
             return "its name marks a branch the project keeps"
         published = {name, upstream} - {self.default_name}  # many branches have the default one as upstream
@@ -378,7 +399,7 @@ class Repository:
         branch = Leftover("branch", name, commit, ["branch", "-D", name], f"git branch {shlex.quote(name)} {commit}",
                           self.proof(commit))
         branch.reason_to_stay = ("it is the default branch" if name == self.default_name
-                                 else self.reason_to_keep(name, f"refs/heads/{name}", commit, upstream))
+                                 else self.reason_to_keep(branch, name, f"refs/heads/{name}", upstream))
         return branch
 
     def worktree(self, entry: dict[str, str], branch: Leftover | None) -> Leftover:
@@ -388,32 +409,33 @@ class Repository:
             undo = f"{branch.undo} 2>/dev/null; {undo}"
         worktree = Leftover("worktree", folder, commit, ["worktree", "remove", folder], undo, self.proof(commit))
         try:
-            worktree.reason_to_stay = self.reason_to_keep_folder(entry, branch)
+            worktree.reason_to_stay = self.reason_to_keep_folder(worktree, entry, branch)
         except (GitError, OSError, subprocess.SubprocessError) as error:
             worktree.reason_to_stay = f"it cannot be checked: {error}"
         return worktree
 
-    def reason_to_keep_folder(self, entry: dict[str, str], branch: Leftover | None) -> str | None:
-        folder = Path(entry["worktree"])
+    def reason_to_keep_folder(self, worktree: Leftover, entry: dict[str, str], branch: Leftover | None) -> str | None:
+        folder = Path(worktree.name)
         if "locked" in entry:
             return f"it is locked ({entry['locked'] or 'without a reason'})"
         if branch and branch.reason_to_stay:
             return f"its branch {branch.name} stays"
-        if not self.proof(entry["HEAD"]) and entry["worktree"] not in self.given_up:
-            return self.missing(entry["HEAD"])
+        if not worktree.proof and worktree.name not in self.given_up:
+            return self.missing(worktree.commit)
         if not folder.exists():
             return ("its folder is missing: after a move `git worktree repair <new folder>` finds it again, "
                     "after a deletion `git worktree prune` forgets it")
         if not branch and DETACHED in self.stashed:
             return "a stash was made on a detached commit, perhaps in it"
-        work = uncommitted_work(folder, self.folder)
-        if work:
-            return work
+        moved = last_move(folder, "HEAD")
+        reason = self.return_after_deletion(worktree, moved) or uncommitted_work(folder, self.folder)
+        if reason:
+            return reason
         left_behind = self.left_behind(folder)
         if left_behind:
             return f"commit {left_behind[:7]}, left behind there on no branch, exists nowhere else"
         sessions = [moment for used, moment in self.recent_sessions if used.is_relative_to(folder)]
-        touched = max(last_move(folder, "HEAD"), last_write(folder), *sessions)
+        touched = max(moved, last_write(folder), *sessions)
         if is_recent(touched):
             return f"it was used {ago(touched)}"
         claude = os.environ.get("CLAUDE_PID")
@@ -427,7 +449,7 @@ class Repository:
         branch = Leftover("remote branch", f"{self.remote}/{name}", commit,
                           ["push", "--no-verify", f"--force-with-lease={ref}:{commit}", self.remote, f":{ref}"],
                           f"git push {self.remote} {shlex.quote(f'{commit}:{ref}')}", self.proof(commit))
-        branch.reason_to_stay = self.reason_to_keep(name, f"refs/remotes/{self.remote}/{name}", commit)
+        branch.reason_to_stay = self.reason_to_keep(branch, name, f"refs/remotes/{self.remote}/{name}")
         if not branch.reason_to_stay and any(follower.reason_to_stay for follower in followers):
             branch.reason_to_stay = "a local branch that follows it stays"
         return branch
@@ -435,10 +457,12 @@ class Repository:
     def stale_reference(self, name: str) -> Leftover:
         ref = f"refs/remotes/{name}"
         commit = self.git("rev-parse", ref)
-        is_needed = name not in self.given_up and self.is_only_copy(commit)
-        reason = f"no other branch holds its work: {self.missing(commit)}" if is_needed else None
-        return Leftover("reference", name, commit, ["update-ref", "-d", ref, commit],
-                        f"git update-ref {shlex.quote(ref)} {commit}", f"{self.remote} has deleted its branch", reason)
+        reference = Leftover("reference", name, commit, ["update-ref", "-d", ref, commit],
+                             f"git update-ref {shlex.quote(ref)} {commit}", f"{self.remote} has deleted its branch")
+        reference.reason_to_stay = self.return_after_deletion(reference, last_move(self.folder, ref))
+        if not reference.reason_to_stay and name not in self.given_up and self.is_only_copy(commit):
+            reference.reason_to_stay = f"no other branch holds its work: {self.missing(commit)}"
+        return reference
 
     def leftovers(self) -> Iterator[Leftover]:
         """Every worktree, branch and remote branch with its verdict. Each verdict reads the ones before it, so a caller
@@ -464,7 +488,10 @@ class Repository:
         try:
             if leftover.kind == "branch" and self.git("rev-parse", f"refs/heads/{leftover.name}") != leftover.commit:
                 raise GitError("it has just moved")
-            self.git("update-ref", "--create-reflog", "-m", f"{leftover.kind} {leftover.name}", DELETED, leftover.commit)
+            # Git logs no update to an equal commit, so each deletion gets a commit of its own on top of the deleted one.
+            entry = self.git("-c", "user.name=kulmine", "-c", "user.email=kulmine", "commit-tree", "-m", leftover.title,
+                             "-p", leftover.commit, f"{leftover.commit}^{{tree}}")
+            self.git("update-ref", "--create-reflog", "-m", leftover.title, DELETED, entry)
             self.git(*leftover.deletion)
         except GitError as error:
             leftover.reason_to_stay = f"deleting it failed: {error}"
