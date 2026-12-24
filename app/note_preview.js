@@ -694,7 +694,11 @@ backButton.addEventListener("click", event => {
   if (byKey && trail.length) backButton.focus();
 });
 laterButton.addEventListener("click", () => marks.toggle(anchor));
-saveButton.addEventListener("click", save);
+saveButton.addEventListener("click", event => {
+  // In Safari the click has moved the focus to the preview, and with the focus inside it stays open.
+  if (event.detail) document.activeElement.blur();
+  save();
+});
 // The tree a key opens shows at once, unanimated.
 pathButton.addEventListener("click", event => picker ? picker.close() : openPicker(event.detail > 0));
 addEventListener("resize", () => { if (!preview.hidden) placeAnew(); });
