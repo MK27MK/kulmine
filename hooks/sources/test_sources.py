@@ -23,8 +23,8 @@ def call(identifier, name, **tool_input):
         {"type": "tool_use", "id": identifier, "name": name, "input": tool_input}]}}
 
 
-def answer(identifier, is_error=False):
-    return user([{"type": "tool_result", "tool_use_id": identifier, "content": "…", "is_error": is_error}])
+def answer(identifier, is_error=False, words="…"):
+    return user([{"type": "tool_result", "tool_use_id": identifier, "content": words, "is_error": is_error}])
 
 
 def reply(words):
@@ -194,6 +194,29 @@ class Edit(unittest.TestCase):
             for later_entries in ([], [reply("spec.pdf fails to open."), REPORT]):
                 decision = edit([*entries, *later_entries], cwd=folder)
                 self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_an_edit_after_the_shell_finds_no_such_file_is_denied(self) -> None:
+        no_file = "docs/style.md: No such file or directory"
+        for command, words, is_error in (
+                ("cat docs/style.md", f"Exit code 1\ncat: {no_file}", True),
+                ("cat docs/style.md; grep -rn total .", f"cat: {no_file}\n./shop.py:23: total", False),
+                ("cat README.md && head -5 /p/docs/style.md", f"Exit code 1\n# Shop\nhead: /p/{no_file}", True)):
+            entries = [user("Follow docs/style.md and rename the total"), call("a", "Bash", command=command),
+                       answer("a", is_error, words)]
+            with self.subTest(command=command):
+                decision = edit(entries, cwd="/p")
+                self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+                created = [call("b", "Write", file_path="/p/docs/style.md", content="Say sum."), answer("b")]
+                self.assertIsNone(edit([*entries, *created], cwd="/p"))
+
+    def test_an_edit_after_a_look_for_the_file_to_create_passes(self) -> None:
+        for command, words in (("ls docs/plan.md", "ls: docs/plan.md: No such file or directory"),
+                               ("cat docs/plan.md 2>/dev/null || true", ""),
+                               ("cat docs/plan.md README.md", "The plan\ncat: README.md: No such file or directory")):
+            entries = [user("Fix the total and add docs/plan.md"), call("a", "Bash", command=command),
+                       answer("a", words=words)]
+            with self.subTest(command=command):
+                self.assertIsNone(edit(entries, cwd="/p"))
 
     def test_an_edit_before_opening_a_link_passes(self) -> None:
         self.assertIsNone(edit([user(f"Follow {LINK}")]))

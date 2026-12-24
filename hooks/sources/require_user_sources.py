@@ -5,10 +5,10 @@ The sources are the links in the words the user typed this turn, and the files a
 exist on disk or look like a path (a folder and a suffix) (a word starting with `@` is already attached by Claude Code).
 A source counts as opened when a tool call of the turn names it (`is_named`) and returns without error, and as failed
 when no such call succeeded and one whose only job is to open it (a read, a fetch, an MCP tool, a lone `curl` or `wget`)
-returned an error. Chosen by `hook_event_name`:
+returned an error, or a shell command that prints it found no such file. Chosen by `hook_event_name`:
 
 - `PreToolUse` on `Edit|Write|NotebookEdit`: denies the edit while a source failed, so the agent stops before it
-  works without the source, unless the edit itself writes the source (a link to insert).
+  works without the source, unless the edit itself writes the source (a link to insert, a file to create).
 - `Stop`: sends the agent back when a source failed and the final message does not name it, every attempt; and once,
   when the session never opened a link: whether the user gave it to consult or as text of the task is a question of
   meaning, so the agent decides it, and sending the same message again ends it. A file merely named and never opened
@@ -30,7 +30,7 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import shell  # noqa: E402
-from transcript import FENCE, entries_of, own_words, typed_words  # noqa: E402
+from transcript import FENCE, entries_of, own_words, texts_in, typed_words  # noqa: E402
 
 OPENING_TOOLS = {"Read", "WebFetch", "NotebookRead"}
 URL = re.compile(r"https?://[^\s<>\"'`)\]]+")
@@ -47,22 +47,25 @@ TRACKING_PARAMETER = re.compile(r"utm_\w+=|\w*clid=|igsh(?:id)?=|si=|ref(?:_src)
 GITHUB_PAGE = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/(?:pull|issues)/(\d+)|/blob/[^/]+(/.+)|/|$)")
 # A part of a link that names its page alone: an issue's key, as in `/issue/SHOP-12/`, or the id of a document.
 IDENTIFIER = re.compile(r"(?<=/)[A-Z][A-Z0-9]*-\d+(?=/|$)|(?=\w*(?:\d|[a-z][A-Z]))\w{10,}")
-EDIT_REASON = ("kulmine: the user gave {sources}, and it failed to open. Stop here: tell the user in chat which "
-               "source failed and why, before any work without the source.")
+NO_FILE_LINE = re.compile(r"^.*no such file or directory.*$", re.I | re.M)
+EDIT_REASON = ("kulmine: the user gave {sources}, and it failed to open. If the user wants you to create it, create it "
+               "first. Otherwise stop here: tell the user in chat which source failed and why, before any work without "
+               "the source.")
 STOP_REASON = "kulmine: {problems}. Then rewrite your last chat message."
 
 
-def calls_of(entries: list[dict]) -> list[tuple[dict, bool | None]]:
-    """Each tool call of the entries, with whether it returned an error (None while it has no result yet)."""
-    calls, errors_by_id = [], {}
+def calls_of(entries: list[dict]) -> list[tuple[dict, bool | None, str]]:
+    """Each tool call of the entries, with whether it returned an error (None while it has no result yet) and the text
+    it returned."""
+    calls, answers_by_id = [], {}
     for entry in entries:
         content = (entry.get("message") or {}).get("content")
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
                 calls.append(block)
             elif block.get("type") == "tool_result":
-                errors_by_id[block.get("tool_use_id")] = bool(block.get("is_error"))
-    return [(call, errors_by_id.get(call.get("id"))) for call in calls]
+                answers_by_id[block.get("tool_use_id")] = bool(block.get("is_error")), "\n".join(texts_in(block))
+    return [(call, *answers_by_id.get(call.get("id"), (None, ""))) for call in calls]
 
 
 def sources(words: str, cwd: Path) -> tuple[list[str], list[str]]:
@@ -103,18 +106,21 @@ def link_spellings(link: str) -> list[str]:
     return patterns
 
 
+def absolute_path(file: str, cwd: Path) -> str:
+    return os.path.normpath(cwd / Path(file).expanduser())
+
+
 def is_named(source: str, text: str, cwd: Path) -> bool:
     """Whether the text names the source: a link in one of its spellings, a file as typed or by its absolute path."""
     if URL.fullmatch(source):
         return any(re.search(spelling, unquote(text)) for spelling in link_spellings(source))
-    path = Path(source).expanduser()
-    return source in text or str(path if path.is_absolute() else Path(os.path.normpath(cwd / path))) in text
+    return source in text or absolute_path(source, cwd) in text
 
 
 def opens(call: dict) -> bool:
     """Whether the call's only job is to open what it names: a read, a fetch, an MCP tool, a shell command that is
     one `curl` or `wget`. Any other shell command fails for many reasons (a failing test after a `head`, a `grep`
-    with no match, a hook's denial), so its error says nothing about the source."""
+    with no match, a hook's denial), so only its text tells about the source (`finds_no_file`)."""
     name = str(call.get("name"))
     if name == "Bash":
         commands = shell.invocations(str((call.get("input") or {}).get("command") or ""))
@@ -122,16 +128,27 @@ def opens(call: dict) -> bool:
     return name in OPENING_TOOLS or name.startswith("mcp__")
 
 
-def status(source: str, calls: list[tuple[dict, bool | None]], cwd: Path) -> str:
-    """`opened` when a call naming the source succeeded, `failed` when only calls that open it returned errors,
+def finds_no_file(source: str, call: dict, answer: str, cwd: Path) -> bool:
+    """Whether the call is a shell command that prints the source and found no such file. The command may end well all
+    the same, as `cat docs/style.md; ls` does."""
+    if call.get("name") != "Bash" or URL.fullmatch(source):
+        return False
+    command = str((call.get("input") or {}).get("command") or "")
+    printed_paths = map(os.path.normpath, shell.read_paths(command, str(cwd)))
+    return absolute_path(source, cwd) in printed_paths and any(
+        Path(source).name in line for line in NO_FILE_LINE.findall(answer))
+
+
+def status(source: str, calls: list[tuple[dict, bool | None, str]], cwd: Path) -> str:
+    """`opened` when a call naming the source succeeded, `failed` when only calls that failed to open it name it,
     `untouched` when no call names it."""
-    naming = [(call, is_error) for call, is_error in calls
+    naming = [(call, is_error, finds_no_file(source, call, answer, cwd)) for call, is_error, answer in calls
               if is_named(source, f"{call.get('name')} {json.dumps(call.get('input'), ensure_ascii=False)}", cwd)]
     if not naming:
         return "untouched"
-    if any(is_error is False for _, is_error in naming):
+    if any(is_error is False and not is_missing for _, is_error, is_missing in naming):
         return "opened"
-    if any(is_error and opens(call) for call, is_error in naming):
+    if any(is_missing or is_error and opens(call) for call, is_error, is_missing in naming):
         return "failed"
     return "opened"
 
