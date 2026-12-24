@@ -107,7 +107,9 @@ PUBLISH_JUDGE = {
     "target": ("the text this tool call will publish: the commit, merge or tag message, the pull request's, issue's "
                "or release's title and body, or the comment's or document's text in `tool_input`"),
     "sources": [WRITING],
-    "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. A call that publishes no prose: "
+    "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. The markers of a commit convention "
+              "are identifiers too, known to their readers: an issue ID, a prefix such as `fix(api):`, the label in "
+              "parentheses that ends a subject, a trailer such as `Fixes ABC-12`. A call that publishes no prose: "
               "return {\"ok\": true}. " + LISTED_VIOLATIONS),
     "fix": "rewrite the text, then call the tool again: ...",
 }
