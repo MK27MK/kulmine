@@ -115,6 +115,25 @@ class Blame(Repository):
         self.commit_by_hand("cart.py", line)
         self.assertEqual(self.authors("cart.py:2"), {f"line 2: {line}": "Discounts"})
 
+    def test_an_edit_since_the_files_previous_commit_comes_before_an_older_one(self) -> None:
+        discount_line = "discount = price * rate"
+        self.call("Edit", at=time.time() - 120, file_path=str(self.root / "cart.py"), old_string="Start",
+                  new_string=f"Start\n{discount_line}")
+        self.call("Bash", self.session("s2", "Discounts", "Bring the discount back into the cart"),
+                  command=f"echo '{discount_line}' >> cart.py")
+        (self.root / "cart.py").write_text(f"Start\n{discount_line}\n")
+        self.assertEqual(self.authors("cart.py:2"), {f"line 2: {discount_line}": "Discounts"})
+        self.git("commit", "-qam", "Cart: bring the discount back")
+        self.assertEqual(self.authors("cart.py:2"), {f"line 2: {discount_line}": "Discounts"})
+
+    def test_a_bracket_beside_a_short_line_proves_no_older_edit(self) -> None:
+        self.call("Edit", at=time.time() - 120, file_path=str(self.root / "cart.py"), old_string="Start",
+                  new_string="[\n    bread,\n    milk,\n]")
+        self.session("s2", "Cakes", "Sell cakes too")
+        (self.root / "cart.py").write_text("Start\n[\n    bread,\n    cakes,\n]\n")
+        self.commit("Cart: sell cakes", "s2")
+        self.assertEqual(self.authors("cart.py:3"), {"line 3: bread,": f"Cakes {NOT_FOUND}"})
+
     def test_of_the_agents_that_wrote_the_same_line_the_note_tells_the_author(self) -> None:
         coupon = self.session("s2", "Coupons", "Let a customer add a coupon to the cart")
         subagent = self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
@@ -154,9 +173,10 @@ class Blame(Repository):
 
     def test_the_recorded_patch_tells_the_lines_an_edit_changed(self) -> None:
         discount, tax = "discount = price * 0.10", "tax = price * rate + 1"
-        self.write("cart.py", f"{discount}\n{tax}\n")
-        self.commit("Cart: add a discount and the tax")
         sales, file = self.session("s2", "Sales", "Raise the discount to fifteen per cent"), str(self.root / "cart.py")
+        self.call("Write", at=time.time() - 30, file_path=file, content=f"{discount}\n{tax}\n")
+        (self.root / "cart.py").write_text(f"{discount}\n{tax}\n")
+        self.commit("Cart: add a discount and the tax")
         for old_text, new_text, patch in (
                 ("0.10", "0.15", [f"-{discount}", "+discount = price * 0.15", f" {tax}"]),
                 ("tax", "if rate:\n    tax", [f"-{tax}", "+if rate:", f"+    {tax}"])):
