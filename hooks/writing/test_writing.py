@@ -86,7 +86,7 @@ class Writing(unittest.TestCase):
 
     def test_descriptive_names_and_keyword_arguments_pass(self) -> None:
         for code in ("trades = load()", "post(data=payload)", "for trade in trades:", "if n_of_days == 1:",
-                     "for _ in range(3):"):
+                     "for _ in range(3):", "# The {} of the table.".format("form")):
             self.assertIsNone(run({"file_path": "/p/app.py", "new_string": code}), code)
 
     def test_a_name_the_replaced_text_already_had_passes(self) -> None:

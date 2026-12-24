@@ -35,7 +35,7 @@ RULES = Path(__file__).resolve().parent / "rules.md"
 TARGETS = r"(?P<targets>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)"
 ASSIGNMENT = re.compile(r"^[ \t]*(?:(?:const|let|var)[ \t]+)?\(?" + TARGETS + r"\)?[ \t]*(?::[^=\n]+)?=(?![=>])", re.M)
 C_LOOP = re.compile(r"\bfor[ \t]*\([ \t]*(?:(?:const|let|var|int|size_t|auto)[ \t]+)?(?P<targets>[A-Za-z_]\w*)[ \t]*=")
-LOOP = re.compile(r"\bfor[ \t]*\(?[ \t]*(?:(?:const|let|var)[ \t]+)?[(\[]?" + TARGETS + r"[)\]]?[ \t]+(?:in|of)\b")
+LOOP = re.compile(r"\bfor\b[ \t]*\(?[ \t]*(?:(?:const|let|var)[ \t]+)?[(\[]?" + TARGETS + r"[)\]]?[ \t]+(?:in|of)\b")
 ALIAS = re.compile(r"^[ \t]*(?:with|except|async[ \t]+with)\b[^\n]*?\bas[ \t]+" + TARGETS, re.M)
 # Function, lambda and arrow-function parameters: `def f(a, b=1)`, `function f(a)`, `lambda a:`, `(a, b) =>`.
 PARAMETERS = re.compile(r"(?:\b(?:def|function)[ \t]+\w+[ \t]*\(|(?<![\w)])\()(?P<parameters>[^()]*)\)"
