@@ -10,9 +10,6 @@ import {startComments} from "/comments.js";
 import {startMarks} from "/later.js";
 
 addStyle(`
-  /* They stand before the body: could their text be selected, Select All would stop at it. */
-  &.k-bar, &.k-beside { -webkit-user-select: none; user-select: none; }
-
   &.k-bar { position: absolute; display: flex; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
   &.k-bar button { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--k-line);
     border-radius: 999px; background: var(--k-surface); font-weight: 600; cursor: pointer; }

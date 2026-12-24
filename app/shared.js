@@ -13,6 +13,8 @@ export function addStyle(rules, others = "") {
 addStyle(`
   all: revert; box-sizing: border-box; letter-spacing: normal; text-align: left;
   color: var(--k-ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Select All takes the words of the page alone: at kulmine's before the body it would even stop. */
+  -webkit-user-select: none; user-select: none;
   :where(h2, h3, p, ul, li, a, button, input, textarea, section, header, div, span, kbd) {
     all: revert; box-sizing: border-box; margin: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; }
   :where(ul) { list-style: none; }
@@ -32,7 +34,8 @@ addStyle(`
 
   /* 9999 is the highest layer in common use: above it a page's own header leaves the panel's Close button free. */
   &.k-ui-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10060; width: min(400px, 100vw); display: flex;
-    flex-direction: column; background: var(--k-bg); border-left: 1px solid var(--k-line); box-shadow: -12px 0 32px rgb(0 0 0 / .16); }
+    flex-direction: column; background: var(--k-bg); border-left: 1px solid var(--k-line); box-shadow: -12px 0 32px rgb(0 0 0 / .16);
+    -webkit-user-select: text; user-select: text; }
   .k-ui-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px;
     border-bottom: 1px solid var(--k-line); }
   .k-ui-head h2 { font-size: 16px; font-weight: 600; text-wrap: balance; }
