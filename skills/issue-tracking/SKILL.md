@@ -1,57 +1,63 @@
 ---
 name: issue-tracking
-description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks what to do next, and to re-read an issue's page.
+description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks for the next piece of work, and to re-read an issue's page.
 ---
 
 # Issue tracking
 
-`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`). If `tracker` is `null` this skill does nothing: pages stay in `.kulmine/pages/` and go into git. Otherwise the tracker is `tracker.kind` (currently only `linear`) and the team is `tracker.team`. The session start says which Linear tools reach the project's workspace; if it says the project is not connected, follow `linear-configuration.md`.
+Each piece of work has one issue, where the user finds its expected result, its state, its page and its code.
 
-Canceled and Duplicate issues don't exist for you: every `ListIssues` filters by `status` (Backlog, Todo, In Progress, In Review, and Done only when you look for work already done), you skip them in the results of `SearchEntities`, which has no such filter, and you don't open a closed issue even when a link or a relation leads there. They are discarded work and would muddy your context.
+`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`):
 
-Every piece of work in a project with a tracker starts from its issue: feature, fix, refactor, spec, plan, research or prototype, the issue is found or opened as the first move, before exploring the code, planning or writing a page, even when the work comes up in the middle of other work or in a session opened in another project (what counts is the `.kulmine/config.json` of the project you will touch). New work inside the same session opens a new issue; it doesn't get tacked onto the old one.
+- With `tracker` at `null`, stop here: pages stay in `.kulmine/pages/` and go into git.
+- Otherwise the tracker is `tracker.kind` (`linear`, the only kind) and the team is `tracker.team`.
+- The session start says which Linear tools reach the project's workspace. When it says the project is not connected, follow `linear-configuration.md`.
+
+## The issue before the work
+
+- Find or open the issue first, before you explore the code, plan or write a page.
+- Go by the config of the project you will change, also in a session opened in another one.
+- Open a new issue for new work, also during other work.
+- Search with `SearchEntities` (`entityType` Issue) before you open one: the same work may have an issue already.
+- Open it with `CreateIssue`: team, title, one of the team's projects (`ListProjects`), exactly one type label, the priority the user gave, and the expected result in two or three sentences.
+- Treat Canceled and Duplicate issues as discarded work, also when a link or a relation leads there. `ListIssues` filters by `status` (Backlog, Todo, In Progress, In Review, and Done only to look for finished work); `SearchEntities` has no such filter, so skip them in its results.
 
 ## Titles
 
-An issue's title, its page's `<title>` and its PR's title say the same sentence, each in its own language (`language.tracker`, `language.chat`, `language.work` in the config):
+An issue, its page (`<title>`) and its pull request share one title, each in its own language (`language.tracker`, `language.chat` and `language.work` in the config).
 
-- `Area: change`, at most 72 characters, capitalized only at the start and in proper nouns, without brackets, IDs or a trailing period.
-- The area is the part of the product the user knows by name (`Checkout`, `Search`, `Notifications`), never a file, a module or a skill the user has not met.
-- The change says what the user sees or can do afterwards, not the operation on files or code: `Checkout: pay with a card saved on a past order`, not `Checkout: reuse PaymentMethod in the order service` or `Refactor payment flow`.
-- An RFC's change is the question the decision answers: `Search: index product reviews too?`.
-
-## Opening an issue
-
-1. Search with `SearchEntities` (`entityType` Issue) for an issue that already covers the same work: if there is one, use it.
-2. Create it with `CreateIssue`: team, title, a project (`ListProjects`), exactly one type label, priority if the user gave one. Description: two or three sentences on the expected result; the rest is in the page.
+- Write `Area: change`, at most 72 characters, capitalized only at the start and in proper nouns, without brackets, IDs or a trailing period.
+- Take as area the part of the product the user knows by name (`Checkout`, `Search`, `Notifications`), never a file, a module or a skill the user has not met.
+- State in the change the user's gain, in the user's words: `Checkout: pay with a card saved on a past order`, never the operation on the code, as in `Checkout: reuse PaymentMethod in the order service`.
+- Ask in an RFC's title the question its decision answers: `Search: index product reviews too?`.
 
 ## Labels
 
-A label says only what no Linear field already says, that is the type of result. State, priority, project, assignee, blockers and sub-issues have their own fields: a label that repeats them becomes a second truth that drifts from the first.
+A label gives the type of result, the one fact Linear has no field for: a label that repeats a state, a priority or a project becomes a second truth that drifts from the first.
 
 | Label | The issue produces |
 |---|---|
 | Bug | A fix: something was broken. |
-| Feature | Something that wasn't there. |
-| Improvement | Something that was there, made better. |
+| Feature | Something new. |
+| Improvement | Something existing, made better. |
 | RFC | A decision written in `docs/decisions/`, without code; it closes when the record exists. |
 
-If a team lacks one, create it with `CreateIssueLabel` using the table row as its description. Don't use or create other labels.
+Use these four alone. Create one a team lacks with `CreateIssueLabel`, with its table row as description.
 
 ## Pages in issues
 
-Work pages have an issue: `interviewing` specs, plans, prototypes, research, reviews. Self-improvement pages and throwaway reports stay in the web app only.
+Specs, plans, prototypes, research and reviews live in their issue, and the file in `.kulmine/pages/` is a working copy outside git. Self-improvement pages and throwaway reports stay in the web app.
 
-1. The file is a working copy in `.kulmine/pages/`, outside git: `pages.py path` creates it as usual.
-2. After every update upload it to the issue's Resources (`PrepareFileUpload`, PUT with `curl --data-binary`, `CreateAttachmentFromUpload`) with the issue's title, and remove the previous version with `DeleteAttachment`.
-3. A session that picks the issue back up reads the issue's `attachments` with `RetrieveEntities`, downloads the file with `curl` from the attachment's signed `url` into the same folder, edits it and opens it again following `kulmine:pages`.
+- After every update, upload the file to the issue's Resources under the issue's title (`PrepareFileUpload`, a PUT with `curl --data-binary`, `CreateAttachmentFromUpload`), then remove the previous version with `DeleteAttachment`.
+- To pick the page up again, download it into the same folder with `curl` from the signed `url` in the issue's `attachments` (`RetrieveEntities`), then edit and open it with `kulmine:pages`.
 
-## Lifecycle
+## From start to finish
 
-- **Pick**: if the user asks what to do, take the team's Todo and then Backlog issues in priority order (1 urgent … 4 low, 0 none last), the oldest first on a tie.
-- **Start**: move the issue to In Progress with `UpdateIssue` and work on the branch of its `gitBranchName`, which `RetrieveEntities` returns only when selected.
-- **Close**: the PR has the issue's title, `Fixes <ID>` and a description of the diff (what changes, how to verify it), never a copy of the issue. Linear's GitHub integration moves it to In Review and Done; if after the PR is opened the issue doesn't show it among its attachments, the integration is missing and you move it yourself, to In Review when it opens (if the team has no such state it stays In Progress) and to Done on merge.
-
-## Linear and GitHub
-
-Linear holds the work (issues, type, priority, pages), GitHub the code (diffs, reviews, CI). Don't open issues or put labels on GitHub. A GitHub issue found in a project with a tracker is moved into a Linear issue, if it is still to do, and closed with a line pointing to it.
+- When the user asks for the next piece of work, take the team's Todo issues and then the Backlog ones, by priority (1 urgent … 4 low, 0 none last) and the oldest first on a tie.
+- Move the issue to In Progress with `UpdateIssue` when you start.
+- Work on the branch of its `gitBranchName`, which `RetrieveEntities` returns only when selected.
+- Give the pull request the issue's title, `Fixes <ID>` and a description of the diff: its changes and the steps that verify them.
+- Leave the states In Review and Done to Linear's GitHub integration. When the open pull request is missing from the issue's attachments, the integration is missing too: move the issue yourself, to In Review when the request opens (it stays In Progress in a team without that state) and to Done on merge.
+- Move an issue merged without a pull request to Done once its work is on the default branch.
+- Keep the work in Linear and the code (diffs, reviews, CI) on GitHub.
+- Close a GitHub issue with a link to its Linear issue, opened for the work still to do.
