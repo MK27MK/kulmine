@@ -9,11 +9,14 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
-from require_verification import (MAX_DIFF_CHARS, MAX_KEPT_BYTES, MAX_MESSAGES_CHARS, MAX_ROUNDS,  # noqa: E402
-                                  is_code)
+import require_verification  # noqa: E402
+from require_verification import (MAX_DIFF_CHARS, MAX_KEPT_BYTES, MAX_MESSAGES_CHARS, MAX_OTHER_FILES,  # noqa: E402
+                                  MAX_ROUNDS, diff_since, is_code, snapshot)
 from transcript import is_writing_tool  # noqa: E402
 
 HOOKS = Path(__file__).resolve().parents[1]
+PASS = "All flows work.\n\nVerdict: PASS"
+FAIL = "The export button does nothing.\n\nVerdict: FAIL"
 
 # A stand-in for `claude -p`: logs each prompt and prints `FAKE_ANSWER`, the whole answer of the command.
 FAKE_JUDGE = """#!/usr/bin/env python3
@@ -53,7 +56,7 @@ class Session(unittest.TestCase):
             self.env.pop(name, None)
         self.judge_says(is_skipped=False)
         self.transcript = base / "transcript.jsonl"
-        self.n_of_prompts = 0
+        self.session_id, self.n_of_prompts = "s1", 0
         self.log({"type": "user", "message": {"role": "user", "content": "Make the export button work"}},
                  {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "ok"}]}})
         self.run_hook("SessionStart")
@@ -78,8 +81,9 @@ class Session(unittest.TestCase):
         (self.repo / ".kulmine").mkdir(exist_ok=True)
         (self.repo / ".kulmine" / "config.json").write_text(json.dumps({"settings": {"verification": option}}))
 
-    def judge_says(self, is_skipped, reason=""):
-        self.env["FAKE_ANSWER"] = json.dumps({"is_error": False, "structured_output": {"ok": is_skipped, "reason": reason}})
+    def judge_says(self, is_skipped, reason="it changes behavior", is_small=False):
+        verdict = {"ok": is_skipped, "reason": reason, "is_small": is_small}
+        self.env["FAKE_ANSWER"] = json.dumps({"is_error": False, "structured_output": verdict})
 
     def questions(self):
         """The JSON on the last line of each prompt the judge received."""
@@ -94,8 +98,8 @@ class Session(unittest.TestCase):
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
     def run_hook(self, event_name, **fields):
-        return self.run_script(event={"session_id": "s1", "cwd": str(self.repo), "hook_event_name": event_name,
-                                      "transcript_path": str(self.transcript), **fields})
+        return self.run_script(event={"session_id": self.session_id, "cwd": str(self.repo),
+                                      "hook_event_name": event_name, "transcript_path": str(self.transcript), **fields})
 
     def type_prompt(self, words):
         """The user types `words` while the session is idle."""
@@ -107,9 +111,9 @@ class Session(unittest.TestCase):
         return self.run_hook("Stop", **{"stop_hook_active": False, "last_assistant_message": "Done.",
                                         "background_tasks": [], "session_crons": [], **fields})
 
-    def verdict(self, report):
+    def verdict(self, report, **fields):
         return self.run_hook("SubagentStop", agent_type="kulmine:verifier", last_assistant_message=report,
-                             agent_transcript_path="")
+                             agent_transcript_path="", **fields)
 
     def add_worktree(self, branch="export"):
         """A new worktree beside the checkout, on its own branch."""
@@ -130,10 +134,17 @@ class Verifier(Session):
 
     def test_pass_for_the_current_code_ends_the_turn(self):
         self.write("app.py", "print('v2')\n")
-        self.assertIsNone(self.verdict("All flows work.\n\nVerdict: PASS"))
+        self.assertIsNone(self.verdict(PASS))
         self.assertIsNone(self.stop())
         self.write("app.py", "print('v3')\n")
         self.assertIn("kulmine:verifier", self.stop()["reason"])
+
+    def test_a_pass_covers_the_code_the_verifier_found_as_it_started(self):
+        self.write("app.py", "print('v2')\n")
+        self.run_hook("SubagentStart", agent_type="kulmine:verifier", agent_id="v1")
+        self.write("app.py", "print('v3')\n")
+        self.verdict(PASS, agent_id="v1")
+        self.assertIn("app.py", self.stop()["reason"])
 
     def test_a_turn_that_changes_no_code_ends_even_with_unverified_code(self):
         self.write("app.py", "print('v2')\n")
@@ -169,23 +180,29 @@ class Verifier(Session):
         self.assertIsNotNone(self.stop())
 
     def test_code_in_the_first_commit_of_a_repository_counts(self):
-        self.repo = self.repo.parent / "new shop"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q")
-        self.run_hook("SessionStart", session_id="s2")
-        self.write("app.py", "print('v1')\n")
-        git(self.repo, "add", ".")
-        git(self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "start")
-        self.write("server.py", "print('server')\n")
-        reason, question = self.stop(session_id="s2")["reason"], self.questions()[0]
-        for path, line in (("app.py", "+print('v1')"), ("server.py", "+print('server')")):
-            self.assertIn(path, reason)
-            self.assertIn(line, question["diff"])
+        for repo_name, is_made_during_the_turn in (("shop", False), ("blog", True)):
+            with self.subTest(is_made_during_the_turn=is_made_during_the_turn):
+                self.session_id, self.repo = repo_name, self.repo.parent / repo_name
+                self.repo.mkdir()
+                if not is_made_during_the_turn:
+                    git(self.repo, "init", "-q")
+                self.run_hook("SessionStart")
+                self.type_prompt("Build it from scratch")
+                if is_made_during_the_turn:
+                    git(self.repo, "init", "-q")
+                self.write("app.py", "print('v1')\n")
+                git(self.repo, "add", ".")
+                git(self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m",
+                    "start")
+                self.write("server.py", "print('server')\n")
+                reason, question = self.stop()["reason"], self.questions()[-1]
+                for path, line in (("app.py", "+print('v1')"), ("server.py", "+print('server')")):
+                    self.assertIn(path, reason)
+                    self.assertIn(line, question["diff"])
 
     def test_code_in_a_worktree_the_session_enters_during_the_turn_counts(self):
         self.type_prompt("Make the export button work")
-        git(self.repo, "worktree", "add", "-q", "-b", "export", str(self.repo.parent / "export"))
-        self.repo = self.repo.parent / "export"
+        self.repo = self.add_worktree()
         self.write("app.py", "print('v2')\n")
         git(self.repo, "commit", "-q", "-am", "change")
         self.write("server.py", "print('server')\n")
@@ -198,14 +215,13 @@ class Verifier(Session):
         self.assertIsNone(self.stop())
 
     def test_code_that_passed_in_a_worktree_stays_passed_once_merged(self):
-        checkout, worktree = self.repo, self.repo.parent / "export"
+        checkout = self.repo
         self.type_prompt("Make the export button work")
-        git(checkout, "worktree", "add", "-q", "-b", "export", str(worktree))
-        self.repo = worktree
+        self.repo = self.add_worktree()
         self.write("app.py", "print('v2')\n")
         git(self.repo, "commit", "-q", "-am", "change")
         self.assertIsNotNone(self.stop())
-        self.verdict("All flows work.\n\nVerdict: PASS")
+        self.verdict(PASS)
         self.type_prompt("Merge it")
         self.repo = checkout
         git(self.repo, "merge", "-q", "export")
@@ -214,10 +230,33 @@ class Verifier(Session):
         self.write("app.py", "print('v3')\n")
         self.assertIn("kulmine:verifier", self.stop()["reason"])
 
+    def test_the_unfinished_work_of_a_checkout_the_session_enters_does_not_count(self):
+        checkout = self.repo
+        (checkout / "coupon.py").write_text("print('coupon')\n")
+        os.utime(checkout / "coupon.py", (0, 0))
+        self.session_id, self.repo = "s2", self.add_worktree()
+        self.run_hook("SessionStart")
+        self.type_prompt("Merge the export")
+        self.repo = checkout
+        self.write("app.py", "print('v2')\n", {"command": "git merge export"})
+        reason = self.stop()["reason"]
+        self.assertIn("app.py", reason)
+        self.assertNotIn("coupon.py", reason)
+
+    def test_a_visit_to_a_worktree_keeps_the_turns_of_the_checkout(self):
+        checkout, worktree = self.repo, self.add_worktree()
+        self.type_prompt("Give 10% off the cart")
+        self.write("app.py", "print('10% off')\n")
+        self.type_prompt("Look at the export branch, then fix the typo in the README")
+        self.repo = worktree
+        self.run_hook("UserPromptSubmit", prompt="And the date", prompt_id=f"p{self.n_of_prompts}")
+        self.repo = checkout
+        self.write("README.md", "docs of 2026\n")
+        self.assertIsNone(self.stop())
+
     def test_the_older_commits_of_a_worktree_the_session_enters_do_not_count(self):
-        worktree = self.repo.parent / "export"
         with mock.patch.dict(os.environ, GIT_COMMITTER_DATE="2020-01-01T00:00:00"):
-            git(self.repo, "worktree", "add", "-q", "-b", "export", str(worktree))
+            worktree = self.add_worktree()
             (worktree / "coupon.py").write_text("print('coupon')\n")
             git(worktree, "add", ".")
             git(worktree, "commit", "-q", "-m", "older work")
@@ -239,24 +278,36 @@ class Verifier(Session):
         self.run_hook("SessionStart", session_id="s3")
         self.assertEqual(sorted(path.name for path in folder.iterdir()), ["s2.json", "s3.json"])
 
+    def test_a_session_that_started_with_an_earlier_version_goes_on(self):
+        state = {"root": str(self.repo), "base_commit": "0" * 40, "turn_start": {}, "verdicts": []}
+        (Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify" / "s1.json").write_text(json.dumps(state))
+        self.type_prompt("Add a server")
+        self.write("server.py", "print('server')\n")
+        self.assertIn("server.py", self.stop()["reason"])
+
     def test_fail_sends_the_report_back_until_the_round_cap(self):
         for n_of_round in range(1, MAX_ROUNDS + 1):
             self.write("app.py", f"print({n_of_round})\n")
-            self.verdict("The export button does nothing.\n\nVerdict: FAIL")
+            self.verdict(FAIL)
             reason = self.stop()
             if n_of_round < MAX_ROUNDS:
                 self.assertIn("export button does nothing", reason["reason"])
             else:
                 self.assertIsNone(reason)
 
-    def test_the_rounds_start_over_with_the_users_next_message(self):
-        self.write("app.py", "print('v2')\n")
-        for _ in range(MAX_ROUNDS):
-            self.verdict("The export button does nothing.\n\nVerdict: FAIL")
-        self.assertIsNone(self.stop())
-        self.type_prompt("Leave the export, add a search field")
-        self.write("app.py", "print('v3')\n")
-        self.assertIn("kulmine:verifier", self.stop()["reason"])
+    def test_the_rounds_start_over_with_the_next_task(self):
+        for prompt in ("Leave the export, add a search field",
+                       "Another Claude session sent a message:\nLeave the export, add a search field"):
+            with self.subTest(prompt=prompt):
+                self.write("app.py", f"print('export', {prompt!r})\n")
+                for _ in range(MAX_ROUNDS):
+                    self.verdict(FAIL)
+                self.assertIsNone(self.stop())
+                self.type_prompt(prompt)
+                self.write("app.py", f"print('search', {prompt!r})\n")
+                self.assertIn("kulmine:verifier", self.stop()["reason"])
+                self.verdict(PASS)
+                self.assertIsNone(self.stop())
 
     def test_report_without_verdict_is_sent_back(self):
         self.write("app.py", "print('v2')\n")
@@ -283,11 +334,36 @@ class Verifier(Session):
         self.type_prompt("Make the export button work")
         self.write("app.py", "print('v2')\n")
         self.assertIsNone(self.stop(background_tasks=[{"id": "1", "type": "subagent"}]))
-        self.verdict("The export button does nothing.\n\nVerdict: FAIL")
+        self.verdict(FAIL)
         for prompt in ("<task-notification>\n<status>completed</status>\n</task-notification>",
                        "Another Claude session sent a message:\n<agent-message from=\"a1\">Report</agent-message>"):
             self.run_hook("UserPromptSubmit", prompt=prompt, prompt_id=f"id of {prompt[:9]}")
             self.assertIn("export button does nothing", self.stop()["reason"])
+
+    def test_code_waiting_for_a_report_is_verified_after_the_questions_in_between(self):
+        agents = [{"id": "1", "type": "subagent"}]
+        self.type_prompt("Make the export button work")
+        self.write("app.py", "print('v2')\n")
+        self.assertIsNone(self.stop(background_tasks=agents))
+        self.type_prompt("How long will it take?")
+        self.assertIsNone(self.stop(background_tasks=agents))
+        self.run_hook("UserPromptSubmit", prompt="<task-notification>\n</task-notification>", prompt_id="n1")
+        self.assertIn("app.py", self.stop()["reason"])
+
+    def test_a_command_left_running_delays_the_verifier_to_the_next_prompt(self):
+        server = [{"id": "1", "type": "shell", "status": "running", "command": "npm run dev"}]
+        self.type_prompt("Make the export button work")
+        self.assertIsNone(self.stop(background_tasks=server))
+        for n_of_prompt, prompt in enumerate(("In CSV, please", "With the dates")):
+            self.type_prompt(prompt)
+            self.write("app.py", f"print({n_of_prompt})\n")
+            self.assertIn("app.py", self.stop(background_tasks=server)["reason"])
+        self.type_prompt("On two ports")
+        self.write("app.py", "print('v2')\n")
+        server.append({**server[0], "id": "2"})
+        self.assertIn("has not verified", self.stop(background_tasks=server)["systemMessage"])
+        self.type_prompt("How do I open it?")
+        self.assertIn("app.py", self.stop(background_tasks=server)["reason"])
 
     def test_a_message_queued_while_the_agent_works_keeps_the_turn_open(self):
         self.type_prompt("Make the export button work")
@@ -373,18 +449,31 @@ class UserRequests(Session):
 
 
 class WhenNeeded(Session):
-    """The choice "When needed": a model reads the change of the turn and may let it go unverified."""
+    """The choice "When needed": a model reads the code changed since the last verdict and may let it go unverified."""
 
     def change_a_font(self, size=13):
         self.write("style.css", f"h1 {{\n  font-size: {size}px;\n}}\n")
+
+    def changed_lines(self):
+        """The lines added and removed in the diff of the last question."""
+        return [line for line in self.questions()[-1]["diff"].splitlines()
+                if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
 
     def test_a_skipped_change_ends_the_turn_with_the_reason(self):
         self.judge_says(is_skipped=True, reason="the change is\none font size.")
         self.change_a_font()
         self.assertEqual(self.stop(), {"systemMessage": "kulmine skipped the verifier: the change is one font size."})
 
+    def test_a_long_reason_is_cut_at_a_whole_word(self):
+        self.judge_says(is_skipped=True, reason="smaller title " * 20)
+        self.change_a_font()
+        reason = self.stop()["systemMessage"].partition(": ")[2]
+        self.assertEqual(set(reason.rstrip(".").split()), {"smaller", "title"})
+        self.assertLess(len(reason), 120)
+
     def test_the_judge_reads_the_users_words_and_the_change_of_this_turn(self):
         self.write("app.py", "print('a big change of an hour ago')\n")
+        self.verdict(PASS)
         self.type_prompt("Make the title smaller")
         self.change_a_font()
         self.stop()
@@ -402,45 +491,116 @@ class WhenNeeded(Session):
                 self.write("app.py", "\n".join(lines))
                 if is_committed:
                     git(self.repo, "commit", "-q", "-am", "change")
+                self.verdict(PASS)
                 self.type_prompt("Greet the user first")
                 self.write("app.py", "\n".join(["print('hello')", *lines]))
                 self.stop()
-                changed_lines = [line for line in self.questions()[-1]["diff"].splitlines()
-                                 if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
-                self.assertEqual(changed_lines, ["+print('hello')"])
+                self.assertEqual(self.changed_lines(), ["+print('hello')"])
 
-    def test_a_deleted_file_shows_its_lines(self):
-        self.type_prompt("Drop the script")
+    def test_code_an_interrupted_turn_left_is_judged_with_the_next_change(self):
+        self.type_prompt("Give 10% off the cart")
+        self.write("app.py", "print('10% off')\n")
+        self.type_prompt("Make the title smaller")
+        self.change_a_font()
+        self.stop()
+        self.assertEqual(self.changed_lines(),
+                         ["-print('v1')", "+print('10% off')", "+h1 {", "+  font-size: 13px;", "+}"])
+
+    def test_what_changed_while_the_session_was_idle_is_left_out(self):
+        self.type_prompt("What does the hook do?")
+        self.assertIsNone(self.stop())
+        (self.repo / "app.py").write_text("print('a commit of another session')\n")
+        git(self.repo, "commit", "-q", "-am", "change")
+        self.type_prompt("Make the title smaller")
+        self.change_a_font()
+        self.stop()
+        self.assertEqual(self.changed_lines(), ["+h1 {", "+  font-size: 13px;", "+}"])
+
+    def test_a_small_change_is_settled_and_rough_work_waits_for_the_verifier(self):
+        for is_small in (True, False):
+            with self.subTest(is_small=is_small):
+                self.judge_says(is_skipped=True, reason="you asked for a sketch", is_small=is_small)
+                self.type_prompt("Sketch a cart")
+                self.write("cart.py", f"print('sketch', {is_small})\n")
+                self.assertIn("systemMessage", self.stop())
+                self.judge_says(is_skipped=False)
+                self.type_prompt("I like it, ship it")
+                self.write("app.py", f"print('shop', {is_small})\n")
+                self.assertIn("kulmine:verifier", self.stop()["reason"])
+                self.assertEqual(f"+print('sketch', {is_small})" in self.changed_lines(), not is_small)
+                self.verdict(PASS)
+
+    def test_a_change_made_after_the_pass_is_judged_alone(self):
+        self.write("app.py", "print('v2')\n")
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
+        self.verdict(PASS)
+        self.judge_says(is_skipped=True, reason="the change is one font size", is_small=True)
+        self.change_a_font()
+        self.assertIn("systemMessage", self.stop())
+        self.assertEqual(self.changed_lines(), ["+h1 {", "+  font-size: 13px;", "+}"])
+
+    def test_a_deleted_or_renamed_file_shows_its_lines(self):
+        git(self.repo, "mv", "README.md", "guide.py")
         (self.repo / "app.py").unlink()
         self.log({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "id": "r", "name": "Bash", "input": {"command": "rm app.py"}}]}})
+            {"type": "tool_use", "id": "r", "name": "Bash",
+             "input": {"command": "git mv README.md guide.py; rm app.py"}}]}})
         self.stop()
-        self.assertIn("-print('v1')", self.questions()[0]["diff"])
+        self.assertEqual(self.changed_lines(), ["-print('v1')", "+docs"])
+        self.assertEqual(self.questions()[0]["other_files"], ["README.md"])
 
-    def test_a_change_too_long_to_show_is_marked(self):
+    def test_a_change_too_long_to_show_is_never_small(self):
+        self.judge_says(is_skipped=True, reason="the change is one word", is_small=True)
         self.write("app.py", "print('v2')\n" * MAX_DIFF_CHARS)
-        self.stop()
+        self.assertIn("kulmine:verifier", self.stop()["reason"])
         question = self.questions()[0]
         self.assertEqual((len(question["diff"]), question["is_diff_whole"]), (MAX_DIFF_CHARS, False))
 
-    def test_a_file_too_large_to_keep_is_named(self):
-        self.write("app.py", "#" * MAX_KEPT_BYTES + "\n#\n")
+    def test_a_huge_change_is_read_no_further_than_it_is_shown(self):
+        base, paths = snapshot(self.repo), [f"module{n_of_file}.py" for n_of_file in range(300)]
+        for path in paths:
+            (self.repo / path).write_text("print('hello')\n" * 100)
+        with mock.patch.object(require_verification, "git", wraps=require_verification.git) as git_calls:
+            self.assertFalse(diff_since(self.repo, base, paths)[1])
+        self.assertLess(git_calls.call_count, 20)
+
+    def test_files_too_large_to_keep_together_are_named(self):
+        text = ("€" * 99 + "\n") * (MAX_KEPT_BYTES // 500)
+        for name in ("a.py", "b.py"):
+            self.write(name, text)
+        self.verdict(PASS)
         self.type_prompt("Greet the user")
-        self.write("app.py", "#" * MAX_KEPT_BYTES + "\nprint('hello')\n")
+        for name in ("a.py", "b.py"):
+            self.write(name, text + "print('hello')\n")
         self.stop()
         question = self.questions()[0]
-        self.assertIn("app.py", question["diff"])
+        self.assertEqual(self.changed_lines(), ["+print('hello')"])
+        self.assertIn("b.py: lines not shown", question["diff"])
         self.assertFalse(question["is_diff_whole"])
 
-    def test_the_other_files_of_the_turn_are_named(self):
+    def test_every_other_change_since_the_pass_reaches_the_judge(self):
+        """Also the ones no call of the session names: a script, a subagent or another session made them."""
+        (self.repo / ".gitignore").write_text("*.local.json\n")
         self.write("old.yaml", "currency: USD\n")
+        self.verdict(PASS)
         self.type_prompt("Make the title smaller")
         self.change_a_font()
-        self.write("shop.yaml", "currency: EUR\n")
-        self.write("docs/fonts.md", "Titles are small.\n")
-        (self.repo / "other-session.yaml").write_text("currency: GBP\n")
+        other_files = [".github/deploy.yml", "docs/fonts.md", "prices.local.json", "vendor/pay.js"]
+        for path in other_files:
+            self.write(path, "new\n")
+        for path in ("app.py", "prices.yaml"):
+            (self.repo / path).write_text("written = 'by a script'\n")
         self.stop()
-        self.assertEqual(self.questions()[0]["other_files"], ["shop.yaml"])
+        self.assertCountEqual(self.questions()[0]["other_files"], [*other_files, "prices.yaml"])
+        self.assertIn("+written = 'by a script'", self.changed_lines())
+
+    def test_a_list_of_files_too_long_to_show_is_marked(self):
+        self.change_a_font()
+        for n_of_file in range(MAX_OTHER_FILES + 1):
+            self.write(f"prices/{n_of_file}.json", "{}\n")
+        self.stop()
+        question = self.questions()[0]
+        self.assertEqual((len(question["other_files"]), question["is_diff_whole"]), (MAX_OTHER_FILES, False))
 
     def test_a_long_message_keeps_both_ends(self):
         self.type_prompt("Sketch a cart. " + "It holds products. " * 200 + "Throw it away after.")
@@ -465,10 +625,6 @@ class WhenNeeded(Session):
         messages = self.questions()[-1]["user_messages"]
         self.assertTrue(messages[-1].startswith("Move the button by 19 pixels."))
         self.assertLessEqual(sum(map(len, messages)), MAX_MESSAGES_CHARS)
-
-    def test_a_change_the_judge_wants_verified_blocks_the_turn(self):
-        self.change_a_font()
-        self.assertIn("kulmine:verifier", self.stop()["reason"])
 
     def test_no_verdict_means_the_verifier_runs(self):
         self.change_a_font()
@@ -518,7 +674,7 @@ class WhenNeeded(Session):
     def test_the_fix_of_a_defect_is_verified_without_asking(self):
         self.judge_says(is_skipped=True, reason="the change is one word")
         self.write("app.py", "print('v2')\n")
-        self.verdict("The export button does nothing.\n\nVerdict: FAIL")
+        self.verdict(FAIL)
         self.write("app.py", "print('v3')\n")
         self.assertIn("kulmine:verifier", self.stop()["reason"])
         self.assertEqual(self.questions(), [])
