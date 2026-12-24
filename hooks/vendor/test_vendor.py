@@ -142,7 +142,7 @@ class RegisterTest(unittest.TestCase):
                                 "hooks": [
                                     {
                                         "type": "command",
-                                        "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/docs/read_claude_docs.py"',
+                                        "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/docs/require_claude_docs.py"',
                                         "timeout": 5,
                                     }
                                 ],

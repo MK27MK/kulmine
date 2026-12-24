@@ -16,13 +16,13 @@
 
 ## Competence
 
-Assess the user's competence in the domain from their prompt and their notes, and start the page at the edge of that competence. A prompt that circles the field's terms or misuses them, with no notes on the topic, asks for the words first; notes on the topic and a prompt that uses the field's terms correctly let the page start where the notes stop.
+Assess the user's competence in the domain from their prompt and their KB, and start the page at the edge of that competence. A prompt that circles the field's terms or misuses them, with nothing in their KB on the topic, asks for the words first; notes on the topic and a prompt that uses the field's terms correctly let the page start where the notes stop.
 
 ## Content
 
 Build the page with `kulmine:pages`, type `self-improvement`.
 
 - Answer the question the user asked first, in one sentence at the top.
-- Start from their notes and their own words, and build on the knowledge the notes already hold instead of re-explaining it.
+- Start from their KB and their own words, and build on the knowledge the KB already holds instead of re-explaining it.
 - Keep the body under about 500 words; past that, cut instead of adding tabs.
 - List the page's technical terms in the `kulmine-terms` block ([notes.md](notes.md)), which links each term to the user's note, instead of a section of definitions.

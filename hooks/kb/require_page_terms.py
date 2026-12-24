@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Send back a self-improvement page that lacks its terms, so each one links to the user's note on it.
 
-`PostToolUse` on `Edit|Write`: with a vault connected, a page under `.kulmine/pages/self-improvement/` (or
+`PostToolUse` on `Edit|Write`: with a KB connected, a page under `.kulmine/pages/self-improvement/` (or
 `domain-expansion/`, the skill's former name) must hold the `<script type="application/json" id="kulmine-terms">` block
 and load `/terms.js`, which links every term to the user's note, or to the note the agent proposes. A missing piece is
 sent back to the agent, and so is a proposed note with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$`
-and `$$…$$`. Silent with no vault connected.
+and `$$…$$`. Silent with no KB connected.
 """
 
 import json
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
-import vault  # noqa: E402
+import kb  # noqa: E402
 
 PAGES = (".kulmine", "pages")
 PAGE_TYPES = {"self-improvement", "domain-expansion"}
@@ -22,7 +22,7 @@ TERMS_BLOCK = 'id="kulmine-terms"'
 TERMS_SCRIPT = '<script src="/terms.js"></script>'
 REASON = ("kulmine: {name} has no {missing}. List the page's technical terms from the simplest to the most advanced "
           'in `<script type="application/json" id="kulmine-terms">`, each `{{"name", "aliases", "folder", "note"}}`: '
-          "`note` is the markdown note you propose, `folder` the vault folder it belongs in. End the body with "
+          "`note` is the markdown note you propose, `folder` the KB folder it belongs in. End the body with "
           f"`{TERMS_SCRIPT}`.")
 
 
@@ -38,7 +38,7 @@ def main() -> None:
     except (OSError, ValueError):
         return
     page = Path(str((payload.get("tool_input") or {}).get("file_path") or ""))
-    if not is_self_improvement_page(page) or vault.connected() is None:
+    if not is_self_improvement_page(page) or kb.connected() is None:
         return
     try:
         html = page.read_text(encoding="utf-8")

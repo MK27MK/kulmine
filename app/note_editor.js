@@ -716,7 +716,7 @@ export function createNoteEditor({parent, label, onChange, onLink, onAddress, re
     },
     /** Where the shown note is scrolled to, for a later `show`. */
     place: () => view.scrollSnapshot(),
-    /** Replace the text of the shown note, as when the vault's copy arrives. */
+    /** Replace the text of the shown note, as when the KB's copy arrives. */
     replace(text) {
       if (view.state.doc.toString() !== text) view.setState(EditorState.create({doc: text, extensions}));
     },

@@ -8,62 +8,62 @@
           "setting": "kb_notes",
           "pieces": [
             {
-              "file": "hooks/vault/find_vault_notes.py",
-              "name": "Note search",
-              "says": "Finds your notes on the message, for the agent to read first. It searches them by words, and by meaning once its model is installed.",
+              "file": "hooks/kb/search_kb.py",
+              "name": "Search your KB",
+              "says": "Finds the notes of your KB on the message, for the agent to read first. It searches them by words, and by meaning once its model is installed.",
               "files": ["app/semantic.py"]
             },
             {
-              "file": "rules/vault.md",
-              "name": "Notes guide",
-              "says": "The agent starts from the knowledge your notes show and uses your words."
+              "file": "rules/kb.md",
+              "name": "KB guide",
+              "says": "The agent starts from the knowledge your KB shows and uses your words."
             },
             {
-              "file": "hooks/vault/suggest_vault_connect.py",
-              "name": "Connection hint",
-              "says": "Tells you once how to connect your notes, while none are connected."
+              "file": "hooks/kb/suggest_kb.py",
+              "name": "Suggest connecting a KB",
+              "says": "Tells you once how to connect your KB, while none is connected."
             },
             {
-              "file": "app/vault.py",
-              "name": "kulmine vault",
-              "says": "Connects your notes and searches them. It skips the folders you exclude and lists the gaps worth fixing.",
-              "files": ["app/vault_panel.js"]
+              "file": "app/kb.py",
+              "name": "kulmine kb",
+              "says": "Connects your KB and searches it. It skips the folders you exclude and lists the gaps worth fixing.",
+              "files": ["app/kb_panel.js"]
             }
           ]
         },
         {
-          "name": "The agent's notes",
-          "summary": "The agent writes in its own branch of your notes, and you take the changes you want.",
+          "name": "The agent's KB",
+          "summary": "The agent writes in its own branch of your KB, and you take the changes you want.",
           "pieces": [
             {
-              "file": "hooks/vault/inject_profile.py",
-              "name": "Profile of you",
+              "file": "hooks/kb/inject_profile.py",
+              "name": "Hand over your profile",
               "says": "Gives the agent its profile of you: your writing style and the edge of your knowledge in each field.",
               "at": {
-                "SessionStart": "The agent gets its profile of you, or a reminder to start one. In the cloud it opens your notes first.",
-                "PostToolUse": "In the cloud, opens your notes as soon as the agent has attached their repository.",
+                "SessionStart": "The agent gets its profile of you, or a reminder to start one. In the cloud it opens your KB first.",
+                "PostToolUse": "In the cloud, opens your KB as soon as the agent has attached its repository.",
                 "SubagentStart": "Every subagent gets the profile too."
               }
             },
             {
-              "file": "app/cloud_vault.py",
-              "name": "Notes in the cloud",
-              "says": "In a cloud session, clones your notes from GitHub beside the project, without the attachments and the folders you exclude."
+              "file": "app/cloud_kb.py",
+              "name": "KB in the cloud",
+              "says": "In a cloud session, clones your KB from GitHub beside the project, without the attachments and the folders you exclude."
             },
             {
               "file": "app/ai_copy.py",
               "name": "The agent's branch",
-              "says": "Keeps the agent's branch in a folder beside your notes and copies the changes you pick into yours."
+              "says": "Keeps the agent's branch in a folder beside your KB and copies the changes you pick into yours."
             },
             {
-              "file": "hooks/vault/sync_ai_branch.py",
-              "name": "Branch on GitHub",
+              "file": "hooks/kb/sync_ai_branch.py",
+              "name": "Sync the agent's branch",
               "says": "Sends the agent's commits in its branch to GitHub, and brings in the ones it made in the cloud or on another computer."
             },
             {
-              "file": "hooks/vault/deny_vault_writes.py",
-              "name": "Lock on your notes",
-              "says": "Stops the agent from writing in your notes."
+              "file": "hooks/kb/deny_kb_writes.py",
+              "name": "Protect your KB",
+              "says": "Stops the agent from writing in your KB."
             }
           ]
         },
@@ -84,11 +84,11 @@
             {
               "file": "app/page_markdown.js",
               "name": "Notes from pages",
-              "says": "Turns any passage of a page into one of your notes, which you edit and save."
+              "says": "Turns any passage of a page into a note of your KB, which you edit and save."
             },
             {
-              "file": "hooks/vault/require_page_terms.py",
-              "name": "Terms check",
+              "file": "hooks/kb/require_page_terms.py",
+              "name": "Require a page's terms",
               "says": "Sends back a page that leaves out its terms and their notes."
             }
           ]
@@ -98,10 +98,10 @@
           "summary": "The files that instruct the agent stay few, clear and without repeats.",
           "pieces": [
             {
-              "file": "hooks/instructions/harness_files.py",
-              "name": "Rules before editing",
+              "file": "hooks/instructions/show_harness_rules.py",
+              "name": "Show the rules before editing",
               "says": "Shows the agent the rules for instructing agents before the session's first edit of a harness file.",
-              "files": ["hooks/instructions/rules.md"]
+              "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
               "file": "skills/instructing-agents/SKILL.md",
@@ -125,7 +125,7 @@
             },
             {
               "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in the agent's notes for your taste."
+              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in the agent's KB for your taste."
             }
           ]
         }
@@ -141,7 +141,7 @@
           "pieces": [
             {
               "file": "hooks/chat/hide_text_between_tools.tsx",
-              "name": "One reply per turn",
+              "name": "Hide the text between tools",
               "says": "Shows one reply per turn, the final one, and hides the text between tool calls.",
               "at": {
                 "Stop": "Notes whether a check sent the reply back.",
@@ -151,7 +151,7 @@
             },
             {
               "file": "hooks/guides/inject_languages.py",
-              "name": "Your languages",
+              "name": "Pass on your languages",
               "says": "Tells the agent the languages you set for the chat, the work and the tracker.",
               "at": {
                 "UserPromptSubmit": "The languages you set come with each message.",
@@ -221,7 +221,7 @@
             },
             {
               "file": "hooks/chat/limit_questions.py",
-              "name": "Question limit",
+              "name": "Limit the questions",
               "says": "Turns two or more questions into an interview page."
             }
           ]
@@ -242,7 +242,7 @@
             },
             {
               "file": "hooks/guides/inject_guides.py",
-              "name": "Guide delivery",
+              "name": "Hand over the guides",
               "says": "Brings the agent the guides, the rules no hook can check.",
               "at": {
                 "SessionStart": "The guides, the chat rules and the commit rules enter the session. In the cloud the writing rules and the kulmine command come too.",
@@ -261,7 +261,7 @@
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
-              "name": "Unapproved sections",
+              "name": "Mark unapproved sections",
               "says": "Names the sections the agent just read that nobody approved, so it checks them first."
             },
             {
@@ -271,7 +271,7 @@
             },
             {
               "file": "hooks/context/deny_approval_writes.py",
-              "name": "Lock on approvals",
+              "name": "Protect your approvals",
               "says": "Stops the agent from approving docs for you.",
               "files": ["hooks/context/rules.md"]
             }
@@ -320,7 +320,7 @@
             },
             {
               "file": "hooks/verify/require_verification.py",
-              "name": "Verifier request",
+              "name": "Require the verifier",
               "says": "Keeps a turn that changed code open until the verifier passes it. A model lets small changes and rough work go without it.",
               "has_model": true,
               "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py", "hooks/verify/verify_skill.py"],
@@ -333,8 +333,8 @@
               }
             },
             {
-              "file": "hooks/verify/verification_toggle.tsx",
-              "name": "Session switch",
+              "file": "hooks/verify/toggle_verification.tsx",
+              "name": "Toggle the verifier",
               "says": "A row above the prompt says which changes are verified, turns the verifier off for one session and asks for a missing verify skill.",
               "files": ["hooks/verify/skill_request.md"],
               "at": { "Render": "Draws the row above the prompt." }
@@ -346,14 +346,14 @@
           "pieces": [
             {
               "file": "hooks/stop/end_turn.py",
-              "name": "End-of-turn check",
+              "name": "End the turn",
               "says": "Runs the last checks and sends their remarks back together. While the reply checks are on, a model reads the reply too.",
               "has_model": true,
               "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
             },
             {
               "file": "hooks/chat/check_final_message.py",
-              "name": "Length and quotes",
+              "name": "Check length and quotes",
               "says": "Sends back a reply that is too long or misquotes you. It checks the links and the code blocks too."
             }
           ]
@@ -363,7 +363,7 @@
           "pieces": [
             {
               "file": "hooks/judge/judge_text.py",
-              "name": "Writing judge",
+              "name": "Judge the writing",
               "says": "A model reads each text against the writing rules, and code checks that every fix is in.",
               "has_model": true,
               "at": {
@@ -374,13 +374,13 @@
             },
             {
               "file": "hooks/writing/check_written_text.py",
-              "name": "Vague names",
+              "name": "Check the names",
               "says": "Sends back a vague name like `df`, or an em dash.",
               "files": ["hooks/writing/stand_ins.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
-              "name": "Lock on shell writes",
+              "name": "Block unchecked shell writes",
               "says": "Stops a shell command that writes a file past these checks."
             }
           ]
@@ -390,7 +390,7 @@
           "pieces": [
             {
               "file": "hooks/sources/require_user_sources.py",
-              "name": "Your sources",
+              "name": "Require your sources",
               "says": "Follows each source you gave in the message.",
               "at": {
                 "PreToolUse": "Stops every edit while a source you gave failed to open.",
@@ -405,13 +405,13 @@
           "summary": "The agent reads the docs of Claude Code before it changes its configuration.",
           "pieces": [
             {
-              "file": "hooks/docs/read_claude_docs.py",
-              "name": "Docs first",
+              "file": "hooks/docs/require_claude_docs.py",
+              "name": "Require the docs",
               "says": "Stops an edit of Claude Code's configuration until the session has read its docs."
             },
             {
               "file": "hooks/docs/mark_claude_docs_read.py",
-              "name": "Docs read",
+              "name": "Mark the docs as read",
               "says": "Notes that the docs were read, which lifts the stop.",
               "at": {
                 "PostToolUse": "Notes that the agent read the docs.",
@@ -436,7 +436,7 @@
             },
             {
               "file": "hooks/guides/inject_tracker.py",
-              "name": "Linear workspace",
+              "name": "Name the Linear workspace",
               "says": "Names the Linear tools that reach this project's workspace.",
               "at": {
                 "SessionStart": "The session learns the project's workspace.",
@@ -456,7 +456,7 @@
           "pieces": [
             {
               "file": "hooks/git/require_commit.py",
-              "name": "Commit request",
+              "name": "Require a commit",
               "says": "Sends the turn back once when files the agent wrote are uncommitted.",
               "files": ["hooks/git/rules.md"]
             }
@@ -467,7 +467,7 @@
           "pieces": [
             {
               "file": "hooks/git/note_commits.py",
-              "name": "Commit notes",
+              "name": "Note each commit's session",
               "says": "Writes a git note on the agent's commits with the session and the subagent behind each."
             },
             {
@@ -559,8 +559,8 @@
     "request": "Add a date filter to the orders page.",
     "reply": "The filter works. The pull request waits for your review.",
     "steps": [
-      { "moment": "SessionStart", "file": "hooks/vault/inject_profile.py", "says": "The agent starts with its notes on you: how you write and how far you know the field." },
-      { "moment": "UserPromptSubmit", "file": "hooks/vault/find_vault_notes.py", "says": "Your note on filters in long lists comes along with the message." },
+      { "moment": "SessionStart", "file": "hooks/kb/inject_profile.py", "says": "The agent starts with its profile of you: how you write and how far you know the field." },
+      { "moment": "UserPromptSubmit", "file": "hooks/kb/search_kb.py", "says": "The note of your KB on filters in long lists comes along with the message." },
       { "moment": "Tool", "file": "skills/issue-tracking/SKILL.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
       { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "The agent reads `docs/orders.md`. Nobody approved the section on time zones, so it checks the code first." },
       { "moment": "PostToolUse", "file": "hooks/writing/check_written_text.py", "says": "A variable called `df` comes back, and becomes `orders_in_range`." },

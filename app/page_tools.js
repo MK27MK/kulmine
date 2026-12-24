@@ -1,5 +1,5 @@
 // kulmine's tools on a page of the web app: comments for the agent, marks for later, and passages saved as notes of the
-// user's Obsidian vault. The web app adds them to every page it serves under /pages/, so a page has them with any version
+// user's KB. The web app adds them to every page it serves under /pages/, so a page has them with any version
 // of the shared component, or none.
 // The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
 // the pointer over a passage shows the last two beside it, where they cover nothing of the page.

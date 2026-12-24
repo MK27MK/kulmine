@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The vault in cloud sessions, and the agent's branch between them and the user's computer: each test runs the hooks as
-Claude Code does, on repositories in a temporary folder. Run with `python3 -I -m unittest discover -s hooks/vault`."""
+"""The KB in cloud sessions, and the agent's branch between them and the user's computer: each test runs the hooks as
+Claude Code does, on repositories in a temporary folder. Run with `python3 -I -m unittest discover -s hooks/kb`."""
 
 import json
 import os
@@ -15,7 +15,7 @@ KULMINE = HOOKS.parents[1] / "bin" / "kulmine"
 PROFILE = "---\nkulmine: profile\n---\nShort Italian sentences."
 
 
-class CloudVault(unittest.TestCase):
+class CloudKb(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -24,7 +24,7 @@ class CloudVault(unittest.TestCase):
         for name in ("Notes", "project"):
             self.git(self.base, "init", "-q", "--bare", "-b", "main", str(self.github / f"{name}.git"))
         self.git(self.github / "Notes.git", "config", "uploadpack.allowFilter", "true")
-        self.laptop = self.base / "laptop" / "vaults" / "Notes"
+        self.laptop = self.base / "laptop" / "kbs" / "Notes"
         self.commit(self.laptop, {"Svelte/Runes.md": "Svelte runes replace stores.", "Svelte/diagram.png": "pixels",
                                   "Health/Svelte runes.md": "Private.", "Diary.md": "Private runes of svelte.",
                                   ".kulmine/excluded.json": '{"folders": ["Health", "Diary.md"]}'}, "Notes")
@@ -57,7 +57,7 @@ class CloudVault(unittest.TestCase):
         """The environment of a new cloud session on the project."""
         home = self.base / name
         project = home / "project"
-        self.commit(project, {".kulmine/config.json": json.dumps({"vault": {"repository": repository}})}, "Config")
+        self.commit(project, {".kulmine/config.json": json.dumps({"kb": {"repository": repository}})}, "Config")
         self.git(project, "remote", "add", "origin", str(self.github / "project.git"))
         return {**self.environment(home), "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": str(project)}
 
@@ -65,7 +65,7 @@ class CloudVault(unittest.TestCase):
         home = self.base / "laptop"
         config = home / ".config" / "kulmine" / "config.json"
         config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text(json.dumps({"vault": str(self.laptop)}))
+        config.write_text(json.dumps({"kb": str(self.laptop)}))
         return self.environment(home)
 
     def run_hook(self, script: str, env: dict, **payload) -> dict:
@@ -73,8 +73,8 @@ class CloudVault(unittest.TestCase):
                                    capture_output=True, text=True, check=True)
         return json.loads(completed.stdout) if completed.stdout else {}
 
-    def run_vault(self, env: dict, *arguments: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(KULMINE), "vault", *arguments], env=env, capture_output=True, text=True)
+    def run_kb(self, env: dict, *arguments: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(KULMINE), "kb", *arguments], env=env, capture_output=True, text=True)
 
     def start(self, env: dict) -> dict:
         return self.run_hook("inject_profile.py", env, hook_event_name="SessionStart")
@@ -93,7 +93,7 @@ class CloudVault(unittest.TestCase):
         return {str(file.relative_to(folder)) for file in folder.rglob("*")
                 if file.is_file() and ".git" not in file.relative_to(folder).parts}
 
-    def test_attaching_the_repository_opens_the_vault(self):
+    def test_attaching_the_repository_opens_the_kb(self):
         self.laptop_session()
         env = self.cloud_session("cloud")
         hidden = self.github / "Hidden.git"
@@ -109,32 +109,32 @@ class CloudVault(unittest.TestCase):
         self.assertEqual(told["hookSpecificOutput"]["hookEventName"], "PostToolUse")
         self.assertIn(str(self.base / "cloud" / "Notes"), told["hookSpecificOutput"]["additionalContext"])
         self.assertIn("kulmine: profile", told["hookSpecificOutput"]["additionalContext"])
-        self.assertEqual(json.loads(self.run_vault(env, "show").stdout)["vault"], str(self.base / "cloud" / "Notes"))
+        self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
 
-    def test_a_clone_the_session_made_itself_becomes_the_vault(self):
+    def test_a_clone_the_session_made_itself_becomes_the_kb(self):
         laptop_env = self.laptop_session()
-        copy_on_laptop = Path(self.run_vault(laptop_env, "ai", "path").stdout.strip())
+        copy_on_laptop = Path(self.run_kb(laptop_env, "ai", "path").stdout.strip())
         self.commit(copy_on_laptop, {"Habit.md": "From the laptop."}, "Habit")
         self.commit(self.laptop, {"Svelte/Snippets.md": "Snippets replace slots."}, "Snippets")
         self.git(self.laptop, "push", "-q")
-        self.assertEqual(self.run_vault(laptop_env, "ai", "sync").returncode, 0)
+        self.assertEqual(self.run_kb(laptop_env, "ai", "sync").returncode, 0)
         env = self.cloud_session("cloud")
-        vault, copy = self.base / "cloud" / "Notes", self.base / "cloud" / "Notes-ai"
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/owner/Notes", str(vault)], check=True,
+        kb, copy = self.base / "cloud" / "Notes", self.base / "cloud" / "Notes-ai"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "https://github.com/owner/Notes", str(kb)], check=True,
                        env=env)
-        self.assertIn("Health/Svelte runes.md", self.files_on_disk(vault))
-        connected = self.run_vault(env, "connect", str(vault))
+        self.assertIn("Health/Svelte runes.md", self.files_on_disk(kb))
+        connected = self.run_kb(env, "connect", str(kb))
         self.assertEqual((connected.returncode, connected.stderr), (0, ""))
         notes = {"Svelte/Runes.md", "Svelte/Snippets.md", ".kulmine/excluded.json"}
-        self.assertEqual(self.files_on_disk(vault), notes)
-        self.assertEqual(self.run_vault(env, "ai", "path").stdout.strip(), str(copy))
+        self.assertEqual(self.files_on_disk(kb), notes)
+        self.assertEqual(self.run_kb(env, "ai", "path").stdout.strip(), str(copy))
         self.assertEqual(self.files_on_disk(copy), notes | {"Habit.md"})
         self.commit(copy, {"Lesson.md": "From the cloud."}, "Lesson")
         self.assertEqual(self.after_command(env, copy), {})
         self.assertEqual(self.git(self.github / "Notes.git", "show", "ai:Lesson.md"), "From the cloud.")
         self.assertEqual(self.git(self.github / "Notes.git", "show", "ai:Svelte/diagram.png"), "pixels")
 
-    def test_a_vault_github_lets_only_read_still_opens(self):
+    def test_a_kb_github_lets_only_read_still_opens(self):
         refuse = self.github / "Notes.git" / "hooks" / "pre-receive"
         refuse.parent.mkdir(exist_ok=True)
         refuse.write_text("#!/bin/sh\nexit 1\n")
@@ -143,7 +143,7 @@ class CloudVault(unittest.TestCase):
         warned = self.start(env)
         self.assertIn("installations/select_target", warned["systemMessage"])
         self.assertIn("lost when this cloud session ends", warned["hookSpecificOutput"]["additionalContext"])
-        found = self.run_hook("find_vault_notes.py", env, hook_event_name="UserPromptSubmit", prompt="svelte runes?")
+        found = self.run_hook("search_kb.py", env, hook_event_name="UserPromptSubmit", prompt="svelte runes?")
         self.assertIn("Runes.md", found["hookSpecificOutput"]["additionalContext"])
 
     def test_a_cloud_session_reads_the_notes_and_only_them(self):
@@ -152,20 +152,20 @@ class CloudVault(unittest.TestCase):
         cloud = self.base / "cloud"
         for worktree in (cloud / "Notes", cloud / "Notes-ai"):
             self.assertEqual(self.files_on_disk(worktree), {"Svelte/Runes.md", ".kulmine/excluded.json"})
-        found = self.run_hook("find_vault_notes.py", env, hook_event_name="UserPromptSubmit", prompt="svelte runes?")
+        found = self.run_hook("search_kb.py", env, hook_event_name="UserPromptSubmit", prompt="svelte runes?")
         context = found["hookSpecificOutput"]["additionalContext"]
         self.assertIn(str(cloud / "Notes" / "Svelte" / "Runes.md"), context)
         self.assertNotIn("Private", context)
-        self.assertEqual(self.run_hook("suggest_vault_connect.py", env, hook_event_name="SessionStart"), {})
+        self.assertEqual(self.run_hook("suggest_kb.py", env, hook_event_name="SessionStart"), {})
 
     def test_the_agents_commits_travel_between_the_cloud_and_the_laptop(self):
         laptop_env = self.laptop_session()
-        copy_on_laptop = Path(self.run_vault(laptop_env, "ai", "path").stdout.strip())
+        copy_on_laptop = Path(self.run_kb(laptop_env, "ai", "path").stdout.strip())
         self.commit(copy_on_laptop, {"Me.md": PROFILE}, "Profile")
         self.after_command(laptop_env, copy_on_laptop)
         self.assertEqual(self.git(self.github / "Notes.git", "branch", "--list", "ai"), "",
                          "the branch stays on the laptop until the user sends it once")
-        self.assertEqual(self.run_vault(laptop_env, "ai", "sync").returncode, 0)
+        self.assertEqual(self.run_kb(laptop_env, "ai", "sync").returncode, 0)
 
         cloud_env = self.cloud_session("cloud")
         self.assertIn("Short Italian sentences.", self.start(cloud_env)["hookSpecificOutput"]["additionalContext"])
@@ -187,20 +187,20 @@ class CloudVault(unittest.TestCase):
         self.assertNotIn("systemMessage", self.start(env))
         cloud = self.base / "cloud"
         self.assertTrue((cloud / "Notes" / "Svelte" / "Snippets.md").is_file())
-        copy = self.run_vault(env, "ai", "path").stdout.strip()
+        copy = self.run_kb(env, "ai", "path").stdout.strip()
         self.assertTrue((Path(copy) / "Svelte" / "Snippets.md").is_file())
         self.assertEqual(self.git(self.github / "Notes.git", "show", "ai:Svelte/diagram.png"), "pixels")
 
     def test_a_laptop_takes_in_the_branch_a_cloud_session_sent_first(self):
         laptop_env = self.laptop_session()
-        copy_on_laptop = Path(self.run_vault(laptop_env, "ai", "path").stdout.strip())
+        copy_on_laptop = Path(self.run_kb(laptop_env, "ai", "path").stdout.strip())
         self.commit(copy_on_laptop, {"Habit.md": "From the laptop."}, "Habit")
         cloud_env = self.cloud_session("cloud")
         self.start(cloud_env)
         copy_in_cloud = self.base / "cloud" / "Notes-ai"
         self.commit(copy_in_cloud, {"Lesson.md": "From the cloud."}, "Lesson")
         self.after_command(cloud_env, copy_in_cloud)
-        synced = self.run_vault(laptop_env, "ai", "sync")
+        synced = self.run_kb(laptop_env, "ai", "sync")
         self.assertEqual((synced.returncode, synced.stderr), (0, ""))
         self.assertEqual((copy_on_laptop / "Lesson.md").read_text(), "From the cloud.")
         self.assertEqual(self.git(self.github / "Notes.git", "show", "ai:Habit.md"), "From the laptop.")
@@ -208,22 +208,22 @@ class CloudVault(unittest.TestCase):
     def test_a_cloud_session_keeps_the_users_exclusions(self):
         env = self.cloud_session("cloud")
         self.start(env)
-        self.assertEqual(json.loads(self.run_vault(env, "show").stdout)["excluded"], ["Diary.md", "Health"])
+        self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["excluded"], ["Diary.md", "Health"])
         for command in ("exclude", "include"):
-            self.assertIn("on your computer", self.run_vault(env, command, "Svelte").stderr)
-        copy = Path(self.run_vault(env, "ai", "path").stdout.strip())
+            self.assertIn("on your computer", self.run_kb(env, command, "Svelte").stderr)
+        copy = Path(self.run_kb(env, "ai", "path").stdout.strip())
         self.commit(copy, {"Lesson.md": "From the cloud."}, "Lesson")
         for command in (("merge", "ai", "HEAD"), ("revert", "HEAD")):
-            self.assertIn("on your computer", self.run_vault(env, "ai", *command).stderr)
+            self.assertIn("on your computer", self.run_kb(env, "ai", *command).stderr)
         self.assertFalse((copy / "Health").exists() or (copy / "Diary.md").exists())
 
     def test_the_laptop_keeps_an_exclusion_whose_folder_is_missing(self):
         env = self.laptop_session()
         (self.laptop / "Diary.md").unlink()
-        excluded = json.loads(self.run_vault(env, "exclude", "Svelte").stdout)["excluded"]
+        excluded = json.loads(self.run_kb(env, "exclude", "Svelte").stdout)["excluded"]
         self.assertEqual(excluded, ["Diary.md", "Health", "Svelte"])
 
-    def test_a_vault_out_of_reach_is_reported_and_the_session_goes_on(self):
+    def test_a_kb_out_of_reach_is_reported_and_the_session_goes_on(self):
         env = self.cloud_session("refused", "owner/Missing")
         self.assertIn("clone owner/Missing", self.start(env)["hookSpecificOutput"]["additionalContext"])
         self.assertIn("could not clone", self.attach(env, "Missing")["systemMessage"])
@@ -236,13 +236,23 @@ class CloudVault(unittest.TestCase):
         self.commit(copy, {"Lesson.md": "From the cloud."}, "Lesson")
         (self.github / "Notes.git").rename(self.github / "Gone.git")
         told = self.after_command(env, copy)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("kulmine vault ai sync", told)
+        self.assertIn("kulmine kb ai sync", told)
+        answer_outside_copy = self.run_hook("sync_ai_branch.py", env, hook_event_name="PostToolUse", tool_name="Bash",
+                                            cwd=str(self.base), tool_input={"command": "kulmine kb ai path"})
+        self.assertEqual(answer_outside_copy["hookSpecificOutput"]["additionalContext"], told)
 
-    def test_outside_the_cloud_the_projects_vault_is_ignored(self):
-        env = self.cloud_session("laptop-without-vault")
+    def test_a_project_that_names_the_repository_under_the_old_key_still_opens_it(self):
+        env = self.cloud_session("cloud")
+        project_config_path = Path(env["CLAUDE_PROJECT_DIR"]) / ".kulmine" / "config.json"
+        project_config_path.write_text(json.dumps({"vault": {"repository": "owner/Notes"}}))
+        self.start(env)
+        self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
+
+    def test_outside_the_cloud_the_projects_kb_is_ignored(self):
+        env = self.cloud_session("laptop-without-kb")
         del env["CLAUDE_CODE_REMOTE"]
         self.assertEqual(self.start(env), {})
-        self.assertFalse((self.base / "laptop-without-vault" / "Notes").exists())
+        self.assertFalse((self.base / "laptop-without-kb" / "Notes").exists())
 
 
 if __name__ == "__main__":

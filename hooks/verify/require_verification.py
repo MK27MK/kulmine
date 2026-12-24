@@ -25,7 +25,7 @@ Code is every file `is_code` accepts (`code_snapshot.py`), committed or not; a t
 session's own tool calls wrote some (`written_by_session`), since several sessions may share one checkout. State lives
 in `$CLAUDE_PLUGIN_DATA/verify/`, one file per session, which keeps every failed verdict for the review of the mistakes
 that recur. Silent in a session whose switch file `verify/off/<session>` exists (written by the toggle above the prompt,
-`verification_toggle.tsx`), and outside a plugin install (the vendored copy in cloud sessions has no verifier agent).
+`toggle_verification.tsx`), and outside a plugin install (the vendored copy in cloud sessions has no verifier agent).
 
 With the argument `row` it prints the state that toggle's row shows.
 """

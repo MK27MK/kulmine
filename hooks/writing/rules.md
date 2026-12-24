@@ -48,6 +48,10 @@ A variable's name describes the expression after the `=`.
 
 The test: if the same name would fit just as well on a different value in another function, it is too generic; rename it.
 
+### Hook names
+
+- Name an agent hook, in its file and in any label a person reads, with an imperative verb and the object of its action, so the name alone tells the hook's effect: `format_edited_files`, not `formatter`.
+
 ### Forbidden names
 
 `data`, `rows`, `out`, `result`, `held`, and their siblings `res`, `ret`, `output`, `tmp`, `temp`, `val`, `value`, `obj`, `item`, `info`, `df`, `x`. Name what they contain instead.

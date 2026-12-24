@@ -96,7 +96,7 @@ h2 { font: 600 20px/1.3 var(--sans); margin: 0; }
   <h1 id="project">kulmine</h1>
   <div class="summary">
     <a class="tile" href="/context"><h3>Context</h3><span class="big" id="review-n">–</span><p class="what">sections to review</p>
-      <p class="extra" id="vault-state">&nbsp;</p></a>
+      <p class="extra" id="kb-state">&nbsp;</p></a>
     <a class="tile" href="/glossary"><h3>Glossary</h3><span class="big" id="glossary-n">–</span><p class="what">terms to review</p></a>
     <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong><span class="big" id="later-n"></span>
       <span class="what" id="later-what"></span></button>
@@ -290,13 +290,13 @@ get("/api/review/files").then(({ project, files }) => {
 Promise.all([get("/api/pages"), showLater()]).then(([answer]) => { pages = answer.pages; showPages(); });
 // The marks open in a tab of their own, and may be read there.
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") showLater(); });
-// The AI changes exist only with a vault connected: without one, the page skips the request.
-get("/api/vault").then(async vault => [vault, vault.vault ? await get("/api/vault/ai").catch(() => null) : null]).then(([vault, aiState]) => {
+// The AI changes exist only with a KB connected: without one, the page skips the request.
+get("/api/kb").then(async kb => [kb, kb.kb ? await get("/api/kb/ai").catch(() => null) : null]).then(([kb, aiState]) => {
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const nOfChanges = (aiState?.branches || []).reduce((total, branch) => total + branch.commits.length, 0);
-  $("#vault-state").textContent = vault.vault
-    ? `Vault ${vault.name}, ${plural(vault.n_of_notes, "note")}` + (nOfChanges ? ` · ${plural(nOfChanges, "AI change")} to review` : "")
-    : "No Obsidian vault connected";
+  $("#kb-state").textContent = kb.kb
+    ? `KB ${kb.name}, ${plural(kb.n_of_notes, "note")}` + (nOfChanges ? ` · ${plural(nOfChanges, "AI change")} to review` : "")
+    : "No KB connected";
 });
 </script>
 <script src="/nav.js"></script>
