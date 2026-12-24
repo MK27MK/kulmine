@@ -51,8 +51,8 @@ After a run the project's context, harness files and issues match today's code, 
 
 ## The schedule
 
-When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days in the morning (`0 9 */2 * *`), with this prompt:
+When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
 
 > Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished.
 
-Then ask the user to set the task's permission mode to **Auto** or **Accept edits**, press **Run now** and answer **Always allow** to each prompt: a prompt stops a run until they answer.
+Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.
