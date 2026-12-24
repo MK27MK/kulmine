@@ -78,7 +78,7 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context, the notes from your vault, the commits and the session on each commit. There you also choose between long-term solutions and an MVP. The choices are saved under `settings` in the same file and apply at once, in the open sessions too.
 
-Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the commits, the notes from your vault and the guides.
+Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the commits and the session on each, the notes from your vault and the guides.
 
 ## Cloud sessions
 

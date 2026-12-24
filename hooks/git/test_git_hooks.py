@@ -301,9 +301,10 @@ class NotedCommits(Repository):
     def test_silent_in_a_cloud_session_outside_a_repository_and_while_turned_off(self) -> None:
         command = "git commit -q --allow-empty -m 'Add a coupon field'"
         self.bash("git status", folder=self.base)
-        self.env["CLAUDE_CODE_REMOTE"] = "true"
-        self.bash(command)
-        del self.env["CLAUDE_CODE_REMOTE"]
+        for variable, switch in (("CLAUDE_CODE_REMOTE", "true"), ("KULMINE_STYLE", "off")):
+            self.env[variable] = switch
+            self.bash(command)
+            del self.env[variable]
         choose(self.root, "commit_notes", "off")
         self.bash(command)
         self.assertEqual(self.git("for-each-ref", "refs/notes"), "")

@@ -122,7 +122,7 @@ class WrittenBySession(unittest.TestCase):
 
     def test_a_command_that_writes_nothing_leaves_a_change_to_somebody_else(self) -> None:
         for command in ("npm test", "sleep 5; cat *.py", "make 2>/dev/null", "git stash list", "git log --grep merge",
-                        "git log --format=%s"):
+                        "git log --format=%s", "docker ps --format json"):
             self.assertWritten(command, [])
 
     def test_a_command_runs_once_the_user_allows_it(self) -> None:

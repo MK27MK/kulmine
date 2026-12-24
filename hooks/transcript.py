@@ -17,6 +17,7 @@ from collections import defaultdict
 from contextlib import suppress
 from datetime import datetime
 from functools import cached_property
+from itertools import takewhile
 from pathlib import Path
 from typing import Iterator
 
@@ -312,6 +313,11 @@ def change_times(file: Path) -> tuple[float, float]:
     return status.st_mtime, status.st_ctime
 
 
+def deleted_folders(file: Path) -> Iterator[Path]:
+    """The folders deleted around the file."""
+    return takewhile(lambda folder: not folder.exists(), file.parents)
+
+
 def is_named(names: list[str], command: str) -> bool:
     return any(name in command and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", command) for name in names)
 
@@ -331,10 +337,8 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
     counts."""
     if calls is None:
         return dict.fromkeys(paths, 0.0) if counts_doubts else {}
-    path_by_file = {os.path.realpath(root / path): path for path in paths if not (root / path).is_symlink()}
     times_by_path = {path: change_times(root / path) for path in paths}
-    names_by_path = {path: [Path(path).name, *(folder.name for folder in (root / path).parents if not folder.exists())]
-                     for path in paths}
+    names_by_path = {path: [Path(path).name, *(folder.name for folder in deleted_folders(root / path))] for path in paths}
     changes = sorted((moment, path) for path, times in times_by_path.items() for moment in times)
     known_by_name = [path for path in paths if counts_doubts or not os.path.lexists(root / path)]
     moments_by_path = defaultdict(list)
@@ -345,8 +349,8 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
         end = math.inf if call.end is None and counts_doubts else ended_at + 0.001
         meanwhile = changes[bisect_left(changes, (start,)):bisect_left(changes, (end,))]
         if call.file:
-            path = path_by_file.get(os.path.realpath(call.file))
-            if path and start <= max(times_by_path[path]):
+            path = os.path.relpath(os.path.realpath(call.file), root)
+            if path in times_by_path and start <= max(times_by_path[path]):
                 moments_by_path[path] += [moment for moment, changed in meanwhile if changed == path] or [ended_at]
             continue
         is_sure = call.is_writing and (counts_doubts or not GIVES_BACK.search(call.command))
@@ -355,6 +359,6 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
             writes += [(ended_at, path) for path in known_by_name
                        if start <= max(times_by_path[path]) and is_named(names_by_path[path], call.command)]
         for moment, path in writes:
-            if not call.checkouts.isdisjoint({root, root / path}):  # `root / path` is a submodule.
+            if root in call.checkouts or root / path in call.checkouts:  # `root / path` is a submodule.
                 moments_by_path[path].append(moment)
     return {path: max(moments) for path, moments in moments_by_path.items()}
