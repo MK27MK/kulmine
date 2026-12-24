@@ -47,6 +47,7 @@ Flag only a violation you can quote word for word and tie to one rule, and propo
 
 LISTED_VIOLATIONS = ("List each violation in `violations`: `quote` copied character for character from the judged "
                      "text, `rule` the rule it breaks, `rewrite` the text that replaces the quote.")
+ISSUE_IDS_PASS = "An issue ID such as `ABC-12` is known to its readers and needs no definition. "
 
 # The judge of the chat message that ends a turn. `hooks/stop/end_turn.py` calls it from code, once per turn, because
 # a prompt hook keeps no state between the attempts of a turn and so finds new faults in every rewrite.
@@ -84,7 +85,7 @@ EDIT_JUDGE = {
               "not its markup, scripts or styles; code against the coding rules, and its comments and user-facing "
               "strings against the writing rules. For an Edit, judge only the words of `new_string` that "
               "`tool_input.old_string` did not have. Code already checks em dashes and forbidden variable names: "
-              "leave those out. " + LISTED_VIOLATIONS),
+              "leave those out. " + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
     "fix": "fix the text you just wrote in <file> with another edit: ...",
 }
 
@@ -98,7 +99,7 @@ HARNESS_EDIT_JUDGE = {
               "and the harness file rules. A placement rule is broken only when the added text itself shows it, "
               "since you see this edit and not the other files. For an Edit, judge only the words of `new_string` "
               "that `tool_input.old_string` did not have. Code already checks em dashes: leave those out. "
-              + LISTED_VIOLATIONS),
+              + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
     "fix": EDIT_JUDGE["fix"],
 }
 
@@ -109,9 +110,9 @@ PUBLISH_JUDGE = {
                "or release's title and body, or the comment's or document's text in `tool_input`"),
     "sources": [WRITING],
     "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. The markers of a commit convention "
-              "are identifiers too, known to their readers: an issue ID, a prefix such as `fix(api):`, the label in "
-              "parentheses that ends a subject, a trailer such as `Fixes ABC-12`. A call that publishes no prose: "
-              "return {\"ok\": true}. " + LISTED_VIOLATIONS),
+              "are identifiers too, known to their readers: a prefix such as `fix(api):`, the label in parentheses "
+              "that ends a subject, a trailer such as `Fixes ABC-12`. " + ISSUE_IDS_PASS + "A call that publishes no "
+              "prose: return {\"ok\": true}. " + LISTED_VIOLATIONS),
     "fix": "rewrite the text, then call the tool again: ...",
 }
 

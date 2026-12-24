@@ -15,7 +15,7 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parents[1]
 for folder in ("judge", "stop", "verify"):
     sys.path.insert(0, str(HOOKS / folder))
-from call_judge import JUDGE_TIMEOUT_SECONDS, SIGNED_OUT_NOTICE  # noqa: E402
+from call_judge import CHECKS_OFF_NOTICE, JUDGE_TIMEOUT_SECONDS, SIGNED_OUT  # noqa: E402
 from end_turn import (CHECK_SCRIPTS, MAX_BLOCKS, MAX_MESSAGE_BLOCKS, MESSAGE_SCRIPTS,  # noqa: E402
                       SCRIPT_TIMEOUT_SECONDS, VERIFY_SCRIPT, VERIFY_TIMEOUT_NOTICE, VERIFY_TIMEOUT_SECONDS,
                       script_answer)
@@ -301,11 +301,12 @@ class EndTurn(unittest.TestCase):
         self.assertIn("uncommitted", self.stop()["reason"])
         self.assertIn("systemMessage", self.stop())
 
-    def test_a_signed_out_claude_is_told_once_a_day(self):
+    def test_the_second_failed_judge_in_a_row_is_told_once(self):
         self.env["FAKE_JUDGE"] = "signed out"
-        self.assertEqual(self.stop(is_active=False), {"systemMessage": SIGNED_OUT_NOTICE})
-        self.type_prompt("And how long does it keep it?")
-        self.assertIsNone(self.stop(is_active=False))
+        notice = {"systemMessage": CHECKS_OFF_NOTICE.format(cause=SIGNED_OUT)}
+        for expected_output in (None, notice, None):
+            self.type_prompt("And how long does it keep it?")
+            self.assertEqual(self.stop(is_active=False), expected_output)
 
     def test_the_longest_run_fits_in_the_time_of_the_hook(self):
         [[entry]] = [group["hooks"] for group in json.loads((HOOKS / "hooks.json").read_text())["hooks"]["Stop"]]

@@ -17,7 +17,7 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
    (`STOP_JUDGE` in `judge/judges.py`), called with `claude -p` by `judge/call_judge.py`. On each rewrite it checks only whether its
    first findings are fixed and raises nothing new, so the open findings can only shrink. A judge that fails (no
    `claude`, a timeout, an error, an unreadable answer) lets the message pass, and so does a project that turned the
-   reply checks off (`reply_checks` in `settings.py`). The user hears once a day that `claude` is signed out.
+   reply checks off (`reply_checks` in `settings.py`). `checks_off_notice` tells the user when every call fails.
 5. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
    `MAX_BLOCKS` times. Claude Code's own cap of 8 resets at every tool call, so it never ends a loop that runs tools
    between attempts; these limits count every attempt of the turn. Past a limit the turn ends, the user sees the
@@ -27,8 +27,8 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 A check that blocks answers with two texts: `reason` asks the agent for the fix, and `fault` names the problem to the
 user in a few words, for the notice of the problems left.
 
-A turn is the work after one message the user typed (`turn_id` in `hooks/transcript.py`; `stop_hook_active` without
-a readable transcript).
+A turn is the work after one message the user typed, or after one report of another session or of the app (`turn_id` in
+`hooks/transcript.py`; `stop_hook_active` without a readable transcript).
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from pathlib import Path
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
-from call_judge import ask_judge, signed_out_notice  # noqa: E402
+from call_judge import ask_judge, checks_off_notice  # noqa: E402
 from settings import is_on  # noqa: E402
 from transcript import read_turn, shortened, turn_id  # noqa: E402
 from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
@@ -216,7 +216,7 @@ def decision(event: dict, state: dict) -> dict | None:
             n_of_attempt=state["n_of_message_blocks"], max_attempts=MAX_MESSAGE_BLOCKS, problems=listed)}
     # The verifier's script may give its notice at an attempt the message checks sent back, or repeat it: the user reads
     # it once, as the turn ends.
-    notices = [None if state["verify_notice"] == state["told_notice"] else state["verify_notice"], signed_out_notice()]
+    notices = [None if state["verify_notice"] == state["told_notice"] else state["verify_notice"], checks_off_notice()]
     state["told_notice"] = state["verify_notice"]
     unresolved = ([verify_answer] if verify_reason else []) + problems
     if unresolved:

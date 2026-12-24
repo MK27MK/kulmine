@@ -8,8 +8,8 @@ Two events:
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
   `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
   (`PUBLISH_JUDGE`), per kind of call (`git commit`, `gh pr`, the MCP tool's name). A block here denies the call. Of an
-  MCP call only `PROSE_FIELDS` are judged, and of a patch only the lines it adds, since the agent did not write the
-  rest in this call.
+  MCP call only `PROSE_FIELDS` are judged, with the `name` of `ENTITIES_WITH_NAMES`, and of a patch only the lines it
+  adds, since the agent did not write the rest in this call.
 
 A judge that keeps no state meets every fix as new text and can find a new fault in each one. Every fix is a tool
 call, so Claude Code's own cap on blocks never ends that loop. Here, per target and turn (`turn_id`):
@@ -53,6 +53,8 @@ PROSE_SUFFIXES = {".md", ".markdown", ".mdx", ".html", ".htm"}
 PUBLISHING_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(git\s+(?:commit|merge|tag)|gh\s+(?:pr|issue|release))\b")
 # The fields of an MCP call that hold prose, at any depth. The others hold ids, states and quotes of existing text.
 PROSE_FIELDS = {"title", "description", "body", "content", "formFieldValues"}
+# Linear calls the title of these three `name`. The names of labels, states and icons hold no prose.
+ENTITIES_WITH_NAMES = ("Project", "ProjectMilestone", "Initiative")
 UNRESOLVED_LOG = Path.home() / ".kulmine" / "text-unresolved.jsonl"
 VIOLATIONS_SCHEMA = {
     "type": "object",
@@ -92,15 +94,16 @@ def prose_in(value: object) -> str:
     return ""
 
 
-def published_prose(tool_input: object) -> list[str]:
-    """The text of each of the `PROSE_FIELDS` in an MCP call's input, in call order."""
+def published_prose(tool_input: object, prose_fields: set[str]) -> list[str]:
+    """The text of each of the `prose_fields` in an MCP call's input, in call order."""
     if isinstance(tool_input, list):
-        return [text for element in tool_input for text in published_prose(element)]
+        return [text for element in tool_input for text in published_prose(element, prose_fields)]
     if not isinstance(tool_input, dict):
         return []
     texts = []
     for field, value in tool_input.items():
-        texts += [prose_in(value)] if field in PROSE_FIELDS else published_prose(value)
+        if field != "icon":
+            texts += [prose_in(value)] if field in prose_fields else published_prose(value, prose_fields)
     return [text for text in texts if text.strip()]
 
 
@@ -127,7 +130,8 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
             return None
         return PUBLISH_JUDGE, " ".join(publishing.group(1).split()), command, command
     if tool_name.startswith("mcp__"):
-        published_text = "\n\n".join(published_prose(tool_input))
+        prose_fields = PROSE_FIELDS | {"name"} if tool_name.endswith(ENTITIES_WITH_NAMES) else PROSE_FIELDS
+        published_text = "\n\n".join(published_prose(tool_input, prose_fields))
         return (PUBLISH_JUDGE, tool_name, published_text, published_text) if published_text else None
     return None
 

@@ -39,6 +39,11 @@ class Judges(unittest.TestCase):
         for judge in (judges.EDIT_JUDGE, judges.PUBLISH_JUDGE):
             self.assertIn("`quote`", judges.judge_prompt(judge))
 
+    def test_the_text_judges_let_an_issue_id_pass_without_a_definition(self) -> None:
+        for judge in (judges.EDIT_JUDGE, judges.HARNESS_EDIT_JUDGE, judges.PUBLISH_JUDGE):
+            with self.subTest(judge["surface"]):
+                self.assertIn(judges.ISSUE_IDS_PASS, judges.judge_prompt(judge))
+
 
 if __name__ == "__main__":
     unittest.main()

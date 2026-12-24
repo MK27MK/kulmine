@@ -72,7 +72,7 @@ REPORT_REASON = (
     "work, and it {problem}. Rewrite it in at most {limit} characters of prose, with no heading or "
     "table: the result and the step the user takes next, as a short list when the user takes several (\"Done.\" is enough when there is none). Keep a "
     "contradiction you found between the code and a doc, issue or glossary term, naming that file or term: the user "
-    "has to fix it. Leave out the "
+    "has to fix it. Keep your reason for leaving the field's standard, in one sentence. Leave out the "
     "method, how it works, ranges, caveats and what you did not test. If the user really needs the details, put them "
     "in a page with `kulmine:pages` and write only its link instead. Write in the language of the user's last "
     "message, do not apologize, do not mention this check and do not repeat the old text."
@@ -189,8 +189,8 @@ def page_problems(text: str, words: str) -> list[str]:
 
 def problems(text: str, is_report: bool) -> list[str]:
     found = []
-    for block in FENCE.findall(text):
-        if len(block.strip().splitlines()) - 2 > MAX_CODE_LINES:
+    for block in FENCE.finditer(text):
+        if len(block[0].strip().splitlines()) - 2 > MAX_CODE_LINES:
             found.append(f"has a code block longer than {MAX_CODE_LINES} lines")
             break
     prose = prose_of(text)

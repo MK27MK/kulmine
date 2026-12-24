@@ -23,8 +23,8 @@ from typing import Iterator
 
 from repository import GIT, checkouts_of, folders_of, git_folder
 
-# A block of code, indented when it belongs to a list item.
-FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```[ \t]*$", re.M | re.S)
+# A block of code. A list item indents the block, or opens it on the marker's own line.
+FENCE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^`\n]*$.*?^[ \t]*\1[ \t]*$", re.M | re.S)
 # Claude Code, its app and other sessions add blocks to the user's words: pasted text, a reminder, a command and its
 # output, an element picked on a page, a report. Each stands on lines of its own, in one of the two tags named here or in
 # one with a hyphen in its name. `command-name` and `command-args` hold a slash command the user typed.
