@@ -7,8 +7,8 @@
                                                 prints the command that undoes each deletion
 
 Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. The caller
-judges the names, since a branch that deploys or holds a version looks as finished as a merged one. The undo of a
-squashed or rebased branch works until `git gc` removes its commits.
+judges the names, since a branch that deploys or holds a version looks as finished as a merged one. The reflog of
+refs/kulmine/deleted lists each deleted commit and keeps it from `git gc`, so its undo works for 30 days.
 
 Work is finished when the default branch holds it, the remote's when there is a remote, and has not reverted it since.
 The proof is the content, since a squash or a rebase rewrites the commits.
@@ -39,6 +39,7 @@ from pathlib import Path
 
 DAY = 24 * 3600
 IDLE_DAYS = 7
+DELETED = "refs/kulmine/deleted"
 DETACHED = "(no branch)"  # the name a stash gives to a detached HEAD
 # Branches a project keeps for a purpose of their own, though the default branch holds all their work.
 LONG_LIVED = re.compile(r"main|master|trunk|dev(elop(ment)?)?|stag(e|ing)|prod(uction)?|live|preview|beta|next|canary"
@@ -293,8 +294,9 @@ class Repository:
                 + (f", merged only into the local {self.default_name}" if is_local else ""))
 
     def is_only_copy(self, commit: str) -> bool:
-        """Whether no other reference keeps the work up to a commit."""
-        holders = set(self.git("for-each-ref", f"--contains={commit}", "--format=%(refname)").splitlines())
+        """Whether no other branch or tag keeps the work up to a commit."""
+        holders = set(self.git("for-each-ref", f"--contains={commit}", "--format=%(refname)",
+                               "refs/heads", "refs/remotes", "refs/tags").splitlines())
         return not holders - {f"refs/remotes/{name}" for name in self.stale} and not self.proof(commit)
 
     def left_behind(self, folder: Path) -> str | None:
@@ -408,6 +410,7 @@ class Repository:
         try:
             if leftover.kind == "branch" and self.git("rev-parse", f"refs/heads/{leftover.name}") != leftover.commit:
                 raise GitError("it has just moved")
+            self.git("update-ref", "--create-reflog", "-m", f"{leftover.kind} {leftover.name}", DELETED, leftover.commit)
             self.git(*leftover.deletion)
         except GitError as error:
             leftover.reason_to_stay = f"deleting it failed: {error}"
@@ -422,7 +425,8 @@ def main(argv: list[str]) -> int:
     try:
         with tempfile.TemporaryDirectory() as trial_folder:
             repository = Repository(options.root, bool(options.delete), trial_folder)
-            print("Deleted:" if options.delete else f"Can go, by {repository.label} as it is in this clone:")
+            print("Deleted, and each undo works for 30 days:" if options.delete
+                  else f"Can go, by {repository.label} as it is in this clone:")
             for leftover in repository.leftovers():
                 if options.delete and leftover.name not in options.delete:
                     leftover.reason_to_stay = leftover.reason_to_stay or "it was not named"

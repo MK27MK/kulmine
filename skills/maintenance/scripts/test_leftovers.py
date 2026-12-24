@@ -170,9 +170,13 @@ class FinishedBranchTest(ShopTest):
         for name, commit in (("merged", merge), ("origin/squashed", squash), ("rebased", last_pick)):
             self.assertEqual(self.verdict(printed, name), f"merged into origin/main with {commit}")
 
-    def test_the_printed_commands_bring_everything_back(self):
+    def test_the_printed_commands_bring_everything_back_even_after_a_garbage_collection(self):
         self.shop.finished("cart", "search")
         self.shop.git("branch", "--delete", "--force", "search")
+        self.shop.branch("badge", 13)  # deleted first: at the end only the reflog of the deletions leads to it
+        self.shop.git("merge", "--quiet", "--squash", "badge")
+        self.shop.commit("Price product 13")
+        self.shop.push()
         folder = self.shop.root.parent / "the cart"
         self.shop.git("worktree", "add", "--quiet", str(folder), "cart")
         self.shop.age(folder)
@@ -185,6 +189,8 @@ class FinishedBranchTest(ShopTest):
         printed = self.shop.delete_all()
         self.assertFalse(folder.exists())
         self.assertNotEqual(state(), before)
+        self.shop.git("reflog", "expire", "--expire=now", "HEAD")  # HEAD was on each branch weeks ago
+        self.shop.git("gc", "--quiet", "--prune=now")
         for command in re.findall(r"^  undo: (.*)$", printed, re.M):
             subprocess.run(command, shell=True, cwd=self.shop.root, env={**os.environ, **self.shop.environment},
                            capture_output=True)
@@ -274,8 +280,10 @@ class UnfinishedBranchTest(ShopTest):
             self.shop.write(name, "one\nTWO\nthree\n")
         self.shop.commit("Change the same lines")
         self.shop.push()
-        self.shop.delete_all()
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "locks", "drops"})
+        for name in ("locks", "drops"):
+            self.assertIn("1 commit is missing from origin/main", self.verdict(printed, name))
 
 
 class KeptBranchTest(ShopTest):
@@ -456,6 +464,7 @@ class WorktreeTest(ShopTest):
         self.shop.git("switch", "--quiet", "abandoned", folder=abandoned)
         self.shop.reprice(2, "2 euro", reset)
         dropped = self.shop.git("rev-parse", "HEAD", folder=reset)[:7]
+        self.shop.git("update-ref", leftovers.DELETED, dropped)  # until the next deletion moves this reference
         self.shop.git("reset", "--quiet", "--hard", "HEAD~1", folder=reset)
         self.shop.age(*folders)
         os.utime(edited / "prices.local", (0, 0))  # a moved file keeps a date older than the worktree
@@ -590,6 +599,7 @@ class ListingTest(ShopTest):
         self.shop.reprice(18, "sold out")
         self.shop.git("merge", "--quiet", "--squash", "cart")
         self.shop.commit("Price products 1 and 3")
+        self.shop.reprice(16, "sold out")
         self.shop.push()
         search = self.shop.worktree("search")
 
@@ -618,7 +628,8 @@ class ListingTest(ShopTest):
     def test_an_empty_list_says_so(self):
         self.assertEqual(self.shop.run(),
                          "Can go, by origin/main as it is in this clone:\n- nothing\nStay:\n- nothing\n")
-        self.assertEqual(self.shop.delete_all(), "Deleted:\n- nothing\nStay:\n- nothing\n")
+        self.assertEqual(self.shop.delete_all(),
+                         "Deleted, and each undo works for 30 days:\n- nothing\nStay:\n- nothing\n")
 
 
 if __name__ == "__main__":
