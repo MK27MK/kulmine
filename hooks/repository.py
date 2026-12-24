@@ -101,4 +101,11 @@ def main_checkout(folder: str) -> Path | None:
     if checkout_root is None:
         return None
     git_common_folder = common_folder(checkout_root)
-    return git_common_folder.parent if git_common_folder.name == ".git" else checkout_root
+    return checkout_root if git_common_folder.name != ".git" or is_bare(git_common_folder) else git_common_folder.parent
+
+
+def is_bare(git_common_folder: Path) -> bool:
+    """Whether the repository is bare. Its `config` says it, or `config.worktree`, where a sparse checkout moves the line."""
+    configs = (git_common_folder / file_name for file_name in ("config", "config.worktree"))
+    return any(re.search(r"^\s*bare\s*=\s*true\b", config.read_text(encoding="utf-8", errors="replace"), re.M)
+               for config in configs if config.is_file())

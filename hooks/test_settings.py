@@ -126,15 +126,19 @@ class ChoicesOfARepository(Project):
 
     def test_a_submodule_and_a_worktree_of_a_bare_repository_choose_for_themselves(self) -> None:
         settings.choose(self.root, "verification", "off")
-        submodule, bare_worktree = self.root / "theme", self.root.parent / "blog"
+        submodule = self.root / "theme"
         (self.root / ".git" / "modules").mkdir()
         self.git("init", "-q", "--separate-git-dir", str(self.root / ".git" / "modules" / "theme"), str(submodule))
-        self.git("clone", "-q", "--bare", ".", "../blog.git")
-        self.git("-C", "../blog.git", "worktree", "add", "-q", "--detach", str(bare_worktree))
-        for checkout in (submodule, bare_worktree):
-            self.assertEqual(settings.chosen("verification", checkout), "auto")
-            settings.choose(checkout, "verification", "always")
-            self.assertTrue((checkout / ".kulmine" / "config.json").is_file())
+        bare_worktrees = [self.root.parent / folder_name for folder_name in ("blog", "news/main", "forum/main")]
+        for bare_repository, worktree in zip(("../blog.git", "../news/.git", "../forum/.git"), bare_worktrees):
+            self.git("clone", "-q", "--bare", ".", bare_repository)
+            self.git("-C", bare_repository, "worktree", "add", "-q", "--detach", str(worktree))
+        self.git("-C", str(bare_worktrees[-1]), "sparse-checkout", "set", "src")  # It moves `bare = true` to another file.
+        for checkout in (submodule, *bare_worktrees):
+            with self.subTest(checkout=str(checkout.relative_to(self.root.parent))):
+                self.assertEqual(settings.chosen("verification", checkout), "auto")
+                settings.choose(checkout, "verification", "always")
+                self.assertTrue((checkout / ".kulmine" / "config.json").is_file())
         self.assertEqual(settings.chosen("verification", self.root), "off")
 
 
