@@ -119,7 +119,7 @@ class WebApp(AppCase):
             script = waiting.pop()
             loaded.add(script)
             waiting |= scripts_from(script) - loaded
-        self.assertTrue({"/comments.js", "/later.js", "/note_editor.js", "/folder_picker.js"} <= loaded, loaded)
+        self.assertTrue({"/comments.js", "/later.js", "/page_markdown.js", "/note_editor.js", "/folder_picker.js"} <= loaded, loaded)
 
     def test_a_page_in_the_folder_of_a_renamed_type_shows_among_those_of_the_new_type(self) -> None:
         old_folder = self.root / ".kulmine" / "pages" / "domain-expansion"
@@ -188,12 +188,13 @@ class WebApp(AppCase):
         comment_id = added_comment["id"]
         self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "id": comment_id,
                                      "operation": "update", "doc": {"n": 3}})
-        stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])["collections"]
-        self.assertEqual(stored["comments"], {comment_id: {"text": "why?", "n": 3}})
+        stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])
+        self.assertEqual(stored["collections"]["comments"], {comment_id: {"text": "why?", "n": 3}})
         self.assertEqual(self.post("/api/page-data", {**reply, "page": "../../.git/config.html"})[0], 404)
         self.assertEqual(self.get("/api/page-data?page=plan/missing.html")[0], 404)
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         self.assertEqual(page_data.read(page)["replies"]["latest"]["text"], "- Payment: keep")
+        self.assertEqual(stored["file"], page.as_uri())
         forged = urllib.request.Request(self.url + "/api/page-data", json.dumps(reply).encode(), method="POST",
                                         headers={"Content-Type": "application/json"})
         with self.assertRaises(urllib.error.HTTPError) as refused:
@@ -318,6 +319,23 @@ class WebApp(AppCase):
         self.assertEqual((self.vault / sharpe["path"]).read_text(), "Excess return over volatility.")
         for path in ["../escape.md", ".obsidian/app.md", "Finance/notes.txt", ""]:
             self.assertEqual(self.post("/api/vault/note", {"path": path, "content": "x", "base": None})[0], 400, path)
+
+    def test_a_title_finds_the_note_saved_without_the_characters_obsidian_refuses(self) -> None:
+        vault.connect(str(self.vault))
+
+        def look_up() -> dict:
+            return self.post("/api/vault/terms", {"terms": [{"name": "Is a ratio of 2 good?", "folder": "Finance"}]})[1]["terms"][0]
+
+        proposed = look_up()
+        self.assertEqual((proposed["exists"], proposed["path"]), (False, "Finance/Is a ratio of 2 good.md"))
+        self.post("/api/vault/note", {"path": proposed["path"], "content": "After few attempts.", "base": None})
+        found = look_up()
+        self.assertEqual((found["exists"], found["path"], found["content"]), (True, proposed["path"], "After few attempts."))
+        # A note that carries the exact title wins over the one with the same letters.
+        for file_name in ("Issue #12.md", "Issue 12.md"):
+            (self.vault / file_name).write_text(file_name)
+        issue, = self.post("/api/vault/terms", {"terms": [{"name": "Issue #12"}]})[1]["terms"]
+        self.assertEqual(issue["path"], "Issue #12.md")
 
     def add_notes(self, *notes: str) -> None:
         """Notes whose content is their own path, in a connected vault."""

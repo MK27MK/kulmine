@@ -54,7 +54,7 @@ SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossa
 # The review and the vault were screens of their own before they joined in Context: old links still land there.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
 SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js",
-           "/page_tools.js", "/shared.js", "/passages.js", "/comments.js", "/later.js")
+           "/page_tools.js", "/shared.js", "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar from the start, so that the page never moves under the reader. A page shown inside another,
 # like a thumbnail on the home page, loads none of them.
@@ -193,7 +193,7 @@ class Handler(review.Handler):
             page = page_data.page_file(self.store.root, urllib.parse.parse_qs(query).get("page", [""])[0])
             if page is None:
                 return self.json(404, {"error": "no such page"})
-            return self.json(200, {"collections": page_data.read(page)})
+            return self.json(200, {"collections": page_data.read(page), "file": page.as_uri()})
         if path == "/api/settings":
             return self.send_settings()
         if path == "/api/vault":

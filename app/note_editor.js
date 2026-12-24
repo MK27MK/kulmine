@@ -15,10 +15,12 @@ const [{EditorState, StateField, StateEffect, EditorSelection, Facet}, {EditorVi
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/";
 const parser = markdownParser.configure(GFM);
 
-// ---- KaTeX: the page's own copy when it has one, else one loaded here.
+// ---- KaTeX: the page's own copy when it has one, else one loaded here. On a page without a doctype KaTeX throws at every
+// formula, so there the math shows as written.
+const canRenderMath = document.compatMode === "CSS1Compat";
 let katexReady = null;
 function loadKatex() {
-  if (window.katex) return Promise.resolve();
+  if (window.katex || !canRenderMath) return Promise.resolve();
   if (katexReady) return katexReady;
   katexReady = new Promise((resolve, reject) => {
     const pageScript = [...document.scripts].find(script => /katex(\.min)?\.js/.test(script.src));
@@ -47,7 +49,7 @@ function loadKatex() {
 function renderMath(element, tex, display) {
   // KaTeX sets its own sizes and spacing for typesetting, off the interface's scales on purpose.
   element.dataset.uiIgnore = "grid same-class gap type baseline edge";
-  if (window.katex) {
+  if (canRenderMath && window.katex) {
     window.katex.render(tex, element, {displayMode: display, throwOnError: false, output: "htmlAndMathml"});
   } else {
     element.textContent = display ? `$$${tex}$$` : `$${tex}$`;
@@ -476,6 +478,12 @@ function buildDecorations(state) {
         mark(from, labelFrom, "k-md-syntax");
         return false;
       }
+      if (!url && state.doc.sliceString(labelFrom, labelFrom + 1) === "^") {
+        hide(from, labelFrom + 1);
+        mark(labelFrom + 1, labelTo, "k-md-footnote");
+        hide(labelTo, to);
+        return false;
+      }
       hide(from, labelFrom);
       const address = url ? state.doc.sliceString(url.from, url.to) : "";
       const note = address && noteLinkOf(address);
@@ -578,6 +586,7 @@ const theme = EditorView.theme({
     backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)", borderRadius: "4px", padding: "1px 4px"},
   ".k-md-link": {color: "var(--accent, #2563eb)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
   ".k-md-wikilink": {textDecoration: "none", cursor: "pointer"},
+  ".k-md-footnote": {fontSize: "12px", lineHeight: "1", verticalAlign: "super", color: "var(--muted, #6b6b6b)"},
   ".k-md-bullet": {display: "inline-block", width: "1ch", color: "var(--muted, #6b6b6b)"},
   ".k-md-task": {position: "relative", display: "inline-grid", placeItems: "center", marginRight: "8px",
     verticalAlign: "-3px", cursor: "pointer"},
@@ -637,9 +646,10 @@ function noteLinkAt(state, position) {
   return null;
 }
 
-/** Open an editor in `parent`. `onChange(text)` follows every edit, `onSave()` answers ⌘S, `onLink({target, part}, byKey)`
- * opens the note a link leads to, and `resolveImage(target)` gives the address of an image the shown note embeds. */
-export function createNoteEditor({parent, label, onChange, onSave, onLink, resolveImage = () => ""}) {
+/** Open an editor in `parent`. `onChange(text)` follows every edit, `onLink({target, part}, byKey)` opens the note a link
+ * leads to, `onAddress(address)` a web page or a file, and `resolveImage(target)` gives the address of an image the shown
+ * note embeds. */
+export function createNoteEditor({parent, label, onChange, onLink, onAddress, resolveImage = () => ""}) {
   const isFollowing = event => event.metaKey || event.ctrlKey;
   const followAt = (view, position, byKey) => {
     const link = position === null ? null : noteLinkAt(view.state, position);
@@ -651,9 +661,8 @@ export function createNoteEditor({parent, label, onChange, onSave, onLink, resol
     focused, livePreview, theme, history(), EditorView.lineWrapping, placeholder("Write the note…"),
     EditorView.contentAttributes.of({"aria-label": label, spellcheck: "true", autocorrect: "on", autocapitalize: "sentences"}),
     EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
-    keymap.of([{key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; }},
-      // Obsidian's key for the link at the cursor.
-      {key: "Alt-Enter", run: view => followAt(view, view.state.selection.main.head, true)},
+    // Obsidian's key for the link at the cursor.
+    keymap.of([{key: "Alt-Enter", run: view => followAt(view, view.state.selection.main.head, true)},
       {key: "ArrowDown", run: enterBlock(true)}, {key: "ArrowUp", run: enterBlock(false)},
       ...defaultKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of(update => { if (update.docChanged) onChange(update.state.doc.toString()); }),
@@ -664,7 +673,7 @@ export function createNoteEditor({parent, label, onChange, onSave, onLink, resol
         if (event.target.closest(".k-md-wikilink")) return true;
         if (!isFollowing(event)) return false;
         const link = event.target.closest("[data-href]");
-        if (link) open(link.dataset.href, "_blank", "noopener");
+        if (link) onAddress(link.dataset.href);
         return Boolean(link) || followAt(view, view.posAtCoords({x: event.clientX, y: event.clientY}), false);
       },
       click: event => {
@@ -690,14 +699,14 @@ export function createNoteEditor({parent, label, onChange, onSave, onLink, resol
   loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
   return {
     /** Show the note of `id`, keeping each note's own undo history and cursor: at the `place` it was left, at the `part`
-     * a link names, or from its start. Returns whether the note has that part. */
-    show(id, text, {part = "", place = null} = {}) {
+     * a link names, or at the position `at`, its start when it has none. Returns whether the note has that part. */
+    show(id, text, {part = "", place = null, at = 0} = {}) {
       if (key !== null) states.set(key, view.state);
       key = id;
       const saved = states.get(id);
       view.setState(saved && saved.doc.toString() === text ? saved : EditorState.create({doc: text, extensions}));
       view.scrollDOM.scrollTop = 0;
-      const position = part ? partPosition(text, part) : null;
+      const position = part ? partPosition(text, part) : !place && Math.min(at, text.length) || null;
       // The state was kept with the focus the editor had then.
       const effects = [setFocus.of(view.hasFocus)];
       if (place) effects.push(place);

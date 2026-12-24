@@ -243,12 +243,17 @@ def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
     a new note would get in `folder`. A new note is only proposed: `save_note` creates it."""
     notes_by_name = note_index(vault)
     vault_folders = readable_folders(vault)
+
+    def notes_named(names: list[str]) -> list[str]:
+        return [note for name in names for note in notes_by_name.get(name.casefold(), [])]
+
     found = []
     for term in terms:
         name = str(term.get("name") or "").strip()
         folder = existing_folder(vault, str(term.get("folder") or ""), vault_folders)
-        matches = [note for candidate in [name, *(term.get("aliases") or [])]
-                   for note in notes_by_name.get(str(candidate).strip().casefold(), [])]
+        names = [name, *(str(alias).strip() for alias in term.get("aliases") or [])]
+        # The note saved from a name lacks the characters Obsidian refuses in it.
+        matches = notes_named(names) or notes_named([safe_name(name) for name in names])
         # A note inside the term's folder wins over a namesake elsewhere in the vault.
         matches.sort(key=lambda note: (not note.startswith(folder + "/") if folder else False, len(note)))
         note = matches[0] if matches else str(Path(folder) / (safe_name(name) + ".md"))

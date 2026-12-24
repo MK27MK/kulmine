@@ -1,9 +1,11 @@
-// kulmine's tools on a page of the web app: comments for the agent and marks for later. The web app adds them to every page
-// it serves under /pages/, so a page has them with any version of the shared component, or none.
-// The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with both tools, and the
-// pointer over a passage shows the second one beside it, where it covers nothing of the page.
-import {addStyle, closeOnEscape, hideTip, icon, iconButton, post, uiElement} from "/shared.js";
-import {allPassages, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage, wordsOf} from "/passages.js";
+// kulmine's tools on a page of the web app: comments for the agent, marks for later, and passages saved as notes of the
+// user's Obsidian vault. The web app adds them to every page it serves under /pages/, so a page has them with any version
+// of the shared component, or none.
+// The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
+// the pointer over a passage shows the last two beside it, where they cover nothing of the page.
+import {addStyle, closeOnEscape, hideTip, icon, iconButton, post, toast, uiElement} from "/shared.js";
+import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage,
+  wordsOf} from "/passages.js";
 import {startComments} from "/comments.js";
 import {startMarks} from "/later.js";
 
@@ -60,6 +62,8 @@ let tellReady;
 
 const store = {
   path: page,
+  // The address of the page's file on this computer.
+  file: "",
   collections: {},
   ready: new Promise(resolve => { tellReady = resolve; }),
   onChange: listener => listeners.push(listener),
@@ -87,7 +91,8 @@ async function poll() {
   const n_of_saves_before = n_of_saves;
   const response = await fetch(`/api/page-data?page=${encodeURIComponent(page)}`, {cache: "no-store"}).catch(() => null);
   if (!response?.ok) return;
-  const {collections} = await response.json();
+  const {collections, file} = await response.json();
+  store.file = file;
   // A write that went out meanwhile makes this answer an old one.
   if (n_of_saves === n_of_saves_before) receive(collections);
   tellReady();
@@ -100,6 +105,8 @@ setInterval(() => { if (document.visibilityState === "visible") poll(); }, POLL_
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(); });
 
 // ---- The tools of a passage, the same in the toolbar and beside the passage.
+const PASSAGE_BUTTONS = iconButton("later", "Mark for later") + iconButton("note", "Save as note", {popup: "dialog"});
+
 function showMark(tools, passage) {
   const button = tools.querySelector('[data-act="later"]');
   const isMarked = marks.isMarked(passage);
@@ -108,11 +115,68 @@ function showMark(tools, passage) {
   button.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
 }
 
-function use(tool, passage) {
+function use(tool, passage, isByKey = false) {
   if (tool === "comment") comments.write(passage);
   if (tool === "later") marks.toggle(passage).then(showMarks);
+  if (tool === "note") openNote(passage, isByKey);
   showMarks();
 }
+
+// The notes of this visit, `{passage, note, isByKey, anchor}`: a passage pressed again shows the draft the user left.
+const proposals = [];
+// The functions of note_preview.js and page_markdown.js, once loaded.
+let noteFunctions = null;
+const loadNotes = () => Promise.all([import("/note_preview.js"), import("/page_markdown.js"), store.ready])
+  .then(([preview, converter]) => { noteFunctions = {...preview, ...converter}; }).catch(() => {});
+
+async function openNote(passage, isByKey) {
+  // Decided before the wait: a second press during a slow first load opens the note too.
+  const shown = proposals.find(({anchor}) => noteFunctions.isShownBeside(anchor));
+  if (shown && isSamePassage(shown.passage, passage)) return noteFunctions.hideNote();
+  await loadNotes();
+  if (!noteFunctions) return toast("kulmine's web app is stopped, so the note cannot open");
+  const {passageNote, noteFrom, showNote} = noteFunctions;
+  let proposal = proposals.find(({passage: proposed}) => isSamePassage(proposed, passage));
+  if (!proposal) {
+    proposal = {note: passageNote(noteFrom(passage, store.file))};
+    proposal.anchor = anchorOf(proposal);
+    proposals.push(proposal);
+  }
+  Object.assign(proposal, {passage, isByKey});
+  showNote(proposal.note, proposal.anchor);
+}
+
+// The preview opens beside the whole passage. A passage taller than a third of the window leaves it too little room: there
+// only the first lines stay in sight, or the last ones of a selected text.
+const LINES_IN_SIGHT_PX = 72;
+
+// The preview's anchor is an element of the page: this one stands in for a passage.
+const anchorOf = proposal => ({
+  getBoundingClientRect() {
+    const {passage} = proposal;
+    const {left, top, bottom} = boxOfPassage(passage);
+    const isPassageTall = bottom - top > innerHeight / 3;
+    const inWindow = y => Math.min(Math.max(y, 0), innerHeight);
+    return {left, top: inWindow(isPassageTall && passage.range ? bottom - LINES_IN_SIGHT_PX : top),
+      bottom: inWindow(isPassageTall && !passage.range ? top + LINES_IN_SIGHT_PX : bottom)};
+  },
+  contains: () => false,
+  matches: () => false,
+  setAttribute() {},
+  // Esc returns the focus to the button, for a note opened from the keyboard.
+  focus() {
+    if (!proposal.isByKey) return;
+    const {passage} = proposal;
+    if (passage.range) {
+      select(passage.range);
+      showToolbar(passage);
+    } else {
+      showControl(passage);
+      outline.show(passage);
+    }
+    (passage.range ? toolbar : control).querySelector('[data-act="note"]').focus();
+  },
+});
 
 let showMarkOfTerm = () => {};
 function showMarks() {
@@ -135,15 +199,17 @@ if (document.querySelector("a.k-term")) {
 
 // ---- The toolbar of a selection, below its last line.
 const toolbar = uiElement("div", "k-toolbar", {role: "toolbar", "aria-label": "Selected text"});
-toolbar.innerHTML = iconButton("comment", "Comment") + iconButton("later", "Mark for later");
+toolbar.innerHTML = iconButton("comment", "Comment") + PASSAGE_BUTTONS;
 let selected = null;
 let forgetEscape = null;
+const select = range => getSelection().setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
 
 function showToolbar(passage) {
   if (!passage) return hideToolbar();
   hideControl();
   selected = passage;
   showMark(toolbar, passage);
+  loadNotes();
   if (!toolbar.isConnected) {
     document.body.append(toolbar);
     forgetEscape = closeOnEscape(hideToolbar);
@@ -170,8 +236,8 @@ toolbar.addEventListener("mousedown", event => event.preventDefault());
 toolbar.addEventListener("click", event => {
   const tool = event.target.closest("button")?.dataset.act;
   if (!tool) return;
-  use(tool, selected);
-  // A second click on the mark takes it away; a comment goes on in the panel.
+  use(tool, selected, event.detail === 0);
+  // A second click on the mark takes it away; a comment and a note go on elsewhere.
   if (tool === "later") return;
   getSelection().removeAllRanges();
   hideToolbar();
@@ -181,7 +247,7 @@ document.addEventListener("mouseup", event => {
   setTimeout(() => {
     // A click on a text marked for later selects it again, so that the toolbar can take the mark away.
     const text = getSelection().isCollapsed && !event.target.closest?.("a") && marks.textAt(event.clientX, event.clientY);
-    if (text) getSelection().setBaseAndExtent(text.startContainer, text.startOffset, text.endContainer, text.endOffset);
+    if (text) select(text);
     showToolbar(selectedPassage());
   });
 });
@@ -200,7 +266,7 @@ const SHOW_MS = 120;
 const HIDE_MS = 800;
 // Its buttons are smaller than a finger or a hand wants, because the page's text around them comes first.
 const control = uiElement("div", "k-beside", {role: "toolbar", "data-ui-ignore": "type hit"});
-control.innerHTML = iconButton("later", "Mark for later");
+control.innerHTML = PASSAGE_BUTTONS;
 bar.after(control);
 const outline = createOutline();
 const pointer = {x: 0, y: 0};
@@ -267,7 +333,8 @@ document.addEventListener("click", event => {
   const passage = passageAt(event.target);
   if (passage) showControl(passage);
 });
-document.addEventListener("keydown", event => { if (!control.contains(event.target)) hideControl(); });
+// After the Esc that closes a note the control has the focus again, so it stays.
+document.addEventListener("keydown", event => { if (!event.defaultPrevented && !control.contains(event.target)) hideControl(); });
 addEventListener("resize", hideControl);
 document.addEventListener("scroll", event => { if (event.target !== document && pointed) hideControl(); }, {passive: true, capture: true});
 
@@ -276,10 +343,14 @@ control.addEventListener("mousedown", event => event.preventDefault());
 control.addEventListener("click", event => {
   const tool = event.target.closest("button")?.dataset.act;
   if (!tool) return;
-  use(tool, pointed);
+  use(tool, pointed, event.detail === 0);
+  // The same button takes the mark away, or closes the note.
   showControl(pointed);
 });
-control.addEventListener("pointerenter", () => outline.show(pointed));
+control.addEventListener("pointerenter", () => {
+  outline.show(pointed);
+  loadNotes();
+});
 control.addEventListener("pointerleave", () => { if (!control.matches(":focus-within")) outline.hide(); });
 control.addEventListener("focusin", () => {
   if (!pointed) stepFrom(-1, 1);

@@ -99,10 +99,11 @@ const PATHS = {
 export const icon = name =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"${name === "marked" ? ' class="k-ui-solid"' : ""}><path fill-rule="evenodd" d="${PATHS[name]}"/></svg>`;
 
-/** The HTML of an icon button: `label` is its tooltip and its name for a screen reader, `shortcut` its key. */
-export const iconButton = (name, label, {action = name, shortcut = ""} = {}) =>
+/** The HTML of an icon button: `label` is its tooltip and its name for a screen reader, `shortcut` its key, `popup` its
+ * `aria-haspopup`. */
+export const iconButton = (name, label, {action = name, shortcut = "", popup = ""} = {}) =>
   `<button type="button" class="k-ui-icon" data-act="${action}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"`
-  + `${shortcut && ` data-key="${escapeHtml(shortcut)}"`}>${icon(name)}</button>`;
+  + `${shortcut && ` data-key="${escapeHtml(shortcut)}"`}${popup && ` aria-haspopup="${popup}"`}>${icon(name)}</button>`;
 
 // ---- Esc closes the surface opened last.
 const closers = [];
@@ -152,7 +153,8 @@ const toastBox = uiElement("div", "k-ui-toast", {role: "status"});
 let toastTimer = 0;
 let undoOfToast = null;
 
-/** Tells the user about a change. While the toast shows, its button and ⌘Z run `undo`, which takes the change back. */
+/** Tells the user about a change. While the toast shows, its button and ⌘Z run `undo`, which takes the change back. Returns
+ * a function that hides this toast. */
 export function toast(text, undo = null) {
   const message = document.createElement("span");
   message.textContent = text;
@@ -165,6 +167,7 @@ export function toast(text, undo = null) {
   if (!toastBox.isConnected) document.body.append(toastBox);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, TOAST_MS);
+  return () => { if (message.isConnected) hideToast(); };
 }
 
 export function hideToast() {
@@ -198,7 +201,7 @@ const isFirstTip = () => !tip.isConnected && performance.now() - lastTipAt > TIP
 
 function showTip(control, isAnimated = false) {
   clearTimeout(tipTimer);
-  if (!control.isConnected) return;
+  if (!control.isConnected || !control.dataset.tip) return;
   tip.classList.toggle("k-ui-first", isAnimated);
   tipOwner = control;
   tip.innerHTML = escapeHtml(control.dataset.tip) + (control.dataset.key ? `<kbd>${escapeHtml(control.dataset.key)}</kbd>` : "");

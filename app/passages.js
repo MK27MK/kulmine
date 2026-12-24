@@ -6,24 +6,26 @@
 // after an agent rewrote the page, and `placeBeside` finds the free place next to a passage for a control of kulmine's.
 import {addStyle, uiElement} from "/shared.js";
 
-const HEADINGS = "h1, h2, h3, h4, h5, h6";
-const PICTURES = "img, svg, canvas, video, iframe";
+export const HEADINGS = "h1, h2, h3, h4, h5, h6";
+export const PICTURES = "img, svg, canvas, video, iframe";
 const CONTROLS = "button, input, select, textarea, label, [role=button], [contenteditable]";
 const KULMINE = ".k-ui, .k-note";
-// The parts the user works with instead of reading them: no passage starts there.
-const WORKED = `${CONTROLS}, nav, [data-k-reply], .k-news`;
-const UNREAD = `script, style, template, noscript, ${KULMINE}`;
+// The parts the user works with instead of reading them, and the hints of the shared component about them: no passage
+// starts there.
+export const WORKED = `${CONTROLS}, nav, [data-k-reply], .k-news, .k-hint`;
+export const UNREAD = `script, style, template, noscript, ${KULMINE}`;
 // KaTeX repeats each formula in MathML for screen readers.
 const UNSEEN = `${UNREAD}, .katex-mathml`;
-const BLOCKS = "address, article, aside, blockquote, caption, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, "
+export const BLOCKS = "address, article, aside, blockquote, caption, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, "
   + "h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, td, th, tr, ul";
-const SMALLEST_FIGURE = 64;
+export const SMALLEST_FIGURE = 64;
 const SMALL_CARD_LENGTH = 240;
 
 // ---- The passage around a point of the page.
 /** The smallest passage around `element`, or null over blank space and over a control the user works with. */
 export function passageAt(element) {
-  if (!element || element.closest(`${KULMINE}, ${WORKED}`)) return null;
+  // The html element has no passage, and neither has an element its own click removed.
+  if (!document.body.contains(element) || element.closest(`${KULMINE}, ${WORKED}`)) return null;
   let found = null;
   for (let around = element; around && around !== document.body; around = around.parentElement) {
     const passage = passageFrom(around);
@@ -122,6 +124,11 @@ function sectionUnder(heading) {
   return elements;
 }
 
+/** The heading of the smallest section around the passage: its own heading for a section. */
+export const headingOver = ({anchor}) => [...document.querySelectorAll(HEADINGS)].findLast(heading =>
+  (heading === anchor || heading.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING)
+  && sectionUnder(heading).some(element => element.contains(anchor)));
+
 // One or more terms (`dt`) with the descriptions (`dd`) after them.
 function definitionAround(element) {
   const startsDefinition = part => part.localName === "dt" && part.previousElementSibling?.localName !== "dt";
@@ -141,9 +148,19 @@ const passageOfRange = (kind, range) => {
 /** The passage the user selected, or null when the selection is empty or outside the page's text. */
 export function selectedPassage() {
   const selection = getSelection();
-  if (!selection.rangeCount || selection.isCollapsed) return null;
-  const passage = passageOfRange("selection", selection.getRangeAt(0));
-  return passage.anchor.closest(`${KULMINE}, input, textarea, [contenteditable]`) || !wordsOf(passage) ? null : passage;
+  const range = selection.rangeCount && !selection.isCollapsed && drawnIn(selection.getRangeAt(0));
+  const passage = range && passageOfRange("selection", range);
+  return !passage || passage.anchor.closest(`${KULMINE}, input, textarea, [contenteditable]`) ? null : passage;
+}
+
+// The range from its first to its last word, null without any: a triple click ends at the start of the next element.
+function drawnIn(range) {
+  const nodes = textNodesIn(range).filter(node => partIn(range, node).trim());
+  if (!nodes.length) return null;
+  const drawn = range.cloneRange();
+  if (nodes[0] !== range.startContainer) drawn.setStart(nodes[0], 0);
+  if (nodes.at(-1) !== range.endContainer) drawn.setEnd(nodes.at(-1), nodes.at(-1).length);
+  return drawn;
 }
 
 /** The passage of a term, from its link on the page. */
@@ -176,25 +193,40 @@ function* textNodes(root, unseen = UNSEEN) {
   while (walker.nextNode()) yield walker.currentNode;
 }
 
-// Joins pieces of text, each with the node it comes from, as they are read: with one space between two blocks.
+/** Whether the page sets an inline element apart from the words beside it: with a margin, or as a box of its own. */
+export function isApart(element) {
+  const {display, marginLeft, marginRight} = getComputedStyle(element);
+  return !["inline", "contents"].includes(display) || parseFloat(marginLeft) > 0 || parseFloat(marginRight) > 0;
+}
+
+const isApartFrom = (node, other) => {
+  for (let around = node.parentElement; !around.contains(other); around = around.parentElement) if (isApart(around)) return true;
+  return false;
+};
+
+// Joins pieces of text, each with the node it comes from, as they are read: with one space between two blocks, and between
+// two words the page keeps apart.
 function joined(pieces) {
   let text = "";
-  let block = null;
+  let nodeBefore = null;
   for (const [node, piece] of pieces) {
-    const blockOfNode = node.parentElement.closest(BLOCKS);
-    text += (blockOfNode === block ? "" : " ") + piece;
-    block = blockOfNode;
+    const isInBlockBefore = nodeBefore && nodeBefore.parentElement.closest(BLOCKS) === node.parentElement.closest(BLOCKS);
+    const isWordAfterWord = /[\p{L}\p{N}]$/u.test(text) && /^[\p{L}\p{N}]/u.test(piece);
+    const isSpaced = !isInBlockBefore || isWordAfterWord && (isApartFrom(node, nodeBefore) || isApartFrom(nodeBefore, node));
+    text += (isSpaced ? " " : "") + piece;
+    nodeBefore = node;
   }
   return text.replace(/\s+/g, " ").trim();
 }
 
-const textOf = elements => joined(elements.flatMap(element => [...textNodes(element)].map(node => [node, node.data])));
+/** The words of the elements on one line, with one space between two blocks. */
+export const textOf = elements => joined(elements.flatMap(element => [...textNodes(element)].map(node => [node, node.data])));
 
-function textIn(range) {
-  const nodes = [...textNodes(range.commonAncestorContainer)].filter(node => range.intersectsNode(node));
-  return joined(nodes.map(node => [node, node.data.slice(node === range.startContainer ? range.startOffset : 0,
-    node === range.endContainer ? range.endOffset : undefined)]));
-}
+const textNodesIn = range => [...textNodes(range.commonAncestorContainer)].filter(node => range.intersectsNode(node));
+/** The text of a node inside the range, the whole of it without a range. */
+export const partIn = (range, node) => node.data.slice(node === range?.startContainer ? range.startOffset : 0,
+  node === range?.endContainer ? range.endOffset : undefined);
+const textIn = range => joined(textNodesIn(range).map(node => [node, partIn(range, node)]));
 
 /** The words shown for a passage: its text, a section's heading, a term's name, a picture's description. */
 export function wordsOf(passage) {
@@ -352,7 +384,7 @@ export function createOutline() {
   const box = uiElement("div", "k-outline");
   return {
     show(passage) {
-      const {left, top, right, bottom} = passage.range ? passage.range.getBoundingClientRect() : boxOf(passage.elements);
+      const {left, top, right, bottom} = boxOfPassage(passage);
       if (right <= left) return box.remove();
       // Beside the window's edge the outline stays inside it, so the page never scrolls sideways.
       const from = Math.max(2, left - OUTLINE_GAP);
@@ -449,11 +481,14 @@ function isPinned(element) {
 const boxAround = boxes => ({left: Math.min(...boxes.map(box => box.left)), top: Math.min(...boxes.map(box => box.top)),
   right: Math.max(...boxes.map(box => box.right)), bottom: Math.max(...boxes.map(box => box.bottom))});
 
-/** The box around the elements that show, all zeros when none does. */
-export function boxOf(elements) {
+// The box around the elements that show, all zeros when none does.
+function boxOf(elements) {
   const boxes = elements.map(element => element.getBoundingClientRect()).filter(({width, height}) => width && height);
   return boxes.length ? boxAround(boxes) : {left: 0, top: 0, right: 0, bottom: 0};
 }
+
+/** The box of a whole passage. */
+export const boxOfPassage = ({range, elements}) => range ? range.getBoundingClientRect() : boxOf(elements);
 
 /** The part two boxes share, null when it is a pixel or less. */
 export function shared(first, second) {
