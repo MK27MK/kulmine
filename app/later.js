@@ -361,8 +361,9 @@ export function startMarks({store, button}) {
   new MutationObserver(refreshSoon).observe(document.body,
     {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"]});
   document.addEventListener("scroll", event => {
-    if (event.target !== document) refreshSoon();
-    else if (clocks.some(({place}) => place.isPinned)) drawClocks();
+    const isInsidePage = event.target !== document;
+    if (isInsidePage) refreshSoon();
+    if (isInsidePage || clocks.some(({place}) => place.isPinned)) drawClocks();
   }, {passive: true, capture: true});
 
   // The address of a mark opened from another page, or from the home page, ends with its id, or with "first" or "last".

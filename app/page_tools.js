@@ -330,15 +330,31 @@ function unlessApproached(change, delay) {
 
 document.addEventListener("pointermove", ({clientX, clientY}) => Object.assign(pointer, {x: clientX, y: clientY}), {passive: true});
 document.addEventListener("pointerover", event => {
-  if (event.pointerType === "touch" || event.buttons || selected || control.contains(document.activeElement)) return;
-  if (control.contains(event.target)) return clearTimeout(timer);
-  const clock = marks.clocks().find(({element}) => element.contains(event.target));
+  if (event.pointerType !== "touch" && !event.buttons && !selected && !control.contains(document.activeElement)) pointAt(event.target);
+});
+
+/** Takes the control to the passage around `target`, the element under the pointer. */
+function pointAt(target) {
+  if (control.contains(target)) return clearTimeout(timer);
+  const clock = marks.clocks().find(({element}) => element.contains(target));
   if (clock) return showControl(clock.passage);
-  const passage = passageAt(event.target);
+  const passage = passageAt(target);
   if (!passage) unlessApproached(hideControl, HIDE_MS);
   else if (pointed && isSamePassage(passage, pointed)) clearTimeout(timer);
   else unlessApproached(() => showControl(passage), SHOW_MS);
-});
+}
+
+/** Keeps the control beside its passage when the passage moves in the window, until another one lies under the pointer. */
+function follow() {
+  if (!pointed) return;
+  const isInUse = control.contains(document.activeElement);
+  if (showControl(pointed) && isInUse) outline.show(pointed);
+  if (!isInUse) pointAt(document.elementFromPoint(pointer.x, pointer.y));
+}
+addEventListener("resize", follow);
+// With the page itself the control scrolls along, without it in a part of the page that scrolls by itself.
+document.addEventListener("scroll", event => { if (event.target !== document) follow(); }, {passive: true, capture: true});
+
 document.addEventListener("pointerdown", event => { if (!control.contains(event.target)) hideControl(); });
 // A tap has no pointer over the page: it shows the control of the passage it lands on.
 document.addEventListener("click", event => {
@@ -348,8 +364,6 @@ document.addEventListener("click", event => {
 });
 // After the Esc that closes a note the control has the focus again, so it stays.
 document.addEventListener("keydown", event => { if (!event.defaultPrevented && !control.contains(event.target)) hideControl(); });
-addEventListener("resize", hideControl);
-document.addEventListener("scroll", event => { if (event.target !== document && pointed) hideControl(); }, {passive: true, capture: true});
 
 // The control takes the focus from the keyboard only, so that it follows the pointer after a click too.
 control.addEventListener("mousedown", event => event.preventDefault());
@@ -372,12 +386,40 @@ control.addEventListener("focusout", event => { if (!control.contains(event.rela
 control.addEventListener("keydown", event => {
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     const passages = allPassages();
-    stepFrom(passages.findIndex(passage => isSamePassage(passage, pointed)), event.key === "ArrowDown" ? 1 : -1);
+    stepFrom(passages.findIndex(passage => pointed && isSamePassage(passage, pointed)), event.key === "ArrowDown" ? 1 : -1);
   } else if (event.key === "Escape") laterButton.focus();
   else return;
   event.preventDefault();
   event.stopPropagation();
 });
+
+// The closest part of the page around the element that the user can scroll by itself, null without any.
+function scrollerAround(element) {
+  for (let around = element.parentElement; around !== document.body; around = around.parentElement) {
+    if (around.scrollHeight > around.clientHeight + 1 && ["auto", "scroll"].includes(getComputedStyle(around).overflowY)) return around;
+  }
+  return null;
+}
+
+// Scrolls to the passage when the control has a place beside it, and answers whether it has. Of a passage scrolled out of
+// its list only the scroll tells: a list that moved for nothing goes back.
+function bringIntoView(passage) {
+  const {anchor} = passage;
+  if (!placeBeside(passage)) {
+    const scroller = scrollerAround(anchor);
+    if (!scroller) return false;
+    const {scrollTop} = scroller;
+    const middleOf = element => { const {top, bottom} = element.getBoundingClientRect(); return (top + bottom) / 2; };
+    scroller.scrollBy({top: middleOf(anchor) - middleOf(scroller), behavior: "instant"});
+    if (!placeBeside(passage)) {
+      scroller.scrollTo({top: scrollTop, behavior: "instant"});
+      return false;
+    }
+  }
+  const {top, bottom} = anchor.getBoundingClientRect();
+  if (top < 0 || bottom > innerHeight) anchor.scrollIntoView({block: "center", behavior: "instant"});
+  return true;
+}
 
 // Takes the control to the next passage with a place for it; the first one is the first in the window.
 function stepFrom(index, step) {
@@ -385,10 +427,7 @@ function stepFrom(index, step) {
   const isAhead = passage => index >= 0 || passage.anchor.getBoundingClientRect().bottom > 0;
   for (let next = index + step; passages[next]; next += step) {
     const passage = passages[next];
-    if (!isAhead(passage) || !passage.anchor.checkVisibility() || !placeBeside(passage, [])) continue;
-    const {top, bottom} = passage.anchor.getBoundingClientRect();
-    if (top < 0 || bottom > innerHeight) passage.anchor.scrollIntoView({block: "center", behavior: "instant"});
-    if (!showControl(passage)) continue;
+    if (!isAhead(passage) || !passage.anchor.checkVisibility() || !bringIntoView(passage) || !showControl(passage)) continue;
     // The tooltip has said its words at the first passage.
     if (index >= 0) hideTip();
     return outline.show(passage);
