@@ -170,8 +170,10 @@ export function passageOfTerm(link) {
   return {...passageOfRange("term", range), anchor: link, name: link.dataset.term};
 }
 
-export const isSamePassage = (first, second) => first.kind === second.kind
-  && (first.range ? quoteOf(first) === quoteOf(second) : first.anchor === second.anchor);
+const isOverlapping = (first, second) => first.compareBoundaryPoints(Range.START_TO_END, second) > 0
+  && first.compareBoundaryPoints(Range.END_TO_START, second) < 0;
+export const isSamePassage = (first, second) => first.kind === second.kind && (!first.range ? first.anchor === second.anchor
+  : quoteOf(first) === quoteOf(second) && (first.kind === "term" || isOverlapping(first.range, second.range)));
 
 const startOf = ({anchor, range}) => {
   const start = document.createRange();
@@ -240,58 +242,84 @@ export function wordsOf(passage) {
 const quoteOf = passage => wordsOf(passage).slice(0, QUOTE_LENGTH);
 const sectionOf = passage => passage.anchor.closest("[data-k-section]")?.id || "";
 
-/** The words that find the passage again; `nth` tells it from the passages of its kind with the same words. */
+/** The words that find the passage again; `nth`, counted from 0, tells it from the passages before it in its section with
+ * the same words. */
 export function describe(passage) {
+  const {kind, anchor, range} = passage;
   const quote = quoteOf(passage);
-  const twins = passage.range ? [] : allPassages().filter(other => other.kind === passage.kind && quoteOf(other) === quote);
-  return {kind: passage.kind, quote, section: sectionOf(passage),
-    nth: Math.max(0, twins.findIndex(twin => twin.anchor === passage.anchor))};
+  const section = sectionOf(passage);
+  const twins = range ? [] : allPassages().filter(other => other.kind === kind && sectionOf(other) === section && quoteOf(other) === quote);
+  const nth = range ? n_of_occurrences_before(range, quote, section) : twins.findIndex(twin => twin.anchor === anchor);
+  return {kind, quote, section, nth: Math.max(0, nth)};
+}
+
+// How many times the section of a selection holds the quote before the selection starts.
+function n_of_occurrences_before({startContainer, startOffset}, quote, section) {
+  const rangeBeforeSelection = document.createRange();
+  rangeBeforeSelection.setStart(document.getElementById(section) || document.body, 0);
+  rangeBeforeSelection.setEnd(startContainer, startOffset);
+  return squeezed(textIn(rangeBeforeSelection)).split(squeezed(quote)).length - 1;
 }
 
 const squeezed = text => text.replace(/\s+/g, "");
 const wordSet = text => new Set(text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+// The text with one sign for every number; a digit after a letter, as in Q3, belongs to a name.
+const numberless = text => squeezed(text.replace(/(?<![\p{L}\d.,])[-+−]?\d[\d.,]*/gu, "0"));
+const isPartOfPassage = kind => kind === "term" || kind === "selection";
 
-/** The passages that descriptions stand for on the page as it is now, null for each that is gone. A passage is found by
- * its exact words, wherever they moved, else as the passage that shares most of them. */
+/** The passages that descriptions stand for on the page as it is now, null for each that is gone. */
 export function findPassages(descriptions) {
   if (!descriptions.length) return [];
-  const candidates = allPassages().map(passage => ({passage, quote: quoteOf(passage), section: sectionOf(passage)}));
-  return descriptions.map(({kind, quote, section, nth = 0}) => {
+  const candidates = allPassages().map(passage => ({passage, kind: passage.kind, quote: quoteOf(passage), section: sectionOf(passage)}));
+  return descriptions.map(description => {
+    const {kind, quote, section, nth = 0} = description;
     const link = kind === "term" && [...document.querySelectorAll("a.k-term")].find(term => term.dataset.term === quote);
     if (link) return passageOfTerm(link);
-    const isPart = kind === "term" || kind === "selection";
-    const range = isPart && rangeOf(quote, section);
+    const range = isPartOfPassage(kind) && rangeOf(quote, section, nth);
     if (range) return passageOfRange(kind, range);
-    const likeness = likenessTo(quote, isPart);
-    const ranked = candidates.map(candidate => ({...candidate, likeness: likeness(candidate.quote), isSameKind: candidate.passage.kind === kind}))
-      .filter(candidate => candidate.likeness && (quote || candidate.isSameKind))
-      .sort((first, second) => second.likeness - first.likeness || second.isSameKind - first.isSameKind);
-    const best = ranked.filter(candidate => candidate.likeness === ranked[0].likeness && candidate.isSameKind === ranked[0].isSameKind);
-    return (best[nth] || best.find(candidate => candidate.section === section) || best[0])?.passage || null;
+    const closest = closestTo(description, candidates);
+    return (closest[nth] || closest.at(-1))?.passage || null;
   });
 }
 
-// How much a text says the same as `quote`, from 0 to 1: 1 for the same words, else the share of words they have in
-// common, of the quote's own words when it `isPart` of a passage. A few words in common are chance, and count 0.
-function likenessTo(quote, isPart) {
-  const key = squeezed(quote);
+// The candidates a description stands for: those with its words, wherever they moved, else with the same words around other
+// numbers, else with most of the words.
+function closestTo({kind, quote, section}, candidates) {
+  const preferring = (passages, isBetter) => passages.some(isBetter) ? passages.filter(isBetter) : passages;
+  const inPlace = passages => preferring(preferring(passages, passage => passage.kind === kind), passage => passage.section === section);
+  const same = candidates.filter(candidate => squeezed(candidate.quote) === squeezed(quote) && (quote || candidate.kind === kind));
+  if (same.length) return inPlace(same);
+
   const words = wordSet(quote);
-  return text => {
-    if (squeezed(text) === key) return 1;
-    if (words.size < (isPart ? 8 : 4)) return 0;
-    const others = wordSet(text);
+  const isPart = isPartOfPassage(kind);
+  const shareOf = candidate => {
+    const others = wordSet(candidate.quote);
     const n_of_shared = [...words].filter(word => others.has(word)).length;
-    const share = isPart ? n_of_shared / words.size : 2 * n_of_shared / (words.size + others.size);
-    return share < 0.6 ? 0 : share;
+    return isPart ? n_of_shared / words.size : 2 * n_of_shared / (words.size + others.size);
   };
+  const withMostWords = (passages, leastShare) => {
+    const shares = passages.map(shareOf);
+    const highestShare = Math.max(leastShare, ...shares);
+    return passages.filter((_, index) => shares[index] === highestShare);
+  };
+  const renumbered = /\p{L}/u.test(quote) ? candidates.filter(candidate => numberless(candidate.quote) === numberless(quote)) : [];
+  if (renumbered.length) {
+    const closest = withMostWords(inPlace(renumbered), 0);
+    // Of "Check 1", "Check 2" and "Check 3" only the number tells which one is gone.
+    return new Set(closest.map(passage => squeezed(passage.quote))).size === 1 ? closest : [];
+  }
+  // A few words in common are chance.
+  return words.size < (isPart ? 8 : 4) ? [] : inPlace(withMostWords(candidates, 0.6));
 }
 
-/** Whether the page's own scripts hold the quote: they may draw the passage only at times, like an interview, which shows
- * one question after the other. The blocks kulmine writes in a page keep its past versions and the notes of its terms. */
+/** Whether the page's own scripts hold most words of the quote: they may draw the passage only at times, like an interview,
+ * which shows one question after the other, and join it from several strings and counts. The blocks kulmine writes in a
+ * page keep its past versions and the notes of its terms. */
 export function isInScripts(page, quote) {
-  const start = squeezed(quote).slice(0, 40);
-  return Boolean(start) && [...page.querySelectorAll('script:not([id^="kulmine-"])')]
-    .some(script => squeezed(script.textContent.replace(/<[^>]*>|\\n|\\/g, "")).includes(start));
+  const words = [...wordSet(quote)].filter(word => /\p{L}/u.test(word));
+  const scripts = [...page.querySelectorAll('script:not([id^="kulmine-"])')].map(script => script.textContent);
+  const wordsOfScripts = wordSet(scripts.join(" "));
+  return words.length > 0 && words.filter(word => wordsOfScripts.has(word)).length >= 0.8 * words.length;
 }
 
 /** Looks descriptions up in the HTML of a page that is not open: `order` grows with their place on the page, and `isGone`
@@ -301,21 +329,24 @@ export function lookUp(page, descriptions) {
   page.querySelectorAll(`${UNSEEN}, nav`).forEach(element => element.remove());
   const key = words => squeezed(words).toLocaleLowerCase();
   const text = key(page.body.textContent);
-  const blocks = [...page.body.querySelectorAll(BLOCKS)].map(element => element.textContent);
-  return descriptions.map(({kind, quote}, index) => {
-    const exactly = text.indexOf(key(quote));
+  const elements = [...page.body.querySelectorAll(BLOCKS)];
+  // The text of two cells reads as one word without a space between them.
+  elements.forEach(element => element.append(" "));
+  const blocks = elements.map(anchor => ({section: sectionOf({anchor}),
+    quote: anchor.textContent.replace(/\s+/g, " ").trim().slice(0, QUOTE_LENGTH)}));
+  return descriptions.map((description, index) => {
+    const exactly = text.indexOf(key(description.quote));
     if (exactly >= 0) return {order: exactly, isGone: false};
-    const likeness = likenessTo(quote, kind === "term" || kind === "selection");
-    const [closest] = blocks.map(block => ({block, likeness: likeness(block)})).filter(candidate => candidate.likeness)
-      .sort((first, second) => second.likeness - first.likeness);
-    if (closest) return {order: text.indexOf(key(closest.block)), isGone: false};
+    const [closest] = closestTo(description, blocks);
+    if (closest) return {order: text.indexOf(key(closest.quote)), isGone: false};
     // A formula reads differently in the HTML, where it is still LaTeX.
-    return {order: Infinity, isGone: !inScripts[index] && /\p{L}{3}/u.test(quote)};
+    return {order: Infinity, isGone: !inScripts[index] && /\p{L}{3}/u.test(description.quote)};
   });
 }
 
-/** The place of `quote` in its section, else anywhere on the page, whitespace ignored; null when it is gone. */
-export function rangeOf(quote, section) {
+/** The `nth` occurrence of `quote`, counted from 0, in its section, else anywhere on the page, whitespace ignored; null when
+ * the page no longer holds it. */
+export function rangeOf(quote, section, nth = 0) {
   const needle = squeezed(quote);
   if (!needle) return null;
   const roots = [section && document.getElementById(section), document.body].filter(Boolean);
@@ -323,8 +354,10 @@ export function rangeOf(quote, section) {
   for (const unseen of [UNSEEN, UNREAD]) {
     for (const root of roots) {
       const nodes = [...textNodes(root, unseen)];
-      const start = nodes.map(node => squeezed(node.data)).join("").indexOf(needle);
-      if (start < 0) continue;
+      const piecesAroundNeedle = nodes.map(node => squeezed(node.data)).join("").split(needle);
+      if (piecesAroundNeedle.length === 1) continue;
+      // Where an agent removed occurrences of the quote, the last one left is the closest.
+      const start = piecesAroundNeedle.slice(0, Math.min(nth + 1, piecesAroundNeedle.length - 1)).join(needle).length;
       const range = document.createRange();
       range.setStart(...pointAt(nodes, start));
       const [node, offset] = pointAt(nodes, start + needle.length - 1);
@@ -371,12 +404,25 @@ export async function goTo(passage) {
   return true;
 }
 
-/** Puts an absolutely positioned element of kulmine's at a place of the window, from where it scrolls with the page. */
-export const pin = (element, {left, top}) => Object.assign(element.style, {left: `${left + scrollX}px`, top: `${top + scrollY}px`});
+/** Puts an absolutely positioned element of kulmine's at a place of the window, from where it scrolls with the page, and on
+ * a `layer` of the page. */
+export const pin = (element, {left, top, layer = ""}) =>
+  Object.assign(element.style, {left: `${left + scrollX}px`, top: `${top + scrollY}px`, zIndex: layer});
+
+// The z-index of the outermost box around the element that has one. On the layer of its passage an element of kulmine's
+// goes below the page's sticky header together with the text.
+function layerOf(element) {
+  let layer = 0;
+  for (let around = element; around !== document.body; around = around.parentElement) {
+    const {zIndex} = getComputedStyle(around);
+    if (zIndex !== "auto") layer = Number(zIndex);
+  }
+  return layer;
+}
 
 const OUTLINE_GAP = 4;
 addStyle(`
-  &.k-outline { position: absolute; z-index: 4; border-radius: 8px; pointer-events: none;
+  &.k-outline { position: absolute; border-radius: 8px; pointer-events: none;
     outline: 2px solid color-mix(in srgb, var(--k-ink) 32%, transparent); }`);
 
 /** An outline of kulmine's, drawn around one passage at a time. */
@@ -390,7 +436,7 @@ export function createOutline() {
       const from = Math.max(2, left - OUTLINE_GAP);
       const to = Math.min(document.documentElement.clientWidth - 2, right + OUTLINE_GAP);
       Object.assign(box.style, {width: `${to - from}px`, height: `${bottom - top + 2 * OUTLINE_GAP}px`});
-      pin(box, {left: from, top: top - OUTLINE_GAP});
+      pin(box, {left: from, top: top - OUTLINE_GAP, layer: layerOf(passage.anchor)});
       if (!box.isConnected) attach(box);
     },
     hide: () => box.remove(),
@@ -398,21 +444,21 @@ export function createOutline() {
 }
 
 // ---- The free place beside a passage. Boxes are in the window's coordinates.
-/** The shapes a control takes: two buttons side by side, one above the other, or one above the other in a narrow margin. */
-export const SHAPES = {row: {width: 56, height: 28}, column: {width: 28, height: 56}, slim: {width: 16, height: 48}};
+// The shapes a control takes: two buttons side by side, one above the other, or one above the other in a narrow margin.
+const SHAPES = {row: {width: 56, height: 28}, column: {width: 28, height: 56}, slim: {width: 16, height: 48}};
 const GAP = 8;
 
-/** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, ink, isPinned}`: the margin
- * beside its first line, else the free end of a line. It never covers text, a picture, a neighbour of the passage or a
- * box of `taken`; it is null when the passage is hidden or has no free place. `ink` is the text colour of that area, and
+/** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, layer, ink, isPinned}`: the
+ * margin beside its first line, else the free end of a line. It never covers text, a picture, a neighbour of the passage or
+ * a box of `taken`; it is null when the passage is hidden or has no free place. `ink` is the text colour of that area, and
  * a pinned passage stays in the window while the page scrolls. */
 export function placeBeside(passage, taken = []) {
   const {kind, anchor} = passage;
   const own = kind === "section" ? [anchor] : passage.elements;
   const clip = clipAround(anchor);
-  const box = shared(boxOf(own), clip);
+  const box = overlapOf(boxOf(own), clip);
   if (!box) return null;
-  const lines = own.flatMap(element => linesIn(element, kind === "entry")).filter(line => shared(line, clip));
+  const lines = own.flatMap(element => linesIn(element, kind === "entry")).filter(line => overlapOf(line, clip));
   const pictures = own.flatMap(element => [element, ...element.querySelectorAll("*")])
     .filter(element => element.matches(`${PICTURES}, ${CONTROLS}`)).map(element => element.getBoundingClientRect());
   const firstLine = kind === "figure" || !lines.length ? {...box, bottom: box.top + SHAPES.row.height} : lines[0];
@@ -457,8 +503,8 @@ export function placeBeside(passage, taken = []) {
     const place = {shape, left, top, right: left + width, bottom: top + height};
     // Only the icons have to clear the lines above and below, which may be closer than a button is tall.
     const icons = {...place, top: top + 4, bottom: place.bottom - 4};
-    if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => shared(barrier, icons))) continue;
-    return {...place, ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
+    if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => overlapOf(barrier, icons))) continue;
+    return {...place, layer: layerOf(anchor), ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
   }
   return null;
 }
@@ -490,8 +536,8 @@ function boxOf(elements) {
 /** The box of a whole passage. */
 export const boxOfPassage = ({range, elements}) => range ? range.getBoundingClientRect() : boxOf(elements);
 
-/** The part two boxes share, null when it is a pixel or less. */
-export function shared(first, second) {
+// The part two boxes have in common, null when it is a pixel or less.
+function overlapOf(first, second) {
   const part = {left: Math.max(first.left, second.left), top: Math.max(first.top, second.top),
     right: Math.min(first.right, second.right), bottom: Math.min(first.bottom, second.bottom)};
   return part.right - part.left > 1 && part.bottom - part.top > 1 ? part : null;

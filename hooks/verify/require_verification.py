@@ -58,16 +58,21 @@ VERDICT = re.compile(r"^\W*verdict\W+(pass|fail)\b", re.I | re.M)
 REPORT_PROMPT = re.compile(r"\s*(<(task-notification|agent-message|cross-session-message)\b"
                            r"|Another Claude session sent a message:)")
 
+LAST_MESSAGE = (
+    "The user reads only the last message of the turn. After the verdict write your whole reply in it again: the "
+    "result, each claim of a document you found false, each number that changed and the user's next step."
+)
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
     "deliver it, start the `kulmine:verifier` agent with the user's request as its prompt, word for word, and "
     "nothing about what you changed or how you checked it, and wait for its verdict. Fix every defect it reports "
-    "and start it again; the hook records its verdict, so don't report a pass yourself."
+    f"and start it again; the hook records its verdict, so don't report a pass yourself. {LAST_MESSAGE}"
 )
 FAIL_REASON = (
     "kulmine: the verifier found defects in the current code (round {round} of {max_rounds}):\n\n{report}\n\n"
     "Fix them, then start `kulmine:verifier` again with the user's request. After round {max_rounds} the turn may "
-    "end: then the page you deliver opens with the defects still open and their screenshots, never with \"done\"."
+    "end: then the page you deliver opens with the defects still open and their screenshots, never with \"done\". "
+    f"{LAST_MESSAGE}"
 )
 MAX_NO_VERDICT_BLOCKS = 2
 NO_VERDICT_REASON = (

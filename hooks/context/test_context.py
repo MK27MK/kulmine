@@ -73,6 +73,64 @@ class Hook(unittest.TestCase):
                                       "tool_input": {"command": command}})
                 self.assertIn("in `docs/cache.md`", str(bash))
 
+    def printed(self, command: str, **event_fields) -> str:
+        """The hook's words on a command that the shell runs in the project."""
+        completed = subprocess.run(["bash", "-c", command], cwd=self.root, capture_output=True, text=True)
+        return str(self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                  "tool_input": {"command": command}, "tool_response": {"stdout": completed.stdout},
+                                  **event_fields}) or "")
+
+    def write_docs(self) -> None:
+        for file, text in {
+                "docs/shipping.md": "# Shipping\n\n## Threshold\n\nShipping is free for every cart of 50 euros or more.\n\n"
+                                    "## Countries\n\nThe shop sends its parcels to Italy, France and Germany.\n",
+                "docs/totals.md": "# Totals\n\nRead the page on the cart before you change a price.\n\n"
+                                  "```python\ntotal = sum(price * count for price, count in cart.items())\n```\n",
+                "docs/coupons.md": "# Coupons\n\nRead the page on the cart before you change a price.\n",
+                "src/cart.py": "total = sum(price * count for price, count in cart.items())\n"}.items():
+            (self.root / file).parent.mkdir(exist_ok=True)
+            (self.root / file).write_text(text)
+        subprocess.run(["git", "-C", str(self.root), "add", "."], check=True)
+
+    def test_context_is_marked_however_the_command_prints_it(self) -> None:
+        self.write_docs()
+        for command in ("cat $(git ls-files)", "git ls-files | xargs cat", "find docs -name '*.md' -exec cat {} +",
+                        "for file in $(git ls-files); do cat $file; done", "git show :docs/shipping.md",
+                        "awk 1 docs/shipping.md", "grep -rn '' docs"):
+            with self.subTest(command=command):
+                self.assertIn("«Shipping › Threshold»", self.printed(command))
+        failed = {"hook_event_name": "PostToolUseFailure", "tool_response": None,
+                  "error": "Exit code 1\nShipping is free for every cart of 50 euros or more."}
+        self.assertIn("«Shipping › Threshold»", self.printed("git ls-files | xargs cat; false", **failed))
+
+    def test_a_search_marks_only_the_sections_it_printed(self) -> None:
+        self.write_docs()
+        mark = self.printed("grep -rn parcels docs")
+        self.assertIn("«Shipping › Countries»", mark)
+        self.assertNotIn("Threshold", mark)
+
+    def test_a_printed_glossary_marks_its_terms(self) -> None:
+        self.write_docs()
+        (self.root / "GLOSSARY.md").write_text(
+            "# Glossary\n\n**Cart**:\nThe articles a customer has chosen and not paid for yet.\n\n"
+            "**Parcel**:\nThe box with the articles of one paid order.\n")
+        mark = self.printed("grep -rn 'not paid' .")
+        self.assertIn("in `GLOSSARY.md`, a person has not approved the current text of these terms: «Cart»", mark)
+        self.assertNotIn("Parcel", mark)
+
+    def test_text_that_more_files_hold_marks_no_document(self) -> None:
+        self.write_docs()
+        for command in ("awk 1 src/cart.py", "echo Read the page on the cart before you change a price."):
+            with self.subTest(command=command):
+                self.assertEqual(self.printed(command), "")
+
+    def test_a_long_document_with_no_approved_section_is_marked_in_a_few_words(self) -> None:
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "faq.md").write_text("\n".join(f"## Question {number}\n\nYes.\n" for number in range(30)))
+        mark = self.read("docs/faq.md")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("any of its 30 sections", mark)
+        self.assertLess(len(mark), 200)
+
     def test_approved_context_is_not_marked(self) -> None:
         sys.path.insert(0, str(HERE.parents[1] / "skills" / "context-review" / "scripts"))
         import approvals
