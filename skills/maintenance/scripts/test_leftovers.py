@@ -577,6 +577,15 @@ class ListingTest(ShopTest):
         self.assertEqual(going, [f"worktree {search}", "branch cart", "branch search", "remote branch origin/cart"])
         self.assertNotIn("undo", printed)
 
+    def test_one_git_process_tries_a_branch_against_every_commit_of_main(self):
+        self.shop.branch("cart", 1, 3)  # here and on the remote
+        for number in range(5, 11):
+            self.shop.reprice(number, "sold out")
+        self.shop.push()
+        with mock.patch.object(leftovers, "attempt", wraps=leftovers.attempt) as attempt:
+            self.assertIn("2 commits are missing", self.verdict(self.shop.run(), "cart"))
+        self.assertEqual(sum("merge-tree" in call.args for call in attempt.call_args_list), 1)
+
     def test_an_empty_list_says_so(self):
         self.assertEqual(self.shop.run(),
                          "Can go, by origin/main as it is in this clone:\n- nothing\nStay:\n- nothing\n")

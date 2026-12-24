@@ -238,6 +238,7 @@ class Repository:
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
 
+    @functools.cache
     def proof(self, commit: str) -> str | None:
         """Where the default branch holds all the work up to a commit, or None.
 
@@ -251,11 +252,16 @@ class Repository:
         paths = self.git("diff-tree", "-r", "-z", "--name-only", "--no-renames", base, commit) if base else ""
         if not paths:
             return None
-        candidates = self.git("--literal-pathspecs", "rev-list", "--first-parent", "--reverse", "--format=%H %T",
-                              "--stdin", typed="\n".join([self.default, f"^{commit}", "--", *paths.split("\0")[:-1]]))
-        for candidate, tree in (line.split(" ") for line in candidates.splitlines() if not line.startswith("commit ")):
-            merge = attempt(self.folder, *self.trial_merge, candidate, commit, **self.trial_objects)
-            if merge.returncode == 0 and merge.stdout.split("\n")[0] == tree:
+        listing = self.git("--literal-pathspecs", "rev-list", "--first-parent", "--reverse", "--no-commit-header",
+                           "--format=%H %T", "--stdin",
+                           typed="\n".join([self.default, f"^{commit}", "--", *paths.split("\0")[:-1]]))
+        candidates = [line.split(" ") for line in listing.splitlines()]
+        # One process for all the merges: a thousand processes would take longer than a command may run.
+        merges = attempt(self.folder, *self.trial_merge, "--stdin", "--name-only", "--no-messages",
+                         typed="".join(f"{candidate} {commit}\n" for candidate, _ in candidates), **self.trial_objects)
+        # Each merge prints 1 when it is clean, then its tree.
+        for (candidate, tree), merge in zip(candidates, re.findall(r"([01])\0([0-9a-f]{40,})\0", merges.stdout)):
+            if merge == ("1", tree):
                 return f"all its changes are in {self.label} since {candidate[:7]}"
         return None
 
