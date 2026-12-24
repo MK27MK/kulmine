@@ -9,7 +9,7 @@ Each session leaves the user and you better than before: the user's new knowledg
 
 - **Notes**: work with the user's notes as [notes.md](notes.md) says.
 - **Page**: explain a topic on a `self-improvement` page: [page.md](page.md).
-- **Practitioners**: on the first page about a field (neither the notes nor an earlier page names its practitioners), and when the user asks for them: [practitioners.md](practitioners.md).
+- **Practitioners**: on the first page about a field, when neither `kulmine vault search FIELD practitioners` nor an earlier page names them, and when the user asks for them: [practitioners.md](practitioners.md).
 - **Linting**: when the user asks to lint or review their notes on a field: [linting.md](linting.md).
 - **Examples**: when the user has a bad and a good version of the same work for you to learn from: [examples.md](examples.md).
 - **Glossary**: put the project's own terms in `GLOSSARY.md` with `kulmine:domain-modeling`.

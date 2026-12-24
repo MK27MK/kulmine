@@ -26,7 +26,7 @@ It gets you there through the method of Thariq ([@trq212](https://x.com/trq212))
 
 One person can now do the work of a dozen roles without having trained for any of them. The danger is doing it blind. Say you need a pricing page and have never touched marketing, design or billing.
 
-You describe what you want, and `self-improvement` answers the way a pricing consultant would. It gives you the words you were missing, *anchoring*, *decoy tier*, *proration*, so your next prompt sounds like you've done this before. The first page on a field also points you to its practitioners: the few places where they talk and explain their work, each opened and checked for recent posts, in a note you can save. The idea comes from Felix Rieseberg's [How to be more ambitious](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/).
+You describe what you want, and `self-improvement` answers the way a pricing consultant would. It gives you the words you were missing, *anchoring*, *decoy tier*, *proration*, so your next prompt sounds like you've done this before. The idea comes from Felix Rieseberg's [How to be more ambitious](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/). The first page on a field also points you to its practitioners: the few places where they talk and explain their work, each opened before it is named, in a note you can save.
 
 The agent's questions arrive as a page from `interviewing`, and your answers become the spec. Three ways to lay out the tiers? `prototyping` draws all three and you click the one you want.
 
