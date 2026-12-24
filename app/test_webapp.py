@@ -597,7 +597,8 @@ class WebApp(AppCase):
         similarities = [{"path": "Finance/Risk.md", "similarity": 0.86}, {"path": "Finance/Drawdown.md", "similarity": 0.7},
                         {"path": "Finance/Quant/Sharpe ratio.md", "similarity": 0.7}]
         with mock.patch.object(semantic, "query", return_value=similarities):
-            for query in ("drawdown", "Perdita massima", "mdd", " DD "):
+            for query in ("drawdown", "Perdita massima", "mdd", " dd? ", "cos'è il drawdown?", "spiegami la MDD",
+                          "come si calcola il DD?"):
                 self.assertEqual(vault.search(self.vault, query)[0]["path"], "Finance/Drawdown.md", query)
             found_notes = [match["path"] for match in vault.search(self.vault, "which ratio suits a drawdown plan")]
         self.assertEqual(found_notes, ["Finance/Risk.md"])
@@ -605,7 +606,7 @@ class WebApp(AppCase):
     def test_a_search_by_words_puts_the_note_with_that_alias_first(self) -> None:
         (self.vault / "Finance" / "Standard deviation.md").write_text("---\naliases: [sigma, SD]\n---\nThe spread of returns.")
         (self.vault / "Finance" / "Sigma algebra.md").write_text("A sigma algebra holds the events. Sigma, sigma, sigma.")
-        for query in ("sigma", "SD"):
+        for query in ("sigma", "SD", "spiegami sigma"):
             found_notes = vault.search(self.vault, query, by_meaning=False)
             self.assertEqual(found_notes[0]["path"], "Finance/Standard deviation.md", query)
         self.assertEqual(vault.search(self.vault, "spread", by_meaning=False), [])
