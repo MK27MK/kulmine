@@ -28,12 +28,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from repository import GIT, checkout, git, git_folder, throwaway_folders  # noqa: E402
 from settings import is_on  # noqa: E402
-from transcript import Call, change_times, writing_calls, written_by_session  # noqa: E402
+from transcript import AGENT_TASKS, Call, change_times, writing_calls, written_by_session  # noqa: E402
 
 RULES = Path(__file__).resolve().parent / "rules.md"
 COMMIT = re.compile(GIT + r"commit\b")
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply")
-AGENT_TASKS = {"subagent", "workflow"}
 MAX_FILES = 10
 REASON = ("kulmine: these files changed while this session worked and are uncommitted:\n\n{places}\n\nCommit your changes "
           "in them by these rules, then write your final reply again:\n\n{rules}")

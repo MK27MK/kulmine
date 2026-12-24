@@ -42,11 +42,12 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(HOOKS), str(HOOKS / "judge"), str(HOOKS / "verify")]
+import repository  # noqa: E402
 from call_judge import ask_judge  # noqa: E402
 from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, git, is_code, is_in,  # noqa: E402
-                           repo_root, snapshot)
+                           snapshot)
 from settings import chosen  # noqa: E402
-from transcript import is_writing_tool, writing_calls, written_by_session  # noqa: E402
+from transcript import AGENT_TASKS, is_writing_tool, writing_calls, written_by_session  # noqa: E402
 from user_requests import judged_messages, latest_requests, read_entries, without_middle  # noqa: E402
 from verify_skill import has_verify_skill  # noqa: E402
 
@@ -56,9 +57,6 @@ VERDICT = re.compile(r"^\W*verdict\W+(pass|fail)\b", re.I | re.M)
 # Prompts Claude Code writes to bring the report of background work or the message of another agent.
 REPORT_PROMPT = re.compile(r"\s*(<(task-notification|agent-message|cross-session-message)\b"
                            r"|Another Claude session sent a message:)")
-# Background work that always ends, and wakes the session with its report. A shell command, a monitor or a scheduled
-# prompt may go on for ever, like a development server.
-REPORTING_TASKS = {"subagent", "workflow"}
 
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
@@ -280,7 +278,7 @@ def stop_decision(root: Path, state: dict, event: dict) -> dict | None:
     # The verdict waits for the work the session left running, except a task that was there at an earlier prompt: it may
     # be a server, which never ends.
     tasks = [*(event.get("background_tasks") or []), *(event.get("session_crons") or [])]
-    is_report_due = any(task.get("type") in REPORTING_TASKS for task in tasks)
+    is_report_due = any(task.get("type") in AGENT_TASKS for task in tasks)
     is_waiting = is_report_due or any(task.get("id") not in state["old_tasks"] for task in tasks)
     state.update(tasks=[task.get("id") for task in tasks], is_turn_over=False)
     if is_waiting:
@@ -345,7 +343,7 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
 
 def row_state() -> dict | None:
     """The state the row above the prompt shows, or None outside a repository, where nothing is verified."""
-    root = repo_root(Path.cwd())
+    root = repository.checkout(os.getcwd())
     if root is None:
         return None
     return {"choice": chosen("verification"), "hasSkill": has_verify_skill(root, Path.cwd()),
@@ -369,7 +367,7 @@ def main() -> None:
     if not isinstance(event, dict) or not event.get("session_id") or is_switched_off(event["session_id"]):
         return
     name, session = event.get("hook_event_name", ""), event["session_id"]
-    root, state, hook_output = repo_root(Path(event.get("cwd") or os.getcwd())), load(session), None
+    root, state, hook_output = repository.checkout(event.get("cwd") or os.getcwd()), load(session), None
     if root:
         enter_checkout(root, state)
     # Outside a repository only the start of the turn is kept: the folder may become a repository before the turn ends.

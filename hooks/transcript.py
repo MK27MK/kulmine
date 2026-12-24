@@ -52,6 +52,9 @@ CALL_ID = re.compile(rb'"(?:tool_use_id|toolUseId)":\s*"([^"]+)"')
 TIMESTAMP = re.compile(rb'"timestamp":\s*"([^"]+)"')
 IS_ERROR = re.compile(rb'"is_error":\s*true')
 IS_DENIED = re.compile(rb'"permissionDecision":\s*\{"decision":\s*"reject"')
+# The background tasks that always end, and wake the session with their report. A shell command, a monitor or a scheduled
+# prompt may go on for ever, like a development server.
+AGENT_TASKS = {"subagent", "workflow"}
 
 
 class Call:

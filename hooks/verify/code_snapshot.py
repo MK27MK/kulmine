@@ -41,11 +41,6 @@ def git(root: Path, *args: str, stdin: str = "") -> str | None:
     return completed.stdout if completed.returncode in (0, 1) else None
 
 
-def repo_root(cwd: Path) -> Path | None:
-    top = git(cwd, "rev-parse", "--show-toplevel")
-    return Path(top.strip()) if top else None
-
-
 def empty_tree(root: Path) -> str:
     """The commit-like id that every file of the working tree differs from."""
     return (git(root, "hash-object", "-t", "tree", os.devnull) or "").strip()
