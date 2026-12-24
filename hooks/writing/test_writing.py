@@ -15,8 +15,8 @@ HOOK = Path(__file__).resolve().parent / "check_written_text.py"
 SHELL_HOOK = Path(__file__).resolve().parent / "deny_unchecked_shell_writes.py"
 
 
-def run(tool_input: dict) -> dict | None:
-    event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": tool_input}
+def run(tool_input: dict, cwd: str = "/p") -> dict | None:
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "cwd": cwd, "tool_input": tool_input}
     completed = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
                                check=True)
     return json.loads(completed.stdout) if completed.stdout.strip() else None
@@ -95,6 +95,15 @@ class Writing(unittest.TestCase):
     def test_other_files_pass(self) -> None:
         self.assertIsNone(run({"file_path": "/p/config.json", "content": "{\"data\": 1}"}))
         self.assertIsNone(run({}))
+
+    def test_throwaway_code_passes_until_the_session_or_a_repository_is_in_its_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            script = {"file_path": f"{folder}/measure.py", "content": "data = load()"}
+            self.assertIsNone(run(script))
+            self.assertIsNotNone(run({"file_path": f"{folder}/notes.md", "content": "Fast \u2014 cheap."}))
+            self.assertIsNotNone(run(script, cwd=folder))
+            Path(folder, ".git").mkdir()
+            self.assertIsNotNone(run(script))
 
 
 def run_shell(command: str) -> dict | None:

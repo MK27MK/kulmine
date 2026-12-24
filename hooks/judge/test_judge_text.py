@@ -98,6 +98,14 @@ class JudgeText(unittest.TestCase):
         self.assertIsNone(self.write("in order to\n", self.home / "fixture.json"))
         self.assertEqual(self.n_of_judge_calls(), 0)
 
+    def test_throwaway_code_is_skipped_and_a_throwaway_page_is_judged(self):
+        script = self.home / "measure.py"
+        self.assertIsNone(self.write("# in order to\n", script))
+        self.assertEqual(self.n_of_judge_calls(), 0)
+        self.assertIsNotNone(self.write("<p>in order to</p>\n", self.home / "report.html"))
+        (self.home / ".git").mkdir()
+        self.assertIsNotNone(self.write("# in order to\n", script))
+
     def test_a_broken_judge_lets_the_edit_pass(self):
         self.env["KULMINE_JUDGE_COMMAND"] = str(self.home / "no-such-judge")
         self.assertIsNone(self.write("We cache it in order to save time.\n"))

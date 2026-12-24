@@ -42,6 +42,20 @@ def checkout(folder: str) -> Path | None:
     return next((parent for parent in (start, *start.parents) if (parent / ".git").exists()), None)
 
 
+def throwaway_folders(cwd: Path) -> set[Path]:
+    """The temporary folders of this computer, whose files are thrown away after use, apart from one that holds `cwd`: a
+    session at work there keeps its files."""
+    # It takes 8 ms to load, so it waits for its first use, as `subprocess` does in `git`.
+    import tempfile
+    return {Path(folder).resolve() for folder in (tempfile.gettempdir(), "/tmp")} - {cwd, *cwd.parents}
+
+
+def is_scratch(file: str, cwd: Path) -> bool:
+    """Whether the file is a throwaway one of the session at `cwd`: in a temporary folder, outside any repository."""
+    folder = Path(file).resolve().parent
+    return not throwaway_folders(cwd).isdisjoint((folder, *folder.parents)) and checkout(str(folder)) is None
+
+
 def folders_of(command: str, cwd: str) -> set[str]:
     """The folders a shell command can work in: `cwd`, the ones it enters and the ones of the paths it holds."""
     word_by_variable, folder, places = dict(os.environ), cwd, {cwd}

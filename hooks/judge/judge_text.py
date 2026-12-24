@@ -4,7 +4,7 @@
 Two events:
 
 - `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`, or `HARNESS_EDIT_JUDGE` for a harness file),
-  per file. Files other than Markdown, HTML and code are skipped.
+  per file. The hook skips throwaway code (`is_scratch`) and the files other than Markdown, HTML and code.
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
   `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
   (`PUBLISH_JUDGE`), per kind of call (`git commit`, `gh pr`, the MCP tool's name). A block here denies the call. Of an
@@ -44,10 +44,12 @@ from call_judge import ask_judge  # noqa: E402
 from code_snapshot import CODE_SUFFIXES  # noqa: E402
 from harness_files import is_harness_file  # noqa: E402
 from judges import EDIT_JUDGE, HARNESS_EDIT_JUDGE, PUBLISH_JUDGE, judge_prompt  # noqa: E402
+from repository import is_scratch  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
 MAX_BLOCKS_PER_TARGET = 2
-JUDGED_SUFFIXES = CODE_SUFFIXES | {".md", ".markdown", ".mdx", ".htm"}
+# The files a person reads as text, which HTML is before it is code.
+PROSE_SUFFIXES = {".md", ".markdown", ".mdx", ".html", ".htm"}
 PUBLISHING_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(git\s+(?:commit|merge|tag)|gh\s+(?:pr|issue|release))\b")
 # The fields of an MCP call that hold prose, at any depth. The others hold ids, states and quotes of existing text.
 PROSE_FIELDS = {"title", "description", "body", "content", "formFieldValues"}
@@ -109,7 +111,8 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
     tool_input = event.get("tool_input") or {}
     if event.get("hook_event_name") == "PostToolUse":
         file_path = str(tool_input.get("file_path") or "")
-        if Path(file_path).suffix.lower() not in JUDGED_SUFFIXES:
+        suffix, session_folder = Path(file_path).suffix.lower(), Path(event.get("cwd") or os.getcwd()).resolve()
+        if suffix not in PROSE_SUFFIXES and (suffix not in CODE_SUFFIXES or is_scratch(file_path, session_folder)):
             return None
         added_text = str(tool_input.get("new_string") if tool_name == "Edit" else tool_input.get("content") or "")
         try:

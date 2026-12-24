@@ -23,11 +23,10 @@ import json
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from repository import GIT, checkout, git, git_folder  # noqa: E402
+from repository import GIT, checkout, git, git_folder, throwaway_folders  # noqa: E402
 from settings import is_on  # noqa: E402
 from transcript import Call, change_times, writing_calls, written_by_session  # noqa: E402
 
@@ -42,7 +41,7 @@ REASON = ("kulmine: these files changed while this session worked and are uncomm
 
 def checkouts(calls: list[Call], cwd: Path) -> list[Path]:
     """The checkouts the `calls` may have written in, without the throwaway ones and the ones with the setting off."""
-    throwaway = {Path(folder).resolve() for folder in (tempfile.gettempdir(), "/tmp")} - {cwd, *cwd.parents}
+    throwaway = throwaway_folders(cwd)
     # A program or an MCP tool without a word that writes may still have written the file it names, where it ran.
     found = {checkout(str(cwd))}.union(
         *(call.checkouts if call.is_writing else {checkout(call.folder)} for call in calls)) - {None}

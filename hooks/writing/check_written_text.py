@@ -9,8 +9,9 @@
   single letter, as an assignment at the start of a line (tuple targets included), a loop variable or a `with` or
   `except` alias, unless the text the edit replaced already had it.
 
-An em dash or a name the user typed this turn passes: the user dictated it. A shell command that would write the same
-text past this check is denied by `deny_unchecked_shell_writes.py`.
+An em dash or a name the user typed this turn passes: the user dictated it. Throwaway code (`is_scratch`) passes too: it has
+no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
+it into the project.
 
 The rules live in `rules.md` beside this script; the agent meets them only through this hook and the model checks.
 
@@ -18,11 +19,13 @@ A model checks the rest of the rules (`hooks/judge/judges.py`).
 """
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from repository import is_scratch  # noqa: E402
 from transcript import FENCE, read_turn  # noqa: E402
 from stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
@@ -90,9 +93,12 @@ def main() -> None:
     try:
         event = json.load(sys.stdin)
         tool_input = event.get("tool_input") or {}
+        session_folder = Path(event.get("cwd") or os.getcwd()).resolve()
     except (ValueError, AttributeError):
         return
     file_path = str(tool_input.get("file_path", ""))
+    if Path(file_path).suffix.lower() in CODE_SUFFIXES and is_scratch(file_path, session_folder):
+        return
     new_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
     user_words = read_turn(event.get("transcript_path"))[0]
     found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words)
