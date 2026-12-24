@@ -94,6 +94,17 @@ class UserMessages(unittest.TestCase):
         self.assertEqual(self.user_words(), expected)
         self.assertEqual(self.user_words("--root", str(worktree)), expected)
 
+    def test_a_repository_of_somebody_else_in_the_projects_folder_keeps_its_messages(self) -> None:
+        client, library = self.root / "clients" / "acme", self.base / "library"
+        for repository in (client, library):
+            self.git("init", "-q", str(repository), folder=self.base)
+        self.git("commit", "-q", "--allow-empty", "-m", "Open the library", folder=library)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(library), "library")
+        for words, folder in (("in the shop", self.root), ("in a submodule", self.root / "library"),
+                              ("at a client's", client), ("in its deleted worktree", client / ".claude/worktrees/logo")):
+            self.ask(words, folder=folder)
+        self.assertEqual(self.user_words(), ["in the shop", "in a submodule"])
+
     def test_a_forked_session_counts_each_message_once(self) -> None:
         message = {"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": "Price it"}}
         self.record(message)

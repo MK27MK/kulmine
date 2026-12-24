@@ -6,7 +6,7 @@ answers. Maintenance looks for the user's repeated corrections in them.
 
 Without `--since` it starts at the commit the last run checked (`refs/kulmine/maintenance`), or MAX_DAYS days ago when
 that commit is older or missing. A message counts when the user sent it from the project's folder or from one of its
-worktrees.
+worktrees. The messages of another repository inside the project's folder stay out: its owner may be somebody else.
 
 The transcripts' format is internal to Claude Code and changes between versions, so the script skips each unreadable
 entry.
@@ -27,7 +27,7 @@ from typing import NamedTuple
 HOOKS = Path(__file__).resolve().parents[3] / "hooks"
 sys.path[:0] = [str(HOOKS), str(HOOKS / "git")]
 from blame import PROJECTS, request_text  # noqa: E402
-from repository import git, main_checkout  # noqa: E402
+from repository import checkout, common_folder, git, main_checkout  # noqa: E402
 from transcript import is_typed_entry, parsed, queued_prompt, seconds, shortened, typed_text  # noqa: E402
 
 MAX_DAYS = 30
@@ -48,6 +48,14 @@ def project_checkouts(root: Path) -> set[Path]:
     listing = git(root, "worktree", "list", "--porcelain") or ""
     checkouts = {root, *map(Path, re.findall(r"^worktree (.+)$", listing, re.M))}
     return checkouts | {Path(os.path.realpath(checkout)) for checkout in checkouts}
+
+
+def is_in_repository(folder: Path, root: Path) -> bool:
+    """Whether a folder belongs to the repository at `root` or to one of its submodules. A deleted folder belongs where its
+    nearest parent does."""
+    existing_folder = next(parent for parent in (folder, *folder.parents) if parent.is_dir())
+    folder_checkout = checkout(str(existing_folder))
+    return folder_checkout is not None and common_folder(folder_checkout).is_relative_to(common_folder(root))
 
 
 def last_check(root: Path) -> float:
@@ -95,7 +103,7 @@ def project_messages(root: Path, since: float) -> list[Message]:
             continue
         for sender_folder, message in session_messages(transcript, since):
             folder = Path(os.path.realpath(sender_folder))
-            if not checkouts.isdisjoint((folder, *folder.parents)):
+            if not checkouts.isdisjoint((folder, *folder.parents)) and is_in_repository(folder, root):
                 message_by_key.setdefault((message.sent_at, message.words), message)
     return sorted(message_by_key.values())
 

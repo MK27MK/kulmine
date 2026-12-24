@@ -2,16 +2,17 @@
 """List the branches and worktrees that finished work left behind, and delete them by name.
 
     leftovers.py [--root DIR]                   lists every branch and worktree that can go, then every other, each with
-                                                its commit (`cart@1a2b3c4d5e6f`) and its reason; changes nothing
+                                                its reason; changes nothing
     leftovers.py --delete NAME... [--root DIR]  fetches, deletes the named branches and worktrees that can still go and
                                                 prints the command that undoes each deletion
-    leftovers.py --delete NAME... --unmerged    the same for branches the user gave up, whose work the default branch
-                                                lacks
+    leftovers.py --delete NAME... --unmerged YYYY-MM-DD
+                                                the same for branches the user gave up, whose work the default branch
+                                                lacks, with the day of the question the user answered
 
 Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. With `--unmerged`
-the user's word replaces the proof that the work was merged, for the commit the user judged: each name carries it, and a
-branch at another commit stays. Every other check holds as before. The caller judges the names, since a branch that deploys
-or holds a version looks as finished as a merged one. The reflog of refs/kulmine/deleted lists each deletion and keeps its
+the user's word replaces the proof that the work was merged. It counts for the work the user judged: a branch that moved
+since the question stays. Every other check holds as before. The caller judges the names, since a branch that deploys or
+holds a version looks as finished as a merged one. The reflog of refs/kulmine/deleted lists each deletion and keeps its
 commit from `git gc`, so the undo works for 30 days.
 
 Work is finished when the default branch holds it, the remote's when there is a remote, and has not reverted it since.
@@ -20,7 +21,7 @@ The proof is the content, since a squash or a rebase rewrites the commits.
 Nobody uses it when for IDLE_DAYS no commit, file or Claude Code session has touched it and no process works in it. A
 sandbox hides the other processes, so inside one every worktree stays.
 
-What somebody brings back after its deletion stays while that log remembers it, also when the user gave it up before.
+What somebody brings back after its deletion stays while that log remembers it, unless the user gives it up again.
 
 `git worktree remove` deletes without a word ignored files, files in the folder of a submodule, edits hidden from `git
 status`, commits a reset or a detached HEAD left behind and a rebase in progress: a worktree that holds one of them stays.
@@ -41,6 +42,7 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -53,16 +55,19 @@ LONG_LIVED = re.compile(r"main|master|trunk|dev(elop(ment)?)?|stag(e|ing)|prod(u
                         r"|gh-pages|releases?([-/].*)?", re.I)
 # Ignored files and folders that a tool writes again by itself.
 REGENERATED = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".nuxt", ".svelte-kit", ".turbo", ".vite",
-               ".cache", ".gradle", ".build", "DerivedData", "Pods", ".tox", ".pytest_cache", ".mypy_cache",
-               ".ruff_cache", ".eslintcache", ".DS_Store"}
+               ".parcel-cache", ".angular", ".cache", ".gradle", ".build", "DerivedData", "Pods", ".dart_tool", ".tox",
+               ".nox", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".eslintcache", ".coverage", "htmlcov",
+               ".DS_Store"}
 # People give these names to folders of their own too: a tool writes one again only beside a file that sets the tool up.
 SETUP_FILES_BY_OUTPUT_FOLDER = {
     "build": ("package.json", "pyproject.toml", "setup.py", "build.gradle", "build.gradle.kts", "CMakeLists.txt",
-              "pubspec.yaml"),
-    "coverage": ("package.json",),
-    "dist": ("package.json", "pyproject.toml", "setup.py"),
+              "Makefile", "pubspec.yaml"),
+    "coverage": ("package.json", "Gemfile"),
+    "dist": ("package.json", "pyproject.toml", "setup.py", "Makefile"),
     "target": ("Cargo.toml", "pom.xml", "build.sbt"),
 }
+# The folders into which a tool clones repositories. In any other ignored folder a repository is a person's own.
+CLONE_FOLDERS = {".build", "DerivedData", "_deps", ".venv", "venv", ".tox", ".nox"}
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
                "BISECT_LOG")
 
@@ -98,12 +103,6 @@ def lsof(*selection: str) -> str:
     """The numbers of the processes a selection finds."""
     return subprocess.run(["lsof", "-n", "-P", "-w", "-t", *selection], stdin=subprocess.DEVNULL, capture_output=True,
                           text=True, timeout=120).stdout.strip()
-
-
-def split_name(name: str) -> tuple[str, str]:
-    """The name and the commit of `cart@1a2b3c4d5e6f`. After a name alone the commit is empty."""
-    name_alone, _, commit = name.rpartition("@")
-    return (name_alone, commit) if name_alone and re.fullmatch("[0-9a-f]{7,40}", commit) else (name, "")
 
 
 def is_recent(moment: float) -> bool:
@@ -153,25 +152,29 @@ def submodule_work(folder: Path) -> str | None:
     return None
 
 
-def is_regenerated(folder: Path, name: str) -> bool:
-    """Whether a tool writes an ignored file of a worktree again by itself."""
-    path = Path(name)  # relative, since the worktree itself may lie in a folder called `build`
-    return not REGENERATED.isdisjoint(path.parts) or any(
-        (folder / parent.parent / setup_file).is_file() for parent in path.parents
-        for setup_file in SETUP_FILES_BY_OUTPUT_FOLDER.get(parent.name, ()))
+def is_output_folder(folder: Path, inner_folder: Path) -> bool:
+    """Whether a tool writes all that lies in a folder of a worktree: a file beside it sets the tool up, and git ignores
+    whatever lands in it."""
+    setup_files = SETUP_FILES_BY_OUTPUT_FOLDER.get(inner_folder.name, ())
+    return (any((folder / inner_folder.parent / setup_file).is_file() for setup_file in setup_files)
+            and attempt(folder, "check-ignore", "--quiet", f"{inner_folder}/any-file").returncode == 0)
 
 
 def ignored_work(folder: Path, main_folder: Path) -> str | None:
     """The first ignored file that would be lost with a worktree. A file a tool writes again is no loss, nor a file the
     main folder has with the same content."""
-    for name in filter(None, git(folder, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")):
-        path, original = folder / name, main_folder / name
-        if name.endswith("/"):
+    names = git(folder, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")[:-1]
+    for name in names:
+        if name.endswith("/") and CLONE_FOLDERS.isdisjoint(name.split("/")):  # git lists a folder only as a repository
             return f"its ignored folder {name} is a repository of its own"
-        if path.is_symlink() or is_regenerated(folder, name):
+    files = [Path(name) for name in names if name[-1] != "/" and REGENERATED.isdisjoint(name.split("/"))]
+    output_folders = {inner_folder for inner_folder in {parent for file in files for parent in file.parents}
+                      if is_output_folder(folder, inner_folder)}
+    for file in files:
+        if (folder / file).is_symlink() or not output_folders.isdisjoint(file.parents):
             continue
-        if not original.is_file() or not filecmp.cmp(path, original, shallow=False):
-            return f"its ignored file {name} exists nowhere else"
+        if not (main_folder / file).is_file() or not filecmp.cmp(folder / file, main_folder / file, shallow=False):
+            return f"its ignored file {file} exists nowhere else"
     return None
 
 
@@ -210,17 +213,14 @@ class Leftover:
     def title(self) -> str:
         return f"{self.kind} {self.name}"
 
-    def is_named(self, names: Iterable[tuple[str, str]]) -> bool:
-        """Whether a name with its commit, or a name alone, means this one."""
-        return any(name == self.name and self.commit.startswith(commit) for name, commit in names)
-
 
 class Repository:
     """A repository, with the facts all the verdicts share."""
 
-    def __init__(self, folder: Path, is_deleting: bool, trial_folder: str,
-                 given_up: Iterable[tuple[str, str]] = ()) -> None:
-        self.given_up = list(given_up)  # the branches and worktrees whose unmerged work the user gave up, with the commit
+    def __init__(self, folder: Path, is_deleting: bool, trial_folder: str, given_up: Iterable[str] = (),
+                 asked_at: float = 0) -> None:
+        self.given_up = set(given_up)  # the names of the branches and worktrees whose unmerged work the user gave up
+        self.asked_at = asked_at  # when the user was asked about them
         self.worktrees = [dict(line.partition(" ")[::2] for line in entry.splitlines())
                           for entry in git(folder, "worktree", "list", "--porcelain").split("\n\n")]
         self.folder = Path(self.worktrees[0]["worktree"])  # the main one
@@ -255,10 +255,18 @@ class Repository:
         entries = [line.split("\t", 2) for line in log.splitlines()]
         return {(title, commit): int(moment) for moment, commit, title in reversed(entries)}
 
-    def return_after_deletion(self, leftover: Leftover, moved: float) -> str | None:
-        """Why a branch or a worktree stays that somebody brought back after this script had deleted it."""
+    def is_given_up(self, leftover: Leftover, moved: float) -> bool:
+        """Whether the user gave up the work it holds. What moved after the question holds work the user never judged."""
+        return leftover.name in self.given_up and moved < self.asked_at
+
+    def reason_to_ask(self, leftover: Leftover, moved: float) -> str | None:
+        """Why it goes only at the user's word: the default branch lacks its work, or somebody brought it back."""
+        if self.is_given_up(leftover, moved):
+            return None
         deleted = self.deletion_times.get((leftover.title, leftover.commit))
-        return f"it came back after its deletion {ago(deleted)}" if deleted and moved >= deleted else None
+        reasons = [not leftover.proof and f"{self.missing(leftover.commit)}, last moved {ago(moved)}",
+                   deleted and moved >= deleted and f"it came back after its deletion {ago(deleted)}"]
+        return "; ".join(filter(None, reasons)) or None
 
     @functools.cached_property
     def recent_sessions(self) -> list[tuple[Path, float]]:
@@ -391,11 +399,9 @@ class Repository:
     def reason_to_keep(self, branch: Leftover, name: str, ref: str, upstream: str = "") -> str | None:
         """Why a branch stays, wherever it is checked out. Its name here is the one it has in its own repository."""
         moved = last_move(self.folder, ref)
-        return_after_deletion = self.return_after_deletion(branch, moved)
-        if return_after_deletion:
-            return return_after_deletion
-        if not branch.proof and not branch.is_named(self.given_up):
-            return f"{self.missing(branch.commit)}, last moved {ago(moved)}"
+        reason = self.reason_to_ask(branch, moved)
+        if reason:
+            return reason
         if LONG_LIVED.fullmatch(name):
             return "its name marks a branch the project keeps"
         published = {name, upstream} - {self.default_name}  # many branches have the default one as upstream
@@ -432,24 +438,26 @@ class Repository:
             return f"it is locked ({entry['locked'] or 'without a reason'})"
         if branch and branch.reason_to_stay:
             return f"its branch {branch.name} stays"
-        if not worktree.proof and not worktree.is_named(self.given_up):
+        if not worktree.proof and worktree.name not in self.given_up:
             return self.missing(worktree.commit)
         if not folder.exists():
             return ("its folder is missing: after a move `git worktree repair <new folder>` finds it again, "
                     "after a deletion `git worktree prune` forgets it")
         if not branch and DETACHED in self.stashed:
             return "a stash was made on a detached commit, perhaps in it"
-        moved = last_move(folder, "HEAD")
-        reason = self.return_after_deletion(worktree, moved) or uncommitted_work(folder, self.folder)
-        if reason:
-            return reason
+        work = uncommitted_work(folder, self.folder)
+        if work:
+            return work
         left_behind = self.left_behind(folder)
         if left_behind:
             return f"commit {left_behind[:7]}, left behind there on no branch, exists nowhere else"
         sessions = [moment for used, moment in self.recent_sessions if used.is_relative_to(folder)]
-        touched = max(moved, last_write(folder), *sessions)
+        touched = max(last_move(folder, "HEAD"), last_write(folder), *sessions)
         if is_recent(touched):
             return f"it was used {ago(touched)}"
+        reason = self.reason_to_ask(worktree, touched)
+        if reason:
+            return reason
         claude = os.environ.get("CLAUDE_PID")
         if not os.access(self.git_folder / "worktrees", os.W_OK) or claude and not lsof("-p", claude):
             return "a sandbox hides the running processes: outside it this script can tell whether one works there"
@@ -471,8 +479,9 @@ class Repository:
         commit = self.git("rev-parse", ref)
         reference = Leftover("reference", name, commit, ["update-ref", "-d", ref, commit],
                              f"git update-ref {shlex.quote(ref)} {commit}", f"{self.remote} has deleted its branch")
-        reference.reason_to_stay = self.return_after_deletion(reference, last_move(self.folder, ref))
-        if not reference.reason_to_stay and not reference.is_named(self.given_up) and self.is_only_copy(commit):
+        moved = last_move(self.folder, ref)
+        reference.reason_to_stay = self.reason_to_ask(reference, moved)
+        if not reference.reason_to_stay and not self.is_given_up(reference, moved) and self.is_only_copy(commit):
             reference.reason_to_stay = f"no other branch holds its work: {self.missing(commit)}"
         return reference
 
@@ -511,37 +520,36 @@ class Repository:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="leftovers.py", description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("--delete", nargs="+", metavar="NAME", default=[],
-                        help="delete these if they can go, named as in the list: cart@1a2b3c4d5e6f")
-    parser.add_argument("--unmerged", action="store_true",
-                        help="with --delete: the user gave these up, though the default branch lacks their work")
+    parser.add_argument("--delete", nargs="+", metavar="NAME", help="delete these if they can go, named as in the list")
+    parser.add_argument("--unmerged", type=datetime.fromisoformat, metavar="YYYY-MM-DD",
+                        help="with --delete: the user gave these up, though the default branch lacks their work, in answer "
+                             "to a question of that day")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository (default: the current folder)")
     options = parser.parse_args(argv)
-    names = [split_name(name) for name in options.delete]
-    if options.unmerged and not (names and all(commit for _, commit in names)):
-        parser.error("--unmerged needs the names the user gave up after --delete, each with the commit they judged")
-    going, staying, known_names = [], [], set()
+    if options.unmerged and not options.delete:
+        parser.error("--unmerged needs the names the user gave up, after --delete")
+    going, staying, unknown_names = [], [], dict.fromkeys(options.delete or ())
     try:
         with tempfile.TemporaryDirectory() as trial_folder:
-            repository = Repository(options.root, bool(names), trial_folder, names if options.unmerged else ())
-            print("Deleted, and each undo works for 30 days:" if names
+            repository = Repository(options.root, bool(options.delete), trial_folder,
+                                    options.delete if options.unmerged else (),
+                                    options.unmerged.timestamp() if options.unmerged else 0)
+            print("Deleted, and each undo works for 30 days:" if options.delete
                   else f"Can go, by {repository.label} as it is in this clone:")
             for leftover in repository.leftovers():
-                known_names.add(leftover.name)
-                if names and leftover.name not in dict(names):
+                unknown_names.pop(leftover.name, None)
+                if options.delete and leftover.name not in options.delete:
                     leftover.reason_to_stay = leftover.reason_to_stay or "it was not named"
                     continue
-                if names and not leftover.is_named(names):
-                    leftover.reason_to_stay = f"it has moved from {dict(names)[leftover.name]}, the commit you named"
-                if names and not leftover.reason_to_stay:
+                if options.delete and not leftover.reason_to_stay:
                     repository.delete(leftover)
                 if leftover.reason_to_stay:
                     staying.append(leftover)
                     continue
                 going.append(leftover)
-                print(f"- {leftover.title}@{leftover.commit[:12]}: "
+                print(f"- {leftover.title} at {leftover.commit[:12]}: "
                       + (leftover.proof or repository.missing(leftover.commit))
-                      + (f"\n  undo: {leftover.undo}" if names else ""), flush=True)
+                      + (f"\n  undo: {leftover.undo}" if options.delete else ""), flush=True)
     except (GitError, OSError) as error:
         print(f"leftovers.py: {error}", file=sys.stderr)
         return 1
@@ -549,11 +557,10 @@ def main(argv: list[str]) -> int:
         print("- nothing")
     print("Stay:")
     for leftover in staying:
-        print(f"- {leftover.title}@{leftover.commit[:12]}: "
+        print(f"- {leftover.title} at {leftover.commit[:12]}: "
               + "; ".join(filter(None, [leftover.proof, leftover.reason_to_stay])))
     if not staying:
         print("- nothing")
-    unknown_names = [name for name, _ in names if name not in known_names]
     if unknown_names:
         print("Not in the list:", *(f"- {name}" for name in unknown_names), sep="\n")
     return 1 if unknown_names else 0
