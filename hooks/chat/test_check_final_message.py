@@ -12,6 +12,8 @@ from transcript import own_words, read_turn, turn_id  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "check_final_message.py"
 QUESTIONS_SCRIPT = Path(__file__).parent / "limit_questions.py"
+# Holds every transcript the tests write; Python deletes it when they end.
+TRANSCRIPTS = tempfile.TemporaryDirectory()
 
 LONG_REPORT = (
     "The adjustable width is in the editor: **Width** slider, in the new **Shape** section of the right-hand panel. "
@@ -48,8 +50,7 @@ def queued(words, **extra):
 
 
 def write_transcript(entries):
-    transcript = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
-    with transcript:
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", dir=TRANSCRIPTS.name, delete=False, encoding="utf-8") as transcript:
         for entry in entries:
             transcript.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return transcript.name

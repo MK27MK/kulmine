@@ -7,7 +7,8 @@ import os as _os
 import tempfile as _tempfile
 
 # No test reaches the user's embedding server or model: kulmine's cache points to an empty folder.
-_os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
+_CACHE = _tempfile.TemporaryDirectory()
+_os.environ["KULMINE_CACHE"] = _CACHE.name
 
 import http.server
 import json

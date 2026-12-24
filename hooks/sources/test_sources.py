@@ -10,6 +10,8 @@ from require_user_sources import check, sources  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "require_user_sources.py"
 LINK = "https://example.com/spec"
+# Holds every transcript the tests write; Python deletes it when they end.
+TRANSCRIPTS = tempfile.TemporaryDirectory()
 
 
 def user(content):
@@ -35,7 +37,7 @@ FINISHED_TASK = {**user("<task-notification>The build ended.</task-notification>
 
 
 def transcript(*entries):
-    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as transcript_file:
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", dir=TRANSCRIPTS.name, delete=False) as transcript_file:
         for entry in entries:
             transcript_file.write(json.dumps(entry) + "\n")
     return transcript_file.name
