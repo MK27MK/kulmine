@@ -127,6 +127,12 @@ class Shop:
         branches = self.git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", "refs/remotes").splitlines()
         return self.run("--delete", *worktrees, *branches, **variables)
 
+    def paste(self, command: str, moment: int = LONG_AGO) -> None:
+        """Run a printed command as the user would, whatever its exit code: two undos can create the same branch."""
+        dates = {"GIT_AUTHOR_DATE": f"@{moment} +0000", "GIT_COMMITTER_DATE": f"@{moment} +0000"}
+        subprocess.run(command, shell=True, cwd=self.root, env={**os.environ, **self.environment, **dates},
+                       capture_output=True)
+
     def branches(self, folder: Path | None = None) -> set[str]:
         return set(self.git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", folder=folder).splitlines())
 
@@ -192,9 +198,31 @@ class FinishedBranchTest(ShopTest):
         self.shop.git("reflog", "expire", "--expire=now", "HEAD")  # HEAD was on each branch weeks ago
         self.shop.git("gc", "--quiet", "--prune=now")
         for command in re.findall(r"^  undo: (.*)$", printed, re.M):
-            subprocess.run(command, shell=True, cwd=self.shop.root, env={**os.environ, **self.shop.environment},
-                           capture_output=True)
+            self.shop.paste(command)
         self.assertEqual(state(), before)
+
+    def test_the_undo_of_a_worktree_keeps_the_commits_its_branch_got_since(self):
+        self.shop.finished("cart")
+        folder = self.shop.worktree("cart", "cart")
+        [undo] = re.findall(r"^  undo: (.*)$", self.shop.run("--delete", str(folder)), re.M)
+        self.shop.git("switch", "--quiet", "cart")
+        self.shop.reprice(9, "9 euro")
+        newest = self.shop.git("rev-parse", "cart")
+        self.shop.git("switch", "--quiet", "main")
+        self.shop.paste(undo)
+        self.assertEqual(self.shop.git("rev-parse", "HEAD", folder=folder), newest)
+        self.assertEqual(self.shop.git("branch", "--show-current", folder=folder), "cart")
+
+    def test_an_undo_reaches_the_shell_as_one_command_whatever_the_name(self):
+        name = "feat(cart);touch${IFS}injected"
+        self.shop.branch(name, 1)
+        self.shop.merge(name)
+        self.shop.git("branch", "--delete", "--force", name)
+        self.shop.git("update-ref", "-d", f"refs/heads/{name}", folder=self.shop.remote)
+        [undo] = re.findall(r"^  undo: (.*)$", self.shop.run("--delete", f"origin/{name}"), re.M)
+        self.shop.paste(undo)
+        self.assertIn(f"origin/{name}", self.shop.git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes"))
+        self.assertFalse((self.shop.root / "injected").exists())
 
     def test_a_branch_never_committed_to_is_not_called_merged(self):
         self.shop.branch("idea")

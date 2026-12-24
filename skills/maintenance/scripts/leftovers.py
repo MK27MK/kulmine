@@ -383,9 +383,10 @@ class Repository:
 
     def worktree(self, entry: dict[str, str], branch: Leftover | None) -> Leftover:
         folder, commit = entry["worktree"], entry["HEAD"]
-        checkout = f"-B {shlex.quote(branch.name)} " if branch else ""
-        worktree = Leftover("worktree", folder, commit, ["worktree", "remove", folder],
-                            f"git worktree add {checkout}{shlex.quote(folder)} {commit}", self.proof(commit))
+        undo = f"git worktree add {shlex.quote(folder)} {shlex.quote(branch.name) if branch else commit}"
+        if branch:  # `git branch` fails when the branch is there, perhaps with commits made since
+            undo = f"{branch.undo} 2>/dev/null; {undo}"
+        worktree = Leftover("worktree", folder, commit, ["worktree", "remove", folder], undo, self.proof(commit))
         try:
             worktree.reason_to_stay = self.reason_to_keep_folder(entry, branch)
         except (GitError, OSError, subprocess.SubprocessError) as error:
@@ -436,8 +437,8 @@ class Repository:
         commit = self.git("rev-parse", ref)
         is_needed = name not in self.given_up and self.is_only_copy(commit)
         reason = f"no other branch holds its work: {self.missing(commit)}" if is_needed else None
-        return Leftover("reference", name, commit, ["update-ref", "-d", ref, commit], f"git update-ref {ref} {commit}",
-                        f"{self.remote} has deleted its branch", reason)
+        return Leftover("reference", name, commit, ["update-ref", "-d", ref, commit],
+                        f"git update-ref {shlex.quote(ref)} {commit}", f"{self.remote} has deleted its branch", reason)
 
     def leftovers(self) -> Iterator[Leftover]:
         """Every worktree, branch and remote branch with its verdict. Each verdict reads the ones before it, so a caller
