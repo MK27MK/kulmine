@@ -2,7 +2,7 @@
   "layers": [
     {
       "name": "Self-improvement",
-      "summary": "You and the agent know more at every session: notes carry over, and a mistake improves the rules.",
+      "summary": "You and the agent know more after every session.",
       "parts": [
         {
           "id": "notes",
@@ -12,15 +12,18 @@
           "pieces": [
             {
               "file": "hooks/vault/find_vault_notes.py",
-              "says": "Searches your KB for the message, by words and by meaning, and lists the best notes for the agent to read first.",
+              "name": "Note search",
+              "says": "Searches your KB, the notes you keep in Obsidian, by words and by meaning, and lists the best ones for the agent to read first.",
               "files": ["app/semantic.py"]
             },
             {
               "file": "rules/vault.md",
+              "name": "Notes guide",
               "says": "The agent starts from the knowledge your notes show and uses your words."
             },
             {
               "file": "hooks/vault/suggest_vault_connect.py",
+              "name": "Connection hint",
               "says": "Tells you once how to connect a KB, while there is none."
             },
             {
@@ -38,6 +41,7 @@
           "pieces": [
             {
               "file": "hooks/vault/inject_profile.py",
+              "name": "Profile of you",
               "says": "Gives the agent its profile of you: your writing style and the edge of your knowledge in each field.",
               "at": {
                 "SessionStart": "The profile enters the session, or a reminder to start one.",
@@ -46,10 +50,12 @@
             },
             {
               "file": "app/ai_copy.py",
+              "name": "The agent's branch",
               "says": "Keeps the agent's branch in a folder beside your KB and copies the changes you pick into yours."
             },
             {
               "file": "hooks/vault/deny_vault_writes.py",
+              "name": "Lock on your notes",
               "says": "Keeps the agent out of your branch: only you write there."
             }
           ]
@@ -65,11 +71,13 @@
             },
             {
               "file": "app/terms.js",
+              "name": "Linked terms",
               "says": "Links each term on a page to its note, which you edit and save on the spot.",
               "files": ["app/note_editor.js", "app/folder_picker.js"]
             },
             {
               "file": "hooks/vault/require_page_terms.py",
+              "name": "Terms check",
               "says": "Sends back a page on a field that leaves out the terms and their notes."
             }
           ]
@@ -81,6 +89,7 @@
           "pieces": [
             {
               "file": "hooks/instructions/harness_files.py",
+              "name": "Rules before editing",
               "says": "Shows the agent the rules for instructing agents before the session's first edit of a harness file.",
               "files": ["hooks/instructions/rules.md"]
             },
@@ -90,6 +99,7 @@
             },
             {
               "file": "docs/common-ai-errors.md",
+              "name": "Common AI errors",
               "says": "The errors agents repeat. Each change to kulmine names the one it fixes."
             }
           ]
@@ -101,6 +111,7 @@
           "pieces": [
             {
               "file": "app/comments.js",
+              "name": "Comments",
               "says": "Lets you comment on any element of any page."
             },
             {
@@ -113,7 +124,7 @@
     },
     {
       "name": "Human-agent interaction",
-      "summary": "Everything you read, answer, review and set to steer the agent.",
+      "summary": "You understand the agent, and it understands you.",
       "parts": [
         {
           "id": "chat",
@@ -122,6 +133,7 @@
           "pieces": [
             {
               "file": "hooks/chat/hide_text_between_tools.tsx",
+              "name": "One reply per turn",
               "says": "Shows one reply per turn, the final one, and hides the text between tool calls.",
               "at": {
                 "Stop": "Notes whether a check sent the reply back.",
@@ -131,6 +143,7 @@
             },
             {
               "file": "hooks/guides/inject_languages.py",
+              "name": "Your languages",
               "says": "Tells the agent the languages you set for the chat, the work and the tracker.",
               "at": {
                 "UserPromptSubmit": "The three languages come with each message.",
@@ -187,6 +200,7 @@
             },
             {
               "file": "hooks/chat/limit_questions.py",
+              "name": "Question limit",
               "says": "Sends two or more questions to an interview page instead of the chat."
             }
           ]
@@ -199,16 +213,18 @@
           "pieces": [
             {
               "file": "rules/behavior.md",
+              "name": "Behavior",
               "says": "How the agent works and decides."
             },
             {
               "file": "rules/solutions/long-term.md",
-              "name": "solutions",
+              "name": "Long term or MVP",
               "says": "The project's choice: a solution that lasts, or the least that solves the problem.",
               "files": ["rules/solutions/mvp.md"]
             },
             {
               "file": "hooks/guides/inject_guides.py",
+              "name": "Guide delivery",
               "says": "Brings the agent the guides, the rules no hook can check.",
               "at": {
                 "SessionStart": "The guides and the chat rules enter the session. In the cloud, where no model check runs, the writing rules enter too.",
@@ -234,14 +250,17 @@
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
+              "name": "Unapproved sections",
               "says": "Names the sections the agent just read that nobody approved, so it checks them first."
             },
             {
               "file": "rules/context.md",
+              "name": "Context guide",
               "says": "An unreviewed claim is a proposal, to check against the code or its source."
             },
             {
               "file": "hooks/context/deny_approval_writes.py",
+              "name": "Lock on approvals",
               "says": "Keeps approvals yours: the agent can't write them.",
               "files": ["hooks/context/rules.md"]
             }
@@ -295,6 +314,7 @@
             },
             {
               "file": "hooks/verify/require_verification.py",
+              "name": "Verifier request",
               "says": "Keeps a turn that changed code open until the verifier passes it.",
               "at": {
                 "SessionStart": "Notes the code already changed before the session.",
@@ -306,6 +326,7 @@
             },
             {
               "file": "hooks/verify/verification_toggle.tsx",
+              "name": "Session switch",
               "says": "A switch above the prompt turns the verifier off for one session.",
               "at": { "Render": "Draws the switch above the prompt." }
             }
@@ -319,12 +340,14 @@
           "pieces": [
             {
               "file": "hooks/stop/end_turn.py",
+              "name": "End-of-turn check",
               "says": "Runs every check of the turn's end and sends the problems back together. A model reads the reply against the chat and writing rules.",
               "has_model": true,
               "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
             },
             {
               "file": "hooks/chat/check_final_message.py",
+              "name": "Length and quotes",
               "says": "Checks the length, the links, the code blocks and the quotes of the reply."
             }
           ]
@@ -337,6 +360,7 @@
           "pieces": [
             {
               "file": "hooks/judge/judge_text.py",
+              "name": "Writing judge",
               "says": "A model reads each text against the writing rules, and code checks that every fix is in.",
               "has_model": true,
               "at": {
@@ -347,11 +371,13 @@
             },
             {
               "file": "hooks/writing/check_written_text.py",
+              "name": "Names and dashes",
               "says": "Sends back a variable name that says nothing, like `df` or `tmp`, and an em dash.",
               "files": ["hooks/writing/stand_ins.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
+              "name": "Lock on shell writes",
               "says": "Stops a shell command that would write a file past these checks."
             }
           ]
@@ -364,6 +390,7 @@
           "pieces": [
             {
               "file": "hooks/sources/require_user_sources.py",
+              "name": "Your sources",
               "says": "Follows each source you gave in the message.",
               "at": {
                 "PreToolUse": "Stops every edit while a source you gave failed to open.",
@@ -380,10 +407,12 @@
           "pieces": [
             {
               "file": "hooks/docs/read_claude_docs.py",
+              "name": "Docs first",
               "says": "Stops an edit of Claude Code's configuration until the session has read its docs."
             },
             {
               "file": "hooks/docs/mark_claude_docs_read.py",
+              "name": "Docs read",
               "says": "Notes that the docs were read, which lifts the stop.",
               "at": {
                 "PostToolUse": "The agent read the docs itself.",
@@ -396,7 +425,7 @@
     },
     {
       "name": "Issue tracking and Git",
-      "summary": "Work lives in Linear, code in Git, and neither piles up leftovers.",
+      "summary": "Work lives in Linear and code in Git, both kept clean.",
       "parts": [
         {
           "id": "issues",
@@ -409,6 +438,7 @@
             },
             {
               "file": "hooks/guides/inject_tracker.py",
+              "name": "Linear workspace",
               "says": "Names the Linear tools that reach this project's workspace.",
               "at": {
                 "SessionStart": "The session learns the project's workspace.",
@@ -432,23 +462,28 @@
     "pieces": [
       {
         "file": "hooks/run_hook.py",
+        "name": "Hook starter",
         "says": "Starts each hook at its moment. A broken install lets the session go on.",
         "files": ["hooks/hooks.json", "hooks/modules.tsx", ".claude-plugin/plugin.json"]
       },
       {
         "file": "hooks/settings.py",
+        "name": "Project settings",
         "says": "The parts a project turns on and off, with its choice for each."
       },
       {
         "file": "hooks/transcript.py",
+        "name": "Turn reader",
         "says": "Reads the turn so far: your messages and the agent's tool calls."
       },
       {
         "file": "hooks/shell.py",
+        "name": "Command reader",
         "says": "Reads a shell command for the files it opens and writes."
       },
       {
         "file": "hooks/vendor/vendor.py",
+        "name": "Cloud copy",
         "says": "Brings kulmine to cloud sessions, which load no plugins, as a copy inside the project.",
         "files": ["hooks/vendor/consumer-workflow.yml"]
       }
@@ -457,7 +492,7 @@
   "moments": [
     { "id": "SessionStart", "name": "Session starts", "says": "A session opens, resumes or has just been compacted.", "scope": "session" },
     { "id": "UserPromptSubmit", "name": "You send a message", "says": "Your message is in, and the agent hasn't read it yet.", "scope": "turn" },
-    { "id": "PreToolUse", "name": "Before a tool", "says": "The agent is about to use a tool. A hook can stop it here and say why.", "scope": "loop" },
+    { "id": "PreToolUse", "name": "Before a tool", "says": "The agent is about to edit a file, run a command or use another tool. A hook can stop it and say why.", "scope": "loop" },
     { "id": "Tool", "name": "Tool runs", "says": "The agent edits, runs a command, uses a skill or starts a subagent.", "scope": "loop" },
     { "id": "PostToolUse", "name": "After a tool", "says": "The tool is done. A hook can send its result back with a remark.", "scope": "loop" },
     { "id": "SubagentStart", "name": "Subagent starts", "says": "Another agent starts, knowing only the words it is given.", "scope": "loop" },

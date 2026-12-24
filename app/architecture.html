@@ -8,378 +8,972 @@
 :root {
   --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --cmd: #2f6fdf; --model: #8a4fd8; --guide: #2f9e6a; --skill: #c7811d; --agent: #148f8f; --module: #d0487f; --app: #7d7d7d;
-  --turn: #4a86d8; --loop: #d08a3c; --back: #9a9a9a;
-  --gutter: 76px; --node: 200px;
-  --fast: 125ms; --enter: cubic-bezier(0.32, 0.72, 0, 1);
+  --mono: ui-monospace, Menlo, monospace;
+  /* The one meaning of colour on this screen: the kind of a file. */
+  --hook: #2f6fdf; --model: #8a4fd8; --guide: #2f9e6a; --skill: #c7811d; --subagent: #148f8f; --module: #d0487f; --program: #7d7d7d;
+  --edge: #c4c4c4;
+  --enter: cubic-bezier(0.32, 0.72, 0, 1); --move: cubic-bezier(0.77, 0, 0.175, 1);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) { :root {
   --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
-  --cmd: #6f9cf0; --model: #ad86ec; --guide: #5cc193; --skill: #e2a64a; --agent: #4cc4c4; --module: #ea7aa6; --app: #9a9a9a;
-  --back: #6a6a6a;
+  --hook: #6f9cf0; --model: #ad86ec; --guide: #5cc193; --skill: #e2a64a; --subagent: #4cc4c4; --module: #ea7aa6; --program: #9a9a9a;
+  --edge: #3a3a3a;
   color-scheme: dark } }
 * { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
 button { font: inherit; color: inherit; }
-main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 96px; }
+code { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+/* On a phone a turning plate is wider than the window for a moment: the page stays still under it. */
+main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 96px; overflow-x: clip; }
+h1, h2, h3, h4 { text-wrap: balance; }
 h1 { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; margin: 0 0 8px; }
-h2 { font: 600 20px/1.3 var(--sans); margin: 48px 0 12px; }
-.lead { color: var(--muted); margin: 0 0 20px; }
-code { font: 12.5px/1.4 var(--mono); }
+h2 { font: 600 20px/26px var(--sans); margin: 0; }
+h3 { font: 600 15px/24px var(--sans); margin: 0; }
+h4 { font: 400 13px/20px var(--sans); margin: 0; color: var(--muted); }
+p { margin: 0; text-wrap: pretty; }
+ul { margin: 0; padding: 0; list-style: none; }
+.lead { color: var(--muted); }
+.error { margin-top: 32px; }
 
-.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 24px; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
-.legend li { display: flex; align-items: center; gap: 8px; }
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--kind); }
-.legend .swatch { width: 20px; height: 0; border-top: 2px dashed var(--kind); }
+.top { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 16px 32px; }
+.views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.views a { padding: 0 16px; border-radius: 7px; color: var(--muted); font-size: 13px; line-height: 36px; text-decoration: none; }
+.views a[aria-current] { background: var(--fg); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) { .views a:not([aria-current]):hover { color: var(--fg); } }
+/* A small link is easy to hit: its reach covers its border, and goes past it above and below. */
+:is(.views a, .choice, a.quiet) { position: relative; }
+:is(.views a, .choice, a.quiet)::after { content: ""; position: absolute; inset: -12px -1px; }
+.views a::after { inset: -4px 0; }
 
-.diagram { position: relative; }
-.diagram svg.wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.wires .hit { pointer-events: stroke; cursor: help; }
-.boxlabel { height: 32px; padding-left: calc(var(--gutter) - 12px); display: flex; align-items: flex-end;
-  font: 600 11.5px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--box); }
-.boxlabel.loop { padding-left: calc(var(--gutter) - 4px); }
-.boxend { height: 16px; }
-.row { display: grid; grid-template-columns: var(--node) 1fr; gap: 12px 20px; align-items: start;
-  padding: 0 24px 0 var(--gutter); margin-bottom: 28px; }
-.boxlabel + .row { margin-top: 12px; }
+/* One stage, three drawings of the same plates: the stack (from an angle), a layer's plan (from above) and the flow (from
+   the side). JavaScript places the plates, and the clock below carries them from one drawing to the next. The words and lines of
+   the old drawing fade at once, by --leave. Those of the new one wait for the plates, and JavaScript fades them in. */
+.stage { position: relative; margin-top: 32px; --clock: 0ms; --fade: 0ms; --curve: linear;
+  --leave: opacity var(--fade) linear, visibility var(--fade) linear; }
+.stage[data-motion="open"] { --clock: 400ms; --fade: 160ms; --curve: var(--move); }
+.stage[data-motion="back"] { --clock: 300ms; --fade: 160ms; --curve: var(--move); }
+.stage[data-motion="lift"] { --clock: 160ms; --fade: 160ms; --curve: var(--enter); }
 
-.node { width: var(--node); min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid transparent;
-  background: var(--fg); color: var(--bg); font: 600 14px/1.2 var(--sans); text-align: center; cursor: help; }
-.node small { display: block; margin-top: 4px; font: 400 11.5px/1.2 var(--sans); opacity: 0.7; }
-.node.tool { background: var(--cmd); color: #fff; }
-.node.dim { background: transparent; color: var(--muted); border: 1px dashed var(--faint); }
+.drawing { position: absolute; left: 0; top: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.drawing * { vector-effect: non-scaling-stroke; }
+.turning { transform: var(--pose); transition: transform var(--clock) var(--curve); }
+.depth { transition: transform var(--clock) var(--curve); }
+.plate { transition: opacity var(--fade) linear; }
+/* At the end of its way a plate gives place to the plan, or to its floor in the flow: JavaScript fades it out there. */
+.plate.is-flat { opacity: 0; transition: none; }
+.plate.is-above { opacity: .12; }
+.plate.is-above .inside { opacity: 0; }
+.plate.is-below { opacity: .4; }
+.face { fill: var(--surface); fill-rule: evenodd; }
+.outline { fill: none; stroke: var(--fg); }
+.side { fill: var(--edge); stroke: var(--edge); fill-rule: evenodd; }
+.side.lowest { stroke: var(--fg); }
+.plate.ground .face { fill: var(--soft); }
+.walls { fill: none; stroke: var(--faint); }
+/* A part that is off is an opening in its plate. */
+.opening { fill: none; stroke: var(--faint); }
+.mark { fill: none; stroke: var(--kind); stroke-width: var(--mark, 8px); stroke-linecap: round; }
+.mark .hollow { stroke: var(--bg); stroke-width: calc(var(--mark, 8px) - 3px); }
+/* From the side the rooms are out of sight: the flow puts the files at their moments. */
+.inside, .mark { transition: opacity var(--fade) linear; }
+.stage[data-view="flow"] .inside, .stage[data-view="plan"] .plate:not(.is-flat) .mark { opacity: 0; }
+/* A dot under another plate shows once its own plate is pointed at: at rest none is cut by an edge or seen through an opening. */
+.stage[data-view="stack"]:not(.is-pointed) .is-covered, .is-below .is-covered { opacity: 0; }
+/* A plan too narrow for the columns of its plate has other rooms, so the plate travels blank. */
+.stage[data-view="plan"] .is-rearranged.is-flat .inside { opacity: 0; }
+/* On the way back to the stack the dots wait until the plates are nearly in place. */
+.stage[data-motion="back"] :is(.inside, .mark) { transition-delay: calc(var(--clock) - var(--fade)); }
+.slot { fill: none; stroke: var(--faint); stroke-dasharray: 2 3; opacity: 0; }
+.frame.is-empty .slot { opacity: 1; }
+.guide { fill: none; stroke: var(--faint); stroke-dasharray: 2 3; }
+.leader { fill: none; stroke: var(--faint); }
+.stage:not([data-view="stack"]) .frame { opacity: 0; transition: var(--leave); }
+.stage.is-pointed .guide { opacity: 0; }
+/* The clear stroke is as wide as a dot, with room for the plate's side: a dot whose centre is on it would be cut. Safari finds no
+   point in a stroke of "none". */
+.hits path { fill: transparent; stroke: transparent; stroke-width: calc(var(--mark, 8px) + 10px); pointer-events: fill; cursor: pointer; }
+/* A dot answers both where it lies and where its plate lifts it. */
+.hits .reach { stroke-width: calc(var(--mark, 8px) + 5px); stroke-linecap: round; pointer-events: stroke; }
+.stage:not([data-view="stack"]) .hits { display: none; }
+.stage:not([data-view="flow"]) :is(.axes, .session) { opacity: 0; visibility: hidden; transition: var(--leave); }
+.room-names { font: 600 13px/1 var(--sans); fill: var(--fg); text-anchor: middle; opacity: 0; transition: opacity var(--fade) linear; }
+.room-names.is-shown { opacity: 1; }
+.room-names text { stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+.room-names .is-off { fill: var(--muted); stroke: var(--bg); }
 
-.chips { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-.group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.group > .label { width: 100%; font-size: 12px; color: var(--muted); }
-.chip { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; line-height: 1;
-  cursor: help; white-space: nowrap; }
-.chip .match { font: 11.5px/1 var(--mono); color: var(--muted); }
-.chip .dots { display: inline-flex; gap: 3px; }
-.chip:focus-visible, .node:focus-visible { outline: 2px solid var(--cmd); outline-offset: 2px; }
-@media (hover: hover) { .chip:hover { border-color: var(--kind); } }
+[data-kind="hook"] { --kind: var(--hook); } [data-kind="model"] { --kind: var(--model); } [data-kind="guide"] { --kind: var(--guide); }
+[data-kind="skill"] { --kind: var(--skill); } [data-kind="subagent"] { --kind: var(--subagent); } [data-kind="module"] { --kind: var(--module); }
+[data-kind="program"] { --kind: var(--program); }
+/* A dot is as tall as a line, and its disc sits in the middle. */
+.dot { position: relative; align-self: start; width: 8px; height: 20px; }
+.dot::before { content: ""; position: absolute; inset: 6px 0; border-radius: 50%; background: var(--kind); }
+.is-off > .dot::before { background: none; border: 1.5px solid var(--kind); }
 
-.outside { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 12px 16px 16px; }
-.card h3 { font: 600 15px/1.3 var(--sans); margin: 0 0 8px; }
+/* The layers' names stay at the left of every drawing: labels of the stack, then the key to it, then the floors of the flow. */
+.index { position: absolute; left: 0; top: 0; z-index: 2; }
+.layer { position: relative; }
+.name { display: inline-block; color: var(--fg); text-decoration: none; transform-origin: 0 50%; transition: color var(--fade) linear; }
+.name::after { content: ""; position: absolute; inset: 0; }
+.about { color: var(--muted); }
+.layer a:not(.name) { position: relative; z-index: 1; }
+.ground h2 { font: 600 15px/26px var(--sans); }
+.index .all { display: none; }
+/* A layer's words fade out under its name, as wide as they were, and then leave the page. */
+.stage[data-view="plan"] .layer:not(.is-current) .about, .stage[data-view="flow"] .about { display: none; position: absolute; width: max-content;
+  max-width: var(--words); margin-top: 3px; opacity: 0; transition: opacity var(--fade) linear, display var(--fade) allow-discrete; }
+.stage:not([data-view="plan"]) .more, .layer:not(.is-current) .more, .stage[data-view="plan"] .is-current .off { display: none; }
+a.quiet, .quiet a { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { a.quiet:hover, .quiet a:hover { color: var(--fg); text-decoration-color: currentColor; }
+  .stage:not([data-view="stack"]) .layer:not(.is-current) .name:hover { color: var(--fg); } }
 
-.tip { position: fixed; z-index: 10; max-width: 380px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
-  background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / 0.16); font-size: 13px; line-height: 1.45;
-  pointer-events: none; opacity: 0; transform: scale(0.97); transform-origin: top left; }
-.tip.on { opacity: 1; transform: none; }
-.tip.animate { transition: opacity var(--fast) var(--enter), transform var(--fast) var(--enter); }
-.tip .kind { display: flex; align-items: center; gap: 8px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.tip h4 { margin: 4px 0 4px; font: 600 15px/1.3 var(--sans); }
-.tip .when { font: 12px/1.4 var(--mono); color: var(--muted); margin: 0 0 8px; overflow-wrap: anywhere; }
-.tip ul { margin: 0; padding-left: 16px; }
-.tip li + li { margin-top: 4px; }
-.tip .files { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
+.stage[data-size="narrow"] h2 { font-size: 15px; line-height: 20px; }
+.stage[data-size="narrow"] .about { font-size: 13px; line-height: 18px; }
 
-@media (max-width: 720px) {
-  :root { --node: 100%; }
-  .row { grid-template-columns: 1fr; }
-  .node { width: 100%; }
-  .chip { height: auto; min-height: 32px; padding-top: 8px; padding-bottom: 8px; white-space: normal; flex-wrap: wrap; text-align: left; }
-  .chip .match { overflow-wrap: anywhere; }
-}
+/* With a layer open the names and their small plates are the key: beside the plan, or one button over it on a phone. */
+.stage[data-view="plan"] .index .all { display: block; color: var(--muted); font-size: 13px; line-height: 40px; }
+.stage[data-view="plan"] .layer h2 { font: 600 13px/20px var(--sans); }
+.stage[data-view="plan"] .layer:not(.is-current) .name { color: var(--muted); }
+.stage[data-view="plan"] .layer.is-current h2 { font: 600 20px/26px var(--sans); }
+.stage[data-view="plan"] .layer.is-current :is(.about, .more) { font-size: 13px; line-height: 20px; }
+.more { display: grid; gap: 12px; margin-top: 8px; color: var(--muted); }
+.more a { justify-self: start; }
+.stage[data-view="plan"][data-size="wide"] .index { width: 224px; }
+.stage[data-view="plan"][data-size="wide"] .layer { display: grid; align-content: center; min-height: 48px; padding: 4px 64px 4px 0; }
+.stage[data-view="plan"][data-size="wide"] .layer.is-current { padding: 8px 0 24px; }
+.stage[data-view="plan"][data-size="narrow"] .index { width: 100%; }
+.stage[data-view="plan"][data-size="narrow"] .index .all { position: absolute; right: 0; top: 0; z-index: 1; width: 88px; padding-top: 96px;
+  line-height: 20px; text-align: center; }
+.stage[data-view="plan"][data-size="narrow"] .layer.is-current { min-height: 116px; padding-right: 104px; }
+/* 52% of the stage, as in the stack: the sentence travels with its lines unchanged. */
+.stage[data-view="plan"][data-size="narrow"] .is-current .about { max-width: calc(52% + 54px); }
+.stage[data-view="plan"][data-size="narrow"] .layer:not(.is-current) { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden;
+  transition: var(--leave); }
+
+/* The plan: one room for each part, one row for each file. */
+.plan { position: absolute; left: 0; top: 0; z-index: 3; display: flex; min-height: var(--key, 0); border: 1px solid var(--fg); border-radius: 12px;
+  overflow: hidden; transform-origin: 0 0; transform: var(--pose); visibility: hidden; opacity: 0;
+  transition: transform var(--clock) var(--curve), opacity var(--fade) linear var(--wait, 0s), visibility var(--fade) linear; }
+.plan.is-open { visibility: visible; opacity: 1; --wait: calc(var(--clock) - var(--fade)); }
+.column { flex: 1 1 0; display: flex; flex-direction: column; }
+.column + .column { border-left: 1px solid var(--line); }
+.room { position: relative; isolation: isolate; flex: 1 0 auto; padding: 16px; background: var(--surface); }
+.ground .room { background: var(--soft); }
+.room + .room { border-top: 1px solid var(--line); }
+.room.is-off::before { content: ""; position: absolute; inset: 8px; z-index: -1; border: 1px solid var(--faint); background: var(--bg); }
+.room.is-off :is(h3, .title), .piece.is-off .title { color: var(--muted); }
+.room.is-off .choice { border-color: var(--faint); color: var(--fg); }
+.room header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.room header + p { color: var(--muted); font-size: 13px; line-height: 20px; }
+.choice { flex: none; min-width: 44px; margin-bottom: -1px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 13px;
+  line-height: 22px; text-align: center; text-decoration: none; }
+/* A row is wider than its words, so that its highlight has air: its list reaches into the padding around it. */
+.room ul, .groups, .told-piece { margin: 0 -8px; }
+.room p + ul, .told-piece { margin-top: 8px; }
+.piece { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 12px; align-items: start; width: 100%; min-height: 44px; padding: 4px 8px;
+  border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; line-height: 20px; cursor: default; }
+.piece .title { position: relative; top: -1px; font-weight: 500; }
+.piece .file { color: var(--muted); font: 12px/16px var(--mono); overflow-wrap: anywhere; }
+.piece > :is(.file, .job) { grid-column: 2; }
+.piece .job { margin-top: 4px; color: var(--muted); text-wrap: pretty; }
+.piece[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.piece:focus-visible { outline-offset: -2px; }
+.room.is-whole { padding: 24px; }
+.room.is-whole ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 16px; }
+@media (hover: hover) and (pointer: fine) { .choice:hover { border-color: var(--faint); color: var(--fg); } }
+
+/* On a phone the way to the other layers waits at the end of the plan. */
+.others { display: none; position: absolute; left: 0; width: 100%; }
+.stage[data-view="plan"][data-size="narrow"] .others { display: grid; }
+.others a { color: var(--muted); font: 600 13px/44px var(--sans); text-decoration: none; }
+.others a + a { border-top: 1px solid var(--line); }
+.others [aria-current] { display: none; }
+
+/* The flow: the plates from the side are its floors, the moments of a session its columns. */
+.flow { display: none; }
+.stage[data-view="flow"] .flow { display: grid; }
+.intro { display: grid; justify-items: start; align-content: start; gap: 4px; }
+.intro p { color: var(--muted); font-size: 13px; line-height: 20px; }
+.button { height: 40px; padding: 0 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; white-space: nowrap;
+  cursor: pointer; }
+.button[aria-disabled="true"] { color: var(--faint); cursor: default; }
+.intro .button { margin-top: 12px; }
+.moment { position: relative; color: var(--muted); font-size: 13px; line-height: 18px; text-decoration: none; text-wrap: balance; }
+.moment span { display: block; }
+.moment[aria-current] { background: var(--soft); color: var(--fg); }
+.moment:focus-visible { z-index: 1; outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .moment:hover { color: var(--fg); } .button:not([aria-disabled="true"]):hover { border-color: var(--faint); } }
+.stage[data-view="flow"] .layer { display: flex; flex-direction: column; justify-content: end; }
+.stage[data-view="flow"] .layer h2 { font: 600 13px/20px var(--sans); }
+/* No file of the ground acts by itself during a session, so it has no floor. */
+.stage[data-view="flow"] :is(.layer, .plate).ground { position: absolute; opacity: 0; visibility: hidden; transition: var(--leave); }
+.stage[data-view="flow"] .layer.is-dimmed .name { color: var(--muted); }
+
+.stage[data-size="wide"] .flow { grid-template-columns: clamp(168px, 20%, 200px) repeat(var(--moments), minmax(0, 1fr)); grid-template-rows: var(--lanes) auto auto; }
+.stage[data-size="wide"] .intro { grid-area: 1 / 1 / span 2 / 1; padding-right: 8px; }
+.stage[data-size="wide"] .moment { grid-row: 2; height: var(--heads); padding: 4px 4px 0 8px; }
+.stage[data-size="wide"] .moment .ways { display: none; }
+.stage[data-size="wide"] .panel { grid-area: 3 / 1 / auto / -1; margin-top: 32px; }
+.stage[data-size="wide"][data-view="flow"] .layer { padding-right: 8px; }
+@media (max-width: 880px) { .stage[data-size="wide"] .moment { padding-left: 4px; font-size: 12px; } }
+
+.stage[data-size="narrow"][data-view="flow"] .index { width: 100%; }
+.stage[data-size="narrow"][data-view="flow"] .layer { min-height: 44px; padding: 2px 0; justify-content: center; }
+.stage[data-size="narrow"] .intro { margin-bottom: calc(var(--index-height) + 16px); }
+.stage[data-size="narrow"] .moment { display: grid; align-content: start; min-height: 44px; padding: 12px var(--columns) 12px 36px; }
+.stage[data-size="narrow"] .moment + .moment { border-top: 1px solid var(--line); }
+.stage[data-size="narrow"] .ways { color: var(--muted); font-size: 12px; line-height: 16px; }
+.stage[data-size="narrow"] .panel { position: relative; z-index: 2; margin: 0 0 16px; }
+
+.axis { stroke: var(--faint); stroke-dasharray: 2 3; }
+.axis.is-chosen { stroke: var(--fg); stroke-dasharray: none; }
+.lane { fill: none; stroke: var(--faint); }
+.lane.is-lit { stroke: var(--fg); }
+.lane-name { fill: var(--muted); stroke: var(--bg); stroke-width: 8px; stroke-linejoin: round; paint-order: stroke; font: 13px/1 var(--sans); }
+.lane-name.is-lit { fill: var(--fg); }
+.acting { transition: opacity var(--fade) linear; }
+.floor { fill: var(--edge); stroke: var(--fg); }
+/* The clear stroke widens a dot's reach to half the way to the next one. */
+.acting circle { fill: var(--kind); stroke: transparent; stroke-width: 5; pointer-events: visible; cursor: pointer; }
+.acting circle.is-off { fill: var(--bg); stroke: var(--kind); stroke-width: 1.5; }
+.acting.is-dimmed, .told .acting circle:not(.is-told) { opacity: .2; }
+.ring { fill: none; stroke: var(--fg); stroke-width: 1.5; transition: transform 300ms var(--move); }
+.stage[data-motion="none"] .ring { transition: none; }
+
+.panel { padding: 20px 24px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.panel > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
+.panel > header :is(a, code) { color: var(--muted); }
+.panel > header a { font-size: 13px; }
+.panel > p { max-width: 84ch; color: var(--muted); }
+.panel > p b { color: var(--fg); font-weight: 600; }
+.groups { margin-top: 16px; columns: 2 416px; column-gap: 32px; }
+.group { break-inside: avoid-column; }
+.group + .group { margin-top: 16px; }
+.group h4 { padding: 0 8px; }
+.group li { break-inside: avoid; }
+.group .piece { grid-template-columns: 8px auto minmax(0, 1fr) auto; align-items: baseline; }
+.group .piece .title { top: 0; }
+.group .piece .file { grid-column: 3; }
+.group .piece .tools { grid-column: 4; color: var(--muted); }
+.group .piece .job { grid-column: 2 / -1; margin: 0; }
+.stage[data-size="narrow"] .panel { padding: 16px; }
+.stage[data-size="narrow"] .group .piece { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.stage[data-size="narrow"] .group .piece .tools { grid-area: 1 / 3; }
+.stage[data-size="narrow"] .group .piece .file { grid-area: 2 / 2 / auto / -1; }
+
+.told-top { display: flex; align-items: center; gap: 8px; }
+.told-top p { flex: 1; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.panel > .told-request { margin-top: 8px; }
+.panel > .told-says { min-height: 56px; margin-top: 4px; max-width: 56ch; color: var(--fg); font-size: 20px; line-height: 28px; }
+.told-says code { font-size: .8em; }
+.flow:has(.told-top) .intro .button { visibility: hidden; }
+/* On a phone the story stays at the bottom of the window, and the session scrolls above it. */
+.stage[data-size="narrow"] .panel:has(.told-top) { position: sticky; bottom: 8px; margin-top: 16px; }
+.stage[data-size="narrow"] .panel > .told-says { min-height: 84px; }
+
+.legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 8px 24px; margin-top: 40px; padding-top: 16px;
+  border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 20px; }
+.legend li { display: flex; gap: 8px; }
+.legend .dot { flex: none; margin-right: 4px; }
+.legend b { flex: none; color: var(--fg); font-weight: 500; }
+
+.tip { position: absolute; z-index: 20; width: 360px; max-width: calc(100vw - 32px); padding: 16px; border-radius: 12px; background: var(--surface);
+  box-shadow: 0 4px 28px rgb(0 0 0 / .2); font-size: 13px; line-height: 20px; }
+@media (prefers-color-scheme: dark) { .tip { background: #2a2a2a; box-shadow: none; } }
+.tip .kind { display: grid; grid-template-columns: 8px 1fr; column-gap: 8px; color: var(--muted); }
+.tip strong { display: block; font: 600 15px/24px var(--sans); }
+.tip dl { display: grid; gap: 8px; margin: 12px 0 0; }
+.tip dt { font-weight: 500; }
+.tip dd { margin: 0; color: var(--muted); }
+.tip .files { display: grid; gap: 4px; margin-top: 12px; color: var(--muted); }
+/* Over the stack it is short, and leaves the pointed plate in sight: the job, the moments by name, the file. The plan has the rest. */
+.tip.is-short :is(dd, dt span, code + code) { display: none; }
+.tip.is-short dl { display: flex; flex-wrap: wrap; gap: 0 4px; margin-top: 4px; }
+.tip.is-short dt { color: var(--muted); font-weight: 400; }
+.tip.is-short div:not(:last-child) > dt::after { content: ","; }
+@media (prefers-color-scheme: dark) { .tip :is(.kind, dd, .files), .tip.is-short dt { color: #a8a8a8; } }
+
+@media (pointer: coarse) { .views a { line-height: 38px; } .button { height: 44px; } .stage[data-view="plan"] .index .all { line-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .stage { --clock: 0ms !important; --fade: 0ms !important; } .ring { transition: none; } }
 </style>
 </head>
 <body>
-<script src="/nav.js"></script>
 <main>
-  <h1>Flow</h1>
-  <p class="lead">Where each piece of kulmine enters Claude Code's agentic loop. Hover or focus any box.</p>
-  <ul class="legend" id="legend"></ul>
-  <div class="diagram" id="diagram"><svg class="wires" id="wires" aria-hidden="true"></svg></div>
-  <h2>Outside the loop</h2>
-  <div class="outside" id="outside"></div>
+  <header class="top">
+    <div>
+      <h1>Architecture</h1>
+      <p class="lead" id="lead"></p>
+    </div>
+    <nav class="views" id="views" aria-label="Views"><a href="#layers">Layers</a><a href="#flow">Flow</a></nav>
+  </header>
+  <p class="error" id="error" role="alert" hidden></p>
+  <div class="stage" id="stage" hidden>
+    <svg class="drawing" id="drawing" aria-hidden="true"></svg>
+    <div class="index" id="index"></div>
+    <!-- Two rules of layout.js are off on purpose: a file's row is as tall as its words ("same-class"), and a moment's name
+         starts at its line, wherever it ends ("inset"). -->
+    <section class="flow" id="session" aria-labelledby="session-name" data-ui-ignore="same-class"></section>
+    <div id="plans" data-ui-ignore="same-class"></div>
+    <nav class="others" id="others" aria-label="Other layers"></nav>
+  </div>
+  <ul class="legend" id="legend" aria-label="Kinds of files" hidden></ul>
 </main>
 <div class="tip" id="tip" role="tooltip" hidden></div>
 <script>
 {
+const $ = (selector, root = document) => root.querySelector(selector);
+const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+const esc = text => String(text ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+const rich = text => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const sum = numbers => numbers.reduce((total, number) => total + number, 0);
+const clamp = (least, number, most) => Math.max(least, Math.min(number, most));
+
+const stage = $("#stage"), drawing = $("#drawing"), index = $("#index"), session = $("#session"), others = $("#others"), tip = $("#tip"), legend = $("#legend");
+const COUNTS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
+const HINTS = { stack: "Open one to see its parts and files.", flow: "Choose a moment or a layer.",
+  plan: `${matchMedia("(hover: hover)").matches ? "Point at" : "Tap"} a file to see what it does and when.` };
 const KINDS = {
-  cmd: "Hook, code check", model: "Hook, model check", guide: "Guide", skill: "Skill", agent: "Subagent",
-  module: "UI module", app: "App, CLI, state", event: "Claude Code event", edge: "Loop edge",
+  hook: ["Hook", "runs by itself"], model: ["Hook with a model", "asks a model"], guide: ["Guide", "rules the agent reads"],
+  skill: ["Skill", "a method to follow"], subagent: ["Subagent", "a second agent"],
+  module: ["UI module", "changes what you see"], program: ["Program", "a command or a screen"],
+};
+const TOOL_WORDS = { Edit: "edits", Write: "edits", NotebookEdit: "edits", Bash: "commands", Read: "reads", WebFetch: "web pages", Agent: "subagents",
+  AskUserQuestion: "questions", "kulmine:verifier": "the verifier", "claude-code-guide": "the docs guide" };
+const toolWords = tools => [...new Set(tools.map(tool => TOOL_WORDS[tool] ?? tool))].join(", ");
+
+let kulmine, layers = [], moments = [], view, pointed = -1, story = null;
+const pieceByFile = new Map();
+
+// ---- Words: a piece shows its plain name, then its file.
+const kindOf = piece => piece.has_model ? "model" : piece.kind;
+function plainName({ name, kind }) {
+  if (name.startsWith("/") || !["skill", "subagent"].includes(kind)) return name;
+  // English keeps the hyphen after "self".
+  const words = name.replace(/^kulmine:/, "").replace(/(?<!self)-/g, " ");
+  return words[0].toUpperCase() + words.slice(1);
+}
+function fileName({ file, name }) {
+  const folders = file.split("/"), last = folders.pop();
+  return last === "SKILL.md" || last === name ? `${folders.pop()}/${last}` : last;
+}
+const breakable = name => esc(name).replace(/[_/]/g, "$&<wbr>");
+const pieceButton = (piece, details = "") => `<button type="button" class="piece${piece.is_off ? " is-off" : ""}" data-file="${esc(piece.file)}"
+  aria-expanded="false"><span class="dot" data-kind="${kindOf(piece)}"></span><span class="title">${esc(plainName(piece))}${piece.is_off ? ", off" : ""}</span><span
+  class="file">${breakable(fileName(piece))}</span>${details}</button>`;
+
+function labelMarkup(layer) {
+  const off = layer.parts.filter(part => part.is_off).map(part => part.name), nOfChoices = layer.parts.filter(part => part.setting).length;
+  return `<section class="layer${layer.isGround ? " ground" : ""}">
+    <div><h2 id="name-${layer.slug}"><a class="name" href="#${layer.slug}">${esc(layer.name)}</a></h2>
+      <div class="about"><p>${esc(layer.summary)}</p>${off.length ? `<p class="off quiet">Off: ${esc(off.join(", "))}. <a href="/settings">Settings</a></p>` : ""}</div></div>
+    <div class="more">
+      ${nOfChoices ? `<p class="quiet">${nOfChoices} of ${layer.parts.length} parts can be changed in <a href="/settings">Settings</a>.</p>` : ""}
+      ${layer.isGround ? "" : `<a class="quiet" href="#flow/${layer.slug}">See it in the flow</a>`}
+    </div>
+  </section>`;
+}
+function roomMarkup(part, isWhole) {
+  const choice = part.setting ? `<a class="choice" href="/settings" aria-label="${esc(`${part.name}: ${part.setting.choice}. Change it in Settings`)}"
+    >${esc(part.setting.choice)}</a>` : "";
+  return `<section class="room${part.is_off ? " is-off" : ""}${isWhole ? " is-whole" : ""}">
+    ${part.name ? `<header><h3>${esc(part.name)}</h3>${choice}</header><p>${esc(part.summary)}</p>` : ""}
+    <ul>${part.pieces.map(piece => `<li>${pieceButton(piece, isWhole ? `<span class="job">${rich(piece.says)}</span>` : "")}</li>`).join("")}</ul>
+  </section>`;
+}
+
+// ---- Rooms fill the plate in columns that keep the order of the parts, the most even split of them.
+function splits(rooms, nOfColumns) {
+  if (nOfColumns === 1 || rooms.length === 1) return [[rooms]];
+  return rooms.slice(1).flatMap((_, cut) => splits(rooms.slice(cut + 1), nOfColumns - 1).map(others => [rooms.slice(0, cut + 1), ...others]));
+}
+function arrange({ plan, rooms, parts }, nOfColumns, width) {
+  plan.style.width = `${width}px`;
+  if (plan.dataset.columns === String(nOfColumns)) return;
+  plan.dataset.columns = nOfColumns;
+  const height = room => 96 + 44 * parts[rooms.indexOf(room)].pieces.length;
+  const unevenness = columns => sum(columns.map(column => sum(column.map(height)) ** 2));
+  const [columns] = splits(rooms, nOfColumns).sort((one, other) => unevenness(one) - unevenness(other));
+  plan.replaceChildren(...columns.map(column => {
+    const element = document.createElement("div");
+    element.className = "column";
+    element.append(...column);
+    return element;
+  }));
+}
+
+// ---- The plates. Each is traced from its plan, so the stack shows the rooms and the files where the plan has them.
+const isWide = () => stage.clientWidth >= 736;
+function planWidth() { return isWide() ? stage.clientWidth - 224 - 32 : stage.clientWidth; }
+const nOfPlanColumns = width => width >= 700 ? 3 : width >= 480 ? 2 : 1;
+
+const rectangle = ({ left, top, width, height }) => `M${left} ${top}h${width}v${height}h${-width}z`;
+function rounded(width, height) {
+  const radius = 12, bend = (across, down) => `a${radius} ${radius} 0 0 1 ${across * radius} ${down * radius}`;
+  return `M${radius} 0H${width - radius}${bend(1, 1)}V${height - radius}${bend(-1, 1)}H${radius}${bend(-1, -1)}V${radius}${bend(1, -1)}z`;
+}
+function trace(layer) {
+  const { plan, rooms, parts, plate } = layer, border = plan.clientLeft;
+  const traced = layer.traced = { width: plan.offsetWidth, height: plan.offsetHeight, rooms: rooms.map((room, order) => ({
+    left: room.offsetLeft + border, top: room.offsetTop + border, width: room.offsetWidth, height: room.offsetHeight, name: parts[order].name, isOff: parts[order].is_off })) };
+  const outline = rounded(traced.width, traced.height);
+  const openings = traced.rooms.filter(room => room.isOff).map(({ left, top, width, height }) =>
+    rectangle({ left: left + 8, top: top + 8, width: width - 16, height: height - 16 })).join("");
+  const body = outline + openings;
+  const walls = traced.rooms.map(({ left, top, width, height }) => (left > 2 ? `M${left} ${top}v${height}` : "") + (top > 2 ? `M${left} ${top}h${width}` : "")).join("");
+  traced.dots = [];
+  const marks = rooms.flatMap((room, order) => all(".dot", room).map(dot => {
+    const left = traced.rooms[order].left + dot.offsetLeft + 4, top = traced.rooms[order].top + dot.offsetTop + 10, place = `M${left} ${top}h.01`;
+    traced.dots.push({ left, top, file: dot.parentElement.dataset.file });
+    return `<g class="mark" data-kind="${dot.dataset.kind}"><path d="${place}"/>${dot.parentElement.classList.contains("is-off") ? `<path class="hollow" d="${place}"/>` : ""}</g>`;
+  })).join("");
+  plate.innerHTML = [1, .75, .5, .25].map(share => `<g class="depth" style="transform: translateY(calc(var(--thickness) * ${share}))"><path
+    class="turning side${share === 1 ? " lowest" : ""}" d="${body}"/></g>`).join("") + `<g class="turning"><path class="face" d="${body}"/>
+    <g class="inside"><path class="walls" d="${walls}"/><path class="opening" d="${openings}"/>${marks}</g><path class="outline" d="${outline}"/></g>`;
+}
+function traceAll() {
+  const width = planWidth(), nOfColumns = nOfPlanColumns(width);
+  for (const layer of layers) {
+    const nOfRooms = layer.rooms.length;
+    stage.style.setProperty("--key", "360px");
+    arrange(layer, Math.min(3, nOfRooms), nOfColumns === 3 ? width : 832);
+    trace(layer);
+    stage.style.setProperty("--key", isWide() ? "360px" : "0px");
+    arrange(layer, Math.min(nOfColumns, nOfRooms), width);
+    layer.plate.classList.toggle("is-rearranged", nOfColumns < Math.min(3, nOfRooms));
+  }
+}
+
+// A pose is a true projection at every frame of a passage: the plate turns, the eye rises, and nothing bends.
+const transformOf = ({ centerX, centerY, tilt, turn, width, depth }, natural) => [`translate(${centerX}px, ${centerY}px)`, `scale(${tilt})`,
+  `rotate(${turn}deg)`, `scale(${width / natural.width}, ${depth / natural.height})`, `translate(${-natural.width / 2}px, ${-natural.height / 2}px)`].join(" ");
+function projected({ centerX, centerY, tilt, turn, width, depth }, across, along) {
+  const angle = turn * Math.PI / 180, right = across * width, down = along * depth;
+  return [centerX + tilt[0] * (right * Math.cos(angle) - down * Math.sin(angle)), centerY + tilt[1] * (right * Math.sin(angle) + down * Math.cos(angle))];
+}
+// The corners as they are drawn: the plate's rounding pulls each in by a little, `inset` of its width and depth.
+const corners = (pose, inset = .008) => [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(([across, along]) =>
+  projected(pose, across * (1 - inset), along * (1 - inset)));
+const FROM_ABOVE = { tilt: [1, 1], turn: 0, thickness: 0 }, FROM_THE_SIDE = { tilt: [1, .001], turn: 0, thickness: 4 }, ON_ITS_SIDE = { tilt: [.001, 1], turn: 0, thickness: 0 };
+const PROPORTION = 1.3;
+// A plate from an angle, by its width on the screen.
+const fromAnAngle = (centerX, centerY, breadth, tilt, thickness) => {
+  const depth = breadth * Math.SQRT2 / (1 + PROPORTION);
+  return { centerX, centerY, tilt: [1, tilt], turn: -45, width: depth * PROPORTION, depth, thickness };
 };
 
-// A chip: [name, kind, matcher, files, lines]. A hook whose checks run both in code and through a model has both kinds,
-// ["cmd", "model"]: the verification it does shows on the file that does it.
-const FLOW = [
-  { node: "Plugin load", sub: "install, every session", dim: true,
-    tip: ["Claude Code reads the plugin's manifest and registers its parts.", "Skill names and descriptions enter context; bodies load only when invoked."],
-    files: [".claude-plugin/plugin.json"],
-    chips: [
-      ["hooks.json", "cmd", "", ["hooks/hooks.json"], ["Every hook below, by event and matcher.", "Registers the UI module chat/hide_text_between_tools.tsx under `modules`."]],
-      ["linear-kulmine", "app", ".mcp.json", [".mcp.json", "skills/issue-tracking/scripts/linear_headers.py"], ["HTTP MCP server for this project's own Linear workspace.", "Auth from ~/.config/kulmine/linear.json via headersHelper."]],
-      ["types", "module", "plugin.json types", ["types/index.d.ts"], ["Types the module's state atoms: hiddenReplies, acceptedReplies."]],
-    ] },
-  { node: "SessionStart", sub: "startup, resume, compact", id: "start",
-    tip: ["Fires when a session opens and again after a compaction.", "Hook stdout becomes additionalContext."],
-    chips: [
-      ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py"], ["Injects the guides in rules/: what no hook can check.", "Cloud session (CLAUDE_CODE_REMOTE): also injects the rules the model checks hold, since model checks don't run there.", "Off: KULMINE_STYLE=off."]],
-      ["inject_profile.py", "cmd", "", ["hooks/vault/inject_profile.py"], ["Injects the agent's profile of the user: the note marked `kulmine: profile` in its branch of the vault (writing style, edge of knowledge per field).", "Without one, says where to start it. Silent with no vault connected."]],
-      ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["Names the Linear tools that reach this project's workspace, or says to run `kulmine linear`."]],
-      ["rules/", "guide", "injected", ["rules/behavior.md", "rules/context.md", "rules/vault.md"], ["behavior.md: how the agent works and decides.", "context.md: unreviewed context is a proposal; check it against code.", "vault.md: the user's notes are the shared ground; the agent's branch is its memory, written freely.", "Only what no hook can check lives here."]],
-      ["suggest_vault_connect.py", "cmd", "", ["hooks/vault/suggest_vault_connect.py"], ["With no vault connected, tells the user once to run `kulmine vault connect`."]],
-      ["require_verification.py", "cmd", "", ["hooks/verify/require_verification.py"], ["Records the start commit and code already changed.", "State in $CLAUDE_PLUGIN_DATA/verify/, one file per session."]],
-    ] },
-  { box: "turn", label: "Each turn" },
-  { node: "UserPromptSubmit", id: "prompt",
-    tip: ["Fires on every user message, before the model reads it.", "A slash command expands into the prompt here."],
-    groups: [
-      ["Hooks", [
-        ["inject_languages.py", "cmd", "", ["hooks/guides/inject_languages.py", "skills/pages/scripts/pages.py"], ["Adds the three languages from .kulmine/config.json: tracker, work, chat."]],
-        ["find_vault_notes.py", "cmd", "", ["hooks/vault/find_vault_notes.py", "app/vault.py"], ["Searches the Obsidian vault for the message (`kulmine vault search`, BM25 ranking, a keyword score that rises with the query words a note holds, over titles and text) and lists the best notes for the agent to read first.", "Silent with no vault connected or no note on the subject."]],
-        ["require_verification.py", "cmd", "", ["hooks/verify/require_verification.py"], ["Snapshots the content of changed code files as the turn starts.", "Stop compares the turn's code against it."]],
-      ]],
-      ["User-only skills (slash command, disable-model-invocation)", [
-        ["critique", "skill", "/kulmine:critique", ["skills/critique/SKILL.md"], ["Honest opinion on the user's last idea: what they missed or got wrong."]],
-        ["orchestrate", "skill", "/kulmine:orchestrate", ["skills/orchestrate/SKILL.md"], ["Splits a large task across subagents and sub-sessions."]],
-        ["wait-what", "skill", "/kulmine:wait-what", ["skills/wait-what/SKILL.md"], ["Restates the last message in short sentences, one idea each."]],
-      ]],
-    ] },
-  { box: "loop", label: "Agentic loop" },
-  { node: "PreToolUse", id: "pre",
-    tip: ["Fires before each tool call.", "A deny sends its reason to the agent instead of running the tool."],
-    chips: [
-      ["read_claude_docs.py", "cmd", "Edit|Write|Bash", ["hooks/docs/read_claude_docs.py"], ["Denies edits to Claude Code config (.claude/, hooks.json, .mcp.json, CLAUDE.md, SKILL.md, agents/*.md, plugin.json) until the session has read code.claude.com docs.", "Unlocked by mark_claude_docs_read.py."]],
-      ["deny_approval_writes.py", "cmd", "Edit|Write|Bash", ["hooks/context/deny_approval_writes.py", "hooks/context/rules.md"], ["Denies writes to .kulmine/approvals.json and calls to the approve endpoints: only a person approves."]],
-      ["deny_vault_writes.py", "cmd", "Edit|Write|NotebookEdit|Bash", ["hooks/vault/deny_vault_writes.py"], ["Denies writes into the Obsidian vault: the agent proposes a note in a `kulmine-terms` block and the user saves it."]],
-      ["deny_unchecked_shell_writes.py", "cmd", "Bash", ["hooks/writing/deny_unchecked_shell_writes.py", "hooks/shell.py"], ["Denies shell writes to project prose or code (redirect, tee, sed -i, cp, mv): Edit and Write keep them under the checks.", "Denies publishing forms the model checks' `if` misses, and commit, PR or issue text with an em dash."]],
-      ["require_user_sources.py", "cmd", "Edit|Write|NotebookEdit", ["hooks/sources/require_user_sources.py", "hooks/sources/rules.md"], ["Denies edits while a link or file the user gave this turn failed to open."]],
-      ["harness_files.py", "cmd", "Edit|Write|NotebookEdit", ["hooks/instructions/harness_files.py", "hooks/instructions/rules.md"], ["Denies the session's first edit of a harness file (CLAUDE.md, AGENTS.md, a skill, a subagent, a rule) once, with the rules for instructing agents as the reason.", "The model check of judge_text.py reads every later edit of a harness file against the same rules."]],
-      ["limit_questions.py", "cmd", "AskUserQuestion", ["hooks/chat/limit_questions.py"], ["Denies two or more questions: they go to an interview (kulmine:interviewing)."]],
-      ["judge_text.py", ["cmd", "model"], "git commit|merge|tag, gh pr|issue|release, Linear Create*, Update*, *Comment", ["hooks/judge/judge_text.py", "hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/writing/rules.md"], ["A model checks the text about to be published against the writing rules, once per kind of call and turn, with `claude -p`: no model check is a prompt hook, so its findings are kept per turn.", "Code checks each retry: only the quoted words still in it are denied again.", "At most 2 denials per kind of call per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
-      ["shell.py", "app", "helper", ["hooks/shell.py"], ["Which files a shell command reads and writes, so the docs, approval, vault and shell-write hooks see Bash as well as file tools.", "Heredoc bodies are skipped."]],
-      ["transcript.py", "app", "helper", ["hooks/transcript.py"], ["Reads the current turn from the transcript: the user's messages and the tool calls, for the Stop and PostToolUse hooks."]],
-    ] },
-  { node: "Tool runs", tool: true, id: "tool",
-    tip: ["The tool executes. kulmine enters through four tools."],
-    groups: [
-      ["Skill tool (model-invoked)", [
-        ["pages", "skill", "", ["skills/pages/SKILL.md", "component.html", "interface-check.md", "scripts/pages.py", "scripts/check.js", "scripts/layout.js", "scripts/motion.js"], ["Writes .kulmine/pages/<type>/<name>.html with the shared component and opens it in the web app.", "The answer format for anything long or interactive.", "check.js lints the page at 390 and 720 px; layout.js and motion.js measure spacing and motion.", "Design rules come from the agent's notes in the vault (`kulmine vault search --agents`)."]],
-        ["interviewing", "skill", "", ["skills/interviewing/SKILL.md"], ["Interviews the user until nothing ambiguous is left; the finished interview is the spec.", "Where limit_questions.py sends two or more questions."]],
-        ["prototyping", "skill", "", ["skills/prototyping/SKILL.md"], ["Side-by-side options, mockups, throwaway editors; the user's choices come back as page data."]],
-        ["self-improvement", "skill", "", ["skills/self-improvement/SKILL.md", "skills/self-improvement/notes.md", "skills/self-improvement/page.md", "skills/self-improvement/linting.md", "app/terms.js"], ["Builds on the vault notes the hook lists, in the user's words, and proposes a note for each thing the user learns or decides.", "A page that surfaces the user's unknown unknowns; terms.js links each term to its vault note, editable in place.", "Lints the notes of the vault, or of one folder, with `kulmine vault lint [FOLDER]`."]],
-        ["researching", "skill", "", ["skills/researching/SKILL.md"], ["Primary sources only; findings as a page in the repo; can run in a background agent."]],
-        ["issue-tracking", "skill", "", ["skills/issue-tracking/SKILL.md", "linear-configuration.md", "scripts/linear.py"], ["Work lives in Linear through linear-kulmine; work pages go inside issues."]],
-        ["context-review", "skill", "", ["skills/context-review/SKILL.md", "scripts/review.py", "scripts/approvals.py", "scripts/review.html"], ["Opens /context: approve, compare, comment per markdown section.", "Answers comments with `kulmine review reply`."]],
-        ["domain-modeling", "skill", "", ["skills/domain-modeling/SKILL.md", "GLOSSARY-FORMAT.md", "scripts/glossary.py", "scripts/glossary.html"], ["Builds GLOSSARY.md; /glossary edits, approves and comments term by term."]],
-        ["instructing-agents", "skill", "", ["skills/instructing-agents/SKILL.md", "hooks/instructions/rules.md", "docs/common-ai-errors.md"], ["Reviews every harness file of the project at once for the faults one edit cannot show: a rule written twice, a rule in the wrong file or mechanism.", "Lists the files with `kulmine harness`; runs weekly from a local scheduled task it sets up when the user asks."]],
-        ["handoff", "skill", "", ["skills/handoff/SKILL.md"], ["A very short brief for the next session, as a page."]],
-        ["page-comments", "skill", "", ["skills/page-comments/SKILL.md", "app/page_data.py", "app/comments.js"], ["Answers the comments left on any kulmine page; the web app adds app/comments.js to every page it serves.", "Reads and answers them with `kulmine page comments` and `kulmine page reply`.", "Fixes kulmine on a branch, or writes the user's preference in the agent's branch of the vault.", "Runs daily from a local scheduled task it sets up when the user asks."]],      ]],
-      ["Agent tool", [
-        ["kulmine:verifier", "agent", "started when Stop asks", ["agents/verifier.md", ".claude/skills/verify/SKILL.md"], ["Runs the app and uses it as the user would; gets the request and the project's verify skill, never the diff.", "No Edit, Write or NotebookEdit.", "Ends with `Verdict: PASS` or `FAIL`."]],
-      ]],
-      ["Bash", [
-        ["kulmine CLI", "app", "bin/kulmine", ["bin/kulmine"], ["open, page data|put, review, glossary, vault, linear.", "Dispatches to app/webapp.py, app/page_data.py, app/vault.py, review.py, glossary.py, linear.py."]],
-      ]],
-      ["MCP", [
-        ["linear-kulmine", "app", "mcp__linear-kulmine__*", [".mcp.json", "skills/issue-tracking/scripts/linear.py"], ["The project's own Linear workspace, written into .mcp.json by `kulmine linear`."]],
-      ]],
-    ] },
-  { node: "PostToolUse", id: "post",
-    tip: ["Fires after a tool returns.", "Feedback reaches the agent with the tool's output."],
-    chips: [
-      ["check_written_text.py", "cmd", "Edit|Write", ["hooks/writing/check_written_text.py", "hooks/writing/rules.md"], ["Sends back an em dash in prose or comments, and a forbidden or one-letter variable name in code.", "Text the user typed this turn passes."]],
-      ["require_page_terms.py", "cmd", "Edit|Write", ["hooks/vault/require_page_terms.py"], ["With a vault connected, sends back a self-improvement page with no `kulmine-terms` block or no terms.js script."]],
-      ["judge_text.py", ["cmd", "model"], "Edit|Write", ["hooks/judge/judge_text.py", "hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/writing/rules.md", "hooks/chat/rules.md"], ["A model checks the added text against the writing, coding and page rules, chosen by file type, and a harness file's against the rules for instructing agents, once per file while its findings are open.", "Code checks each fix: only the quoted words still in the file go back.", "At most 2 blocks per file per turn; the rest goes to ~/.kulmine/text-unresolved.jsonl."]],
-      ["mark_unapproved_context.py", "cmd", "Read|Bash, Linear RetrieveEntities", ["hooks/context/mark_unapproved_context.py", "skills/context-review/scripts/approvals.py"], ["Names the sections of the file just read that no person approved, with the approved text of changed ones.", "On a Linear issue: whether the agent's own user wrote it with no person's edit since."]],
-      ["mark_claude_docs_read.py", "cmd", "WebFetch|Bash|Agent", ["hooks/docs/mark_claude_docs_read.py"], ["Marks the session as having read code.claude.com docs (a fetch, a curl, a finished claude-code-guide).", "Lifts the read_claude_docs.py block."]],
-    ] },
-  { node: "SubagentStart", id: "substart",
-    tip: ["Fires when a subagent starts, with its own system prompt."],
-    chips: [
-      ["inject_guides.py", "cmd", "", ["hooks/guides/inject_guides.py", "rules/"], ["The guides, into every subagent."]],
-      ["inject_profile.py", "cmd", "", ["hooks/vault/inject_profile.py"], ["The agent's profile of the user, into every subagent."]],
-      ["inject_languages.py", "cmd", "", ["hooks/guides/inject_languages.py"], ["The three languages, into every subagent."]],
-      ["inject_tracker.py", "cmd", "", ["hooks/guides/inject_tracker.py"], ["The Linear tools, into every subagent."]],
-      ["require_verification.py", "cmd", "^kulmine:verifier$", ["hooks/verify/require_verification.py"], ["Quotes the user's latest requests into the verifier, so the author's prompt cannot narrow what it checks."]],
-    ] },
-  { node: "SubagentStop", id: "substop",
-    tip: ["Fires when a subagent finishes."],
-    chips: [
-      ["require_verification.py", "cmd", "^kulmine:verifier$", ["hooks/verify/require_verification.py"], ["Records the verdict against the current code content.", "Sends back a report with no verdict line."]],
-      ["mark_claude_docs_read.py", "cmd", "claude-code-guide", ["hooks/docs/mark_claude_docs_read.py"], ["Marks docs as read when a background guide run finishes."]],
-    ] },
-  { boxend: "loop" },
-  { node: "Stop", id: "stop",
-    tip: ["Fires when the agent wants to end the turn.", "kulmine's only Stop hook is end_turn.py: it runs the checks below in order and keeps state per turn.", "A block sends the reasons back in one message and the loop goes on."],
-    chips: [
-      ["end_turn.py", ["cmd", "model"], "", ["hooks/stop/end_turn.py", "hooks/run_hook.py", "hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md", "hooks/writing/rules.md"], ["Runs the verifier check first; while it asks for kulmine:verifier, nothing else is checked.", "Then the message checks in code and the model check, merged into one block.", "Model check: a model reads the turn's first final message against the chat and writing rules, with the user's request, through `claude -p`. On a rewrite it checks only its first findings and raises nothing new; one that fails lets the message pass.", "Limits per turn: 1 message block, 6 blocks in all; past them the turn ends and the problems left go to the user and to ~/.kulmine/stop-unresolved.jsonl."]],
-      ["require_verification.py", "cmd", "via end_turn.py", ["hooks/verify/require_verification.py"], ["Blocks while the code this session wrote in the turn has no `Verdict: PASS` for its current content: the agent starts kulmine:verifier.", "Lets go with background work pending, or after 3 failed verdicts.", "Asks once for .claude/skills/verify/SKILL.md."]],
-      ["check_final_message.py", "cmd", "via end_turn.py", ["hooks/chat/check_final_message.py", "hooks/chat/rules.md"], ["Page link: the link and one sentence, at most 200 chars.", "Report of finished work: result and next step, at most 300.", "Answer: at most 1500, else a page.", "Always: code block over 12 lines, em dash, issue cited without its title, misquote, two questions."]],
-      ["require_user_sources.py", "cmd", "via end_turn.py", ["hooks/sources/require_user_sources.py"], ["A failed source must be named in the final message.", "A link never opened is sent back once."]],
-      ["hide_text_between_tools.tsx", "module", "classic.Stop", ["hooks/chat/hide_text_between_tools.tsx"], ["Records each reply a Stop hook blocked (hiddenReplies) and each one it let through (acceptedReplies)."]],
-    ] },
-  { node: "Message render", sub: "UI", dim: true,
-    tip: ["Claude Code draws each assistant message."],
-    chips: [
-      ["hide_text_between_tools.tsx", "module", "turn.step, ui.render", ["hooks/chat/hide_text_between_tools.tsx", "types/index.d.ts"], ["turn.step: remembers text written between tool calls.", "ui.render AssistantMessage: hides it and the blocked replies; an accepted reply always shows."]],
-    ] },
-  { boxend: "turn" },
-  { node: "Compaction", sub: "PreCompact, PostCompact", dim: true, id: "compact",
-    tip: ["Context is summarized.", "No kulmine hook: SessionStart fires again with source compact and re-injects the guides."], chips: [] },
-  { node: "SessionEnd", dim: true, tip: ["No kulmine hook."], chips: [] },
-];
-
-const EDGES = [
-  { from: "substop", to: "pre", lane: 40, color: "--loop", name: "Next tool call", lines: ["The agent calls another tool: PreToolUse runs again."] },
-  { from: "stop", to: "pre", lane: 28, color: "--model", name: "Stop blocked", lines: ["A check of the Stop hook, in code or by a model, sends a reason back: the agent keeps working in the loop."] },
-  { from: "stop", to: "prompt", lane: 16, color: "--turn", name: "Next prompt", lines: ["The user writes again: a new turn."] },
-  { from: "compact", to: "start", lane: 4, color: "--back", name: "Compaction", lines: ["SessionStart fires again with source compact."] },
-];
-
-const OUTSIDE = [
-  ["Web app", [
-    ["webapp.py", "app", "kulmine open", ["app/webapp.py", "app/nav.js", "app/home.html", "app/flow.html"], ["Screens: /, /context, /glossary, /flow, /pages/<path>.", "One server per repo, port from 41000 to 48999 derived from its root; stops after 30 min idle."]],
-    ["page store", "app", "/api/page-data", ["app/page_data.py"], ["What the user saves on a page: replies, comments.", "Under $KULMINE_APP_HOME, never in git; the agent reads it with `kulmine page data`."]],
-    ["vault", "app", "/context#vault", ["app/vault.py", "app/ai_copy.py", "app/vault_panel.js", "app/terms.js"], ["The vault on the Context screen: the folders kulmine skips and the changes of the agent's own branch, to copy into the vault; path in ~/.config/kulmine/config.json."]],
-  ]],
-  ["Project state", [
-    ["approvals.json", "app", ".kulmine/", [".kulmine/approvals.json"], ["Approvals and comments per section and term; written only by the review and glossary pages."]],
-    ["pages", "app", ".kulmine/pages/", [".kulmine/pages/<type>/<name>.html"], ["Every page the agent wrote, listed on the home screen."]],
-    ["config.json", "app", ".kulmine/", [".kulmine/config.json"], ["Languages and tracker team."]],
-  ]],
-  ["Cloud and upkeep", [
-    ["vendor.py", "app", "GitHub Actions", ["hooks/vendor/vendor.py", "hooks/vendor/consumer-workflow.yml", ".github/workflows/consumers.yml"], ["Cloud sessions load no plugins: projects keep kulmine as a subtree in vendor/kulmine.", "Pulls main and rewrites the hooks into the project's .claude/settings.json."]],
-    ["common-ai-errors.md", "guide", "docs/", ["docs/common-ai-errors.md"], ["The error types: commit messages and correction counts name one."]],
-    ["evals", "app", "evals/", ["evals/coined-term/"], ["skill-creator eval cases and results."]],
-  ]],
-];
-
-const tip = document.getElementById("tip");
-const diagram = document.getElementById("diagram");
-const wires = document.getElementById("wires");
-const esc = text => String(text).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
-const inline = text => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
-const tips = new Map();
-let serial = 0;
-
-const kindsOf = kind => Array.isArray(kind) ? kind : [kind];
-const dotsHtml = kind => `<span class="dots">${kindsOf(kind).map(each => `<span class="dot" style="--kind: var(--${each})"></span>`).join("")}</span>`;
-
-function chipHtml([name, kind, matcher, files, lines]) {
-  const key = "t" + serial++;
-  tips.set(key, { kind, name, matcher, files, lines });
-  return `<button type="button" class="chip" style="--kind: var(--${kindsOf(kind)[0]})" data-tip="${key}">
-    ${dotsHtml(kind)}${esc(name)}${matcher ? `<span class="match">${esc(matcher)}</span>` : ""}</button>`;
+function setPose(layer, pose) {
+  layer.plate.style.setProperty("--pose", transformOf(pose, layer.traced));
+  layer.plate.style.setProperty("--thickness", `${pose.thickness}px`);
+  layer.plan.style.setProperty("--pose", transformOf(pose, { width: layer.plan.offsetWidth, height: layer.plan.offsetHeight }));
 }
 
-function render() {
-  document.getElementById("legend").innerHTML =
-    ["cmd", "model", "guide", "skill", "agent", "module", "app"].map(kind =>
-      `<li><span class="dot" style="--kind: var(--${kind})"></span>${KINDS[kind]}</li>`).join("") +
-    `<li><span class="swatch" style="--kind: var(--loop)"></span>Agentic loop</li>` +
-    `<li><span class="swatch" style="--kind: var(--turn)"></span>Turn, session</li>`;
-  let html = "";
-  for (const step of FLOW) {
-    if (step.box) { html += `<div class="boxlabel ${step.box}" data-box="${step.box}" style="--box: var(--${step.box})">${esc(step.label)}</div>`; continue; }
-    if (step.boxend) { html += `<div class="boxend" data-boxend="${step.boxend}"></div>`; continue; }
-    const key = "t" + serial++;
-    tips.set(key, { kind: "event", name: step.node, matcher: step.sub || "", files: step.files || [], lines: step.tip });
-    const groups = step.groups || [["", step.chips]];
-    html += `<div class="row"><button type="button" class="node${step.dim ? " dim" : ""}${step.tool ? " tool" : ""}"
-      ${step.id ? `data-id="${step.id}"` : ""} data-tip="${key}">${esc(step.node)}${step.sub ? `<small>${esc(step.sub)}</small>` : ""}</button>
-      <div class="chips">${groups.filter(([, chips]) => chips.length).map(([label, chips]) =>
-        `<div class="group">${label ? `<span class="label">${esc(label)}</span>` : ""}${chips.map(chipHtml).join("")}</div>`).join("")}</div></div>`;
-  }
-  diagram.insertAdjacentHTML("beforeend", html);
-  document.getElementById("outside").innerHTML = OUTSIDE.map(([title, chips]) =>
-    `<section class="card"><h3>${esc(title)}</h3><div class="group">${chips.map(chipHtml).join("")}</div></section>`).join("");
-  for (const edge of EDGES) tips.set("e-" + edge.from + edge.to, { kind: "edge", name: edge.name, matcher: "", files: [], lines: edge.lines });
+// ---- The stack. A plate rises by LIFT when its layer is pointed at.
+const LIFT = 14;
+function layOutStack() {
+  const width = stage.clientWidth, isNarrow = !isWide(), tilt = isNarrow ? .5 : .4;
+  const names = isNarrow ? width * .52 : Math.min(400, Math.round(width * .38));
+  const breadth = width - names - (isNarrow ? 16 : 48), plateBreadth = breadth / 1.12, centerX = width - breadth / 2;
+  index.style.width = `${names}px`;
+  const heights = layers.map(({ label }) => label.offsetHeight), tallest = Math.max(...heights) + (isNarrow ? 16 : 20);
+  // A dot is at most 8 px wide, and never touches the next one on the most crowded plate.
+  const gap = 44 * .76 * fromAnAngle(0, 0, plateBreadth, tilt, 0).depth / Math.max(...layers.map(({ traced }) => traced.height));
+  stage.style.setProperty("--mark", `${clamp(3, Math.round(gap - 1), 8)}px`);
+  const rise = width >= 880 ? 40 : 0, reach = plateBreadth * tilt / 2, groundReach = breadth * tilt / 2;
+  const free = innerHeight - (stage.getBoundingClientRect().top + scrollY) - legend.offsetHeight - 56;
+  const pitch = Math.round(clamp(tallest, (free + rise - reach - groundReach) / (layers.length - 1), 120));
+  const drop = plateBreadth / 2 * tilt * (PROPORTION - 1) / (PROPORTION + 1), nameMiddle = isNarrow ? 10 : 13;
+  const first = Math.max(reach - rise, nameMiddle - drop);
+  index.style.top = `${Math.round(first + drop - nameMiddle)}px`;
+  layers.forEach((layer, order) => {
+    layer.label.style.height = `${pitch}px`;
+    layer.pose = fromAnAngle(centerX, Math.round(first + order * pitch), layer.isGround ? breadth : plateBreadth, tilt, isNarrow ? 3 : 4);
+  });
+  const ground = layers.at(-1);
+  stage.style.height = `${Math.max(ground.pose.centerY + groundReach + 8, index.offsetTop + (layers.length - 1) * pitch + heights.at(-1))}px`;
+  layers.forEach((layer, order) => {
+    const { pose, traced } = layer, below = layers[order + 1], [left, , right, front] = corners(pose);
+    const placeOf = (across, along) => projected(pose, across / traced.width - .5, along / traced.height - .5);
+    const guides = below ? [left, front, right].map(([across, height]) => `M${across} ${height}v${pitch}`).join("") : "";
+    layer.frame.innerHTML = `<path class="leader" d="M${isNarrow ? names : endOfName(layer) + 16} ${left[1]}H${left[0]}"/><path class="guide" d="${guides}"/>${
+      below ? `<path class="slot" d="${rounded(traced.width, traced.height)}" style="transform: ${transformOf(pose, traced)}"/>` : ""}`;
+    layer.hit.setAttribute("d", `M${corners(pose).map(corner => corner.join(" ")).join("L")}z`);
+    layer.hit.nextElementSibling.innerHTML = all(".mark", layer.plate).map((mark, position) => {
+      const { left, top, file } = traced.dots[position], [across, height] = placeOf(left, top), point = new DOMPoint(across, height);
+      const isCovered = layers.slice(0, order).some(({ hit }) => hit.isPointInFill(point) || hit.isPointInStroke(point));
+      mark.classList.toggle("is-covered", isCovered);
+      return isCovered ? "" : `<path class="reach" data-file="${esc(file)}" d="M${across} ${height}v${-LIFT}"/>`;
+    }).join("");
+    layer.roomNames.innerHTML = traced.rooms.map(room => {
+      const [across, height] = placeOf(room.left + room.width / 2, room.top + room.height / 2);
+      const lines = inLines(room.isOff ? `${room.name}, off` : room.name), first = height - LIFT + 4 - (lines.length - 1) * 8;
+      return lines.map((line, position) => `<text class="${room.isOff ? "is-off" : ""}" x="${across}" y="${first + position * 16}">${esc(line)}</text>`).join("");
+    }).join("");
+  });
+  $(".leaders", drawing).innerHTML = "";
+}
+// A long name breaks at the space nearest to its middle.
+function inLines(name) {
+  const spaces = [...name.matchAll(/ /g)].map(({ index }) => index);
+  if (name.length <= 22 || !spaces.length) return [name];
+  const [middle] = spaces.sort((one, other) => Math.abs(one - name.length / 2) - Math.abs(other - name.length / 2));
+  return [name.slice(0, middle), name.slice(middle + 1)];
+}
+// The box of a name on two lines is wider than its words: a leader starts from the words of the first.
+function endOfName({ nameLink }) {
+  const words = document.createRange();
+  words.selectNodeContents(nameLink);
+  return words.getClientRects()[0].right - nameLink.getBoundingClientRect().left;
 }
 
-const SVG = "http://www.w3.org/2000/svg";
-function draw() {
-  wires.replaceChildren();
-  const origin = diagram.getBoundingClientRect();
-  const rect = el => { const box = el.getBoundingClientRect(); return { left: box.left - origin.left, right: box.right - origin.left, top: box.top - origin.top, bottom: box.bottom - origin.top }; };
-  const add = (tag, attrs) => { const el = document.createElementNS(SVG, tag); for (const name in attrs) el.setAttribute(name, attrs[name]); wires.append(el); return el; };
-  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const width = diagram.clientWidth;
-
-  // Group boxes: from each label down to the matching end marker.
-  const insets = { turn: 52, loop: 62 };
-  const ends = { turn: [...diagram.querySelectorAll('[data-boxend="turn"]')], loop: [...diagram.querySelectorAll('[data-boxend="loop"]')] };
-  for (const label of diagram.querySelectorAll("[data-box]")) {
-    const box = label.dataset.box, start = rect(label);
-    const end = ends[box].map(rect).find(mark => mark.top > start.top);
-    if (!end) continue;
-    const left = insets[box], right = box === "turn" ? 8 : 16;
-    add("rect", { x: left, y: start.top + 4, width: width - left - right, height: end.top - start.top - 4, rx: 12,
-      fill: "none", stroke: css("--" + box), "stroke-width": 1.5, "stroke-dasharray": "6 5", opacity: 0.8 });
-  }
-
-  // Spine: an arrow from each node to the next one, only while the chips sit beside the nodes and leave its column free.
-  const nodes = [...diagram.querySelectorAll(".node")].map(rect);
-  const isStacked = matchMedia("(max-width: 720px)").matches;
-  for (let index = 1; index < nodes.length && !isStacked; index++) {
-    const above = nodes[index - 1], below = nodes[index], center = (below.left + below.right) / 2;
-    add("line", { x1: center, y1: above.bottom + 2, x2: center, y2: below.top - 3, stroke: css("--faint"), "stroke-width": 1.5 });
-    add("path", { d: `M${center - 5} ${below.top - 10} L${center} ${below.top - 3} L${center + 5} ${below.top - 10}`, fill: "none", stroke: css("--faint"), "stroke-width": 1.5 });
-  }
-
-  // Back edges in the left gutter, each in its own lane.
-  for (const edge of EDGES) {
-    const from = rect(diagram.querySelector(`[data-id="${edge.from}"]`)), to = rect(diagram.querySelector(`[data-id="${edge.to}"]`));
-    const fromY = (from.top + from.bottom) / 2 + 6, toY = (to.top + to.bottom) / 2 + 6, color = css(edge.color);
-    const path = `M${from.left} ${fromY} H${edge.lane} V${toY} H${to.left - 2}`;
-    add("path", { d: path, fill: "none", stroke: color, "stroke-width": 1.5, "stroke-dasharray": "5 4" });
-    add("path", { d: `M${to.left - 9} ${toY - 5} L${to.left - 2} ${toY} L${to.left - 9} ${toY + 5}`, fill: "none", stroke: color, "stroke-width": 1.5 });
-    const hit = add("path", { d: path, fill: "none", stroke: "transparent", "stroke-width": 12, class: "hit" });
-    hit.dataset.tip = "e-" + edge.from + edge.to;
-  }
+// ---- A layer's plan, and the rest of the stack as the key at its side.
+function layOutPlan() {
+  const isSide = isWide(), current = layers[view.layer];
+  index.style.top = "0px";
+  const width = planWidth(), top = isSide ? 0 : index.offsetHeight + 16, height = current.plan.offsetHeight;
+  layers.forEach((layer, order) => {
+    if (layer === current) layer.pose = { ...FROM_ABOVE, centerX: stage.clientWidth - width / 2, centerY: top + height / 2, width, depth: height };
+    else if (isSide) layer.pose = fromAnAngle(224 - 28, layer.label.offsetTop + layer.label.offsetHeight / 2, layer.isGround ? 56 : 50, .4, 2);
+    else layer.pose = fromAnAngle(stage.clientWidth - 44, 20 + order * 14, layer.isGround ? 72 : 64, .4, 2);
+  });
+  others.style.top = `${top + height + 16}px`;
+  stage.style.height = `${isSide ? Math.max(height, index.offsetHeight) : top + height + 16 + others.offsetHeight}px`;
+  const [corner] = corners(current.pose)[0];
+  $(".leaders", drawing).innerHTML = isSide ? `<path class="leader" d="M${endOfName(current) + 12} ${current.label.offsetTop + 21}H${corner}"/>` : "";
 }
 
-// Tooltip: the first one waits and fades in; a neighbour shows at once while one is open.
-let shown = null, timer = 0;
-function place(target) {
-  const anchor = target.getBoundingClientRect(), margin = 8;
+// ---- The flow: floors from the side, a column for each moment, and the ways back above them.
+const LANE = 22, STEP = 13;
+// The dots of a moment and the names of the ways back line up with the moment's name.
+const insetOf = head => parseFloat(getComputedStyle(head).paddingLeft);
+function layOutFlow() {
+  const floors = layers.filter(layer => !layer.isGround), heads = all(".moment", session), across = isWide();
+  stage.style.height = "";
+  const mostActing = (lists, perRow) => Math.ceil(Math.max(1, ...lists.map(list => list.length)) / perRow);
+  const places = [];
+  if (across) {
+    const inset = insetOf(heads[0]) + 4, perRow = Math.max(2, Math.floor((heads[0].offsetWidth - inset) / STEP)), lanes = kulmine.returns.length * LANE + 8;
+    const start = heads[0].offsetLeft, top = lanes + Math.max(...heads.map(head => head.firstElementChild.offsetHeight)) + 12;
+    const heights = floors.map(floor => Math.max(56, mostActing(floor.acting, perRow) * STEP + 28));
+    stage.style.setProperty("--lanes", `${lanes}px`);
+    stage.style.setProperty("--heads", `${top - lanes + sum(heights)}px`);
+    index.style.top = `${top}px`;
+    index.style.width = `${start}px`;
+    floors.forEach((floor, order) => {
+      const line = top + sum(heights.slice(0, order + 1));
+      floor.label.style.height = `${heights[order]}px`;
+      floor.slab = { left: start, top: line, width: stage.clientWidth - start, height: 4 };
+      floor.pose = { ...FROM_THE_SIDE, centerX: (start + stage.clientWidth) / 2, centerY: line, width: stage.clientWidth - start, depth: 300 };
+      floor.acting.forEach((list, moment) => list.forEach(({ piece }, position) => places.push({ order, moment, piece,
+        left: heads[moment].offsetLeft + inset + position % perRow * STEP, top: line - 10 - Math.floor(position / perRow) * STEP })));
+    });
+  } else {
+    const column = Math.floor((stage.clientWidth - 164) / floors.length), perRow = Math.floor((column - 12) / 12);
+    const intro = $(".intro", session), lineOf = order => stage.clientWidth - column * (order + 1) + 4;
+    // A name leaves room for the line down to its column.
+    floors.forEach(({ nameLink }, order) => { nameLink.style.maxWidth = `${lineOf(order) - 24}px`; });
+    stage.style.setProperty("--columns", `${column * floors.length + 4}px`);
+    stage.style.setProperty("--index-height", `${index.offsetHeight}px`);
+    index.style.top = `${intro.offsetTop + intro.offsetHeight + 8}px`;
+    heads.forEach((head, moment) => { head.style.minHeight = `${mostActing(floors.map(floor => floor.acting[moment]), perRow) * 12 + 32}px`; });
+    const last = heads.at(-1), first = heads[0].offsetTop, end = last.offsetTop + last.offsetHeight;
+    floors.forEach((floor, order) => {
+      const line = lineOf(order);
+      floor.slab = { left: line - 1, top: first, width: 2, height: end - first };
+      floor.pose = { ...ON_ITS_SIDE, centerX: line, centerY: (first + end) / 2, width: 300, depth: end - first };
+      floor.acting.forEach((list, moment) => list.forEach(({ piece }, position) => places.push({ order, moment, piece,
+        left: line + 11 + position % perRow * 12, top: heads[moment].offsetTop + 22 + Math.floor(position / perRow) * 12 })));
+    });
+  }
+  const ground = layers.at(-1), lowest = floors.at(-1).pose;
+  ground.pose = { ...lowest, centerY: lowest.centerY + (across ? 24 : 0) };
+  drawSession(floors, heads, places, across);
+}
+
+function drawSession(floors, heads, places, across) {
+  const momentOrder = id => moments.findIndex(moment => moment.id === id), told = story && kulmine.story.steps[story.step];
+  const ways = kulmine.returns.map(way => ({ ...way, start: momentOrder(way.from), end: momentOrder(way.to) }))
+    .sort((one, other) => (one.start - one.end) - (other.start - other.end));
+  const chosen = told ? momentOrder(told.moment) : view.moment, before = story && kulmine.story.steps[story.step - 1];
+  const isLit = way => told ? before && before.moment === way.from && chosen < way.start && chosen >= way.end : way.start === chosen;
+  const middleHead = heads[Math.floor(heads.length / 2)];
+  const lanes = ways.map((way, order) => {
+    if (across) {
+      const height = (ways.length - order - 1) * LANE + 14, from = heads[way.start], to = heads[way.end], foot = from.offsetTop;
+      return { way, line: `M${from.offsetLeft} ${foot}V${height}H${to.offsetLeft}V${foot}m-4 -5l4 5l4 -5`,
+        name: `<text class="lane-name${isLit(way) ? " is-lit" : ""}" x="${middleHead.offsetLeft + insetOf(middleHead)}" y="${height + 4}">${esc(way.name)}</text>` };
+    }
+    const from = heads[way.start], to = heads[way.end], left = 24 - order * 7, middle = head => head.offsetTop + 22;
+    return { way, line: `M30 ${middle(from)}H${left}V${middle(to)}H30m-5 -4l5 4l-5 4`, name: "" };
+  }).sort((one, other) => isLit(one.way) - isLit(other.way));
+  const lastFloor = across ? heads[0].offsetTop + heads[0].offsetHeight : 0, panel = $(".panel", session);
+  const axes = across ? heads.map((head, order) => `<path class="axis${order === chosen ? " is-chosen" : ""}" d="M${head.offsetLeft} ${head.offsetTop}V${
+    order === chosen ? panel.offsetTop : lastFloor}"/>`).join("") : "";
+  const leaders = across ? "" : floors.map(floor => {
+    const height = index.offsetTop + floor.label.offsetTop + floor.nameLink.offsetTop + 10;
+    return `<path class="leader" d="M${endOfName(floor) + 12} ${height}H${floor.pose.centerX}V${heads[0].offsetTop}"/>`;
+  }).join("");
+  const ring = told && places.find(place => place.piece.file === told.file && place.moment === chosen);
+  $(".leaders", drawing).innerHTML = leaders;
+  $(".axes", drawing).innerHTML = axes;
+  const old = $(".ring", drawing)?.style.transform;
+  $(".session", drawing).innerHTML = `${lanes.map(({ way, line }) => `<path class="lane${isLit(way) ? " is-lit" : ""}" d="${line}"/>`).join("")}${lanes.map(({ name }) => name).join("")}
+    ${floors.map((floor, order) => `<g class="acting"><path class="floor" d="${rectangle(floor.slab)}"/>${places.filter(place => place.order === order).map(({ piece, left, top, moment }) =>
+      `<circle class="${piece.is_off ? "is-off " : ""}${told && piece.file === told.file && moment === chosen ? "is-told" : ""}" data-kind="${kindOf(piece)}" data-file="${
+        esc(piece.file)}" data-moment="${moments[moment].slug}" cx="${left}" cy="${top}" r="${across ? 4 : 3.5}"/>`).join("")}</g>`).join("")}
+    ${ring ? `<circle class="ring" r="8" style="transform: ${old || `translate(${ring.left}px, ${ring.top}px)`}"/>` : ""}`;
+  $(".session", drawing).classList.toggle("told", Boolean(told));
+  if (ring && old) { $(".ring", drawing).getBoundingClientRect(); $(".ring", drawing).style.transform = `translate(${ring.left}px, ${ring.top}px)`; }
+}
+
+// ---- The panel under the flow: who acts at a moment, or when a layer acts.
+const entry = ({ piece, acting }) => `<li>${pieceButton(piece, `<span class="tools">${esc(toolWords(acting.tools))}</span><span class="job">${rich(acting.says)}</span>`)}</li>`;
+const group = (name, list) => list.length ? `<section class="group"><h4>${esc(name)}</h4><ul>${list.map(entry).join("")}</ul></section>` : "";
+function panelMarkup() {
+  const floors = layers.filter(layer => !layer.isGround);
+  if (view.layer >= 0) {
+    const { name, summary, acting } = layers[view.layer];
+    return `<header><h3>${esc(name)}</h3><a class="quiet" href="#${layers[view.layer].slug}">Its parts</a></header><p>${esc(summary)}</p>
+      <div class="groups">${moments.map((moment, order) => group(moment.name, acting[order])).join("")}</div>`;
+  }
+  const moment = moments[view.moment], nameOf = id => moments.find(other => other.id === id).name;
+  return `<header><h3>${esc(moment.name)}</h3>${moment.event ? `<code>${esc(moment.event)}</code>` : ""}</header><p>${esc(moment.says)}</p>
+    ${kulmine.returns.filter(way => way.from === moment.id).map(way => `<p><b>${esc(way.name)}</b> to “${esc(nameOf(way.to))}”. ${esc(way.says)}</p>`).join("")}
+    <div class="groups">${floors.map(floor => group(floor.name, floor.acting[view.moment])).join("")}</div>`;
+}
+function fillPanel() {
+  const panel = $(".panel", session);
+  panel.hidden = !story && view.layer < 0 && view.moment < 0;
+  if (panel.hidden) panel.textContent = "";
+  else if (!story) panel.innerHTML = panelMarkup();
+  else {
+    const { request, steps } = kulmine.story, step = steps[story.step];
+    if (!$(".told-top", panel)) panel.innerHTML = `<div class="told-top"><p></p><button type="button" class="button" data-step="-1">Previous</button><button type="button"
+      class="button" data-step="1">Next</button><button type="button" class="button" data-close>Close</button></div>
+      <p class="told-request">You ask: “${esc(request)}”</p><div class="told-piece"></div><p class="told-says" aria-live="polite"></p>`;
+    $(".told-top p", panel).textContent = `Step ${story.step + 1} of ${steps.length}`;
+    $(".told-piece", panel).innerHTML = pieceButton(pieceByFile.get(step.file));
+    $(".told-says", panel).innerHTML = rich(step.says);
+    $('[data-step="-1"]', panel).setAttribute("aria-disabled", String(story.step === 0));
+    $('[data-step="1"]', panel).setAttribute("aria-disabled", String(story.step === steps.length - 1));
+  }
+  const heads = all(".moment", session), chosen = story ? moments.findIndex(moment => moment.id === kulmine.story.steps[story.step].moment) : view.moment;
+  heads.forEach((head, order) => {
+    markCurrent(head, order === chosen);
+    head.href = order === chosen && !story && !isWide() ? "#flow" : `#flow/${moments[order].slug}`;
+  });
+  if (isWide() || story || chosen < 0) session.append(panel);
+  else heads[chosen].after(panel);
+}
+
+// ---- One view at a time, named by the address.
+function viewAt(hash) {
+  const [first, second] = hash.replace("#", "").split("/");
+  if (first === "flow") {
+    const layer = layers.findIndex(({ slug, isGround }) => slug === second && !isGround);
+    const moment = moments.findIndex(({ slug }) => slug === second);
+    return { name: "flow", layer, moment: layer < 0 && moment < 0 && isWide() ? 0 : moment };
+  }
+  const layer = layers.findIndex(({ slug }) => slug === first);
+  return { name: layer >= 0 ? "plan" : "stack", layer, moment: -1 };
+}
+const markCurrent = (link, isCurrent) => isCurrent ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current");
+function markView() {
+  stage.dataset.view = view.name;
+  stage.dataset.size = isWide() ? "wide" : "narrow";
+  $("#hint").textContent = HINTS[view.name];
+  const [toLayers, toFlow] = all("a", $("#views"));
+  markCurrent(toLayers, view.name !== "flow");
+  markCurrent(toFlow, view.name === "flow");
+  layers.forEach(({ label, nameLink, plan, plate, slug }, order) => {
+    const isCurrent = order === view.layer;
+    label.classList.toggle("is-current", isCurrent);
+    nameLink.href = view.name !== "flow" ? `#${slug}` : isCurrent ? "#flow" : `#flow/${slug}`;
+    markCurrent(nameLink, isCurrent);
+    markCurrent(others.children[order], isCurrent);
+    plan.classList.toggle("is-open", isCurrent && view.name === "plan");
+    plate.classList.toggle("is-flat", view.name === "flow" || isCurrent && view.name === "plan");
+  });
+  if (view.name === "flow") fillPanel();
+}
+function layOut() {
+  index.style.width = "";
+  for (const { label, nameLink } of layers) label.style.height = nameLink.style.maxWidth = "";
+  if (view.name === "stack") layOutStack();
+  else if (view.name === "plan") layOutPlan();
+  else layOutFlow();
+}
+function place() {
+  const isStack = view.name === "stack", only = view.name === "flow" ? (pointed >= 0 ? pointed : view.layer) : -1;
+  const told = story && layers.findIndex(({ parts }) => parts.some(({ pieces }) => pieces.includes(pieceByFile.get(kulmine.story.steps[story.step].file))));
+  stage.classList.toggle("is-pointed", isStack && pointed >= 0);
+  layers.forEach((layer, order) => {
+    const isPointed = order === pointed, lift = !isPointed || view.name === "flow" || order === view.layer ? 0 : isStack ? LIFT : 4;
+    setPose(layer, { ...layer.pose, centerY: layer.pose.centerY - lift });
+    layer.frame.classList.toggle("is-empty", isStack && isPointed);
+    layer.plate.classList.toggle("is-above", isStack && pointed > order);
+    layer.plate.classList.toggle("is-below", isStack && pointed >= 0 && pointed < order);
+    layer.roomNames.classList.toggle("is-shown", isStack && isPointed);
+    layer.label.classList.toggle("is-dimmed", story ? told !== order : only >= 0 && only !== order);
+  });
+  all(".acting", drawing).forEach((acting, order) => acting.classList.toggle("is-dimmed", only >= 0 && only !== order));
+}
+
+// ---- The passage: the plates travel by the stage's clock, and their names and the rest of the page travel along.
+const isStill = matchMedia("(prefers-reduced-motion: reduce)");
+const MOVE = "cubic-bezier(0.77, 0, 0.175, 1)";
+let lastInput = "pointer", settledAt = 0, stackScroll = 0;
+const passage = [], play = (element, frames, timing) => { passage.push(element.animate(frames, timing)); };
+function placesNow() {
+  const origin = stage.getBoundingClientRect();
+  return { view, top: origin.top, legend: legend.getBoundingClientRect().top - origin.top, names: layers.map(({ nameLink }) => {
+    const { left, top, width, height } = nameLink.getBoundingClientRect(), { fontSize, visibility } = getComputedStyle(nameLink);
+    return { isShown: width > 0 && visibility === "visible", left: left - origin.left, middle: top + height / 2 - origin.top,
+      size: width && parseFloat(fontSize) * width / nameLink.offsetWidth };
+  }) };
+}
+function travel(before, duration) {
+  const after = placesNow(), clock = { duration, easing: MOVE };
+  const from = (element, left, top, scale = 1) => play(element, [{ transform: `translate(${left}px, ${top}px) scale(${scale})` }, { transform: "none" }], clock);
+  const fade = (element, start, end) => play(element, [{ opacity: start }, { opacity: end }], { duration: 160, delay: duration - 160, fill: "backwards" });
+  // From far down a long plan the passage starts one window away.
+  const [stageMoved, legendMoved] = [before.top - after.top, before.top + before.legend - after.top - after.legend].map(distance => clamp(-innerHeight, distance, innerHeight));
+  if (stageMoved) from(stage, 0, stageMoved);
+  if (legendMoved) from(legend, 0, legendMoved);
+  layers.forEach(({ label, nameLink }, order) => {
+    const old = before.names[order], now = after.names[order];
+    if (!now.size) return;
+    if (!old.isShown) return fade(label, 0, 1);
+    from(label, old.left - now.left, old.middle - now.middle);
+    if (old.size !== now.size) from(nameLink, 0, 0, old.size / now.size);
+  });
+  // A plate is whole on its way. Once it is nearly there, the new drawing takes its place, with its lines and its words.
+  const { plate, label } = layers[view.layer] ?? {};
+  const [leaving, arriving] = {
+    stack: () => [[], [...all(".frame", drawing), ...all(".about", index)]],
+    plan: () => [[plate], [$(".all", index), $(".about", label), $(".more", label), others]],
+    flow: () => [layers.filter(layer => !layer.isGround).map(layer => layer.plate), [$(".axes", drawing), $(".session", drawing), session]],
+  }[view.name]();
+  // Between the stack and a plan the layer keeps its sentence, unless the plan it leaves would cover it.
+  const isKept = before.view.name === "stack" ? view.name === "plan" : before.view.name === "plan" && view.name === "stack" && !isWide();
+  const kept = isKept && $(".about", layers[Math.max(before.view.layer, view.layer)].label);
+  for (const element of leaving) fade(element, 1, 0);
+  for (const element of [$(".leaders", drawing), ...arriving]) if (element !== kept) fade(element, 0, 1);
+}
+function show(next, motion) {
+  const isPassage = view && (view.name !== next.name || view.name === "plan"), isInstant = motion === "none" || isStill.matches;
+  const before = isPassage && placesNow();
+  if (isPassage) stage.style.setProperty("--words", `${($(".is-current .about", index) ?? $(".about", index)).offsetWidth}px`);
+  for (const animation of passage.splice(0)) animation.cancel();
+  if (view?.name === "stack") stackScroll = scrollY;
+  hideTip();
+  if (view?.name !== "flow" || next.name !== "flow") story = null;
+  const layerBefore = layers[view?.layer];
+  view = next; pointed = -1;
+  stage.dataset.motion = isInstant ? "none" : !isPassage ? "lift" : next.name === "stack" ? "back" : "open";
+  markView();
+  layOut();
+  if (isPassage) {
+    if (next.name === "stack") scrollTo(0, stackScroll);
+    else if (stage.getBoundingClientRect().top < 0) scrollTo(0, stage.getBoundingClientRect().top + scrollY - 16);
+  }
+  place();
+  // A link that leaves with its drawing hands the focus to the layer that is open, or was.
+  if (document.activeElement.checkVisibility?.({ visibilityProperty: true }) === false) {
+    ((layers[view.layer] ?? layerBefore)?.nameLink ?? $("#views [aria-current]")).focus({ preventScroll: true });
+  }
+  if (!isPassage || isInstant) return;
+  const duration = next.name === "stack" ? 300 : 400;
+  settledAt = performance.now() + duration;
+  travel(before, duration);
+}
+function settle() {
+  stage.dataset.motion = "none";
+  if (!story) view = viewAt(location.hash);
+  markView();
+  traceAll();
+  layOut();
+  place();
+  // An open explanation follows its row, or closes with it.
+  if (explained?.isConnected) explain(explained, isPinned); else hideTip();
+}
+const go =() => show(viewAt(location.hash), lastInput === "keyboard" ? "none" : "auto");
+function visit(hash) {
+  if (hash === (location.hash || "#layers") && !story) return;
+  const isSameDrawing = view.name === "flow" && hash.startsWith("#flow");
+  history[isSameDrawing ? "replaceState" : "pushState"](null, "", hash);
+  if (isSameDrawing) story = null;
+  go();
+}
+
+// ---- Pointing at a layer: its plate rises, and the plates in front of it fade.
+function pointAt(order) {
+  if (pointed === order || story || performance.now() < settledAt) return;
+  pointed = order;
+  stage.dataset.motion = lastInput === "keyboard" || isStill.matches ? "none" : "lift";
+  place();
+}
+const layerAt = target => {
+  const hit = target.closest?.(".hits > g"), label = target.closest?.(".layer");
+  return hit ? layers.findIndex(layer => layer.hit.parentNode === hit) : label ? layers.findIndex(layer => layer.label === label) : -1;
+};
+// The way from a name to its plate crosses a gap, so a plate comes down a moment after the pointer leaves it.
+let leaving = 0, underPointer = -1;
+function followPointer(order) {
+  underPointer = order;
+  // The plate of an explained dot stays up as long as the explanation.
+  if (explained?.matches(".reach")) return;
+  if (order >= 0) { clearTimeout(leaving); leaving = 0; pointAt(order); }
+  else leaving ||= setTimeout(() => { leaving = 0; pointAt(-1); }, 120);
+}
+stage.addEventListener("pointermove", event => { if (event.pointerType === "mouse") followPointer(layerAt(event.target)); });
+stage.addEventListener("pointerleave", () => followPointer(-1));
+index.addEventListener("focusin", event => { if (event.target.matches(".name:focus-visible")) pointAt(layerAt(event.target)); });
+index.addEventListener("focusout", () => pointAt(-1));
+
+// ---- The explanation of a piece: on hover, on focus, or with a tap.
+let explained = null, isPinned = false, waiting;
+function explanation(piece) {
+  const [kind] = KINDS[kindOf(piece)];
+  const when = piece.moments.map(({ moment, tools, says }) => `<div><dt>${esc(moments.find(({ id }) => id === moment).name)}${
+    tools.length ? `<span>: ${esc(toolWords(tools))}</span>` : ""}</dt>${says === piece.says ? "" : `<dd>${rich(says)}</dd>`}</div>`).join("");
+  return `<p class="kind"><span class="dot" data-kind="${kindOf(piece)}"></span>${kind}${piece.is_off ? ", off in this project" : ""}</p><strong>${esc(plainName(piece))}</strong>
+    <p>${rich(piece.says)}</p>${when ? `<dl>${when}</dl>` : ""}<div class="files">${piece.files.map(file => `<code>${esc(file)}</code>`).join("")}</div>`;
+}
+function explain(anchor, pin = false) {
+  clearTimeout(waiting);
+  const isFirst = !explained, isDot = !anchor.matches(".piece");
+  if (explained !== anchor) { hideTip(); explained = anchor; tip.innerHTML = explanation(pieceByFile.get(anchor.dataset.file)); }
+  isPinned = pin;
   tip.hidden = false;
-  const box = tip.getBoundingClientRect();
-  let left = anchor.left, top = anchor.bottom + margin;
-  if (target.classList.contains("hit")) { left = anchor.right + margin; top = anchor.top; }
-  if (top + box.height > innerHeight - margin) top = Math.max(margin, anchor.top - box.height - margin);
-  tip.style.left = Math.max(margin, Math.min(left, innerWidth - box.width - margin)) + "px";
-  tip.style.top = top + "px";
+  tip.classList.toggle("is-short", view.name === "stack");
+  anchor.setAttribute("aria-expanded", "true");
+  anchor.setAttribute("aria-describedby", "tip");
+  // Beside its list for a row, under its floor for a dot, whose twin in the tip is 20 px in: the neighbours stay in sight and in reach.
+  const row = anchor.getBoundingClientRect(), box = (anchor.closest(".column, .group") ?? anchor).getBoundingClientRect(), { offsetWidth: width, offsetHeight: height } = tip;
+  const pageWidth = document.documentElement.clientWidth, isRight = !isDot && box.right + 8 + width <= pageWidth - 8, isLeft = !isDot && box.left - 8 - width >= 8, gap = isDot ? 16 : 4;
+  const left = isRight ? box.right + 8 : isLeft ? box.left - 8 - width : clamp(16, isDot ? (row.left + row.right) / 2 - 20 : row.left, pageWidth - width - 16);
+  const below = row.bottom + gap, above = row.top - gap - height;
+  const top = isRight || isLeft ? clamp(8, row.top - 12, Math.max(8, innerHeight - height - 8)) : below + height > innerHeight - 8 && above > 8 ? above : below;
+  tip.style.left = `${left + scrollX}px`;
+  tip.style.top = `${top + scrollY}px`;
+  if (isFirst && lastInput !== "keyboard" && !isStill.matches) tip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 125 });
 }
-function open(target) {
-  const entry = tips.get(target.dataset.tip);
-  if (!entry) return;
-  clearTimeout(timer);
-  const first = !shown;
-  const label = entry.kind === "event" || entry.kind === "edge"
-    ? `<span class="dot" style="--kind: var(--fg)"></span>${KINDS[entry.kind]}`
-    : dotsHtml(entry.kind) + (kindsOf(entry.kind).length > 1 ? "Hook, code and model checks" : KINDS[entry.kind]);
-  tip.innerHTML = `<div class="kind">${label}</div>
-    <h4>${esc(entry.name)}</h4>${entry.matcher ? `<p class="when">${esc(entry.matcher)}</p>` : ""}
-    <ul>${entry.lines.map(line => `<li>${inline(line)}</li>`).join("")}</ul>
-    ${entry.files.length ? `<div class="files">${entry.files.map(file => `<code>${esc(file)}</code>`).join("")}</div>` : ""}`;
-  const reveal = () => {
-    tip.classList.toggle("animate", first);
-    tip.classList.remove("on");
-    place(target);
-    requestAnimationFrame(() => tip.classList.add("on"));
-    shown = target;
-  };
-  if (first) timer = setTimeout(reveal, 150); else { tip.classList.remove("animate"); place(target); tip.classList.add("on"); shown = target; }
+function hideTip() {
+  clearTimeout(waiting);
+  if (!explained) return;
+  explained.setAttribute("aria-expanded", "false");
+  explained.removeAttribute("aria-describedby");
+  explained = null; isPinned = false; tip.hidden = true;
 }
-function close() { clearTimeout(timer); timer = setTimeout(() => { tip.classList.remove("on", "animate"); tip.hidden = true; shown = null; }, 60); }
+const later = (action, delay) => { clearTimeout(waiting); waiting = setTimeout(action, delay); };
+document.addEventListener("pointerover", event => {
+  if (event.pointerType !== "mouse" || isPinned || performance.now() < settledAt) return;
+  const piece = event.target.closest(".piece, .acting circle, .reach");
+  // In the stack the plate answers first, and a dot once the pointer rests on it.
+  if (piece) later(() => explain(piece), explained ? 0 : view.name === "stack" ? 300 : 100);
+  else if (explained) event.target.closest("#tip") ? clearTimeout(waiting) : later(() => { hideTip(); pointAt(underPointer); }, 160);
+  else clearTimeout(waiting);
+});
+document.addEventListener("focusin", event => { if (event.target.matches(".piece:focus-visible")) explain(event.target); });
+document.addEventListener("focusout", event => { if (event.target === explained && !isPinned) hideTip(); });
 
-render();
-draw();
-new ResizeObserver(draw).observe(diagram);
-document.addEventListener("pointerover", event => { const target = event.target.closest("[data-tip]"); if (target) open(target); });
-document.addEventListener("pointerout", event => { const target = event.target.closest("[data-tip]"); if (target && !target.contains(event.relatedTarget)) close(); });
-document.addEventListener("focusin", event => { const target = event.target.closest("[data-tip]"); if (target) open(target); });
-document.addEventListener("focusout", close);
-document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
-addEventListener("scroll", () => { if (shown) place(shown); }, { passive: true });
+// ---- The story: one turn, told a step at a time on the same drawing.
+function tell(step) {
+  if (step < 0 || step >= kulmine.story.steps.length) return;
+  const isStart = !story;
+  hideTip();
+  story = { step };
+  view = { name: "flow", layer: -1, moment: -1 };
+  stage.dataset.motion = lastInput === "keyboard" || isStill.matches ? "none" : "lift";
+  markView(); layOut(); place();
+  if (isStart) $('[data-step="1"]', session).focus({ preventScroll: true });
+  // Both ends of the step stay in sight: its moment and its words.
+  const moment = $(".moment[aria-current]", session).getBoundingClientRect(), words = $(".panel", session).getBoundingClientRect();
+  const away = isWide() ? Math.max(0, words.bottom + 16 - innerHeight) : Math.min(0, moment.top - 16) || Math.max(0, moment.bottom + 16 - words.top);
+  if (away) scrollBy({ top: away, behavior: stage.dataset.motion === "none" ? "instant" : "smooth" });
+}
+function endStory() { story = null; show(viewAt(location.hash), "none"); $("[data-story]", session).focus({ preventScroll: true }); }
+
+document.addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+document.addEventListener("keydown", event => {
+  lastInput = "keyboard";
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === "Escape") {
+    if (explained) hideTip();
+    else if (story) endStory();
+    else if (view.name !== "stack") visit("#layers");
+  } else if (story && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); tell(story.step + (event.key === "ArrowRight" ? 1 : -1)); }
+}, true);
+document.addEventListener("click", event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const [link, dot, piece, hit, step] = ['a[href^="#"]', "[data-moment]", ".piece", ".hits > g", "[data-step]"].map(selector => event.target.closest(selector));
+  if (link) { event.preventDefault(); visit(link.getAttribute("href")); }
+  else if (dot) visit(`#flow/${dot.dataset.moment}`);
+  else if (hit) visit(`#${layers[layerAt(hit)].slug}`);
+  else if (step) tell(story.step + Number(step.dataset.step));
+  else if (event.target.closest("[data-story]")) tell(0);
+  else if (event.target.closest("[data-close]")) endStory();
+  if (piece) { if (explained === piece && isPinned) hideTip(); else explain(piece, true); }
+  else if (!event.target.closest("#tip")) hideTip();
+});
+addEventListener("popstate", () => { if (view) go(); });
+
+// ---- The map comes from the app, and again when the person returns to this tab: a choice in Settings may have changed it.
+function build() {
+  const base = { ...kulmine.base, parts: [{ name: "", pieces: kulmine.base.pieces }] };
+  moments = kulmine.moments.map(moment => ({ ...moment, slug: slug(moment.name) }));
+  layers = [...kulmine.layers, base].map(layer => ({ ...layer, isGround: layer === base, slug: slug(layer.name) }));
+  pieceByFile.clear();
+  $("#lead").innerHTML = `${COUNTS[kulmine.layers.length] ?? kulmine.layers.length} layers between you and Claude Code. <span id="hint"></span>`;
+  index.innerHTML = `<a class="all quiet" href="#layers">All layers</a>${layers.map(labelMarkup).join("")}`;
+  $("#plans").innerHTML = layers.map(({ parts, slug, isGround }) => `<section class="plan${isGround ? " ground" : ""}" aria-labelledby="name-${slug}">${
+    parts.map(part => roomMarkup(part, parts.length === 1)).join("")}</section>`).join("");
+  others.innerHTML = layers.map(({ name, slug }) => `<a href="#${slug}">${esc(name)}</a>`).join("");
+  drawing.innerHTML = `<g class="axes"></g>${layers.map(({ isGround }) => `<g class="frame"></g><g class="plate${isGround ? " ground" : ""}"></g>`).reverse().join("")}
+    <g class="leaders"></g><g class="session"></g>${layers.map(() => `<g class="room-names"></g>`).join("")}<g class="hits">${layers.map(() => "<g><path/><g></g></g>").reverse().join("")}</g>`;
+  session.style.setProperty("--moments", moments.length);
+  session.innerHTML = `<div class="intro"><h2 id="session-name">Flow</h2><p>The files that act at each moment of a session.</p>
+    <button type="button" class="button" data-story>Follow one message</button></div>
+    ${moments.map(moment => `<a class="moment" data-ui-ignore="inset" href="#flow/${moment.slug}"><span>${esc(moment.name)}</span>${
+      kulmine.returns.filter(way => way.from === moment.id).map(way => `<span class="ways">${esc(way.name)}</span>`).join("")}</a>`).join("")}<section class="panel"></section>`;
+  legend.innerHTML = Object.entries(KINDS).map(([kind, [name, gloss]]) => `<li><span class="dot" data-kind="${kind}"></span><b>${name}</b> <span>${gloss}</span></li>`).join("");
+  const labels = all(".layer", index), plans = all(".plan"), frames = all(".frame", drawing).reverse(), plates = all(".plate", drawing).reverse();
+  const roomNames = all(".room-names", drawing), hits = all(".hits > g > path", drawing).reverse();
+  layers.forEach((layer, order) => {
+    const pieces = layer.parts.flatMap(part => part.pieces);
+    for (const piece of pieces) pieceByFile.set(piece.file, piece);
+    Object.assign(layer, { label: labels[order], nameLink: $(".name", labels[order]), plan: plans[order], rooms: all(".room", plans[order]), frame: frames[order],
+      plate: plates[order], roomNames: roomNames[order], hit: hits[order],
+      acting: moments.map(({ id }) => pieces.flatMap(piece => piece.moments.filter(({ moment }) => moment === id).map(acting => ({ piece, acting })))) });
+  });
+  $("#error").hidden = true;
+  stage.hidden = legend.hidden = false;
+  pointed = -1;
+  settle();
+}
+let lastAnswer = "";
+async function load() {
+  try {
+    const response = await fetch("/api/architecture", { cache: "no-store" }), answer = await response.text();
+    if (!response.ok) throw new Error(JSON.parse(answer).error || response.statusText);
+    if (answer === lastAnswer) return;
+    lastAnswer = answer; kulmine = JSON.parse(answer); story = null; build();
+  } catch (error) {
+    if (lastAnswer) return;
+    $("#error").textContent = `The architecture can't be shown. ${error.message}`; $("#error").hidden = false;
+  }
+}
+history.scrollRestoration = "manual";
+let widthShown = 0;
+new ResizeObserver(() => { if (view && stage.clientWidth !== widthShown) { widthShown = stage.clientWidth; settle(); } }).observe(stage);
+addEventListener("resize", () => { if (view?.name === "stack") settle(); });
+addEventListener("focus", load);
+load();
 }
 </script>
+<script src="/nav.js"></script>
 </body>
 </html>
