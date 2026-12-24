@@ -104,6 +104,8 @@ To give those sessions your Obsidian vault, keep the vault in a GitHub repositor
 {"vault": {"repository": "you/notes"}}
 ```
 
+The file is in git, so name your vault only in a project you work on alone: a teammate's session would look for your notes too.
+
 Then give the [Claude GitHub App](https://github.com/apps/claude/installations/select_target) access to that repository, so the agent can save its notes there, and send the agent's branch to it once, from your computer:
 
 ```bash
