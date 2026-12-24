@@ -36,12 +36,19 @@ TARGETS = r"(?P<targets>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)"
 ASSIGNMENT = re.compile(r"^[ \t]*(?:(?:const|let|var)[ \t]+)?\(?" + TARGETS + r"\)?[ \t]*(?::[^=\n]+)?=(?![=>])", re.M)
 C_LOOP = re.compile(r"\bfor[ \t]*\([ \t]*(?:(?:const|let|var|int|size_t|auto)[ \t]+)?(?P<targets>[A-Za-z_]\w*)[ \t]*=")
 LOOP = re.compile(r"\bfor\b[ \t]*\(?[ \t]*(?:(?:const|let|var)[ \t]+)?[(\[]?" + TARGETS + r"[)\]]?[ \t]+(?:in|of)\b")
-ALIAS = re.compile(r"^[ \t]*(?:with|except|async[ \t]+with)\b[^\n]*?\bas[ \t]+" + TARGETS, re.M)
-# Parameters: `def f(a, b=1):`, `function f(a) {`, `catch (a) {`, `lambda a:`, `(a, b) =>`. Before a colon or a brace, a
-# parenthesis alone is a condition.
-PARAMETERS = re.compile(r"(?:\bdef[ \t]+\w+[ \t]*\(|\b(?:function\b[ \t]*\w*|catch)[ \t]*\(|(?<![\w)])\((?=[^()]*\)[ \t]*=>))"
-                        r"(?P<parameters>[^()]*)\)(?=[ \t]*(?:->[^:\n]*)?:[ \t]*(?:#.*)?$|[ \t]*=>|[ \t]*\{)"
-                        r"|\blambda\b(?P<lambda_parameters>[^:]*):", re.M)
+ALIAS = re.compile(r"^[ \t]*(?:with|except|async[ \t]+with)\b[^\n]*?\bas[ \t]+\(?" + TARGETS, re.M)
+# The parameters in each way to write a function: `def first[T](a, b=1) -> T:`, `lambda a, b:`, `(a, b): T =>`,
+# `function first<T>(a): T {` and `catch (a) {`, `add(a) {`. After a control word the parenthesis holds a condition.
+PARAMETER_LIST = r"[ \t]*\((?P<parameters>[^()]*)\)[ \t]*"
+RETURN_TYPE = r"(?::[^(){}=;\n]*)?"
+CONTROL_WORD = r"(?:if|for|while|switch|case|with|return)\b"
+PARAMETERS = [re.compile(pattern, re.M) for pattern in (
+    r"\bdef[ \t]+\w+[ \t]*(?:\[[^()]*\])?" + PARAMETER_LIST + r"(?:->[^:\n]*)?:",
+    r"\blambda\b(?P<parameters>[^:]*):",
+    r"(?<![\w)])" + PARAMETER_LIST + RETURN_TYPE + "=>",
+    r"\b(?:function\b[ \t*]*\w*[ \t]*(?:<[^()]*>)?|catch)" + PARAMETER_LIST + RETURN_TYPE + r"\{",
+    r"^[ \t]*(?:(?:static|async|get|set)[ \t]+)*(?!" + CONTROL_WORD + r")[\w$#]+" + PARAMETER_LIST + RETURN_TYPE + r"\{",
+)]
 PARAMETER_NAME = re.compile(r"^\**([A-Za-z_]\w*)")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
@@ -60,9 +67,8 @@ def forbidden_names() -> set[str]:
 def bad_names(code: str) -> list[str]:
     names = [name.strip() for pattern in (ASSIGNMENT, LOOP, C_LOOP, ALIAS) for match in pattern.finditer(code)
              for name in match["targets"].split(",")]
-    names += [PARAMETER_NAME.match(parameter.strip()).group(1) for match in PARAMETERS.finditer(code)
-              for parameter in (match["parameters"] or match["lambda_parameters"] or "").split(",")
-              if PARAMETER_NAME.match(parameter.strip())]
+    names += [name[1] for pattern in PARAMETERS for match in pattern.finditer(code)
+              for parameter in match["parameters"].split(",") if (name := PARAMETER_NAME.match(parameter.strip()))]
     forbidden = forbidden_names()
     return sorted({name for name in names if name in forbidden or (len(name) == 1 and name != "_")})
 

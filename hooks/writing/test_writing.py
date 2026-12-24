@@ -75,15 +75,19 @@ class Writing(unittest.TestCase):
         self.assertEqual(run({"file_path": "/p/a.js", "content": "for (let i = 0; i < n; i++) {}"})["decision"], "block")
 
     def test_one_letter_parameters_are_sent_back(self) -> None:
-        for code in ("def first(l):\n    return l\n", "trades.sort(key=lambda t: t.price)\n",
-                     "const total = (a, b) => a + b;\n", "function pick(x) {\n}\n", "button.onclick = function(x) {\n};\n",
-                     "try {\n} catch (e) {\n}\n"):
+        for code in ("def first(l):\n    return l\n", "def first[T](x: list[T]) -> T:\n    return x[0]\n",
+                     "trades.sort(key=lambda t: t.price)\n", "with opened_pair() as (a, b):\n    pass\n",
+                     "const total = (a, b) => a + b;\n", "const first = (x: number[]): number => 1;\n",
+                     "function pick(x) {\n}\n", "export function first<T>(x: T[]): T {\n}\n",
+                     "button.onclick = function(x) {\n};\n", "try {\n} catch (e) {\n}\n",
+                     "class Cart {\n  async push (e) {\n  }\n}\n", "class Cart {\n  set total(x: number) {\n  }\n}\n"):
             self.assertEqual(run({"file_path": "/p/app.py", "content": code})["decision"], "block", code)
         self.assertIsNone(run({"file_path": "/p/app.py", "content": "def first(trades, *, n_of_days=1):\n    pass\n"}))
 
     def test_a_condition_names_no_parameter(self) -> None:
         for code in ("print(len(trades))\nif (is_open) {\n}\n", "while (n < limit) {\n}\n",
-                     'if price or not (b"pear" in line or line):\n    pass\n', "for price in (a, b):\n    pass\n"):
+                     'if price or not (b"pear" in line or line):\n    pass\n', "for price in (a, b):\n    pass\n",
+                     "if function(x):\n    pass\n", "switch (x) {\n  case (y): {\n  }\n}\n"):
             self.assertIsNone(run({"file_path": "/p/app.py", "content": code}), code)
 
     def test_an_em_dash_in_a_code_comment_is_sent_back(self) -> None:
