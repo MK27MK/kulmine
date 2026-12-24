@@ -51,7 +51,7 @@ class Blame(Repository):
 
     def run_blame(self, target: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(HOOKS.parent / "bin" / "kulmine"), "blame", target],
-                              capture_output=True, text=True, env=self.env, cwd=self.root)
+                              capture_output=True, text=True, env={**self.env, "PWD": str(self.root)}, cwd=self.root)
 
     def blame(self, target: str) -> list[dict[str, str]]:
         """The entries of the answer, each with its lines and its fields."""
@@ -289,7 +289,8 @@ class Blame(Repository):
         (self.root / "cart.py").write_text("discount = 10\n")
         self.git("commit", "-qam", "Cart: add a discount")
         self.assertEqual(self.authors(), {"line 1": "Blog"})
-        self.call("Bash", blog, cwd=self.base, command="echo 'total = price - discount' >> cart.py")
+        for file in ("cart.py", '"$PWD/cart.py"', "$OLDPWD/cart.py"):
+            self.call("Bash", blog, cwd=self.base, command=f"cd / && echo 'total = price - discount' >> {file}")
         self.commit_by_hand("cart.py", "total = price - discount")
         self.assertEqual(self.authors(), {"line 1": "Blog", "line 2": UNKNOWN})
         # A path in a folder that is gone counts only for a session the note ties to this repository.
@@ -298,6 +299,34 @@ class Blame(Repository):
         self.assertEqual(self.authors("tax.py"), {"line 1": UNKNOWN})
         self.git("notes", "--ref=kulmine", "add", "-m", "Session: s2")
         self.assertEqual(self.authors("tax.py"), {"line 1": "Blog"})
+
+    def test_a_commit_by_hand_with_a_title_like_the_one_of_a_session(self) -> None:
+        blog = self.base / "blog"
+        self.git("init", "-q", str(blog), folder=self.base)
+        drafts = self.session("s2", "Blog", "Publish the drafts of the blog", project="-Users-ada-blog")
+        self.call("Bash", drafts, cwd=blog, command="git add -A && git commit -m 'Round the prices'")
+        self.call("Bash", command="git commit -am 'Cart: Round the prices of the lamps'")
+        self.call("Bash", at=time.time() - 3600, command="git commit -am 'Round the prices'")
+        self.commit_by_hand("cart.py", "Round the prices")
+        self.assertEqual(self.authors("cart.py:2"), {"line 2: Round the prices": UNKNOWN})
+        self.call("Bash", drafts, time.time() - 5, blog, command=f"cd {self.root} && git commit -am 'Round the prices'")
+        self.assertEqual(self.authors("cart.py:2"), {"line 2: Round the prices": f"Blog {NOT_FOUND}"})
+
+    def test_a_commit_made_where_the_repository_was_before(self) -> None:
+        blog = self.session("s2", "Blog", "Round the prices of the shop too", project="-Users-ada-blog")
+        for title in ("Initial commit", "Round the prices of the lamps"):
+            self.call("Bash", blog, cwd=self.base, command=f"cd {self.base}/older-shop && git commit -am '{title}'")
+            self.commit_by_hand("cart.py", title)
+        self.assertEqual(self.authors(), {"line 1": UNKNOWN, "line 2": UNKNOWN, "line 3": f"Blog {NOT_FOUND}"})
+
+    def test_every_way_of_giving_the_title_leads_to_the_session_that_committed(self) -> None:
+        for title, arguments in (("wip", "-am wip --quiet"), ("Tidy", "-qa --message=Tidy"),
+                                 ("Two lines", "-qam 'Two\nlines'"), ("First", "-qa -m First -m 'The body.'"),
+                                 ("In a heredoc", "-qa -F - <<'EOF'\nIn a heredoc\n\nThe body.\nEOF")):
+            (self.root / "cart.py").write_text(f"title = {title}\n")
+            self.run_command(f"git commit {arguments}")
+            self.assertEqual(self.git("log", "-1", "--format=%s"), title)
+            self.assertEqual(self.authors(), {"line 1": f"Shop cart {NOT_FOUND}"}, title)
 
     def test_the_request_is_in_the_users_own_words(self) -> None:
         request = "Add a discount to the cart, ten per cent"

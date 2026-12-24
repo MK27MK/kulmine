@@ -8,8 +8,9 @@ first the ones of the sessions that ran in the repository and of the ones the co
 then, for a line they leave open, the ones of every other project.
 
 A line no edit explains leads to the session that made its commit: the one in the note, the cloud session in the commit's
-`Claude-Session` line, or the one whose `git commit` command gives the title. The rest was written by hand or on another
-computer, or its transcript is gone: Claude Code deletes them after `cleanupPeriodDays`.
+`Claude-Session` line, or the one whose `git commit` command gives the title in this repository when git dates the commit.
+The rest was written by hand or on another computer, or its transcript is gone: Claude Code deletes them after
+`cleanupPeriodDays`.
 
 The transcripts' format is internal to Claude Code and changes between versions, so this script skips an entry it cannot
 read.
@@ -30,7 +31,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from note_commits import REF  # noqa: E402
-from repository import GIT, checkout, git  # noqa: E402
+from repository import GIT, checkout, folders_of, git  # noqa: E402
 from transcript import (Call, calls_in, entries_with, is_typed_entry, lines_of, own_words, parsed,  # noqa: E402
                         queued_prompt, seconds, session_transcripts, shortened, typed_text)
 
@@ -38,6 +39,7 @@ PROJECTS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") 
 BLAMED = re.compile(r"([0-9a-f]{40,64}) \d+ \d+")
 NOTE = re.compile(r"Session: (\S+)(?:\nAgent: (\S+))?")
 COMMITTING = re.compile(GIT + r"(commit|merge)\b")
+MAX_COMMAND_SECONDS = 600  # The longest a command of the Bash tool runs.
 # Shorter text, such as `return None`, is in many places by chance: alone it proves nothing.
 MIN_DISTINCT_CHARS = 20
 # Words that mark the transcript lines with the session's name or a typed message, to parse no other.
@@ -149,6 +151,11 @@ def is_same_file(path: str, file: str, checkouts: list[str], is_own: bool) -> bo
         is_own or folder.startswith(tuple(f"{root}/" for root in checkouts)))
 
 
+def works_in(call: Call, checkouts: list[str]) -> bool:
+    """Whether the shell command can write in one of the repository's `checkouts`."""
+    return not {str(root) for root in call.checkouts}.isdisjoint(checkouts)
+
+
 def names_file(command: str, file: str) -> bool:
     """Whether the shell command names the repository's `file`, by its path or by the end of it."""
     words = re.findall(rf"""[^\s"'`=;|&<>(),:]*{re.escape(Path(file).name)}(?![\w-])""", command)
@@ -176,7 +183,7 @@ def edits(paths: list[Path], files: set[str], checkouts: list[str], is_own: bool
                     given(change) for change in details.get("edits") or [details] if isinstance(change, dict)]
                 found += [Edit(call.start, transcript, *change) for change in changes]
             elif call.is_writing and any(names_file(call.command, file) for file in files) and (
-                    is_own or not {str(root) for root in call.checkouts}.isdisjoint(checkouts)):
+                    is_own or works_in(call, checkouts)):
                 found.append(Edit(call.start, transcript, "\n".join(plain_lines(call.command)), set(), set(), False))
     return found
 
@@ -324,8 +331,23 @@ def origin(sha: str, transcript: Path, at: float) -> Origin:
                   f"claude --resume {session.stem}")
 
 
-def committer(sha: str, commit: Commit, paths: list[Path]) -> Origin:
+def gives_title(command: str, title: str) -> bool:
+    """Whether the shell command holds the whole title: on a line or in quotes of its own, or as the word after `-m`."""
+    words = r"\s+".join(map(re.escape, title.replace("\\", "").split()))
+    return bool(re.search(
+        rf"""["'\n]\s*{words}\s*(?:["'\n]|$)|(?:-\w*m|--message)[\s=]*{words}(?:[\s;&|)]|$)""", command))
+
+
+def commits_in(call: Call, title: str, checkouts: list[str]) -> bool:
+    """Whether the `git commit` command can work in one of the repository's `checkouts`, or in a folder that is gone, such
+    as a removed worktree or the repository's older place. For a gone folder a short title proves nothing."""
+    return works_in(call, checkouts) or (
+        len(title) >= MIN_DISTINCT_CHARS and not all(map(os.path.isdir, folders_of(call.command, call.folder))))
+
+
+def committer(sha: str, commit: Commit, own: list[Path], others: list[Path], checkouts: list[str]) -> Origin:
     """The session that made the commit: from its note, its cloud session, or the command that gives its title."""
+    paths = own + others
     if commit.authors:
         session, agent = commit.authors[0]
         calls = [(commit.committed_at, path) for path in paths if path.stem == (f"agent-{agent}" if agent else session)]
@@ -337,17 +359,17 @@ def committer(sha: str, commit: Commit, paths: list[Path]) -> Origin:
     else:
         # The longest run of characters that JSON writes as they are.
         words = max(re.findall(r"[\w ,.:;()-]+", commit.title), key=len, default=commit.title)
-        title = commit.title.replace("\\", "")
         open_then = [path for path in paths if is_committed(sha)
                      and started_at(path) <= commit.committed_at and commit.authored_at <= path.stat().st_mtime]
         calls = [(call.start, path) for path in open_then for entry in entries_with(path, {words})
                  for call in (Call(entry, tool_use) for tool_use in calls_in(entry))
-                 if call.start <= commit.committed_at and COMMITTING.search(call.command)
-                 and title in " ".join(call.command.split())]
+                 if commit.authored_at - MAX_COMMAND_SECONDS <= call.start <= commit.committed_at
+                 and COMMITTING.search(call.command) and gives_title(call.command, commit.title)
+                 and (path in own or commits_in(call, commit.title, checkouts))]
         if not calls:
             return Origin(sha, "none found on this computer: written by hand or on another computer, "
                                "or its transcript is gone")
-    at, transcript = max(calls, key=lambda call: call[0])
+    at, transcript = min(calls, key=lambda call: abs(call[0] - commit.authored_at))
     found = origin(sha, transcript, at)
     return found._replace(session=f"{found.session} (made the commit; the edit was not found)")
 
@@ -379,7 +401,7 @@ def origins(root: Path, lines: list[Line], commits: dict[str, Commit], numbers: 
     for number in numbers:
         sha, edit = lines[number - 1].commit, edit_by_index[number - 1]
         if not edit and sha not in committer_by_sha:
-            committer_by_sha[sha] = committer(sha, commits[sha], own + others)
+            committer_by_sha[sha] = committer(sha, commits[sha], own, others, checkouts)
         numbers_by_origin[origin(sha, edit.transcript, edit.at) if edit else committer_by_sha[sha]].append(number)
     return numbers_by_origin
 

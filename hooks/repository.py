@@ -58,7 +58,7 @@ def is_scratch(file: str, cwd: Path) -> bool:
 
 def folders_of(command: str, cwd: str) -> set[str]:
     """The folders a shell command can work in: `cwd`, the ones it enters and the ones of the paths it holds."""
-    word_by_variable, folder, places = dict(os.environ), cwd, {cwd}
+    word_by_variable, folder, places = {**os.environ, "PWD": cwd, "OLDPWD": cwd}, cwd, {cwd}
     for variable, assigned, program, target, path in PLACE.findall(QUOTE_INSIDE_PATH.sub("", command)):
         word = Template(re.sub(r"[\"'\\]", "", assigned or target or path)).safe_substitute(word_by_variable)
         if variable:
@@ -67,6 +67,7 @@ def folders_of(command: str, cwd: str) -> set[str]:
         place = os.path.join(folder, os.path.expanduser(word))
         places.add(place)
         if program.strip() in ("cd", "pushd"):
+            word_by_variable.update(PWD=place, OLDPWD=folder)
             folder = place
     return places
 
