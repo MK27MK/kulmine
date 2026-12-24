@@ -13,6 +13,6 @@ An interview ends when nothing about the work is ambiguous: its page is then the
 - Ask on a page made with `kulmine:pages`, type `interview`, with its `kulmine.interview` component.
 - Put in each question's card everything its answer needs: the effect of the answer, the options with their effect for the people who will use the result, your recommendation, and a drawing for an option about a shape, a layout, a time window or a geometry.
 - Ask first the questions whose answer changes the architecture most.
-- Ask the questions the answers raise in a later round on the same page.
-- List the decisions already taken at the end of the page, below the open questions, each marked as the user's or yours.
-- Turn the page into the spec when nothing ambiguous is left: every decision with its reason.
+- Ask the questions the answers raise in a later round.
+- List the user's decisions so far at the end of the page, below the open questions.
+- Turn the page into the spec when no question is left: every decision with its reason, marked as the user's or yours.
