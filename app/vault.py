@@ -103,7 +103,8 @@ def excluded(vault: Path, listing: Path = EXCLUDED) -> list[str]:
     """The folders kulmine skips (or, with `listing` set to `LINT_SKIPPED`, the lint skips), the ones still in the
     vault."""
     try:
-        listed = json.loads((vault / listing).read_text(encoding="utf-8")).get("folders") or []
+        listed = [own_spelling(vault, str(folder)) for folder in
+                  json.loads((vault / listing).read_text(encoding="utf-8")).get("folders") or []]
     except (OSError, ValueError, AttributeError):
         return []
     return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).exists()})
@@ -158,6 +159,20 @@ def comparable(text: str) -> str:
     """`text` normalized for comparison, casefolded and in Unicode's normalization form C (NFC): like Obsidian, kulmine
     ignores the case of a name and the encoding of its accents."""
     return unicodedata.normalize("NFC", text).casefold()
+
+
+def own_spelling(vault: Path, path: str) -> str:
+    """`path` spelled as on the disk, so that a user who types `diary` reaches `Diary`; a name the disk lacks stays as
+    typed."""
+    spelled_names: list[str] = []
+    for typed_name in path.strip("/").split("/"):
+        try:
+            names = os.listdir(vault.joinpath(*spelled_names))
+        except OSError:
+            names = []
+        namesakes = [name for name in names if comparable(name) == comparable(typed_name)]
+        spelled_names.append(typed_name if typed_name in namesakes or not namesakes else namesakes[0])
+    return "/".join(spelled_names)
 
 
 def note_index(vault: Path, every_folder: bool = False) -> dict[str, list[str]]:
@@ -236,7 +251,7 @@ def follow_link(vault: Path, target: str, linking_note: str) -> dict:
     name = target.strip().rpartition("/")[2]
     if note is None and Path(name).suffix and files_named(vault, name):
         return {"refused": f"{name} is a file, not a note: open it in Obsidian."}
-    path = note or new_note_path(vault, target, linking_note)
+    path = note or own_spelling(vault, new_note_path(vault, target, linking_note))
     for skipped in excluded(vault):
         if path == skipped:
             return {"refused": f"You excluded the note {Path(path).stem} from kulmine."}
@@ -273,7 +288,7 @@ def existing_folder(vault: Path, folder: str, vault_folders: list[str]) -> str:
     which drops a leading vault name or a repeated path; else the one vault folder ending with its path. A folder the
     vault lacks stays as given, for a new topic; one outside the vault or in a folder kulmine skips becomes the vault's
     root."""
-    folder = folder.strip().strip("/")
+    folder = own_spelling(vault, folder.strip())
     if not folder or not inside(vault, vault / folder) or any(
             folder == skipped or folder.startswith(skipped + "/") for skipped in excluded(vault)):
         return ""
@@ -895,22 +910,22 @@ def main(argv: list[str]) -> int:
                 linted_vault = ai_copy.copy_path(vault)
                 if not (linted_vault / ".git").exists():
                     raise Invalid("the agent's branch has no AI copy yet: run `kulmine vault ai path` first")
-            print(json.dumps(lint(linted_vault, options.folder.strip("/"), summaries=not options.ai), ensure_ascii=False,
-                             indent=2))
+            print(json.dumps(lint(linted_vault, own_spelling(linted_vault, options.folder), summaries=not options.ai),
+                             ensure_ascii=False, indent=2))
             return 0
         if options.command == "notes":
-            folder = options.folder.strip("/")
+            folder = own_spelling(vault, options.folder)
             if folder and not (vault / folder).is_dir():
                 raise Invalid(f"{folder} is not a folder of the vault")
             for note in notes(vault, folder):
                 print(vault / note)
             return 0
         if options.command in ("exclude", "include"):
-            asked = {folder.strip("/") for folder in options.folder}
+            asked = {own_spelling(vault, folder) for folder in options.folder}
             current = set(excluded(vault))
             save_excluded(vault, sorted(current | asked if options.command == "exclude" else current - asked))
         if options.command in ("lint-skip", "lint-include"):
-            asked = {folder.strip("/") for folder in options.folder}
+            asked = {own_spelling(vault, folder) for folder in options.folder}
             current = set(excluded(vault, LINT_SKIPPED))
             save_excluded(vault, sorted(current | asked if options.command == "lint-skip" else current - asked),
                           LINT_SKIPPED)

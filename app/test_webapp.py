@@ -343,6 +343,17 @@ class WebApp(AppCase):
         self.assertEqual((answer["terms"][0]["exists"], answer["terms"][0]["path"]), (False, "Blood test.md"))
         self.assertEqual(self.post("/api/vault/excluded", {"folders": []})[1]["n_of_notes"], 2)
 
+    def test_an_excluded_folder_stays_private_however_the_list_spells_it(self) -> None:
+        self.add_notes("Diary/Monday.md")
+        (self.vault / vault.EXCLUDED).write_text(json.dumps({"folders": ["diary"]}))
+        self.assertEqual(vault.excluded(self.vault), ["Diary"])
+        self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
+        link = {"target": "diary/Tuesday", "note": "Finance/Quant/Sharpe ratio.md"}
+        self.assertEqual(self.post("/api/vault/link", link)[1],
+                         {"refused": "Tuesday is in Diary, a folder you excluded from kulmine."})
+        kelly, = self.post("/api/vault/terms", {"terms": [{"name": "Kelly", "folder": "diary"}]})[1]["terms"]
+        self.assertEqual(kelly["path"], "Kelly.md")
+
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
         self.assertIn("export function showNote", self.get("/note_preview.js")[1])
@@ -674,9 +685,10 @@ class WebApp(AppCase):
 
         notes = run("notes", "Finance")
         self.assertEqual(notes.strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
-        self.assertEqual(json.loads(run("exclude", "Journal/"))["excluded"], ["Journal"])
+        self.assertEqual(json.loads(run("exclude", "journal/"))["excluded"], ["Journal"])
         self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
-        self.assertEqual(json.loads(run("include", "Journal"))["n_of_notes"], 2)
+        self.assertEqual(run("notes", "JOURNAL"), "")
+        self.assertEqual(json.loads(run("include", "journal"))["n_of_notes"], 2)
 
 
 class Servers(unittest.TestCase):
