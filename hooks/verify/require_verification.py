@@ -38,6 +38,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
@@ -65,9 +66,11 @@ TREE_REWRITE = re.compile(r"\bgit\s+(checkout|switch|merge|rebase|reset|pull|sta
 # Prompts Claude Code writes to bring the report of background work or of another agent.
 REPORT_PROMPT = re.compile(r"\s*(<(task-notification|scheduled-task|agent-message|cross-session-message)\b"
                            r"|Another Claude session sent a message:)")
-# Blocks the app adds to the user's message, and entries in the user's name that ask for nothing.
+# Blocks the app adds to the user's message, entries in the user's name that ask for nothing, and the note before each
+# command Claude Code runs itself, such as `/model sonnet`.
 ADDED_BLOCK = re.compile(r"<(system-reminder|attachment)\b[^>]*>.*?</\1\b[^>]*>", re.S)
 NO_REQUEST = re.compile(r"<(bash|local-command)-|\[Request interrupted by user")
+OWN_COMMAND_NOTE = "<local-command-caveat>"
 
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
@@ -112,7 +115,7 @@ SKIP_SCHEMA = {"type": "object", "properties": {"reason": {"type": "string"}, "o
                "required": ["reason", "ok"]}
 SKIP_NOTICE = "kulmine skipped the verifier: {reason}."
 SKIP_TIMEOUT_SECONDS = 45
-N_OF_JUDGED_MESSAGES = 10
+MAX_MESSAGES_CHARS = 6000
 MAX_MESSAGE_CHARS = 600
 MAX_DIFF_CHARS = 8000
 MAX_OTHER_FILES = 30
@@ -362,9 +365,7 @@ def skip_reason(root: Path, state: dict, event: dict, turn_files: list[str]) -> 
     if judged and (judged["skip_reason"] is None or judged["versions"] == versions):
         return judged["skip_reason"]
     diff, is_diff_whole = turn_diff(root, state, [path for path in turn_files if is_code(path)])
-    typed_messages = [NOT_TYPED.sub("", message).strip()
-                      for message in user_requests(event.get("transcript_path"), N_OF_JUDGED_MESSAGES)]
-    change = {"user_messages": [without_middle(message, MAX_MESSAGE_CHARS) for message in typed_messages if message],
+    change = {"user_messages": judged_messages(event.get("transcript_path")),
               "diff": diff, "is_diff_whole": is_diff_whole,
               "other_files": [path for path in turn_files if not is_code(path)][:MAX_OTHER_FILES]}
     verdict = ask_judge(SKIP_PROMPT + json.dumps(change, ensure_ascii=False), SKIP_SCHEMA, SKIP_TIMEOUT_SECONDS)
@@ -436,16 +437,38 @@ def request_text(entry: dict) -> str:
     return "" if NO_REQUEST.match(text) else text
 
 
-def user_requests(transcript_path: str | None, n_of_requests: int = N_OF_REQUESTS) -> list[str]:
-    """The last `n_of_requests` messages the user typed in the main session, oldest first."""
-    requests = []
-    for entry in reversed(read_entries(transcript_path)):
-        request = request_text(entry)
+def user_requests(transcript_path: str | None) -> Iterator[tuple[str, bool]]:
+    """The messages the user typed in the main session, newest first, each with whether it was queued while the agent
+    worked. The commands Claude Code runs itself are none of them."""
+    entries = read_entries(transcript_path)
+    for entry_before, entry in reversed(list(zip([{}, *entries], entries))):
+        note = typed_text((entry_before.get("message") or {}).get("content")) or ""
+        request = "" if note.startswith(OWN_COMMAND_NOTE) else request_text(entry)
         if request:
-            requests.append(request)
-            if len(requests) == n_of_requests:
-                break
-    return list(reversed(requests))
+            yield request, queued_prompt(entry) is not None
+
+
+def latest_requests(transcript_path: str | None) -> list[str]:
+    """The last `N_OF_REQUESTS` messages that opened a turn, with the ones queued after them, oldest first."""
+    requests, n_of_turns = [], 0
+    for request, is_queued in user_requests(transcript_path):
+        requests.append(request)
+        n_of_turns += not is_queued
+        if n_of_turns == N_OF_REQUESTS:
+            break
+    return requests[::-1]
+
+
+def judged_messages(transcript_path: str | None) -> list[str]:
+    """The user's own words in the latest messages, up to `MAX_MESSAGES_CHARS`, oldest first, long ones shortened."""
+    messages, n_of_chars = [], 0
+    for request, _ in user_requests(transcript_path):
+        message = without_middle(NOT_TYPED.sub("", request).strip(), MAX_MESSAGE_CHARS)
+        n_of_chars += len(message)
+        if n_of_chars > MAX_MESSAGES_CHARS:
+            break
+        messages.append(message)
+    return list(filter(None, messages[::-1]))
 
 
 def report_of(event: dict) -> str:
@@ -506,7 +529,7 @@ def main() -> None:
         save(session, state)
         send(hook_output)
     elif name == "SubagentStart" and event.get("agent_type") == VERIFIER:
-        requests = user_requests(event.get("transcript_path"))
+        requests = latest_requests(event.get("transcript_path"))
         if requests:
             quoted = "\n\n".join("> " + request.replace("\n", "\n> ") for request in requests)
             send({"hookSpecificOutput": {"hookEventName": name, "additionalContext": CONTEXT.format(requests=quoted)}})

@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
-from require_verification import MAX_DIFF_CHARS, MAX_KEPT_BYTES, MAX_ROUNDS, is_code  # noqa: E402
+from require_verification import (MAX_DIFF_CHARS, MAX_KEPT_BYTES, MAX_MESSAGES_CHARS, MAX_ROUNDS,  # noqa: E402
+                                  is_code)
 from transcript import is_writing_tool  # noqa: E402
 
 HOOKS = Path(__file__).resolve().parents[1]
@@ -348,6 +349,28 @@ class UserRequests(Session):
         for noise in ("compact", "bash-input", "interrupted"):
             self.assertNotIn(noise, context)
 
+    def test_the_commands_claude_code_runs_itself_are_no_request(self):
+        for name, words in (("model", "sonnet"), ("effort", "high"), ("rename", "shop")):
+            self.log({"type": "user", "isMeta": True, "message": {"role": "user", "content":
+                      "<local-command-caveat>The command below ran in Claude Code.</local-command-caveat>"}},
+                     {"type": "user", "message": {"role": "user", "content":
+                      f"<command-name>/{name}</command-name>\n<command-args>{words}</command-args>"}},
+                     {"type": "system", "subtype": "local_command", "content": "<local-command-stdout>Done"})
+        context = self.context()
+        self.assertIn("> Make the export button work", context)
+        self.assertNotIn("sonnet", context)
+
+    def test_messages_queued_during_a_turn_come_with_the_request_that_opened_it(self):
+        queued_words = ("As CSV", "With the prices", "And the dates", "In euros")
+        self.log(*({"type": "attachment", "attachment": {"type": "queued_command", "prompt": words}}
+                   for words in queued_words))
+        context = self.context()
+        for words in ("Make the export button work", *queued_words):
+            self.assertIn(f"> {words}", context)
+        for words in ("Add a cart", "Add a coupon", "Add a search field"):
+            self.type_prompt(words)
+        self.assertNotIn("export button", self.context())
+
 
 class WhenNeeded(Session):
     """The choice "When needed": a model reads the change of the turn and may let it go unverified."""
@@ -426,6 +449,22 @@ class WhenNeeded(Session):
         message = self.questions()[0]["user_messages"][-1]
         self.assertTrue(message.startswith("Sketch a cart.") and message.endswith("Throw it away after."))
         self.assertLess(len(message), 700)
+
+    def test_the_judge_reads_as_many_messages_as_fit(self):
+        wish = "Sketch a cart, I will throw it away"
+        self.type_prompt(wish)
+        for n_of_message in range(11):
+            self.type_prompt(f"Move the button by {n_of_message} pixels")
+        self.change_a_font()
+        self.stop()
+        self.assertIn(wish, self.questions()[-1]["user_messages"])
+        for n_of_message in range(20):
+            self.type_prompt(f"Move the button by {n_of_message} pixels. " * 20)
+        self.change_a_font(size=14)
+        self.stop()
+        messages = self.questions()[-1]["user_messages"]
+        self.assertTrue(messages[-1].startswith("Move the button by 19 pixels."))
+        self.assertLessEqual(sum(map(len, messages)), MAX_MESSAGES_CHARS)
 
     def test_a_change_the_judge_wants_verified_blocks_the_turn(self):
         self.change_a_font()
