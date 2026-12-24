@@ -1,6 +1,6 @@
 ---
 name: domain-modeling
-description: Gives each thing in the project one name shared by people and agents, defined in GLOSSARY.md. Use it when a term is vague or used in two senses, when discussing the codebase's terminology, and when writing or editing a GLOSSARY.md.
+description: Gives each thing in the project one name, defined in GLOSSARY.md. Use it when discussing the codebase's terminology and when writing or editing a GLOSSARY.md.
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" *)
 ---
 
