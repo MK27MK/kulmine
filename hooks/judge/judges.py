@@ -59,6 +59,7 @@ STOP_JUDGE = {
               "of cited issues and the `>` quotes: leave those out. The message is written in the user's language; "
               "judge it in that language. "
               "What the user asked about is never session noise: a message about hooks answers a request about hooks. "
+              "An empty `user_request` means the message reports on work that ended while the user typed nothing. "
               f"Every rewrite you propose passes those code checks: a report of finished work is at most "
               f"{MAX_REPORT_CHARS} characters of prose, with the user's steps as a short list when there are several, a message with a page link is the link and one sentence of "
               f"at most {MAX_PAGE_CHARS}, any other answer at most {MAX_ANSWER_CHARS}. "

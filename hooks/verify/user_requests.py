@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from transcript import NOT_TYPED, is_typed_entry, queued_prompt, typed_text  # noqa: E402
+from transcript import is_typed_entry, own_words, queued_prompt, typed_text  # noqa: E402
 
 N_OF_REQUESTS = 3
 MAX_MESSAGES_CHARS = 6000
@@ -89,7 +89,7 @@ def judged_messages(transcript_path: str | None) -> list[str]:
     """The user's own words in the latest messages, up to `MAX_MESSAGES_CHARS`, oldest first, long ones shortened."""
     messages, n_of_chars = [], 0
     for request, _ in user_requests(transcript_path):
-        message = without_middle(NOT_TYPED.sub("", request).strip(), MAX_MESSAGE_CHARS)
+        message = without_middle(own_words(request).strip(), MAX_MESSAGE_CHARS)
         n_of_chars += len(message)
         if n_of_chars > MAX_MESSAGES_CHARS:
             break

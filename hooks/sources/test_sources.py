@@ -50,7 +50,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(files, ["notes.md"])
 
     def test_pasted_text_is_not_the_users_words(self) -> None:
-        links, _ = sources(f"Look <pasted_content id='1'>{LINK}</pasted_content>", Path("/"))
+        links, _ = sources(f"Look\n<pasted_content id='1'>\n{LINK}\n</pasted_content id='1'>", Path("/"))
         self.assertEqual(links, [])
 
     def test_text_the_app_adds_is_not_the_users_words(self) -> None:

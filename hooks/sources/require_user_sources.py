@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import shell  # noqa: E402
-from transcript import FENCE, NOT_TYPED, is_typed_entry, queued_prompt, typed_text  # noqa: E402
+from transcript import FENCE, is_typed_entry, own_words, queued_prompt, typed_text  # noqa: E402
 
 OPENING_TOOLS = {"Read", "WebFetch", "NotebookRead"}
 URL = re.compile(r"https?://[^\s<>\"'`)\]]+")
@@ -78,7 +78,7 @@ def turn(path: str | None) -> tuple[str, list[tuple[dict, bool | None]]]:
 def sources(words: str, cwd: Path) -> tuple[list[str], list[str]]:
     """The links and the files the user's own words name: those on disk, and paths with a folder and a suffix that
     may be missing, so a failed read of them counts."""
-    typed = INLINE_CODE.sub(" ", FENCE.sub(" ", NOT_TYPED.sub(" ", words)))
+    typed = INLINE_CODE.sub(" ", FENCE.sub(" ", own_words(words)))
     links = list(dict.fromkeys(match.rstrip(TRAILING) for match in URL.findall(typed)))
     without_links = URL.sub(" ", typed)
     files = []

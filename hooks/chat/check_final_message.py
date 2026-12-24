@@ -38,7 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guides.inject_languages import pages  # noqa: E402
 from settings import project  # noqa: E402
-from transcript import FENCE, NOT_TYPED, read_turn  # noqa: E402
+from transcript import FENCE, own_words, read_turn  # noqa: E402
 from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 MAX_PAGE_CHARS = 200
@@ -151,15 +151,15 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
                      "in parentheses after the ID (the title does not count toward the message's length)")
     if "\u2014" in prose_of(EM_DASH_ENTITY.sub("\u2014", text)):
         found.append("uses an em dash")
-    phrases = new_stand_ins(prose_of(text), user_words=NOT_TYPED.sub("", prompt or ""))
+    phrases = new_stand_ins(prose_of(text), user_words=own_words(prompt or ""))
     if phrases:
         found.append(stand_in_problem(phrases))
     if prose_of(text).count("?") >= 2:
         found.append("has two or more questions: ask the ones meant for the user in a page with "
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
     if prompt:
-        typed = flat(NOT_TYPED.sub("", prompt))
-        n_of_question_marks = prose_of(NOT_TYPED.sub("", prompt)).count("?")
+        typed = flat(own_words(prompt))
+        n_of_question_marks = prose_of(own_words(prompt)).count("?")
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
                          "its answer (if they are one request, send the same message again)")
@@ -205,7 +205,7 @@ def problems(text: str, is_report: bool) -> list[str]:
 
 
 def is_question(prompt: str) -> bool:
-    typed = FENCE.sub("", NOT_TYPED.sub("", prompt))
+    typed = FENCE.sub("", own_words(prompt))
     return "?" in typed
 
 

@@ -5,9 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1])]
 from check_final_message import (MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS, always_problems, is_question,
-                                 page_problems, problems, read_turn, untitled_issues, words_beside_page_link)  # noqa: E402
+                                 page_problems, problems, untitled_issues, words_beside_page_link)  # noqa: E402
+from transcript import own_words, read_turn, turn_id  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "check_final_message.py"
 QUESTIONS_SCRIPT = Path(__file__).parent / "limit_questions.py"
@@ -129,8 +130,26 @@ class Question(unittest.TestCase):
         self.assertFalse(is_question("add a width slider"))
 
     def test_pasted_text_and_reminders_are_ignored(self):
-        self.assertFalse(is_question('fix this <pasted_content id="1">is it broken?</pasted_content id="1">'))
-        self.assertFalse(is_question("rename it <system-reminder>any questions?</system-reminder>"))
+        self.assertFalse(is_question('fix this\n<pasted_content id="1">\nis it broken?\n</pasted_content id="1">'))
+        self.assertFalse(is_question("<system-reminder>any questions?</system-reminder>\nrename it"))
+
+
+class OwnWords(unittest.TestCase):
+    def test_blocks_on_lines_of_their_own_are_left_out(self):
+        for added in ("<system-reminder>\nLinked sessions: none\n</system-reminder>",
+                      '<scheduled-task name="tidy" file="/tasks/tidy.md">\nRun it.\n</scheduled-task>',
+                      "<bash-input>ls</bash-input><bash-stdout>a.py</bash-stdout><bash-stderr></bash-stderr>",
+                      "<launch-selected-element>\n<element tag=\"p\">\n<text>Pears</text>\n</element>\n</launch-selected-element>",
+                      '<pasted_content id="1">\n</pasted_content>\n<system-reminder>\n</pasted_content id="1">'):
+            self.assertEqual(own_words(f"{added}\nMake it bold\n{added}").strip(), "Make it bold", added)
+
+    def test_tags_the_user_typed_stay(self):
+        for typed in ('Why does <price-tag value="3">Pears</price-tag> render twice?',
+                      "<price-tag>Pears</price-tag> renders twice",
+                      "<design_doc>\nhttps://example.com/pears/design\n</design_doc>",
+                      "<h1>\nPears\n</h1>",
+                      "<file-path>\n" * 50_000):
+            self.assertEqual(own_words(typed), typed)
 
 
 class Turn(unittest.TestCase):
@@ -164,6 +183,22 @@ class Turn(unittest.TestCase):
         self.assertEqual(read_turn(path)[0], "add a width slider\n\nwhy not a number field?")
         quoted = "> why not a number field?\nA slider shows the range."
         self.assertEqual(always_problems(quoted, read_turn(path)[0]), [])
+
+    def test_a_report_of_another_session_opens_a_turn_without_words_of_the_user(self):
+        report = user("<system-reminder>\nLinked sessions: price (idle)\n</system-reminder>\n"
+                      "<side-sessions-event>\nThe price branch is ready.\n</side-sessions-event>", uuid="report")
+        entries = [user("Raise the price to 12.", uuid="typed"), assistant(tool("Write", file_path="app.py", content="12")),
+                   tool_result(), assistant(text("Raised."))]
+        self.assertEqual(turn_id(write_transcript(entries)), "typed")
+        path = write_transcript([*entries, report, assistant(text("The branch is ready to merge."))])
+        self.assertEqual(turn_id(path), "report")
+        self.assertEqual(read_turn(path), ("", "The branch is ready to merge.", False))
+
+    def test_a_skill_typed_without_words_opens_a_turn(self):
+        skill = user("<command-message>shop:price</command-message>\n<command-name>/shop:price</command-name>", uuid="skill")
+        path = write_transcript([user("Raise the price to 12.", uuid="typed"), assistant(text("Raised.")), skill])
+        self.assertEqual(turn_id(path), "skill")
+        self.assertIn("/shop:price", read_turn(path)[0])
 
     def test_read_only_turn_does_not_write(self):
         path = write_transcript([
