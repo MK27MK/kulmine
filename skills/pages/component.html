@@ -174,8 +174,8 @@
   function mountOptions(el) {
     var id = el.getAttribute("data-k-id"), label = el.getAttribute("data-k-label") || id;
     var list = el.getAttribute("data-k-options") || "keep|drop";
-    // A list with commas alone splits at them: earlier pages separate their options that way.
-    var opts = list.split(list.indexOf("|") === -1 ? "," : "|").map(function (s) { return s.trim(); });
+    // A list without a bar splits at its commas: earlier pages separate their options that way. A single option ends with a bar.
+    var opts = list.split(list.indexOf("|") === -1 ? "," : "|").map(function (s) { return s.trim(); }).filter(Boolean);
     var row = document.createElement("div"); row.className = "k k-options";
     var cur = (draft.options || {})[id];
     if (opts.indexOf(cur) === -1) cur = ""; // A later version of the page can offer other options under the same id.
