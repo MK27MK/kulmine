@@ -110,7 +110,10 @@ let anchorBox = null;
 let side = "";
 // The user closed the preview during the first save of its note.
 let isClosing = false;
-// The passage the user closed unsaved last, with the function that hides the toast about it.
+// The anchor, the page element beside the preview, of each passage the user opened and each note they typed in: when the
+// preview closes, a toast gives back the last unsaved note.
+const anchorByNote = new Map();
+// The note the user closed unsaved last, with the function that hides the toast about it.
 let unsaved = null;
 // The notes the user came through, each with the place it was left at.
 let trail = [];
@@ -308,6 +311,7 @@ function typed(text) {
   const note = current;
   note.draft = text;
   note.message = notice = "";
+  anchorByNote.set(note, anchor);
   // An edit of a note in the vault is written after a short pause in the typing; a new note waits for the save button, and
   // an edit made during that save follows it.
   if (!note.isHeld || note.isWriting) {
@@ -429,6 +433,7 @@ export function showNote(asked, element) {
   element.setAttribute("aria-expanded", "true");
   requestAnimationFrame(() => preview.classList.add("k-open"));
   if (!isUnsavedPassage(note)) return;
+  anchorByNote.set(note, anchor);
   refreshPlace(note);
   // On a touch screen the keyboard would cover half of the page.
   if (!matchMedia("(pointer: fine)").matches) return preview.focus({preventScroll: true});
@@ -452,12 +457,19 @@ export function hideNote() {
   offerReturn();
 }
 
-// A passage the user edited and left unsaved can come back.
+const isLeftUnsaved = note => !note.isWriting && !isEditWaiting(note)
+  && (isUnsavedPassage(note) ? !isAsProposed(note) || note.title !== note.proposed.title : hasEdits(note));
+
+// A note the user edited and left unsaved can come back.
 function offerReturn() {
-  const note = trail[0]?.note || current;
-  if (!isUnsavedPassage(note) || note.isWriting || isAsProposed(note) && note.title === note.proposed.title) return;
-  const element = anchor;
-  unsaved = {note, hideToast: toast("Closed without saving", () => showNote(note, element))};
+  const [unsavedNote, noteAnchor] = [...anchorByNote].findLast(([note]) => isLeftUnsaved(note)) || [];
+  if (!unsavedNote) return;
+  anchorByNote.delete(unsavedNote);
+  const reopen = () => {
+    showNote(unsavedNote, noteAnchor);
+    anchorByNote.set(unsavedNote, noteAnchor);
+  };
+  unsaved = {note: unsavedNote, hideToast: toast("Closed without saving", reopen)};
 }
 
 function hideAndReturn() {
@@ -588,6 +600,8 @@ async function write(note) {
     isClosing = false;
     if (!note.isHeld) hideNote();
   }
+  // The save of the last edit may fail after the user closed the preview.
+  if (preview.hidden) offerReturn();
   render();
 }
 
