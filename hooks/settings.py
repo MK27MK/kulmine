@@ -73,7 +73,7 @@ SETTINGS = (
     Setting("commit_notes", GIT, "Session of each commit",
             "Each commit made on this computer carries the id of its session and agent, in a git note. Run "
             "kulmine blame FILE:LINE to go from a line of code to the request behind it.",
-            hooks=("git/note_commits.py",)),
+            switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 
