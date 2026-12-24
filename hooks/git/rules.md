@@ -1,7 +1,8 @@
 # Commits
 
-- Commit every change you make, code or text, before your final reply and without waiting to be asked: each commit leads back to the session that made it.
-- Commit on the current branch; from the default branch or a detached HEAD, open a new branch named after the issue's branch or the work.
-- Add only your own changes, by path: the user and other sessions work in the same checkout, sometimes in the same file.
-- Name the change in the commit message.
+- Commit every change you make, code or text, before your final reply and without waiting to be asked: each commit leads back to its session.
+- Commit on the branch of your work.
+- From the default branch, a detached HEAD or the branch of other work, open a new one: the issue's branch, or one named after the work.
+- Add only your own changes, since the user and other sessions work in the same checkout: by path, or with answers piped to `git add -p` in a file that also holds theirs.
+- List files with secrets or generated output in `.gitignore`.
 - Follow the user's words on commits over these rules ("commit on main", "don't commit").
