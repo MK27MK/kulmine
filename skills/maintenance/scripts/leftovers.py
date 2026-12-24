@@ -5,10 +5,13 @@
                                                 its reason; changes nothing
     leftovers.py --delete NAME... [--root DIR]  fetches, deletes the named branches and worktrees that can still go and
                                                 prints the command that undoes each deletion
+    leftovers.py --delete NAME... --unmerged    the same for branches the user gave up, whose work the default branch
+                                                lacks
 
-Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. The caller
-judges the names, since a branch that deploys or holds a version looks as finished as a merged one. The reflog of
-refs/kulmine/deleted lists each deleted commit and keeps it from `git gc`, so its undo works for 30 days.
+Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. With `--unmerged`
+the user's word replaces the proof that the work was merged, and every other check stays. The caller judges the names,
+since a branch that deploys or holds a version looks as finished as a merged one. The reflog of refs/kulmine/deleted lists
+each deleted commit and keeps it from `git gc`, so its undo works for 30 days.
 
 Work is finished when the default branch holds it, the remote's when there is a remote, and has not reverted it since.
 The proof is the content, since a squash or a rebase rewrites the commits.
@@ -33,7 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -168,7 +171,8 @@ class Leftover:
 class Repository:
     """A repository, with the facts all the verdicts share."""
 
-    def __init__(self, folder: Path, is_deleting: bool, trial_folder: str) -> None:
+    def __init__(self, folder: Path, is_deleting: bool, trial_folder: str, given_up: Iterable[str] = ()) -> None:
+        self.given_up = set(given_up)  # the names of the branches and worktrees whose unmerged work the user gave up
         self.worktrees = [dict(line.partition(" ")[::2] for line in entry.splitlines())
                           for entry in git(folder, "worktree", "list", "--porcelain").split("\n\n")]
         self.folder = Path(self.worktrees[0]["worktree"])  # the main one
@@ -327,7 +331,7 @@ class Repository:
     def reason_to_keep(self, name: str, ref: str, commit: str, upstream: str = "") -> str | None:
         """Why a branch stays, wherever it is checked out."""
         moved = last_move(self.folder, ref)
-        if not self.proof(commit):
+        if not self.proof(commit) and ref.split("/", 2)[2] not in self.given_up:
             return f"{self.missing(commit)}, last moved {ago(moved)}"
         if LONG_LIVED.fullmatch(name):
             return "its name marks a branch the project keeps"
@@ -364,7 +368,7 @@ class Repository:
             return f"it is locked ({entry['locked'] or 'without a reason'})"
         if branch and branch.reason_to_stay:
             return f"its branch {branch.name} stays"
-        if not self.proof(entry["HEAD"]):
+        if not self.proof(entry["HEAD"]) and entry["worktree"] not in self.given_up:
             return self.missing(entry["HEAD"])
         if not folder.exists():
             return ("its folder is missing: after a move `git worktree repair <new folder>` finds it again, "
@@ -400,7 +404,8 @@ class Repository:
     def stale_reference(self, name: str) -> Leftover:
         ref = f"refs/remotes/{name}"
         commit = self.git("rev-parse", ref)
-        reason = f"no other branch holds its work: {self.missing(commit)}" if self.is_only_copy(commit) else None
+        is_needed = name not in self.given_up and self.is_only_copy(commit)
+        reason = f"no other branch holds its work: {self.missing(commit)}" if is_needed else None
         return Leftover("reference", name, commit, ["update-ref", "-d", ref, commit], f"git update-ref {ref} {commit}",
                         f"{self.remote} has deleted its branch", reason)
 
@@ -437,12 +442,17 @@ class Repository:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="leftovers.py", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--delete", nargs="+", metavar="NAME", help="delete these if they can go, named as in the list")
+    parser.add_argument("--unmerged", action="store_true",
+                        help="with --delete: the user gave these up, though the default branch lacks their work")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository (default: the current folder)")
     options = parser.parse_args(argv)
+    if options.unmerged and not options.delete:
+        parser.error("--unmerged needs the names the user gave up, after --delete")
     going, staying = [], []
     try:
         with tempfile.TemporaryDirectory() as trial_folder:
-            repository = Repository(options.root, bool(options.delete), trial_folder)
+            repository = Repository(options.root, bool(options.delete), trial_folder,
+                                    options.delete if options.unmerged else ())
             print("Deleted, and each undo works for 30 days:" if options.delete
                   else f"Can go, by {repository.label} as it is in this clone:")
             for leftover in repository.leftovers():
@@ -455,7 +465,8 @@ def main(argv: list[str]) -> int:
                     staying.append(leftover)
                     continue
                 going.append(leftover)
-                print(f"- {leftover.kind} {leftover.name} at {leftover.commit}: {leftover.proof}"
+                print(f"- {leftover.kind} {leftover.name} at {leftover.commit}: "
+                      + (leftover.proof or repository.missing(leftover.commit))
                       + (f"\n  undo: {leftover.undo}" if options.delete else ""), flush=True)
     except (GitError, OSError) as error:
         print(f"leftovers.py: {error}", file=sys.stderr)

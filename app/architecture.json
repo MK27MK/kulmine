@@ -488,7 +488,7 @@
             {
               "file": "skills/maintenance/scripts/leftovers.py",
               "name": "Branch cleanup",
-              "says": "Deletes merged branches and their worktrees after a week without use, here and on GitHub, and prints a restore command for each one."
+              "says": "Deletes merged branches and the unmerged ones you give up, with their worktrees, here and on GitHub, after a week without use. Prints a restore command for each one."
             },
             {
               "file": "skills/maintenance/scripts/user_messages.py",

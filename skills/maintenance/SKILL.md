@@ -42,7 +42,8 @@ After a run the project's context, harness files and issues match today's code, 
 - Delete them by name, with `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
 - Ask the user about an unfamiliar branch name, and about the files or commits that alone keep a finished worktree.
-- Ask the user whether to merge, keep or delete each branch with commits the default one lacks, once it has stood still for two weeks.
+- Ask the user whether to merge, keep or delete each other branch with commits the default one lacks, once it has stood still for two weeks.
+- Delete a branch the user gives up, with its remote copy and its worktree, with `--delete <names> --unmerged`.
 
 ## Recurring mistakes
 
@@ -65,6 +66,6 @@ After a run the project's context, harness files and issues match today's code, 
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
 
-> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished.
+> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished. My answers on its pages also let you delete the branches I give up, and commit the kulmine rules I accept on a branch in kulmine's checkout.
 
 Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.

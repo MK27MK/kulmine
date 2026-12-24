@@ -427,8 +427,47 @@ class NamedTest(ShopTest):
         self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
 
     def test_without_a_name_nothing_can_be_deleted(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            self.shop.run("--delete")
+        for flags in (["--delete"], ["--unmerged"]):
+            with self.subTest(flags=flags), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.shop.run(*flags)
+
+
+class GivenUpTest(ShopTest):
+    """The user's word deletes a branch whose work the default branch lacks."""
+
+    def test_a_branch_goes_with_its_worktree_and_the_undo_brings_its_commits_back(self):
+        self.shop.branch("gift-note", 1, 5)
+        self.shop.branch("wishlist", 9)
+        commit = self.shop.git("rev-parse", "gift-note")
+        folder = self.shop.worktree("gift-note", "gift-note")
+        names = ("--delete", str(folder), "gift-note", "origin/gift-note")
+        self.assertIn("2 commits are missing from origin/main", self.verdict(self.shop.run(*names), "gift-note"))
+        self.assertTrue(folder.exists())
+        printed = self.shop.run(*names, "--unmerged")
+        self.assertEqual(self.verdict(printed, "gift-note"), "2 commits are missing from origin/main")
+        self.assertFalse(folder.exists())
+        self.assertEqual(self.shop.branches(), {"main", "wishlist"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "wishlist"})
+        self.shop.git("reflog", "expire", "--expire=now", "HEAD")
+        self.shop.git("gc", "--quiet", "--prune=now")
+        self.shop.git("branch", "gift-note", commit)
+        self.assertIn(f"undo: git branch gift-note {commit}", printed)
+
+    def test_every_other_check_holds(self):
+        for number, name in enumerate(("cart", "gh-pages", "search"), start=1):
+            self.shop.branch(name, number, is_pushed=False)
+        self.shop.write("notes.txt", "an idea", self.shop.worktree("cart", "cart"))
+        self.shop.git("switch", "--quiet", "search")
+        self.shop.write("banner.txt", "a banner")
+        self.shop.git("stash", "push", "--quiet", "--include-untracked")
+        self.shop.git("switch", "--quiet", "main")
+        cart = self.shop.root.parent / "shop-cart"
+        printed = self.shop.run("--delete", str(cart), "cart", "gh-pages", "search", "--unmerged")
+        for name, reason in {cart: "uncommitted changes or untracked files", "cart": f"it is checked out in {cart}",
+                             "gh-pages": "its name marks a branch the project keeps",
+                             "search": "a stash was made on it"}.items():
+            self.assertIn(reason, self.verdict(printed, name))
+        self.assertEqual(self.shop.branches(), {"main", "cart", "gh-pages", "search"})
 
 
 class RemoteTest(ShopTest):
