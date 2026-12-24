@@ -12,7 +12,7 @@ After a run the project's context, harness files and issues match today's code, 
 
 - Carry out the user's new answers on the earlier pages: `kulmine page data <file> replies`, for each `.kulmine/pages/report/maintenance-*.html`.
 - Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
-- Fix at once every fault the code or git proves, one commit per cause.
+- Fix at once each fault of a text or an issue proven by the code or git, one commit per cause.
 - Work on the last run's branch, brought up to date, or after its merge on a new `maintenance-<date>`, cut from the latest default branch.
 - Keep the branch in a worktree under `.claude/worktrees/`: a session may be at work in the user's checkout.
 - Remove that worktree at the end of the run.
@@ -47,7 +47,7 @@ After a run the project's context, harness files and issues match today's code, 
 - Put a commit that alone keeps a finished worktree on a branch of its own.
 - Ask the user whether to merge, keep or delete each other branch with commits the default one lacks, once it has stood still for two weeks.
 - Leave alone a branch that came back after its deletion: the user has decided.
-- Merge into this run's branch each branch the user wants merged.
+- Merge into this run's branch each branch the user wants merged, with its code as it stands: a fault in it becomes an issue too.
 - Delete a branch the user gives up, with its remote copy and its worktree, with `--delete <names> --unmerged <date of the page that asked>`: a branch that moved since then stays.
 
 ## Recurring mistakes
