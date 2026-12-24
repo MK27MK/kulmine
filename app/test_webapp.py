@@ -591,15 +591,25 @@ class WebApp(AppCase):
     def test_a_note_the_query_names_comes_first_whatever_its_similarity(self) -> None:
         import semantic  # noqa: PLC0415
 
-        (self.kb / "Finance" / "Drawdown.md").write_text("---\naliases: [perdita massima]\n---\nThe fall from a peak.")
+        (self.kb / "Finance" / "Drawdown.md").write_text(
+            "---\naliases: [perdita massima, MDD, DD]\n---\nThe fall from a peak.")
         (self.kb / "Finance" / "Risk.md").write_text("A drawdown limit caps the risk. Size a trade by its drawdown.")
         similarities = [{"path": "Finance/Risk.md", "similarity": 0.86}, {"path": "Finance/Drawdown.md", "similarity": 0.7},
                         {"path": "Finance/Quant/Sharpe ratio.md", "similarity": 0.7}]
         with mock.patch.object(semantic, "query", return_value=similarities):
-            for query in ("drawdown", "Perdita massima"):
+            for query in ("drawdown", "Perdita massima", "mdd", " dd? ", "cos'è il drawdown?", "spiegami la MDD",
+                          "come si calcola il DD?"):
                 self.assertEqual(kb.search(self.kb, query)[0]["path"], "Finance/Drawdown.md", query)
             found_notes = [match["path"] for match in kb.search(self.kb, "which ratio suits a drawdown plan")]
         self.assertEqual(found_notes, ["Finance/Risk.md"])
+
+    def test_a_search_by_words_puts_the_note_with_that_alias_first(self) -> None:
+        (self.kb / "Finance" / "Standard deviation.md").write_text("---\naliases: [sigma, SD]\n---\nThe spread of returns.")
+        (self.kb / "Finance" / "Sigma algebra.md").write_text("A sigma algebra holds the events. Sigma, sigma, sigma.")
+        for query in ("sigma", "SD", "spiegami sigma"):
+            found_notes = kb.search(self.kb, query, by_meaning=False)
+            self.assertEqual(found_notes[0]["path"], "Finance/Standard deviation.md", query)
+        self.assertEqual(kb.search(self.kb, "spread", by_meaning=False), [])
 
     def test_summary_and_aliases_go_into_the_frontmatter_and_keep_the_rest(self) -> None:
         text = "---\ntags: [risk]\naliases:\n  - Sortino\nsummary: old\ncreated: 2026-01-01\n---\n# Sortino\nBody."

@@ -66,6 +66,14 @@ class KbHooks(unittest.TestCase):
                        capture_output=True, env={**os.environ, "KULMINE_CONFIG_HOME": str(self.base)})
         self.assertEqual(json.loads(config.read_text()), {"kb": str(self.kb.resolve()), "kb_suggested": True})
 
+    def test_a_message_of_one_word_gets_only_the_note_with_that_name(self):
+        (self.kb / "Svelte" / "Continuous deploy.md").write_text("---\naliases: [CD, rilascio continuo]\n---\nShip each commit.")
+        self.connect()
+        for prompt in ("continuo", "ok continuo"):
+            self.assertEqual(self.run_hook("search_kb.py", {"hook_event_name": "UserPromptSubmit", "prompt": prompt}), "")
+        for prompt in ("CD?", "spiegami la CD", "bindings"):
+            self.assertIn("Notes/Svelte/", self.run_hook("search_kb.py", {"hook_event_name": "UserPromptSubmit", "prompt": prompt}), prompt)
+
     def test_a_message_gets_the_agents_own_notes_apart_from_the_users(self):
         git_identity = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
                         "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
