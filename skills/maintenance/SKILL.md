@@ -17,7 +17,7 @@ After a run the project's context, harness files and issues match today's code, 
 - Keep the branch in a worktree under `.claude/worktrees/` until the run ends: a session may be at work in the user's checkout.
 - Open a draft pull request if the project works with pull requests.
 - Run the `kulmine` commands and write the page in the project's folder, where the user's comments are.
-- Leave that folder's changes uncommitted: a commit would land on the branch the user has open.
+- Leave that folder's changes uncommitted, even when a check asks for a commit: it would land on the branch the user has open.
 - Leave alone the files and issues of a session at work.
 - End every run, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
 
