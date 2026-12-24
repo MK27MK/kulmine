@@ -26,11 +26,14 @@ GUARD = HERE / "deny_approval_writes.py"
 
 class Hook(unittest.TestCase):
     def setUp(self) -> None:
-        self.root = Path(tempfile.mkdtemp()).resolve()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "shop"
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         (self.root / "AGENTS.md").write_text("# Agents\n\n## Rules\n\nRun the tests.\n")
         (self.root / "src").mkdir()
-        self.data = tempfile.mkdtemp()
+        self.data = str(self.root.parent / "state")
+        Path(self.data).mkdir()
 
     def run_hook(self, event: dict, script: Path = SCRIPT) -> dict | None:
         completed = subprocess.run([sys.executable, "-I", str(script)], input=json.dumps(

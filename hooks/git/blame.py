@@ -8,8 +8,9 @@ first the ones of the sessions that ran in the repository and of the ones the co
 then, for a line they leave open, the ones of every other project.
 
 A line no edit explains leads to the session that made its commit: the one in the note, the cloud session in the commit's
-`Claude-Session` line, or the one whose `git commit` command gives the title. The rest was written by hand, or its
-transcript is gone: Claude Code deletes them after `cleanupPeriodDays`.
+`Claude-Session` line, or the one whose `git commit` command gives the title in this repository when git dates the commit.
+The rest was written by hand or on another computer, or its transcript is gone: Claude Code deletes them after
+`cleanupPeriodDays`.
 
 The transcripts' format is internal to Claude Code and changes between versions, so this script skips an entry it cannot
 read.
@@ -30,21 +31,22 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from note_commits import REF  # noqa: E402
-from repository import GIT, checkout, git  # noqa: E402
-from transcript import (Call, calls_in, entries_with, is_typed_entry, own_words, parsed, queued_prompt,  # noqa: E402
-                        seconds, session_transcripts, shortened, typed_text)
+from repository import GIT, checkout, folders_of, git  # noqa: E402
+from transcript import (Call, calls_in, entries_with, is_typed_entry, lines_of, own_words, parsed,  # noqa: E402
+                        queued_prompt, seconds, session_transcripts, shortened, typed_text)
 
 PROJECTS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 BLAMED = re.compile(r"([0-9a-f]{40,64}) \d+ \d+")
 NOTE = re.compile(r"Session: (\S+)(?:\nAgent: (\S+))?")
 COMMITTING = re.compile(GIT + r"(commit|merge)\b")
+MAX_COMMAND_SECONDS = 600  # The longest a command of the Bash tool runs.
 # Shorter text, such as `return None`, is in many places by chance: alone it proves nothing.
 MIN_DISTINCT_CHARS = 20
 # Words that mark the transcript lines with the session's name or a typed message, to parse no other.
 NAME_OR_MESSAGE = (b'"user"', b'"queued_command"', b'"custom-title"', b'"ai-title"')
 # The notes Claude Code writes between the user's words: `<!-- reply 3 -->`, `[Request interrupted by user]`.
 ADDED_NOTE = re.compile(r"<!--.*?-->|\[Request interrupted[^\]]*\]", re.S)
-PASTED =re.compile(r"<pasted_content\b[^>]*>(.*?)</pasted_content", re.S)
+PASTED = re.compile(r"<pasted_content\b[^>]*>(.*?)</pasted_content", re.S)
 # A slash command as typed. A skill's entry opens with its message, one of Claude Code's own commands with its name.
 COMMAND = re.compile(r"\s*(<command-message>.*?</command-message>\s*)?<command-name>(.*?)</command-name>"
                      r"(?:\s*<command-message>.*?</command-message>)?(?:\s*<command-args>(.*?)</command-args>)?", re.S)
@@ -59,6 +61,7 @@ class Line(NamedTuple):
 
 class Commit(NamedTuple):
     title: str
+    previous_at: int  # The author time of the file's previous commit, or 0.
     authored_at: int
     committed_at: int  # The end of its second.
     file: str  # The blamed file's path in this commit.
@@ -96,7 +99,7 @@ def blamed(root: Path, file: str) -> tuple[list[Line], dict[str, Commit]]:
         if git(root, "cat-file", "-e", f"HEAD:{file}") is not None:
             sys.exit(f"kulmine blame: `git blame` fails on {file}")
         with (root / file).open(encoding="utf-8", errors="replace") as text:
-            return [Line("0", line.strip()) for line in text], {"0": Commit("", 0, sys.maxsize, file, [], "")}
+            return [Line("0", line.strip()) for line in text], {"0": Commit("", 0, 0, sys.maxsize, file, [], "")}
     lines, fields_by_sha, sha = [], {}, ""
     for printed in porcelain.split("\n"):
         header = BLAMED.match(printed)
@@ -108,16 +111,19 @@ def blamed(root: Path, file: str) -> tuple[list[Line], dict[str, Commit]]:
         elif printed:
             key, _, field = printed.partition(" ")
             fields_by_sha[sha][key] = field
-    committed_shas = [*filter(is_committed, fields_by_sha)]
-    commit_records = committed_shas and git(
-        root, "log", "--no-walk", "--no-show-signature", f"--notes={REF}",
-        "--format=%x1e%H%x1f%N%x1f%(trailers:key=Claude-Session,valueonly)", *committed_shas) or ""
-    marks_by_sha = {sha: marks for sha, *marks in (record.split("\x1f") for record in commit_records.split("\x1e")[1:])}
+    # With `--parents`, git gives as a commit's parent the one that changed the file before it.
+    history = git(root, "--literal-pathspecs", "log", "--parents", "--no-show-signature", f"--notes={REF}",
+                  "--format=%x1e%H%x1f%at%x1f%P%x1f%N%x1f%(trailers:key=Claude-Session,valueonly)",
+                  "--", *{fields["filename"] for fields in fields_by_sha.values()}) or ""
+    details_by_sha = {sha: details for sha, *details in (record.split("\x1f") for record in history.split("\x1e")[1:])}
+    newest_sha = next(iter(details_by_sha), "")
     commits = {}
     for sha, fields in fields_by_sha.items():
-        note, trailer = marks_by_sha.get(sha, ("", ""))
-        commits[sha] = Commit(fields["summary"], int(fields["author-time"]), int(fields["committer-time"]) + 1,
-                              fields["filename"], NOTE.findall(note), trailer.strip())
+        # A line not committed yet comes after the newest commit.
+        _, parents, note, trailer = details_by_sha.get(sha, ("", newest_sha, "", ""))
+        previous_at, *_ = details_by_sha.get(parents.partition(" ")[0], (0,))
+        commits[sha] = Commit(fields["summary"], int(previous_at), int(fields["author-time"]),
+                              int(fields["committer-time"]) + 1, fields["filename"], NOTE.findall(note), trailer.strip())
     return lines, commits
 
 
@@ -143,6 +149,11 @@ def is_same_file(path: str, file: str, checkouts: list[str], is_own: bool) -> bo
     found = checkout(folder)
     return str(found) in checkouts and found == Path(folder).resolve() if found else (
         is_own or folder.startswith(tuple(f"{root}/" for root in checkouts)))
+
+
+def works_in(call: Call, checkouts: list[str]) -> bool:
+    """Whether the shell command can write in one of the repository's `checkouts`."""
+    return not {str(root) for root in call.checkouts}.isdisjoint(checkouts)
 
 
 def names_file(command: str, file: str) -> bool:
@@ -172,7 +183,7 @@ def edits(paths: list[Path], files: set[str], checkouts: list[str], is_own: bool
                     given(change) for change in details.get("edits") or [details] if isinstance(change, dict)]
                 found += [Edit(call.start, transcript, *change) for change in changes]
             elif call.is_writing and any(names_file(call.command, file) for file in files) and (
-                    is_own or not {str(root) for root in call.checkouts}.isdisjoint(checkouts)):
+                    is_own or works_in(call, checkouts)):
                 found.append(Edit(call.start, transcript, "\n".join(plain_lines(call.command)), set(), set(), False))
     return found
 
@@ -210,18 +221,22 @@ def main_transcript(transcript: Path) -> Path:
 
 
 def writing_edit(lines: list[Line], index: int, commit: Commit, candidates: list[Edit]) -> Edit | None:
-    """The one of the `candidates` that wrote the line at `index` before its commit. The same line may be in several
-    places, so of equal matches first comes the one that also holds the lines beside it, then one by the agent or the
-    session in the commit's note, then the last. Of the texts that only hold the line it is the first, since a later one
-    may have found it there."""
+    """The one of the `candidates` that wrote the line at `index` before its commit. An edit that wrote the line since the
+    file's previous commit comes before an older one, because that commit took in the older one's lines. The same line may
+    be in several places, so of equal matches first comes the one that also holds the lines beside it, then one by the
+    agent or the session in the commit's note, then the last. Of the texts that only hold the line it is the first, since
+    a later one may have found it there."""
     text, surrounding_lines = lines[index].text, lines[max(index - 1, 0):index + 2]
     beside = [(above, below) for above, below in zip(surrounding_lines, surrounding_lines[1:]) if above.text and below.text]
     pairs = [f"{above.text}\n{below.text}" for above, below in beside]
+    worded_pairs = [pair for pair in pairs if re.search(r"\w.*\n.*\w", pair)]
     is_beside_its_own = any(above.commit == below.commit for above, below in beside)
 
     def match(edit: Edit) -> int:
-        """3 when the edit added the line, 2 when its text holds it, 1 when it moved the line or added part of it."""
-        is_distinct = len(text) >= MIN_DISTINCT_CHARS or any(pair in edit.text for pair in pairs)
+        """3 when the edit added the line, 2 when its text holds it, 1 when it moved the line or added part of it. In an
+        edit older than the file's previous commit, a bracket beside a short line proves nothing."""
+        proofs = pairs if edit.at >= commit.previous_at else worded_pairs
+        is_distinct = len(text) >= MIN_DISTINCT_CHARS or any(pair in edit.text for pair in proofs)
         if text in edit.lines and (is_distinct or not is_beside_its_own):
             return 3 if edit.is_compared else 2
         if is_distinct and not edit.is_compared and text in edit.text:
@@ -230,8 +245,9 @@ def writing_edit(lines: list[Line], index: int, commit: Commit, candidates: list
 
     def evidence(edit: Edit) -> tuple:
         session, agent = main_transcript(edit.transcript).stem, edit.transcript.stem.partition("agent-")[2]
-        return (match(edit), sum(pair in edit.text for pair in pairs), (session, agent) in commit.authors,
-                session in dict(commit.authors), edit.at if edit.is_compared else -edit.at)
+        return (match(edit) > 1 and edit.at >= commit.previous_at, match(edit), sum(pair in edit.text for pair in pairs),
+                (session, agent) in commit.authors, session in dict(commit.authors),
+                edit.at if edit.is_compared else -edit.at)
 
     return max((edit for edit in candidates if edit.at <= commit.committed_at and match(edit)), key=evidence,
                default=None)
@@ -264,11 +280,7 @@ def request_text(typed: str) -> str:
 def session_details(transcript: Path) -> tuple[str, list[tuple[float, str]]]:
     """The name of the session and the user's requests, each with its time, from the session's own transcript."""
     name_by_kind, requests = {}, []
-    try:
-        lines = transcript.read_bytes().split(b"\n")
-    except OSError:
-        lines = []
-    for line in lines:
+    for line in lines_of(transcript):
         if b'"tool_use_id"' in line or not any(mark in line for mark in NAME_OR_MESSAGE):
             continue
         entry = parsed(line)
@@ -319,8 +331,23 @@ def origin(sha: str, transcript: Path, at: float) -> Origin:
                   f"claude --resume {session.stem}")
 
 
-def committer(sha: str, commit: Commit, paths: list[Path]) -> Origin:
+def gives_title(command: str, title: str) -> bool:
+    """Whether the shell command holds the whole title: on a line or in quotes of its own, or as the word after `-m`."""
+    words = r"\s+".join(map(re.escape, title.replace("\\", "").split()))
+    return bool(re.search(
+        rf"""["'\n]\s*{words}\s*(?:["'\n]|$)|(?:-\w*m|--message)[\s=]*{words}(?:[\s;&|)]|$)""", command))
+
+
+def commits_in(call: Call, title: str, checkouts: list[str]) -> bool:
+    """Whether the `git commit` command can work in one of the repository's `checkouts`, or in a folder that is gone, such
+    as a removed worktree or the repository's older place. For a gone folder a short title proves nothing."""
+    return works_in(call, checkouts) or (
+        len(title) >= MIN_DISTINCT_CHARS and not all(map(os.path.isdir, folders_of(call.command, call.folder))))
+
+
+def committer(sha: str, commit: Commit, own: list[Path], others: list[Path], checkouts: list[str]) -> Origin:
     """The session that made the commit: from its note, its cloud session, or the command that gives its title."""
+    paths = own + others
     if commit.authors:
         session, agent = commit.authors[0]
         calls = [(commit.committed_at, path) for path in paths if path.stem == (f"agent-{agent}" if agent else session)]
@@ -332,16 +359,17 @@ def committer(sha: str, commit: Commit, paths: list[Path]) -> Origin:
     else:
         # The longest run of characters that JSON writes as they are.
         words = max(re.findall(r"[\w ,.:;()-]+", commit.title), key=len, default=commit.title)
-        title = commit.title.replace("\\", "")
         open_then = [path for path in paths if is_committed(sha)
                      and started_at(path) <= commit.committed_at and commit.authored_at <= path.stat().st_mtime]
         calls = [(call.start, path) for path in open_then for entry in entries_with(path, {words})
                  for call in (Call(entry, tool_use) for tool_use in calls_in(entry))
-                 if call.start <= commit.committed_at and COMMITTING.search(call.command)
-                 and title in " ".join(call.command.split())]
+                 if commit.authored_at - MAX_COMMAND_SECONDS <= call.start <= commit.committed_at
+                 and COMMITTING.search(call.command) and gives_title(call.command, commit.title)
+                 and (path in own or commits_in(call, commit.title, checkouts))]
         if not calls:
-            return Origin(sha, "none found on this computer: written by hand, or its transcript is gone")
-    at, transcript = max(calls, key=lambda call: call[0])
+            return Origin(sha, "none found on this computer: written by hand or on another computer, "
+                               "or its transcript is gone")
+    at, transcript = min(calls, key=lambda call: abs(call[0] - commit.authored_at))
     found = origin(sha, transcript, at)
     return found._replace(session=f"{found.session} (made the commit; the edit was not found)")
 
@@ -373,7 +401,7 @@ def origins(root: Path, lines: list[Line], commits: dict[str, Commit], numbers: 
     for number in numbers:
         sha, edit = lines[number - 1].commit, edit_by_index[number - 1]
         if not edit and sha not in committer_by_sha:
-            committer_by_sha[sha] = committer(sha, commits[sha], own + others)
+            committer_by_sha[sha] = committer(sha, commits[sha], own, others, checkouts)
         numbers_by_origin[origin(sha, edit.transcript, edit.at) if edit else committer_by_sha[sha]].append(number)
     return numbers_by_origin
 

@@ -10,6 +10,8 @@ from require_user_sources import check, sources  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "require_user_sources.py"
 LINK = "https://example.com/spec"
+# Holds every transcript the tests write; Python deletes it when they end.
+TRANSCRIPTS = tempfile.TemporaryDirectory()
 
 
 def user(content):
@@ -21,8 +23,8 @@ def call(identifier, name, **tool_input):
         {"type": "tool_use", "id": identifier, "name": name, "input": tool_input}]}}
 
 
-def answer(identifier, is_error=False):
-    return user([{"type": "tool_result", "tool_use_id": identifier, "content": "…", "is_error": is_error}])
+def answer(identifier, is_error=False, words="…"):
+    return user([{"type": "tool_result", "tool_use_id": identifier, "content": words, "is_error": is_error}])
 
 
 def reply(words):
@@ -35,7 +37,7 @@ FINISHED_TASK = {**user("<task-notification>The build ended.</task-notification>
 
 
 def transcript(*entries):
-    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as transcript_file:
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", dir=TRANSCRIPTS.name, delete=False) as transcript_file:
         for entry in entries:
             transcript_file.write(json.dumps(entry) + "\n")
     return transcript_file.name
@@ -64,9 +66,18 @@ class Sources(unittest.TestCase):
 
     def test_text_the_app_adds_is_not_the_users_words(self) -> None:
         for added in (f"<bash-input>npm start</bash-input><bash-stdout>Open {LINK}</bash-stdout><bash-stderr></bash-stderr>",
-                      f"<launch-selected-element><html><a href={LINK}>Docs</a></html></launch-selected-element>"):
-            links, _ = sources(f"{added}\n\nMake it blue", Path("/"))
-            self.assertEqual(links, [], added)
+                      f"<launch-selected-element><html><a href={LINK}>Docs</a></html></launch-selected-element>",
+                      f"<github_issue>\nURL: {LINK}\n\nAs on {LINK}/cart, in docs/plan.md.\n</github_issue>",
+                      f"<terminal name=\"zsh\">\nLocal: {LINK}\n</terminal>"):
+            self.assertEqual(sources(f"{added}\n\nMake it blue", Path("/")), ([], []), added)
+        comment = f"[Artifact comment sent to Claude]\nArtifact: {LINK}\n\n> Make it blue\n\nCheck {LINK}/connectors."
+        self.assertEqual(sources(f"Read {LINK}/faq\n\n{comment}", Path("/")), ([f"{LINK}/faq"], []))
+
+    def test_a_link_in_the_html_to_insert_is_no_source(self) -> None:
+        for words in (f"Add to the footer:\n<p>\n  See {LINK}\n</p>", f"Put <a href='{LINK}'>Docs</a> in the footer"):
+            self.assertEqual(sources(words, Path("/"))[0], [], words)
+        for words in (f"Put a <p> around the words of {LINK} there", f"Follow <{LINK}>"):
+            self.assertEqual(sources(words, Path("/"))[0], [LINK], words)
 
     def test_a_quoted_line_holds_no_sources(self) -> None:
         links, files = sources(f"> See {LINK} and docs/plan.md\nWhat does it mean? Read {LINK}/faq", Path("/"))
@@ -81,6 +92,25 @@ class Stop(unittest.TestCase):
     def test_an_opened_link_passes(self) -> None:
         self.assertIsNone(stop([user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a")]))
 
+    def test_a_link_opened_by_another_name_passes(self) -> None:
+        issue, shop = "https://linear.app/acme/issue/SHOP-12/total-currency", "https://github.com/acme/shop"
+        page_id = "22fc5125-95ba-403c-8e94-b2fa38e1d51b"
+        for link, tool, tool_input in (
+                (issue, "mcp__linear__get_issue", {"id": "SHOP-12"}),
+                (f"{shop}/pull/7", "Bash", {"command": "gh pr view 7 --repo acme/shop"}),
+                (f"{shop}/issues/7", "mcp__github__get_issue", {"owner": "acme", "repo": "shop", "number": 7}),
+                (shop, "Bash", {"command": "git clone git@github.com:acme/shop.git"}),
+                (f"{shop}/blob/main/docs/plan.md", "Read", {"file_path": "/p/docs/plan.md"}),
+                (f"https://claude.ai/code/artifact/{page_id}", "mcp__claude-artifacts__read_artifact", {"slug": page_id}),
+                (f"{LINK}?utm_source=mail&page=2#prices", "WebFetch", {"url": f"{LINK}?page=2"}),
+                ("https://www.example.com/caffè", "WebFetch", {"url": "https://example.com/caff%C3%A8"})):
+            self.assertIsNone(stop([user(f"Follow {link}"), call("a", tool, **tool_input), answer("a")]), link)
+        for link, tool, tool_input in (
+                (issue, "mcp__linear__get_issue", {"id": "SHOP-120"}),
+                (f"{shop}/pull/7", "Bash", {"command": "gh pr view 71"}),
+                (f"{LINK}?page=2", "WebFetch", {"url": f"{LINK}?page=3"})):
+            self.assertIsNotNone(stop([user(f"Follow {link}"), call("a", tool, **tool_input), answer("a")]), link)
+
     def test_an_unopened_link_is_sent_back(self) -> None:
         decision = stop([user(f"Follow {LINK}")])
         self.assertEqual(decision["decision"], "block")
@@ -90,6 +120,10 @@ class Stop(unittest.TestCase):
         entries = [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
         self.assertIn("failed to open", stop(entries)["reason"])
         self.assertIsNone(stop(entries, message=f"{LINK} returns 404, so I stopped."))
+        issue = [user("Do https://linear.app/acme/issue/SHOP-12"), call("a", "mcp__linear__get_issue", id="SHOP-12"),
+                 answer("a", is_error=True)]
+        self.assertIn("failed to open", stop(issue)["reason"])
+        self.assertIsNone(stop(issue, message="Linear refuses to show SHOP-12."))
 
     def test_a_later_success_wins(self) -> None:
         entries = [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error=True),
@@ -99,6 +133,15 @@ class Stop(unittest.TestCase):
     def test_an_earlier_turn_does_not_count(self) -> None:
         self.assertIsNone(stop([user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a"),
                                 user("Thanks")]))
+
+    def test_a_link_opened_in_an_earlier_turn_passes(self) -> None:
+        def answered(is_error):
+            return [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error),
+                    reply(f"See {LINK}.")]
+
+        typed_again = [user(f"What does {LINK} cost?"), reply("5 euro.")]
+        self.assertIsNone(stop([*answered(is_error=False), *typed_again]))
+        self.assertIn("never opened", stop([*answered(is_error=True), *typed_again])["reason"])
 
     def test_a_blocked_commit_is_no_failed_source(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -151,6 +194,29 @@ class Edit(unittest.TestCase):
             for later_entries in ([], [reply("spec.pdf fails to open."), REPORT]):
                 decision = edit([*entries, *later_entries], cwd=folder)
                 self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_an_edit_after_the_shell_finds_no_such_file_is_denied(self) -> None:
+        no_file = "docs/style.md: No such file or directory"
+        for command, words, is_error in (
+                ("cat docs/style.md", f"Exit code 1\ncat: {no_file}", True),
+                ("cat docs/style.md; grep -rn total .", f"cat: {no_file}\n./shop.py:23: total", False),
+                ("cat README.md && head -5 /p/docs/style.md", f"Exit code 1\n# Shop\nhead: /p/{no_file}", True)):
+            entries = [user("Follow docs/style.md and rename the total"), call("a", "Bash", command=command),
+                       answer("a", is_error, words)]
+            with self.subTest(command=command):
+                decision = edit(entries, cwd="/p")
+                self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+                created = [call("b", "Write", file_path="/p/docs/style.md", content="Say sum."), answer("b")]
+                self.assertIsNone(edit([*entries, *created], cwd="/p"))
+
+    def test_an_edit_after_a_look_for_the_file_to_create_passes(self) -> None:
+        for command, words in (("ls docs/plan.md", "ls: docs/plan.md: No such file or directory"),
+                               ("cat docs/plan.md 2>/dev/null || true", ""),
+                               ("cat docs/plan.md README.md", "The plan\ncat: README.md: No such file or directory")):
+            entries = [user("Fix the total and add docs/plan.md"), call("a", "Bash", command=command),
+                       answer("a", words=words)]
+            with self.subTest(command=command):
+                self.assertIsNone(edit(entries, cwd="/p"))
 
     def test_an_edit_before_opening_a_link_passes(self) -> None:
         self.assertIsNone(edit([user(f"Follow {LINK}")]))

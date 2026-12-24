@@ -50,6 +50,7 @@ PARAMETERS = [re.compile(pattern, re.M) for pattern in (
     r"^[ \t]*(?:(?:static|async|get|set)[ \t]+)*(?!" + CONTROL_WORD + r")[\w$#]+" + PARAMETER_LIST + RETURN_TYPE + r"\{",
 )]
 PARAMETER_NAME = re.compile(r"^\**([A-Za-z_]\w*)")
+ONE_LINE_STRING = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
 COMMENT = re.compile(r"(?:^|\s)(?:#|//)[^\n]*")
@@ -65,6 +66,7 @@ def forbidden_names() -> set[str]:
 
 
 def bad_names(code: str) -> list[str]:
+    code = ONE_LINE_STRING.sub('""', code)
     names = [name.strip() for pattern in (ASSIGNMENT, LOOP, C_LOOP, ALIAS) for match in pattern.finditer(code)
              for name in match["targets"].split(",")]
     names += [name[1] for pattern in PARAMETERS for match in pattern.finditer(code)
@@ -107,7 +109,7 @@ def main() -> None:
     if Path(file_path).suffix.lower() in CODE_SUFFIXES and is_scratch(file_path, session_folder):
         return
     new_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
-    user_words = read_turn(event.get("transcript_path"))[0]
+    user_words = read_turn(event.get("transcript_path")).words
     found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words)
     if found:
         reason = REASON.format(name=Path(file_path).name, problems="; ".join(found))

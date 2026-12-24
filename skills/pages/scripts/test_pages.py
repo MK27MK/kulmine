@@ -253,6 +253,12 @@ class ComponentTest(unittest.TestCase):
                 self.assertEqual(self.printed(f"choices = [{choice}]",
                                               "eval(component); console.log(JSON.stringify(texts));"), [labels])
 
+    def test_picked_options_that_hold_a_comma_read_as_separate(self):
+        steps = ("eval(component); window.kulmine.put('pay', 'Ways to pay', ['Card, with Stripe', 'Transfer, for firms']);"
+                 " console.log(JSON.stringify(window.kulmine.compose('Reply')));")
+        self.assertEqual(self.printed("choices = []", steps),
+                         ["Reply\n\n- Ways to pay: Card, with Stripe; Transfer, for firms"])
+
     def test_a_round_opens_with_the_answers_to_the_questions_it_repeats_alone(self):
         who = question("1", "Who joins?", "Anyone", "Customers")
         how = question("2", "How do we tell them?", "A text", "An email")

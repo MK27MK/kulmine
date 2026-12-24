@@ -7,20 +7,21 @@ Two events:
   per file. The hook skips throwaway code (`is_scratch`) and the files other than Markdown, HTML and code.
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
   `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
-  (`PUBLISH_JUDGE`), per kind of call (`git commit`, `gh pr`, the MCP tool's name). A block here denies the call. Of an
-  MCP call only `PROSE_FIELDS` are judged, with the `name` of `ENTITIES_WITH_NAMES`, and of a patch only the lines it
-  adds, since the agent did not write the rest in this call.
+  (`PUBLISH_JUDGE`), per text: a turn may open many issues, so the call after a refusal is a rewrite only when it keeps
+  the refused words (`MIN_LIKENESS`). A block here denies the call. Of an MCP call only `PROSE_FIELDS` are judged, with
+  the `name` of `ENTITIES_WITH_NAMES`, and of a patch only the lines it adds, since the agent did not write the rest in
+  this call.
 
 A judge that keeps no state meets every fix as new text and can find a new fault in each one. Every fix is a tool
-call, so Claude Code's own cap on blocks never ends that loop. Here, per target and turn (`turn_id`):
+call, so Claude Code's own cap on blocks never ends that loop. Here, per file or published text and turn (`turn_id`):
 
-1. A target with no open findings goes to a model judge (`judges.py`, through `call_judge.py`). Each violation comes
+1. A text with no open findings goes to a model judge (`judges.py`, through `call_judge.py`). Each violation comes
    back with its quote; the hook drops a quote missing from the judged text, since nobody can locate it to fix it.
-2. While the target has open findings, the next text is a fix: code checks which quotes are still in it (the file
-   for an edit, the new call's text for a publish) and sends back only those. No model runs and nothing new is
-   raised.
-3. The hook blocks a target at most `MAX_BLOCKS_PER_TARGET` times per turn, and the judge reviews it again only
-   while it has blocks left. Findings still present after the last block go to `~/.kulmine/text-unresolved.jsonl`
+2. While a file or a refused text has open findings, its next version is a fix: code checks which quotes are still in
+   it (the file for an edit, the new call's text for a publish) and sends back only those. No model runs and nothing
+   new is raised.
+3. The hook blocks a file or a text at most `MAX_BLOCKS_PER_TARGET` times per turn, and the judge reviews it again
+   only while it has blocks left. Findings still present after the last block go to `~/.kulmine/text-unresolved.jsonl`
    (`UNRESOLVED_LOG`), and the text passes.
 
 A judge that fails lets the text pass.
@@ -33,6 +34,7 @@ import os
 import re
 import sys
 import time
+from difflib import SequenceMatcher
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
@@ -48,6 +50,9 @@ from repository import is_scratch  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
 MAX_BLOCKS_PER_TARGET = 2
+# The share of words a refused text and its rewrite have in common. In 151 refusals of real sessions the rewrites start
+# at 0.55, and the texts published in between end at 0.34.
+MIN_LIKENESS = 0.45
 # The files a person reads as text, which HTML is before it is code.
 PROSE_SUFFIXES = {".md", ".markdown", ".mdx", ".html", ".htm"}
 PUBLISHING_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(git\s+(?:commit|merge|tag)|gh\s+(?:pr|issue|release))\b")
@@ -146,7 +151,7 @@ def load_state(session: str, turn: str | None) -> dict:
         state = json.loads(state_path(session).read_text())
     except (OSError, ValueError):
         state = {}
-    return state if turn and state.get("turn") == turn else {"turn": turn, "targets": {}}
+    return state if turn and state.get("turn") == turn else {"turn": turn}
 
 
 def save_state(session: str, state: dict) -> bool:
@@ -192,13 +197,30 @@ def log_unresolved(event: dict, target: str, violations: list[dict]) -> None:
         pass
 
 
+def likeness(text: str, refused_text: str) -> float:
+    """The share of words the two texts have in common, in the same order: two texts on different subjects share many
+    common words, in another order."""
+    words, refused_words = (re.findall(r"\w+", each.casefold()) for each in (text, refused_text))
+    return SequenceMatcher(None, refused_words, words, autojunk=False).ratio()
+
+
+def earlier_block(blocks: list[dict], event: dict, text: str) -> dict | None:
+    """The block this call answers, among the `blocks` of its file or tool: a file has one, a tool one for each text it
+    refused."""
+    if event.get("hook_event_name") == "PostToolUse":
+        return blocks[0] if blocks else None
+    closest = max(blocks, key=lambda block: likeness(text, block["text"]), default=None)
+    return closest if closest and likeness(text, closest["text"]) >= MIN_LIKENESS else None
+
+
 def open_violations(event: dict, state: dict) -> tuple[str, list[dict]] | None:
     """The target and the violations to send back for it, or None when the text passes. Updates `state`."""
     call = judged_call(event)
     if not call:
         return None
     judge, target, judged_text, checked_text = call
-    record = state["targets"].setdefault(target, {"violations": [], "n_of_blocks": 0})
+    blocks = state.setdefault("blocks_by_target", {}).setdefault(target, [])
+    record = earlier_block(blocks, event, judged_text) or {"violations": [], "n_of_blocks": 0}
     if record["violations"]:
         checked = flat(checked_text)
         record["violations"] = [violation for violation in record["violations"]
@@ -212,6 +234,10 @@ def open_violations(event: dict, state: dict) -> tuple[str, list[dict]] | None:
         record["violations"] = []
         return None
     record["n_of_blocks"] += 1
+    if record["n_of_blocks"] == 1:
+        blocks.append(record)
+    if event.get("hook_event_name") == "PreToolUse":
+        record["text"] = judged_text
     return target, record["violations"]
 
 

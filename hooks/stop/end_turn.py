@@ -190,9 +190,9 @@ def decision(event: dict, state: dict) -> dict | None:
             state.update(is_commit_asked=True, commit_asked_at=time.time())
             return {"decision": "block", "reason": commit_reason}
     message = event.get("last_assistant_message")
-    user_words, final_text, _ = read_turn(event.get("transcript_path"))
+    turn = read_turn(event.get("transcript_path"))
     if not isinstance(message, str):
-        message = final_text
+        message = turn.final_text
     problems = [answer for answer in (script_answer(script, event_text) for script in MESSAGE_SCRIPTS)
                 if block_reason(answer)]
     can_block = has_blocks_left and state["n_of_message_blocks"] < MAX_MESSAGE_BLOCKS
@@ -201,7 +201,7 @@ def decision(event: dict, state: dict) -> dict | None:
     # Past the limits the judge rechecks its open findings once more, so a fixed rewrite ends the turn clean.
     elif can_block or (state["judge_request"] and not state.get("is_rechecked_past_limits")):
         state["is_rechecked_past_limits"] = not can_block
-        judge_problem = judge_answer(message, user_words, state)
+        judge_problem = judge_answer(message, turn.words, state)
     else:
         judge_problem = state["judge_request"]
     if judge_problem:

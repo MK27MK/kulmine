@@ -222,13 +222,14 @@ async function record(change, message) {
   try { await apply(change, true); done.push(change); undone.length = 0; toast(message, undo); }
   catch (error) { toast(error.message); }
 }
+// A change the app could not take back, or make again, stays in its history for another try.
 async function undo() {
   const change = done.pop(); if (!change) return;
-  try { await apply(change, false); undone.push(change); toast("Undone"); } catch (error) { toast(error.message); }
+  try { await apply(change, false); undone.push(change); toast("Undone"); } catch (error) { done.push(change); toast(error.message); }
 }
 async function redo() {
   const change = undone.pop(); if (!change) return;
-  try { await apply(change, true); done.push(change); toast("Redone", undo); } catch (error) { toast(error.message); }
+  try { await apply(change, true); done.push(change); toast("Redone", undo); } catch (error) { undone.push(change); toast(error.message); }
 }
 function startRename(cardEl) {
   const page = pages.find(entry => entry.path === cardEl.dataset.path), title = cardEl.querySelector(".title");

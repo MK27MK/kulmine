@@ -52,8 +52,12 @@ A second section with the same heading.
 """
 
 
+# Holds every repository the tests make; Python deletes it when they end.
+REPOSITORIES = tempfile.TemporaryDirectory()
+
+
 def repository() -> Path:
-    folder = tempfile.mkdtemp()
+    folder = tempfile.mkdtemp(dir=REPOSITORIES.name)
     subprocess.run(["git", "init", "-q", folder], check=True)
     return Path(folder).resolve()
 

@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_git_hooks import HOOKS, Repository  # noqa: E402
 
-UNKNOWN = "none found on this computer: written by hand, or its transcript is gone"
+UNKNOWN = "none found on this computer: written by hand or on another computer, or its transcript is gone"
 NOT_FOUND = "(made the commit; the edit was not found)"
 
 
@@ -51,7 +51,7 @@ class Blame(Repository):
 
     def run_blame(self, target: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(HOOKS.parent / "bin" / "kulmine"), "blame", target],
-                              capture_output=True, text=True, env=self.env, cwd=self.root)
+                              capture_output=True, text=True, env={**self.env, "PWD": str(self.root)}, cwd=self.root)
 
     def blame(self, target: str) -> list[dict[str, str]]:
         """The entries of the answer, each with its lines and its fields."""
@@ -115,6 +115,25 @@ class Blame(Repository):
         self.commit_by_hand("cart.py", line)
         self.assertEqual(self.authors("cart.py:2"), {f"line 2: {line}": "Discounts"})
 
+    def test_an_edit_since_the_files_previous_commit_comes_before_an_older_one(self) -> None:
+        discount_line = "discount = price * rate"
+        self.call("Edit", at=time.time() - 120, file_path=str(self.root / "cart.py"), old_string="Start",
+                  new_string=f"Start\n{discount_line}")
+        self.call("Bash", self.session("s2", "Discounts", "Bring the discount back into the cart"),
+                  command=f"echo '{discount_line}' >> cart.py")
+        (self.root / "cart.py").write_text(f"Start\n{discount_line}\n")
+        self.assertEqual(self.authors("cart.py:2"), {f"line 2: {discount_line}": "Discounts"})
+        self.git("commit", "-qam", "Cart: bring the discount back")
+        self.assertEqual(self.authors("cart.py:2"), {f"line 2: {discount_line}": "Discounts"})
+
+    def test_a_bracket_beside_a_short_line_proves_no_older_edit(self) -> None:
+        self.call("Edit", at=time.time() - 120, file_path=str(self.root / "cart.py"), old_string="Start",
+                  new_string="[\n    bread,\n    milk,\n]")
+        self.session("s2", "Cakes", "Sell cakes too")
+        (self.root / "cart.py").write_text("Start\n[\n    bread,\n    cakes,\n]\n")
+        self.commit("Cart: sell cakes", "s2")
+        self.assertEqual(self.authors("cart.py:3"), {"line 3: bread,": f"Cakes {NOT_FOUND}"})
+
     def test_of_the_agents_that_wrote_the_same_line_the_note_tells_the_author(self) -> None:
         coupon = self.session("s2", "Coupons", "Let a customer add a coupon to the cart")
         subagent = self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
@@ -154,9 +173,10 @@ class Blame(Repository):
 
     def test_the_recorded_patch_tells_the_lines_an_edit_changed(self) -> None:
         discount, tax = "discount = price * 0.10", "tax = price * rate + 1"
-        self.write("cart.py", f"{discount}\n{tax}\n")
-        self.commit("Cart: add a discount and the tax")
         sales, file = self.session("s2", "Sales", "Raise the discount to fifteen per cent"), str(self.root / "cart.py")
+        self.call("Write", at=time.time() - 30, file_path=file, content=f"{discount}\n{tax}\n")
+        (self.root / "cart.py").write_text(f"{discount}\n{tax}\n")
+        self.commit("Cart: add a discount and the tax")
         for old_text, new_text, patch in (
                 ("0.10", "0.15", [f"-{discount}", "+discount = price * 0.15", f" {tax}"]),
                 ("tax", "if rate:\n    tax", [f"-{tax}", "+if rate:", f"+    {tax}"])):
@@ -269,7 +289,8 @@ class Blame(Repository):
         (self.root / "cart.py").write_text("discount = 10\n")
         self.git("commit", "-qam", "Cart: add a discount")
         self.assertEqual(self.authors(), {"line 1": "Blog"})
-        self.call("Bash", blog, cwd=self.base, command="echo 'total = price - discount' >> cart.py")
+        for file in ("cart.py", '"$PWD/cart.py"', "$OLDPWD/cart.py"):
+            self.call("Bash", blog, cwd=self.base, command=f"cd / && echo 'total = price - discount' >> {file}")
         self.commit_by_hand("cart.py", "total = price - discount")
         self.assertEqual(self.authors(), {"line 1": "Blog", "line 2": UNKNOWN})
         # A path in a folder that is gone counts only for a session the note ties to this repository.
@@ -278,6 +299,34 @@ class Blame(Repository):
         self.assertEqual(self.authors("tax.py"), {"line 1": UNKNOWN})
         self.git("notes", "--ref=kulmine", "add", "-m", "Session: s2")
         self.assertEqual(self.authors("tax.py"), {"line 1": "Blog"})
+
+    def test_a_commit_by_hand_with_a_title_like_the_one_of_a_session(self) -> None:
+        blog = self.base / "blog"
+        self.git("init", "-q", str(blog), folder=self.base)
+        drafts = self.session("s2", "Blog", "Publish the drafts of the blog", project="-Users-ada-blog")
+        self.call("Bash", drafts, cwd=blog, command="git add -A && git commit -m 'Round the prices'")
+        self.call("Bash", command="git commit -am 'Cart: Round the prices of the lamps'")
+        self.call("Bash", at=time.time() - 3600, command="git commit -am 'Round the prices'")
+        self.commit_by_hand("cart.py", "Round the prices")
+        self.assertEqual(self.authors("cart.py:2"), {"line 2: Round the prices": UNKNOWN})
+        self.call("Bash", drafts, time.time() - 5, blog, command=f"cd {self.root} && git commit -am 'Round the prices'")
+        self.assertEqual(self.authors("cart.py:2"), {"line 2: Round the prices": f"Blog {NOT_FOUND}"})
+
+    def test_a_commit_made_where_the_repository_was_before(self) -> None:
+        blog = self.session("s2", "Blog", "Round the prices of the shop too", project="-Users-ada-blog")
+        for title in ("Initial commit", "Round the prices of the lamps"):
+            self.call("Bash", blog, cwd=self.base, command=f"cd {self.base}/older-shop && git commit -am '{title}'")
+            self.commit_by_hand("cart.py", title)
+        self.assertEqual(self.authors(), {"line 1": UNKNOWN, "line 2": UNKNOWN, "line 3": f"Blog {NOT_FOUND}"})
+
+    def test_every_way_of_giving_the_title_leads_to_the_session_that_committed(self) -> None:
+        for title, arguments in (("wip", "-am wip --quiet"), ("Tidy", "-qa --message=Tidy"),
+                                 ("Two lines", "-qam 'Two\nlines'"), ("First", "-qa -m First -m 'The body.'"),
+                                 ("In a heredoc", "-qa -F - <<'EOF'\nIn a heredoc\n\nThe body.\nEOF")):
+            (self.root / "cart.py").write_text(f"title = {title}\n")
+            self.run_command(f"git commit {arguments}")
+            self.assertEqual(self.git("log", "-1", "--format=%s"), title)
+            self.assertEqual(self.authors(), {"line 1": f"Shop cart {NOT_FOUND}"}, title)
 
     def test_the_request_is_in_the_users_own_words(self) -> None:
         request = "Add a discount to the cart, ten per cent"

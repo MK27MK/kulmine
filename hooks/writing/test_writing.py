@@ -90,6 +90,12 @@ class Writing(unittest.TestCase):
                      "if function(x):\n    pass\n", "switch (x) {\n  case (y): {\n  }\n}\n"):
             self.assertIsNone(run({"file_path": "/p/app.py", "content": code}), code)
 
+    def test_a_command_inside_a_string_names_no_variable(self) -> None:
+        for code in ('run("for f in *.py; do wc -l $f; done")', "price_key = 'lambda t: t.price'"):
+            self.assertIsNone(run({"file_path": "/p/app.py", "content": code}), code)
+        for code in ('for t in ["buy", "sell"]:', "trades.sort(key=lambda t: t['price'])"):
+            self.assertEqual(run({"file_path": "/p/app.py", "content": code})["decision"], "block", code)
+
     def test_an_em_dash_in_a_code_comment_is_sent_back(self) -> None:
         self.assertEqual(run({"file_path": "/p/app.py", "new_string": "# fast \u2014 cheap"})["decision"], "block")
         self.assertIsNone(run({"file_path": "/p/app.py", "new_string": "label = 'fast \u2014 cheap'"}))

@@ -62,7 +62,7 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 ## Cut
 
 - Preambles, warm-ups, summaries of the content the user just read.
-- **Low-level details**: causes (unless the user asked why), your own steps, files touched, commands run, the checks you ran or skipped, caveats that change nothing, discarded leads. A measured result that contradicts the user's expectation (a change that improved nothing) and your reason for leaving the field's standard change their decisions: keep both.
+- **Low-level details**: causes (unless the user asked why), your own steps, files touched, commands run, the checks you ran or skipped, caveats that change nothing, discarded leads. A measured result that contradicts the user's expectation (a change that improved nothing), your reason for leaving the field's standard and the line on the features an MVP (minimum viable product) leaves out change their decisions: keep all three.
 - **Session noise**: workarounds for tool or hook errors, the files a change or a commit contains, the files left out of it, the components you reload or restart yourself. They matter for a few minutes and never again; handle them yourself and keep them out of every message. A step only the user can take (reopen an app, sign in, review a branch) is no noise: it goes in the message.
 - **Follow-ups**: closing questions, offers of further work, "do you want me to…?". Your recommendation of the next step, stated as a verdict, is no follow-up: keep it.
 

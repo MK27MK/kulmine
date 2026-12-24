@@ -12,6 +12,8 @@ from transcript import own_words, read_turn, turn_id  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "check_final_message.py"
 QUESTIONS_SCRIPT = Path(__file__).parent / "limit_questions.py"
+# Holds every transcript the tests write; Python deletes it when they end.
+TRANSCRIPTS = tempfile.TemporaryDirectory()
 
 LONG_REPORT = (
     "The adjustable width is in the editor: **Width** slider, in the new **Shape** section of the right-hand panel. "
@@ -42,11 +44,15 @@ def tool_result():
     return user([{"type": "tool_result", "tool_use_id": "t", "content": "ok"}])
 
 
+def queued(words, **extra):
+    attachment = {"type": "queued_command", "prompt": words, "commandMode": "prompt", "origin": {"kind": "human"}}
+    return {"type": "attachment", "attachment": {**attachment, **extra}}
+
+
 def write_transcript(entries):
-    transcript = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
-    with transcript:
+    with tempfile.NamedTemporaryFile("w", suffix=".jsonl", dir=TRANSCRIPTS.name, delete=False, encoding="utf-8") as transcript:
         for entry in entries:
-            transcript.write(json.dumps(entry) + "\n")
+            transcript.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return transcript.name
 
 
@@ -148,6 +154,8 @@ class OwnWords(unittest.TestCase):
                       '<scheduled-task name="tidy" file="/tasks/tidy.md">\nRun it.\n</scheduled-task>',
                       "<bash-input>ls</bash-input><bash-stdout>a.py</bash-stdout><bash-stderr></bash-stderr>",
                       "<launch-selected-element>\n<element tag=\"p\">\n<text>Pears</text>\n</element>\n</launch-selected-element>",
+                      "<ide_selection>The user selected line 3 of /cart.py:\nhttps://example.com/pears\n</ide_selection>",
+                      '<pasted_content id="1" path="/notes/pears.md">\nPears\n</pasted_content id="1">',
                       '<pasted_content id="1">\n</pasted_content>\n<system-reminder>\n</pasted_content id="1">'):
             self.assertEqual(own_words(f"{added}\nMake it bold\n{added}").strip(), "Make it bold", added)
 
@@ -173,22 +181,20 @@ class Turn(unittest.TestCase):
             user("<system-reminder>meta</system-reminder>", isMeta=True),
             assistant(text("Done.")),
         ])
-        self.assertEqual(read_turn(path), ("add a width slider", "Done.", True))
+        self.assertEqual(read_turn(path), ("add a width slider", "Done.", True, "add a width slider"))
 
     def test_messages_sent_while_the_turn_runs_join_the_prompt(self):
-        def queued(words, **extra):
-            attachment = {"type": "queued_command", "prompt": words, "commandMode": "prompt", "origin": {"kind": "human"}}
-            return {"type": "attachment", "attachment": {**attachment, **extra}}
-
         path = write_transcript([
             user("add a width slider"),
             assistant(tool("Bash", command="ls")),
             queued("why not a number field?"),
             queued("run the tests", origin={"kind": "task-notification"}),
+            queued([text("like this one"), {"type": "image", "source": {"type": "base64", "data": "iVBOR"}}]),
+            queued([{"type": "image", "source": {"type": "base64", "data": "iVBOR"}}]),
             tool_result(),
             assistant(text("Done.")),
         ])
-        self.assertEqual(read_turn(path)[0], "add a width slider\n\nwhy not a number field?")
+        self.assertEqual(read_turn(path)[0], "add a width slider\n\nwhy not a number field?\n\nlike this one")
         quoted = "> why not a number field?\nA slider shows the range."
         self.assertEqual(always_problems(quoted, read_turn(path)[0]), [])
 
@@ -200,7 +206,7 @@ class Turn(unittest.TestCase):
         self.assertEqual(turn_id(write_transcript(entries)), "typed")
         path = write_transcript([*entries, report, assistant(text("The branch is ready to merge."))])
         self.assertEqual(turn_id(path), "report")
-        self.assertEqual(read_turn(path), ("", "The branch is ready to merge.", False))
+        self.assertEqual(read_turn(path), ("", "The branch is ready to merge.", False, ""))
 
     def test_a_skill_typed_without_words_opens_a_turn(self):
         skill = user("<command-message>shop:price</command-message>\n<command-name>/shop:price</command-name>", uuid="skill")
@@ -241,6 +247,7 @@ class Hook(unittest.TestCase):
         self.assertIn("report of finished work", decision["reason"])
         self.assertIn("Keep a contradiction you found between the code and a doc", decision["reason"])
         self.assertIn("Keep your reason for leaving the field's standard", decision["reason"])
+        self.assertIn("the line on the features an MVP leaves out", decision["reason"])
 
     def test_a_background_task_notification_is_not_the_users_message(self):
         message = "The toggle is on the settings page and the verifier passed it."
@@ -300,6 +307,8 @@ class Hook(unittest.TestCase):
 
         issue = json.dumps({"description": 'Add a "Gift card" field.\nShow it before the total. Say "Vouchers".'})
         entries = [
+            {"type": "attachment", "attachment": {"type": "instructions", "files": [
+                {"path": "/shop/AGENTS.md", "content": "- Write every price in euro."}]}},
             user("Add a gift card field\nto the checkout"),
             {"type": "attachment", "attachment": {"type": "file", "content": {
                 "type": "text", "file": {"content": "Gift cards expire after a year."}}}},
@@ -315,7 +324,7 @@ class Hook(unittest.TestCase):
                                ("request Sell gift cards in the shop", True),
                                ("The checkout keeps the cart for one hour.", True),
                                ('Add a "Gift card" field. Show it before the total.', True),
-                               ('Say "Vouchers".', True),
+                               ('Say "Vouchers".', True), ("Write every price in euro", True),
                                ("Every page now shows the gift card field.", False),
                                ("Show the gift card field last", False), ("Show the field first", False),
                                ("Add a field for gift cards", False)):
@@ -324,6 +333,40 @@ class Hook(unittest.TestCase):
                 transcript_path = write_transcript([*entries, assistant(text(message))])
                 decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
                 self.assertEqual("neither the user nor a source" not in str(decision), is_read)
+
+    def test_a_quote_may_change_the_punctuation_around_the_words(self) -> None:
+        issue = json.dumps({"description": "Il caffè è già in offerta:\n-20%"})
+        entries = [
+            user("Togli l\u2019ombra dal pulsante d\u2019acquisto, poi controlla lo sconto dei soci.\n"
+                 "Корзина справа, perche\u0301 si vede"),
+            user([{"type": "tool_result", "tool_use_id": "t", "content": issue}]),
+            assistant(text("Tolta.")),
+            user("What did I ask?"),
+        ]
+        for quote, is_read in (("Togli l'ombra dal pulsante d'acquisto", True), ("**Togli l'ombra** dal", True),
+                               ("\"Controlla lo sconto dei soci\"", True), ("корзина справа", True), ("Soci", True),
+                               ("Il caffè è già in offerta: -20%", True), ("perché si vede", True), ("\u2026", True),
+                               ("Togli l'ombra dal pulsante\u2026", True), ("Togli l'ombra [...] sconto dei soci", True),
+                               ("Togli l'ombra [...] lo sconto degli ospiti", False), ("Togli il pulsante", False),
+                               ("Il caffè è in offerta", False), ("корзина слева", False)):
+            with self.subTest(quote):
+                message = f"> {quote}\nDone."
+                transcript_path = write_transcript([*entries, assistant(text(message))])
+                decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
+                self.assertEqual("neither the user nor a source" not in str(decision), is_read)
+
+    def test_questions_the_agent_answered_before_a_task_ended_need_no_second_quote(self) -> None:
+        answered = "> Does it build?\nYes.\n\n> Is it deployed?\nThe deploy is running."
+        finished_task = user("<task-notification>The deploy ended.</task-notification>",
+                             origin={"kind": "task-notification"})
+        entries = [user("Does it build? Is it deployed?"), assistant(text(answered)), finished_task]
+        later_questions = queued("Which page changed? Who asked for it?")
+        for later_entries, needs_quotes in (([], False), ([later_questions], True), ([queued("Thanks!")], False)):
+            with self.subTest(needs_quotes=needs_quotes):
+                message = "It is deployed."
+                transcript_path = write_transcript([*entries, *later_entries, assistant(text(message))])
+                decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
+                self.assertEqual("without quoting" in str(decision), needs_quotes)
 
     def test_a_second_wrong_attempt_is_blocked_too(self):
         event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}
