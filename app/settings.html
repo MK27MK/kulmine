@@ -82,8 +82,8 @@ kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColo
   <h1>Settings</h1>
   <p class="lead">The parts of kulmine that work in <span id="project">this project</span>. A choice applies at once, in the open
     sessions too, and is saved in the project's <code>.kulmine/config.json</code>.</p>
-  <div id="layers"></div>
   <p class="error" id="error" role="alert" hidden></p>
+  <div id="layers"></div>
 </main>
 <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-undo">Undo<kbd>⌘Z</kbd></button></div>
 <script>
@@ -137,17 +137,25 @@ function show({ project, layers, verify_skill_request: verifySkillRequest }) {
   }
 }
 
+class LostServer extends Error {}
+
 async function request(choice) {
   const response = await fetch("/api/settings", choice
     ? { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(choice) }
-    : { cache: "no-store" });
+    : { cache: "no-store" }).catch(() => { throw new LostServer(); });
   const answer = await response.json();
   if (!response.ok) throw new Error(answer.error || response.statusText);
   return answer;
 }
+// The reason takes the place of the controls, which would show choices the project may no longer have.
+function showProblem(error) {
+  $("#error").innerHTML = error instanceof LostServer ? "The page lost its server: run <code>kulmine open settings</code> again."
+    : `The settings can't be shown. ${esc(error.message)}`;
+  $("#error").hidden = false; $("#layers").hidden = true;
+}
 async function load() {
-  try { show(await request()); $("#error").hidden = true; }
-  catch (error) { $("#error").textContent = `The settings can't be shown. ${error.message}`; $("#error").hidden = false; }
+  try { show(await request()); $("#error").hidden = true; $("#layers").hidden = false; }
+  catch (error) { showProblem(error); }
 }
 
 // ---- A change goes on the undo history; an undo or a redo is one more choice sent to the project.
@@ -158,7 +166,10 @@ function toast(text, canUndo) {
 }
 async function choose(key, option, message) {
   try { show(await request({ key, option })); toast(message, done.length > 0); return true; }
-  catch (error) { show({ layers: [] }); toast(error.message); return false; }
+  catch (error) {
+    if (error instanceof LostServer) showProblem(error); else { show({ layers: [] }); toast(error.message); }
+    return false;
+  }
 }
 const described = (key, option) => `${settingByKey.get(key).label}: ${optionLabel(settingByKey.get(key), option)}`;
 async function change(key, option) {
