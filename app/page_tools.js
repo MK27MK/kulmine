@@ -22,7 +22,7 @@ addStyle(`
     font-size: 12px; line-height: 21.5px; text-align: center; font-variant-numeric: tabular-nums; }
   .k-count:empty { display: none; }
 
-  &.k-toolbar { position: absolute; z-index: 70; display: flex; padding: 4px; border-radius: 12px; background: var(--k-ink);
+  &.k-toolbar { position: absolute; z-index: 10070; display: flex; padding: 4px; border-radius: 12px; background: var(--k-ink);
     color: var(--k-bg); box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
   &.k-toolbar :focus-visible { outline-color: var(--k-bg); outline-offset: -4px; }
 

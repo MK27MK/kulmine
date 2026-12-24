@@ -30,7 +30,8 @@ addStyle(`
     .k-ui-icon:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); transition: background-color 120ms; }
   }
 
-  &.k-ui-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(400px, 100vw); display: flex;
+  /* 9999 is the highest layer in common use: above it a page's own header leaves the panel's Close button free. */
+  &.k-ui-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10060; width: min(400px, 100vw); display: flex;
     flex-direction: column; background: var(--k-bg); border-left: 1px solid var(--k-line); box-shadow: -12px 0 32px rgb(0 0 0 / .16); }
   .k-ui-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px;
     border-bottom: 1px solid var(--k-line); }
@@ -39,12 +40,12 @@ addStyle(`
     flex-direction: column; gap: 12px; }
   .k-ui-empty { color: var(--k-muted); }
 
-  &.k-ui-tip { position: fixed; z-index: 80; padding: 4px 8px; border-radius: 6px; background: var(--k-ink); color: var(--k-bg);
+  &.k-ui-tip { position: fixed; z-index: 10080; padding: 4px 8px; border-radius: 6px; background: var(--k-ink); color: var(--k-bg);
     font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
   &.k-ui-tip.k-ui-first { animation: k-ui-appear 125ms var(--k-enter); }
   kbd { margin-left: 8px; font: 12px/1 system-ui, sans-serif; opacity: .7; }
 
-  &.k-ui-toast { position: fixed; z-index: 75; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
+  &.k-ui-toast { position: fixed; z-index: 10075; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
     min-height: 48px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--k-ink); color: var(--k-bg);
     animation: k-ui-rise 200ms var(--k-enter); }
   &.k-ui-toast:empty { display: none; }
