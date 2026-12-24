@@ -117,6 +117,7 @@ export function openFinder({opener, read = markAsRead}) {
   const links = () => [...list.querySelectorAll("a")];
   const markOf = element => allMarks().find(({id}) => id === element.closest(".k-mark").dataset.id);
   let isLoaded = false;
+  let failure = "";
   let shownHtml = "";
 
   const entryHtml = mark => `<li class="k-mark" data-id="${mark.id}">
@@ -131,7 +132,7 @@ export function openFinder({opener, read = markAsRead}) {
     const groups = [...pages.slice(start), ...pages.slice(0, start)]
       .map(page => ({page, marks: marksIn(page).filter(mark => isFound(page, mark))})).filter(({marks}) => marks.length);
     const nothing = allMarks().length ? "No mark has these words."
-      : "Nothing is marked for later. Point at a passage of a page, or select some text, and press the clock.";
+      : failure || "Nothing is marked for later. Point at a passage of a page, or select some text, and press the clock.";
     const html = groups.map(({page, marks}) => `<section><h3>${page.path === here?.path ? "This page" : escapeHtml(page.title)}</h3>
       <ul>${marks.map(entryHtml).join("")}</ul></section>`).join("") || (isLoaded ? `<p class="k-ui-empty">${nothing}</p>` : "");
     if (html === shownHtml) return;
@@ -176,7 +177,8 @@ export function openFinder({opener, read = markAsRead}) {
   finder = {show};
   show();
   search.focus();
-  loadMarks().catch(() => []).then(() => { isLoaded = true; show(); });
+  loadMarks().catch(() => { failure = "The marks cannot load: kulmine's web app is not running."; })
+    .then(() => { isLoaded = true; show(); });
 }
 
 // ---- The bar that steps through the marks, from page to page.

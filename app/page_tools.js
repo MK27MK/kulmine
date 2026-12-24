@@ -142,7 +142,8 @@ async function openNote(passage, isByKey) {
   const shown = proposals.find(({anchor}) => noteFunctions.isShownBeside(anchor));
   if (shown && isSamePassage(shown.passage, passage)) return noteFunctions.hideNote();
   await loadNotes();
-  if (!noteFunctions) return toast("kulmine's web app is stopped, so the note cannot open");
+  // Chrome never asks again for a script it failed to load.
+  if (!noteFunctions) return toast("The note cannot open: reload the page once kulmine's web app runs again");
   const {passageNote, noteFrom, showNote} = noteFunctions;
   let proposal = proposals.find(({passage: proposed}) => isSamePassage(proposed, passage));
   if (!proposal) {
