@@ -33,7 +33,7 @@ import settings  # noqa: E402
 from repository import checkout  # noqa: E402
 
 RULES = ROOT / "rules"
-VAULT = RULES / "vault.md"
+KB = RULES / "kb.md"
 CHAT = ROOT / "hooks" / "chat" / "rules.md"
 COMMITS = ROOT / "hooks" / "git" / "rules.md"
 JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
@@ -64,12 +64,12 @@ def rules(folder: Path, is_main_session: bool = False) -> str:
     return "\n\n".join(map(text, guides))
 
 
-def notes_guide() -> str:
-    """The guide on the user's notes with the agent's profile of the user, which other sessions receive at their start."""
-    # This hook runs on every message, and the modules of the vault serve only this switch.
-    sys.path.insert(0, str(ROOT / "hooks" / "vault"))
+def kb_guide() -> str:
+    """The guide on the user's KB with the agent's profile of the user, which other sessions receive at their start."""
+    # This hook runs on every message, and the modules of the KB serve only this switch.
+    sys.path.insert(0, str(ROOT / "hooks" / "kb"))
     from inject_profile import profile_context
-    return "\n\n".join(filter(None, [text(VAULT), profile_context()]))
+    return "\n\n".join(filter(None, [text(KB), profile_context()]))
 
 
 def new_guide(key: str, option: str, folder: Path) -> str:
@@ -77,8 +77,8 @@ def new_guide(key: str, option: str, folder: Path) -> str:
     if key == "solutions":
         return NEW_SOLUTIONS.format(guide=text(solutions_guide(option)))
     if key == "kb_notes":
-        # Turned off, the notes stop reaching the session, and their guide has nothing left to act on.
-        return TURNED_ON.format(part="their notes", guide=notes_guide()) if option == settings.ON else ""
+        # Turned off, the KB stops reaching the session, and its guide has nothing left to act on.
+        return TURNED_ON.format(part="their KB", guide=kb_guide()) if option == settings.ON else ""
     if not checkout(str(folder)):
         return ""
     return TURNED_ON.format(part="commits", guide=text(COMMITS)) if option == settings.ON else COMMITS_OFF

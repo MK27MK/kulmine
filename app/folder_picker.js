@@ -1,6 +1,6 @@
-// A folder tree of the Obsidian vault, to choose where a note goes: folders expand and collapse, the note's current
+// A folder tree of the KB, to choose where a note goes: folders expand and collapse, the note's current
 // folder is highlighted, a filter narrows the tree, and the keyboard moves through it. A folder made here lives only
-// in the page until a note saved into it creates it in the vault.
+// in the page until a note saved into it creates it in the KB.
 // The tree's rows differ in indent by depth on purpose, hence `data-ui-ignore="same-class"` on the list.
 import {addStyle, uiElement} from "/shared.js";
 
@@ -45,7 +45,7 @@ addStyle(`
 
 const CHEVRON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>';
 const FOLDER = '<svg class="k-tree-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6.5a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1.5z"/></svg>';
-const VAULT = '<svg class="k-tree-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z M5 5.5h6 M5 8h6 M5 10.5h3.5"/></svg>';
+const KB = '<svg class="k-tree-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h11v11h-11z M5 5.5h6 M5 8h6 M5 10.5h3.5"/></svg>';
 const CHECK = '<svg class="k-tree-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg>';
 const PLUS ='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
 // Characters Obsidian refuses in a file or folder name.
@@ -59,19 +59,19 @@ const nameOf = folder => folder.slice(folder.lastIndexOf("/") + 1).normalize("NF
 const ancestorsOf = folder => folder.split("/").map((_, index, parts) => parts.slice(0, index).join("/"));
 
 /**
- * Open the tree inside `container`, below `top` px. `folders` are the vault's folder paths, `added` the folders made
- * in the page so far (the picker adds to it), `current` the folder the note is in ("" for the vault's root).
+ * Open the tree inside `container`, below `top` px. `folders` are the KB's folder paths, `added` the folders made
+ * in the page so far (the picker adds to it), `current` the folder the note is in ("" for the KB's root).
  * `onChoose(folder)` gets the chosen folder; `onClose()` runs once the tree is gone. `animate` false shows the tree
  * at once, for an opening from the keyboard.
  */
-export function openFolderPicker({container, top, animate = true, folders, added, current, vaultName, onChoose, onClose}) {
+export function openFolderPicker({container, top, animate = true, folders, added, current, kbName, onChoose, onClose}) {
   const id = `k-tree-${++counter}`;
   const panel = uiElement("div", "k-tree");
   panel.style.top = `${top}px`;
   panel.innerHTML = `
 <input class="k-tree-filter" type="text" role="combobox" aria-expanded="true" aria-autocomplete="list"
   aria-controls="${id}" aria-label="Filter folders" placeholder="Filter folders" spellcheck="false" autocomplete="off">
-<ul class="k-tree-list" id="${id}" role="tree" aria-label="Folders of ${vaultName}" data-ui-ignore="same-class"></ul>
+<ul class="k-tree-list" id="${id}" role="tree" aria-label="Folders of ${kbName}" data-ui-ignore="same-class"></ul>
 <div class="k-tree-foot">
   <button type="button" class="k-tree-add">${PLUS}<span>New folder</span></button>
 </div>`;
@@ -87,7 +87,7 @@ export function openFolderPicker({container, top, animate = true, folders, added
     for (const ancestor of ancestorsOf(folder)) if (ancestor) known.add(ancestor);
     known.add(folder);
   }
-  const vaultFolders = new Set(folders);
+  const kbFolders = new Set(folders);
   const childrenOf = folder => [...known].filter(other => other && parentOf(other) === folder)
     .sort((first, second) => nameOf(first).localeCompare(nameOf(second), undefined, {sensitivity: "base", numeric: true}));
   const expanded = new Set(["", ...ancestorsOf(current)]);
@@ -152,11 +152,11 @@ export function openFolderPicker({container, top, animate = true, folders, added
       if (hasChildren) toggle.innerHTML = CHEVRON;
       const name = document.createElement("span");
       name.className = "k-tree-name";
-      name.append(...highlight(folder ? nameOf(folder) : vaultName));
+      name.append(...highlight(folder ? nameOf(folder) : kbName));
       row.append(toggle);
-      row.insertAdjacentHTML("beforeend", folder ? FOLDER : VAULT);
+      row.insertAdjacentHTML("beforeend", folder ? FOLDER : KB);
       row.append(name);
-      if (folder && !vaultFolders.has(folder)) {
+      if (folder && !kbFolders.has(folder)) {
         const fresh = document.createElement("span");
         fresh.className = "k-tree-new";
         fresh.textContent = "new";
@@ -185,7 +185,7 @@ export function openFolderPicker({container, top, animate = true, folders, added
     row.innerHTML = `<span class="k-tree-toggle"></span>${FOLDER}`;
     const input = document.createElement("input");
     input.className = "k-tree-input";
-    input.setAttribute("aria-label", `Name of the new folder in ${creating ? nameOf(creating) : vaultName}`);
+    input.setAttribute("aria-label", `Name of the new folder in ${creating ? nameOf(creating) : kbName}`);
     input.spellcheck = false;
     input.addEventListener("keydown", event => {
       event.stopPropagation();

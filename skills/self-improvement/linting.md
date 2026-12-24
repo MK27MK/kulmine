@@ -1,7 +1,7 @@
-# Linting the notes
+# Linting the KB
 
-- Run `kulmine vault ai path`: it brings the user's latest notes into your own branch of the vault and prints the AI copy's folder, where you write.
-- Run `kulmine vault lint --ai FOLDER` (no folder: the whole branch). It reports only gaps that have a fix:
+- Run `kulmine kb ai path`: it brings the user's latest notes into your own branch of the KB and prints the AI copy's folder, where you write.
+- Run `kulmine kb lint --ai FOLDER` (no folder: the whole branch). It reports only gaps that have a fix:
   - `unresolved`: links to missing notes;
   - `orphans`: unlinked notes another note names, each with the notes that name that orphan;
   - `duplicate_names`: names several notes share that some link uses alone;

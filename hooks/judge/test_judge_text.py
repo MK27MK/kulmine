@@ -94,6 +94,23 @@ class JudgeText(unittest.TestCase):
         self.env["FAKE_QUOTES"] = "words nobody wrote"
         self.assertIsNone(self.write("Other text.\n", self.home / "other.md"))
 
+    def test_the_file_name_of_a_new_agent_hook_is_judged(self):
+        (self.home / ".git").mkdir()
+        self.env["FAKE_QUOTES"] = "formatter.py"
+        project_hooks, plugin_hooks, react_hooks = (self.home / folder for folder in (".claude/hooks", "hooks/style", "src/hooks"))
+        for folder in (project_hooks, plugin_hooks, react_hooks):
+            folder.mkdir(parents=True)
+        (self.home / "hooks" / "hooks.json").write_text("{}")
+        self.assertIn("formatter.py", self.write("import json\n", project_hooks / "formatter.py")["reason"])
+        self.assertIsNotNone(self.write("import json\n", plugin_hooks / "formatter.py"))
+        self.assertIsNone(self.write("import json\n", project_hooks / "format_edited_files.py"))
+        # A React hook, a test and an older agent hook keep their names.
+        self.assertIsNone(self.write("import json\n", react_hooks / "formatter.py"))
+        self.assertIsNone(self.write("import json\n", project_hooks / "test_formatter.py"))
+        older_hook = self.home / ".claude" / "hooks" / "older" / "formatter.py"
+        self.assertIsNone(self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_response": {"type": "update"},
+                                         "tool_input": {"file_path": str(older_hook), "content": "import json\n"}}))
+
     def test_files_that_are_not_prose_or_code_are_skipped(self):
         self.assertIsNone(self.write("in order to\n", self.home / "fixture.json"))
         self.assertEqual(self.n_of_judge_calls(), 0)

@@ -11,10 +11,10 @@ A page is worth its effect on the reader divided by the effort it asks of them. 
 2. **Cut.** Decide the content before you write it.
    - State the page's one answer to the user's question in a sentence; that sentence opens the page.
    - Keep a block only if the reader needs it to accept or use that answer.
-   - Leave out the facts the user's notes and the conversation already establish.
+   - Leave out the facts the user's KB and the conversation already establish.
 3. **Write.** The page is one self-contained file: styles, scripts and pictures inline, libraries only from cdnjs. Design the page around its subject and define the tokens `--bg --surface --ink --muted --line --accent` (for the dark theme too): the shared components use them.
-   - Lay out and animate the page following your interface-design notes in the vault. List them with `kulmine vault search --agents -n 10` and the words "interface rules, spacing, motion, type, prototype" in the language of the vault's notes: the search matches the notes' own words.
-   - Read the user's notes on interface design with `kulmine vault search`.
+   - Lay out and animate the page following your interface-design notes in the KB. List them with `kulmine kb search --agents -n 10` and the words "interface rules, spacing, motion, type, prototype" in the language of the KB's notes: the search matches the notes' own words.
+   - Search the user's KB on interface design with `kulmine kb search`.
    - An action that most apps show with the same icon (save, undo, redo, delete, copy, search, close, settings) gets that icon as inline SVG instead of the word, with the name in `aria-label` and in a tooltip with its shortcut.
    - A page that edits something (text, a list, a layout, a configuration) has undo and redo, as buttons and on ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y elsewhere); inside a text field the field's own undo wins.
    - Show each piece of information in the form the reader grasps fastest: a picture for a trend, a mechanism, a geometry or quantities to compare, a table for several attributes side by side, words for the rest. The picture sits in the block that makes the claim.

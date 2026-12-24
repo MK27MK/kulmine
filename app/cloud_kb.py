@@ -1,15 +1,15 @@
-"""The user's vault in a cloud session, whose computer starts empty: a clone of the vault's repository with the notes
+"""The user's KB in a cloud session, whose computer starts empty: a clone of the KB's repository with the notes
 alone.
 
-The project names the repository in `.kulmine/config.json`: `{"vault": {"repository": "owner/name"}}`. A cloud session
-reaches only the repositories attached to it, and the vault cannot be attached from the start: a session opened on
+The project names the repository in `.kulmine/config.json`: `{"kb": {"repository": "owner/name"}}`. A cloud session
+reaches only the repositories attached to it, and the KB cannot be attached from the start: a session opened on
 several repositories loads no project hooks, kulmine's included. So the session opens on the project alone, the hook at
-its start asks the agent to attach the vault (the session's `add_repo` tool), and the hook after that tool opens it here
-(`hooks/vault/inject_profile.py`).
+its start asks the agent to attach the KB (the session's `add_repo` tool), and the hook after that tool opens it here
+(`hooks/kb/inject_profile.py`).
 
 The clone goes beside the project, where the session itself puts an attached repository, and leaves out the attachments
 and the folders the user excluded from kulmine, so it takes a few seconds. From there everything works as on the user's
-computer: `vault.connect` records it and the agent's branch is checked out beside it (`ai_copy`), with its commits sent
+computer: `kb.connect` records it and the agent's branch is checked out beside it (`ai_copy`), with its commits sent
 back to GitHub (`ai_copy.sync`), since the computer of a cloud session is discarded with it.
 """
 
@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_copy  # noqa: E402
-import vault  # noqa: E402
+import kb  # noqa: E402
 
 REPOSITORY = re.compile(r"[\w.-]+/[\w.-]+")
 # The author of the agent's commits when the session's git has none.
@@ -36,28 +36,29 @@ def is_cloud_session() -> bool:
 
 
 def configured_repository(project: Path) -> str:
-    """The vault's repository, `owner/name`, that the project's config names; "" when it names none."""
+    """The KB's repository, `owner/name`, that the project's config names; "" when it names none."""
     try:
         config = json.loads((project / ".kulmine" / "config.json").read_text(encoding="utf-8"))
-        repository = str(config["vault"]["repository"])
-    except (OSError, ValueError, KeyError, TypeError):
+        # A project may still name the repository under `vault`, the key of older versions.
+        repository = str((config.get("kb") or config["vault"])["repository"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""
     if not REPOSITORY.fullmatch(repository):
-        raise ai_copy.Invalid(f'"vault.repository" in .kulmine/config.json is "{repository}": write it as owner/name')
+        raise ai_copy.Invalid(f'"kb.repository" in .kulmine/config.json is "{repository}": write it as owner/name')
     return repository
 
 
 class OutOfReach(ai_copy.Invalid):
-    """GitHub refused the clone: the session has not attached the vault's repository, or the user cannot read it."""
+    """GitHub refused the clone: the session has not attached the KB's repository, or the user cannot read it."""
 
 
 def folder_of(project: Path, repository: str) -> Path:
-    """Where the vault goes: beside the project, the folder a cloud session gives to a repository it attaches."""
+    """Where the KB goes: beside the project, the folder a cloud session gives to a repository it attaches."""
     return project.resolve().parent / repository.split("/")[1]
 
 
 def clone(repository: str, folder: Path) -> None:
-    """Clone the vault into `folder` with the notes alone on disk. git downloads a file's content only when it checks
+    """Clone the KB into `folder` with the notes alone on disk. git downloads a file's content only when it checks
     the file out, so the attachments and the excluded folders are never downloaded. The clone takes its final name when
     it is whole: a session stopped halfway starts over."""
     partial = folder.with_name(folder.name + ".partial")
@@ -73,7 +74,7 @@ def clone(repository: str, folder: Path) -> None:
 
 
 def keep_only_notes(folder: Path) -> None:
-    """Make a clone of the vault the one kulmine works on in a cloud session: every branch with its history, which the
+    """Make a clone of the KB the one kulmine works on in a cloud session: every branch with its history, which the
     merges need, and on disk the notes alone. A clone the session made itself has the last commit of one branch, and
     every file."""
     ai_copy.git(folder, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
@@ -85,22 +86,22 @@ def keep_only_notes(folder: Path) -> None:
     ai_copy.git(folder, "config", ai_copy.NOTES_ONLY, "true")
     # kulmine's settings first: they name the folders to leave out.
     ai_copy.network_git(folder, "sparse-checkout", "set", "--no-cone", f"/{ai_copy.KULMINE_FOLDER}/")
-    ai_copy.network_git(folder, "checkout", "-q", ai_copy.vault_branch(folder))
+    ai_copy.network_git(folder, "checkout", "-q", ai_copy.kb_branch(folder))
     ai_copy.network_git(folder, "sparse-checkout", "set", "--no-cone", *ai_copy.checkout_patterns(folder))
 
 
 def connect(folder: Path) -> Path:
-    """Connect the vault's clone at `folder`, with the agent's branch beside it."""
+    """Connect the KB's clone at `folder`, with the agent's branch beside it."""
     if not ai_copy.is_repository(folder):
-        raise ai_copy.Invalid(f"{folder} is not a clone of the vault's repository")
+        raise ai_copy.Invalid(f"{folder} is not a clone of the KB's repository")
     if not ai_copy.is_notes_only(folder):
         keep_only_notes(folder)
     ai_copy.ensure_copy(folder)
-    return vault.connect(str(folder))
+    return kb.connect(str(folder))
 
 
-def open_vault(project: Path) -> Path | None:
-    """The vault the project names, cloned when it is missing, and connected. None when the project names no vault."""
+def open_kb(project: Path) -> Path | None:
+    """The KB the project names, cloned when it is missing, and connected. None when the project names no KB."""
     repository = configured_repository(project)
     if not repository:
         return None

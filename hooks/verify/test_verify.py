@@ -708,7 +708,7 @@ class WhenNeeded(Session):
 
 
 class Row(Session):
-    """The state the row above the prompt asks the script for (`verification_toggle.tsx`)."""
+    """The state the row above the prompt asks the script for (`toggle_verification.tsx`)."""
 
     def row(self):
         self.env["CLAUDE_CODE_SESSION_ID"] = "s1"

@@ -85,7 +85,12 @@ EDIT_JUDGE = {
               "not its markup, scripts or styles; code against the coding rules, and its comments and user-facing "
               "strings against the writing rules. For an Edit, judge only the words of `new_string` that "
               "`tool_input.old_string` did not have. Code already checks em dashes and forbidden variable names: "
-              "leave those out. " + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
+              "leave those out. When the hook input has `new_hook_name`, the edit created that file in a folder of agent "
+              "hooks: judge the file's name first, against the rule on hook names. A name whose first word is no "
+              "imperative verb (`formatter.py`, `secrets_guard.sh`, `session_logger.py`) is a violation: `quote` is "
+              "`new_hook_name` and `rewrite` the new file name. A file without code that reads a hook event is a module "
+              "other files import, and keeps its name. "
+              + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
     "fix": "fix the text you just wrote in <file> with another edit: ...",
 }
 

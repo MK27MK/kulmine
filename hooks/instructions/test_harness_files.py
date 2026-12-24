@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE.parent / "judge"))
 import harness_files  # noqa: E402
 
 SCRIPT = HERE / "harness_files.py"
+HOOK = HERE / "show_harness_rules.py"
 
 
 class HarnessPaths(unittest.TestCase):
@@ -51,7 +52,7 @@ class Repository(unittest.TestCase):
         key = "notebook_path" if tool_name == "NotebookEdit" else "file_path"
         event = {"session_id": session, "cwd": str(self.root), "hook_event_name": "PreToolUse", "tool_name": tool_name,
                  "tool_input": {key: str(file_path)}}
-        completed = subprocess.run([sys.executable, str(SCRIPT), "guide"], input=json.dumps(event), capture_output=True,
+        completed = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True,
                                    text=True, check=True, env=self.env)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
