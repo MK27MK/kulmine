@@ -37,10 +37,11 @@ ASSIGNMENT = re.compile(r"^[ \t]*(?:(?:const|let|var)[ \t]+)?\(?" + TARGETS + r"
 C_LOOP = re.compile(r"\bfor[ \t]*\([ \t]*(?:(?:const|let|var|int|size_t|auto)[ \t]+)?(?P<targets>[A-Za-z_]\w*)[ \t]*=")
 LOOP = re.compile(r"\bfor\b[ \t]*\(?[ \t]*(?:(?:const|let|var)[ \t]+)?[(\[]?" + TARGETS + r"[)\]]?[ \t]+(?:in|of)\b")
 ALIAS = re.compile(r"^[ \t]*(?:with|except|async[ \t]+with)\b[^\n]*?\bas[ \t]+" + TARGETS, re.M)
-# Function, lambda and arrow-function parameters: `def f(a, b=1)`, `function f(a)`, `lambda a:`, `(a, b) =>`.
-PARAMETERS = re.compile(r"(?:\b(?:def|function)[ \t]+\w+[ \t]*\(|(?<![\w)])\()(?P<parameters>[^()]*)\)"
-                        r"(?=[ \t]*(?:->[^:\n]*)?:[ \t]*(?:#.*)?$|[ \t]*=>|[ \t]*\{)|\blambda\b(?P<lambda_parameters>[^:]*):",
-                        re.M)
+# Parameters: `def f(a, b=1):`, `function f(a) {`, `catch (a) {`, `lambda a:`, `(a, b) =>`. Before a colon or a brace, a
+# parenthesis alone is a condition.
+PARAMETERS = re.compile(r"(?:\bdef[ \t]+\w+[ \t]*\(|\b(?:function\b[ \t]*\w*|catch)[ \t]*\(|(?<![\w)])\((?=[^()]*\)[ \t]*=>))"
+                        r"(?P<parameters>[^()]*)\)(?=[ \t]*(?:->[^:\n]*)?:[ \t]*(?:#.*)?$|[ \t]*=>|[ \t]*\{)"
+                        r"|\blambda\b(?P<lambda_parameters>[^:]*):", re.M)
 PARAMETER_NAME = re.compile(r"^\**([A-Za-z_]\w*)")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)

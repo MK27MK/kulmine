@@ -75,10 +75,15 @@ class Writing(unittest.TestCase):
 
     def test_one_letter_parameters_are_sent_back(self) -> None:
         for code in ("def first(l):\n    return l\n", "trades.sort(key=lambda t: t.price)\n",
-                     "const total = (a, b) => a + b;\n", "function pick(x) {\n}\n"):
+                     "const total = (a, b) => a + b;\n", "function pick(x) {\n}\n", "button.onclick = function(x) {\n};\n",
+                     "try {\n} catch (e) {\n}\n"):
             self.assertEqual(run({"file_path": "/p/app.py", "content": code})["decision"], "block", code)
         self.assertIsNone(run({"file_path": "/p/app.py", "content": "def first(trades, *, n_of_days=1):\n    pass\n"}))
-        self.assertIsNone(run({"file_path": "/p/app.py", "content": "print(len(trades))\nif (is_open) {\n}\n"}))
+
+    def test_a_condition_names_no_parameter(self) -> None:
+        for code in ("print(len(trades))\nif (is_open) {\n}\n", "while (n < limit) {\n}\n",
+                     'if price or not (b"pear" in line or line):\n    pass\n', "for price in (a, b):\n    pass\n"):
+            self.assertIsNone(run({"file_path": "/p/app.py", "content": code}), code)
 
     def test_an_em_dash_in_a_code_comment_is_sent_back(self) -> None:
         self.assertEqual(run({"file_path": "/p/app.py", "new_string": "# fast \u2014 cheap"})["decision"], "block")
