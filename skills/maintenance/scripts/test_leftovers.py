@@ -425,6 +425,23 @@ class RemoteTest(ShopTest):
                       self.verdict(printed, "origin/only-copy"))
         self.assertIn("copied", self.shop.branches())
 
+    def test_a_stale_reference_in_the_way_of_a_new_branch_blocks_nothing(self):
+        self.shop.finished("cart", "search")
+        self.shop.git("update-ref", "-d", "refs/heads/cart", folder=self.shop.remote)
+        self.shop.git("update-ref", "refs/heads/cart/next", "main", folder=self.shop.remote)
+        self.shop.delete_all()
+        self.assertEqual(self.shop.branches(), {"main"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "cart/next"})
+        self.shop.git("fetch", "--quiet")
+
+    def test_a_deletion_on_the_remote_leaves_the_checks_before_a_push_out(self):
+        self.shop.finished("cart")
+        hook = self.shop.write(".git/hooks/pre-push", "#!/bin/sh\necho '1 test failed' | tee report.txt\nexit 1\n")
+        hook.chmod(0o755)
+        self.shop.delete_all()
+        self.assertEqual(self.shop.remote_branches(), {"main"})
+        self.assertFalse((self.shop.root / "report.txt").exists())
+
     def test_deleting_starts_from_the_latest_state_of_the_remote(self):
         self.shop.branch("cart", 1)
         colleague = self.shop.root.parent / "colleague"

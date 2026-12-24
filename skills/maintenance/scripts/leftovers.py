@@ -175,9 +175,9 @@ class Repository:
         self.git_folder = self.folder / self.git("rev-parse", "--git-common-dir")
         remotes = self.git("remote").split()
         self.remote = "origin" if "origin" in remotes else remotes[0] if remotes else None
-        if self.remote and is_deleting:
-            self.git("fetch", "--no-prune", self.remote)
         self.default_name = self.find_default_name()
+        if self.remote and is_deleting:
+            self.git("fetch", self.remote, f"refs/heads/{self.default_name}")
         self.label = f"{self.remote}/{self.default_name}" if self.remote else self.default_name
         self.default = f"refs/remotes/{self.label}" if self.remote else f"refs/heads/{self.label}"
         self.mainline = set(self.git("rev-list", "--first-parent", self.default).splitlines())
@@ -221,9 +221,13 @@ class Repository:
 
     def find_default_name(self) -> str:
         if self.remote:
-            answer = attempt(self.folder, "ls-remote", "--symref", self.remote, "HEAD").stdout
-            found = re.match(r"ref: refs/heads/(\S+)\tHEAD", answer)
-            return found[1] if found else self.git("symbolic-ref", f"refs/remotes/{self.remote}/HEAD").split("/", 3)[3]
+            answer = attempt(self.folder, "ls-remote", "--symref", self.remote, "HEAD")
+            remembered = attempt(self.folder, "symbolic-ref", f"refs/remotes/{self.remote}/HEAD").stdout
+            found = (re.match(r"ref: refs/heads/(\S+)\tHEAD", answer.stdout)
+                     or re.match(rf"refs/remotes/{re.escape(self.remote)}/(\S+)", remembered))
+            if not found:
+                raise GitError(" ".join(answer.stderr.split()) or f"{self.remote} does not tell its default branch")
+            return found[1]
         names = [name for name, _, _ in self.references("refs/heads") if name in ("main", "master")]
         if not names:
             raise GitError("no remote and no branch called main or master: the default branch is unknown")
@@ -384,8 +388,9 @@ class Repository:
 
     def remote_branch(self, name: str, commit: str, followers: list[Leftover]) -> Leftover:
         ref = f"refs/heads/{name}"
+        # A deletion publishes no code, so a pre-push hook, often a whole test run, has nothing to check.
         branch = Leftover("remote branch", f"{self.remote}/{name}", commit,
-                          ["push", f"--force-with-lease={ref}:{commit}", self.remote, f":{ref}"],
+                          ["push", "--no-verify", f"--force-with-lease={ref}:{commit}", self.remote, f":{ref}"],
                           f"git push {self.remote} {shlex.quote(f'{commit}:{ref}')}", self.proof(commit))
         branch.reason_to_stay = self.reason_to_keep(name, f"refs/remotes/{self.remote}/{name}", commit)
         if not branch.reason_to_stay and any(follower.reason_to_stay for follower in followers):
