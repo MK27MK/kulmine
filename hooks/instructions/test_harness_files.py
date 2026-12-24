@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Harness files: which paths instruct an agent, the guide on a session's first edit of one, the model check that reads
-each edit of one, and the list for the periodic review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
+each edit of one, and the list for the review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
 
 import json
 import os

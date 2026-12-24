@@ -10,7 +10,7 @@ rules of `rules.md` beside this script as the reason, so the agent writes the fi
 check of `hooks/judge/judge_text.py` then reads every edit of a harness file against the same rules.
 
 `harness_files.py [list] [--root DIR]` (`kulmine harness`) prints the harness files of the repository around DIR, one path a line, for the
-periodic review of the `instructing-agents` skill.
+review of the `instructing-agents` skill.
 """
 
 from __future__ import annotations

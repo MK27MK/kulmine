@@ -424,6 +424,22 @@
               "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
             }
           ]
+        },
+        {
+          "id": "maintenance",
+          "name": "Maintenance",
+          "summary": "On your schedule, the docs, the harness files and the issues match the code again.",
+          "pieces": [
+            {
+              "file": "skills/maintenance/SKILL.md",
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes the proven faults on a branch and asks you the rest."
+            },
+            {
+              "file": "skills/maintenance/scripts/leftovers.py",
+              "name": "Branch cleanup",
+              "says": "Deletes merged branches and their worktrees after a week without use, here and on GitHub, and prints a restore command for each one."
+            }
+          ]
         }
       ]
     }
