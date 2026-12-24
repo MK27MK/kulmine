@@ -27,8 +27,8 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 A check that blocks answers with two texts: `reason` asks the agent for the fix, and `fault` names the problem to the
 user in a few words, for the notice of the problems left.
 
-A turn is the work after one message the user typed (`turn_id` in `hooks/transcript.py`; `stop_hook_active` without
-a readable transcript).
+A turn is the work after one message the user typed, or after one report of another session or of the app (`turn_id` in
+`hooks/transcript.py`; `stop_hook_active` without a readable transcript).
 """
 
 from __future__ import annotations
