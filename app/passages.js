@@ -297,7 +297,7 @@ function likenessTo(quote, isPart) {
     const others = wordSet(text);
     const n_of_shared = [...words].filter(word => others.has(word)).length;
     const share = isPart ? n_of_shared / words.size : 2 * n_of_shared / (words.size + others.size);
-    return share < 0.6 ? 0 : share;
+    return share < 0.6 ? 0 : Math.min(share, 0.99);
   };
 }
 
