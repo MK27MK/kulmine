@@ -173,13 +173,10 @@ a.state { min-width: 44px; margin-bottom: -1px; padding: 0 8px; border: 1px soli
 /* A row is wider than its words, so that its highlight has air: its list reaches into the padding around it. */
 :is(.room, .groups) ul { margin: 0 -8px; }
 .room ul { margin-top: 8px; }
-.room.is-whole ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 16px; }
 .piece { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 12px; align-content: start; width: 100%; min-height: 44px; padding: 4px 8px;
   border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; line-height: 18px; cursor: default; }
 .piece .title { font-weight: 500; }
-.piece > :is(.file, .job) { grid-column: 2 / -1; color: var(--muted); }
-.piece .file { font: 12px/18px var(--mono); overflow-wrap: anywhere; }
-.piece .job { margin-top: 4px; line-height: 20px; }
+.piece > .file { grid-column: 2 / -1; color: var(--muted); font: 12px/18px var(--mono); overflow-wrap: anywhere; }
 .piece[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 6%, transparent); }
 .piece:focus-visible { outline-offset: -2px; }
 
@@ -386,21 +383,20 @@ const nameAndFile = piece => `<span>${esc(nameWithState(piece))}</span> <code cl
 const commaSeparated = names => names.map((name, order) => `<span class="unbroken">${name}${order < names.length - 1 ? "," : ""}</span>`).join(" ");
 const pieceMarkup = (piece, words) => `<button type="button" class="piece${piece.is_off ? " is-off" : ""}" data-file="${esc(piece.file)}"
   aria-expanded="false"><span class="dot" data-kind="${kindOf(piece)}"></span>${words}</button>`;
-const namedPiece = (piece, job = "") => pieceMarkup(piece, `<span class="title">${esc(nameWithState(piece))}</span><span class="file">${breakable(fileName(piece))}</span>${job}`);
+const namedPiece = piece => pieceMarkup(piece, `<span class="title">${esc(nameWithState(piece))}</span><span class="file">${breakable(fileName(piece))}</span>`);
 
 const labelMarkup = layer => `<section class="layer"><h2 id="name-${layer.slug}"><a class="name" href="#${layer.slug}">${esc(layer.name)}</a></h2>
   <div class="about"><p>${esc(layer.summary)}</p><p class="parts">${commaSeparated(layer.parts.map(part => esc(`${part.name}${part.is_off ? " (off)" : ""}`)))}</p></div></section>`;
 
 // A part with no switch of its own loses a file when another part's switch turns it off.
-function stateMarkup({ name, setting, pieces }) {
+function stateMarkup({ name, choice, pieces }) {
   const nOfOff = pieces.filter(piece => piece.is_off).length;
-  const state = setting ? setting.choice : nOfOff ? `${nOfOff} ${nOfOff === 1 ? "file" : "files"} off` : "";
+  const state = choice ?? (nOfOff ? `${nOfOff} ${nOfOff === 1 ? "file" : "files"} off` : "");
   return state ? `<a class="state" href="/settings" aria-label="${esc(`${name}: ${state}. Change it in Settings`)}">${esc(state)}</a>` : `<span class="state">Always on</span>`;
 }
-// The only part of a layer has the whole plan, with room for the job of each file.
-const roomMarkup = (part, isWhole) => `<section class="room${part.is_off ? " is-off" : ""}${isWhole ? " is-whole" : ""}">
+const roomMarkup = part => `<section class="room${part.is_off ? " is-off" : ""}">
   <header><h3>${esc(part.name)}</h3>${stateMarkup(part)}</header><p>${esc(part.summary)}</p>
-  <ul>${part.pieces.map(piece => `<li>${namedPiece(piece, isWhole ? `<span class="job">${rich(piece.says)}</span>` : "")}</li>`).join("")}</ul></section>`;
+  <ul>${part.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul></section>`;
 
 // ---- Rooms of one row share its height, so their walls meet. Of the ways to keep the parts in order the lowest plan wins, then the
 // one with the least empty floor.
@@ -976,7 +972,7 @@ function build() {
   steps = story.steps.map(step => ({ ...step, ...placeByFile.get(step.file), moment: momentOrder(step.moment) })).filter(({ piece, part }) => !piece.is_off && !part.is_off);
   $("#lead").innerHTML = `${COUNTS[layers.length] ?? layers.length} layers between you and Claude Code. ${stateOfProject()}`;
   index.innerHTML = `<a class="all quiet" href="#layers">All layers</a>${layers.map(labelMarkup).join("")}`;
-  $("#plans").innerHTML = layers.map(({ parts, slug }) => `<section class="plan" aria-labelledby="name-${slug}">${parts.map(part => roomMarkup(part, parts.length === 1)).join("")}</section>`).join("");
+  $("#plans").innerHTML = layers.map(({ parts, slug }) => `<section class="plan" aria-labelledby="name-${slug}">${parts.map(roomMarkup).join("")}</section>`).join("");
   others.innerHTML = layers.map(({ name, slug }) => `<a href="#${slug}">${esc(name)}</a>`).join("");
   drawing.innerHTML = `<g class="axes"></g>${layers.map(() => `<g class="frame"></g><g class="plate"></g>`).join("")}
     <g class="leaders"></g><g class="session"></g>${layers.map(() => `<g class="room-names"></g>`).join("")}<g class="hits">${layers.map(() => "<g><path/><g></g></g>").join("")}</g>`;

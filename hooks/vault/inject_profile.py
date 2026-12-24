@@ -6,11 +6,10 @@ knowledge in each field, as the agent keeps it in its own branch of the vault.
 `kulmine: profile` and puts their text in the context, with the instruction to write and explain from it. The agent
 chooses the note's name and folder; the field is how this hook finds it. With no vault, no AI copy or no such note it
 says only where to start one, so the agent builds the profile the first time a session shows something about the
-user. Silent with no vault connected or with `KULMINE_STYLE=off`.
+user. Silent with no vault connected.
 """
 
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -57,8 +56,6 @@ def context(connected_vault: Path) -> str:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin).get("hook_event_name", "")
     except (OSError, ValueError, AttributeError):

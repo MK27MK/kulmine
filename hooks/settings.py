@@ -1,13 +1,13 @@
 """The parts of kulmine a project turns on, off or tunes, and what the project chose for each.
 
-`SETTINGS` lists the parts, each with the hook scripts and the guides that only serve it: while the part is off,
-`run_hook.py` skips those scripts and `guides/inject_guides.py` leaves those guides out. A hook that serves a part among
-others asks `chosen(key, folder)` or `is_on(key, folder)`. The web app's Settings screen shows the list and writes a choice
-with `choose`.
+`SETTINGS` lists the parts, each with the hooks and the guides that only serve it: while the part is off, `run_hook.py`
+skips those scripts and `guides/inject_guides.py` leaves those guides out. A hook that serves a part among others asks
+`chosen(key, folder)` or `is_on(key, folder)`. The web app's Settings screen shows the list and writes a choice with
+`choose`; its Architecture screen shows the same names, and the files that are off.
 
 The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"verification": "off"}}`. A
 part the file leaves out takes its default, and so does every part when the file can't be read. An environment switch
-(`Setting.switch`) set to `off` turns the part off in every project.
+(`Setting.switch`) set to `off` turns the part off in every project, with the files `FILES_BY_SWITCH` adds to it.
 """
 
 from __future__ import annotations
@@ -34,13 +34,14 @@ class Setting(NamedTuple):
     options: dict[str, str] = {ON: "On", OFF: "Off"}
     # The environment variable that turns the part off in every project while it is `off`.
     switch: str | None = None
-    # The hook scripts that only serve this part, relative to `hooks/`, and its guides, relative to `rules/`.
+    # The hook scripts and the interface modules that only serve this part, relative to `hooks/`, and its guides, relative
+    # to `rules/`.
     hooks: tuple[str, ...] = ()
     guides: tuple[str, ...] = ()
 
     @property
     def files(self) -> tuple[str, ...]:
-        """The hook scripts and the guides that only serve this part, as paths in the plugin."""
+        """The hooks and the guides that only serve this part, as paths in the plugin."""
         return (*(f"hooks/{script}" for script in self.hooks), *(f"rules/{guide}" for guide in self.guides))
 
 
@@ -49,7 +50,7 @@ SETTINGS = (
             "Before the turn ends, a separate agent checks a code change by using the app as you would. \"When needed\" "
             "skips tiny changes and work you asked to leave rough or unchecked.",
             default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
-            hooks=("verify/require_verification.py",)),
+            hooks=("verify/require_verification.py", "verify/verification_toggle.tsx")),
     Setting("reply_checks", VERIFICATION, "Reply checks",
             "A final reply that is too long, unclear or misquotes you goes back to the agent once.",
             switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),
@@ -64,7 +65,8 @@ SETTINGS = (
     Setting("solutions", INTERACTION, "Solutions",
             "Long-term builds what will hold as the project grows. MVP builds the least that solves the problem and names "
             "what it left out.",
-            default="long-term", options={"long-term": "Long-term", "mvp": "MVP"}),
+            default="long-term", options={"long-term": "Long-term", "mvp": "MVP"}, switch="KULMINE_STYLE",
+            guides=("solutions/long-term.md", "solutions/mvp.md")),
     Setting("context_marks", INTERACTION, "Unreviewed context",
             "The agent hears which docs, decisions, glossary terms and issues nobody approved, and checks them before it "
             "builds on them.",
@@ -77,6 +79,9 @@ SETTINGS = (
             guides=("vault.md",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
+# What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.
+FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/guides/inject_guides.py", "hooks/guides/inject_languages.py",
+                                     "hooks/guides/inject_tracker.py", "rules/behavior.md", "rules/context.md")}
 
 
 class Invalid(ValueError):
@@ -134,9 +139,10 @@ def is_on(key: str, folder: Path | str | None = None) -> bool:
 
 
 def is_file_off(file: str, folder: Path | str | None = None) -> bool:
-    """Whether the hook script or the guide `file`, a path in the plugin, only serves a part that is off in the project
-    around `folder`, by default the current directory."""
-    return any(file in setting.files and not is_on(setting.key, folder) for setting in SETTINGS)
+    """Whether the hook or the guide `file`, a path in the plugin, is off in the project around `folder`, by default the
+    current directory: it only serves a part that is off, or the environment turns it off."""
+    return any(file in setting.files and not is_on(setting.key, folder) for setting in SETTINGS) or any(
+        file in files and os.environ.get(switch) == OFF for switch, files in FILES_BY_SWITCH.items())
 
 
 def choose(folder: Path, key: str, option: str) -> None:
@@ -152,9 +158,12 @@ def choose(folder: Path, key: str, option: str) -> None:
         del choice_by_key[key]
     if choice_by_key:
         config["settings"] = choice_by_key
-    file = project(folder) / CONFIG
+    file = (project(folder) / CONFIG).resolve()
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # The file changes in one step: a hook may read it at any moment.
+    new_file = file.with_name(f"{file.name}.{os.getpid()}.new")
+    new_file.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    new_file.replace(file)
 
 
 def snapshot(folder: Path) -> dict:

@@ -5,15 +5,12 @@
       "summary": "You and the agent know more after every session.",
       "parts": [
         {
-          "id": "notes",
-          "name": "Your notes",
-          "summary": "Each message brings the agent your notes on its subject.",
           "setting": "kb_notes",
           "pieces": [
             {
               "file": "hooks/vault/find_vault_notes.py",
               "name": "Note search",
-              "says": "Finds your notes on the message, for the agent to read first. It searches them by words and by meaning.",
+              "says": "Finds your notes on the message, for the agent to read first. It searches them by words, and by meaning once its model is installed.",
               "files": ["app/semantic.py"]
             },
             {
@@ -35,7 +32,6 @@
           ]
         },
         {
-          "id": "agent-notes",
           "name": "The agent's notes",
           "summary": "The agent writes in its own branch of your notes, and you take the changes you want.",
           "pieces": [
@@ -61,7 +57,6 @@
           ]
         },
         {
-          "id": "learning",
           "name": "Learning a field",
           "summary": "An explanation starts where your knowledge ends and leaves you new notes.",
           "pieces": [
@@ -83,7 +78,6 @@
           ]
         },
         {
-          "id": "harness-files",
           "name": "Harness files",
           "summary": "The files that instruct the agent stay few, clear and without repeats.",
           "pieces": [
@@ -105,7 +99,6 @@
           ]
         },
         {
-          "id": "corrections",
           "name": "Your corrections",
           "summary": "A comment you leave on a page fixes the cause, for the next pages too.",
           "pieces": [
@@ -127,9 +120,8 @@
       "summary": "You understand the agent, and it understands you.",
       "parts": [
         {
-          "id": "chat",
           "name": "Chat",
-          "summary": "A reply gives the result and your next step, in your language.",
+          "summary": "The chat stays short and free for you: a reply gives the result and your next step, in your language.",
           "pieces": [
             {
               "file": "hooks/chat/hide_text_between_tools.tsx",
@@ -158,11 +150,14 @@
             {
               "file": "skills/critique/SKILL.md",
               "says": "Gives an honest opinion on your last idea: the points you missed or got wrong."
+            },
+            {
+              "file": "skills/orchestrate/SKILL.md",
+              "says": "Splits a large task among sub-sessions that work in parallel, while this one stays free for you."
             }
           ]
         },
         {
-          "id": "pages",
           "name": "Pages",
           "summary": "Anything long or interactive becomes a page you open in the web app.",
           "pieces": [
@@ -190,7 +185,6 @@
           ]
         },
         {
-          "id": "questions",
           "name": "Questions",
           "summary": "Two or more questions come as an interview, one page with a recommended answer for each.",
           "pieces": [
@@ -206,21 +200,18 @@
           ]
         },
         {
-          "id": "way-of-working",
-          "name": "Way of working",
-          "summary": "The agent decides as you would, for the long term or for an MVP.",
           "setting": "solutions",
           "pieces": [
+            {
+              "file": "rules/solutions/long-term.md",
+              "name": "Long-term or MVP",
+              "says": "The guide of the choice in force: a solution that lasts, or the least that solves the problem.",
+              "files": ["rules/solutions/mvp.md"]
+            },
             {
               "file": "rules/behavior.md",
               "name": "Behavior",
               "says": "How the agent works and decides: the field's standard first, and a reason for leaving it."
-            },
-            {
-              "file": "rules/solutions/long-term.md",
-              "name": "Long term or MVP",
-              "says": "The project's choice: a solution that lasts, or the least that solves the problem.",
-              "files": ["rules/solutions/mvp.md"]
             },
             {
               "file": "hooks/guides/inject_guides.py",
@@ -229,19 +220,12 @@
               "at": {
                 "SessionStart": "The guides and the chat rules enter the session. In the cloud the writing rules enter too.",
                 "SubagentStart": "Every subagent gets the guides too.",
-                "UserPromptSubmit": "A new choice between long term and MVP reaches an open session with your next message."
+                "UserPromptSubmit": "A new choice in Settings reaches an open session with your next message."
               }
-            },
-            {
-              "file": "skills/orchestrate/SKILL.md",
-              "says": "Splits a large task among sub-sessions that work in parallel, while this one stays free for you."
             }
           ]
         },
         {
-          "id": "context-review",
-          "name": "Context review",
-          "summary": "You approve the docs the agent builds on. Until then they count as proposals.",
           "setting": "context_marks",
           "pieces": [
             {
@@ -267,7 +251,6 @@
           ]
         },
         {
-          "id": "shared-words",
           "name": "Shared words",
           "summary": "You and the agent call each thing by the same name.",
           "pieces": [
@@ -278,7 +261,6 @@
           ]
         },
         {
-          "id": "web-app",
           "name": "Web app",
           "summary": "The project's pages, docs, glossary and settings, at one address on your computer.",
           "pieces": [
@@ -303,9 +285,6 @@
       "summary": "The agent's work is checked before it reaches you.",
       "parts": [
         {
-          "id": "verifier",
-          "name": "Verifier",
-          "summary": "After a code change that needs it, a separate agent uses the app as you would.",
           "setting": "verification",
           "pieces": [
             {
@@ -336,15 +315,12 @@
           ]
         },
         {
-          "id": "reply-checks",
-          "name": "Reply checks",
-          "summary": "A reply that is too long, unclear or misquotes you goes back once.",
           "setting": "reply_checks",
           "pieces": [
             {
               "file": "hooks/stop/end_turn.py",
               "name": "End-of-turn check",
-              "says": "Runs the last checks and sends their remarks back together. A model reads the reply against the chat and writing rules.",
+              "says": "Runs the last checks and sends their remarks back together. While the reply checks are on, a model reads the reply too.",
               "has_model": true,
               "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
             },
@@ -356,9 +332,6 @@
           ]
         },
         {
-          "id": "writing-checks",
-          "name": "Writing checks",
-          "summary": "Files, commits and issues follow the writing rules, and code the naming rules.",
           "setting": "writing_checks",
           "pieces": [
             {
@@ -386,9 +359,6 @@
           ]
         },
         {
-          "id": "source-checks",
-          "name": "Source checks",
-          "summary": "A link or a file you give is a requirement: the agent stops when it doesn't open.",
           "setting": "source_checks",
           "pieces": [
             {
@@ -404,7 +374,6 @@
           ]
         },
         {
-          "id": "claude-docs",
           "name": "Claude Code docs",
           "summary": "The agent reads the docs of Claude Code before it changes its configuration.",
           "pieces": [
@@ -431,7 +400,6 @@
       "summary": "Work lives in Linear and code in Git, both kept clean.",
       "parts": [
         {
-          "id": "issues",
           "name": "Issues",
           "summary": "Every piece of work starts from its issue and closes with it.",
           "pieces": [
@@ -450,14 +418,13 @@
             },
             {
               "file": "skills/issue-tracking/scripts/linear.py",
-              "name": "linear-kulmine",
+              "name": "kulmine linear",
               "says": "Connects the project to its own Linear workspace.",
               "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
             }
           ]
         },
         {
-          "id": "maintenance",
           "name": "Maintenance",
           "summary": "On your schedule, the docs, the harness files and the issues match the code again.",
           "pieces": [

@@ -18,6 +18,7 @@ sys.path.insert(0, str(HOOKS))
 import settings  # noqa: E402
 
 SWITCHES = {setting.switch for setting in settings.SETTINGS if setting.switch}
+FILES = {file for setting in settings.SETTINGS for file in setting.files}.union(*settings.FILES_BY_SWITCH.values())
 TWO_QUESTIONS = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
                  "tool_input": {"questions": [{"question": "Which plan?"}, {"question": "Which price?"}]}}
 
@@ -105,18 +106,22 @@ class HooksOff(Project):
         self.assertTrue(self.is_denied())
         self.assertFalse(self.is_denied(KULMINE_STYLE="off"))
 
-    def test_every_guide_a_setting_names_exists(self) -> None:
-        for setting in settings.SETTINGS:
-            for guide in setting.guides:
-                self.assertTrue((HOOKS.parent / "rules" / guide).is_file(), guide)
+    def test_every_file_a_switch_turns_off_exists(self) -> None:
+        for file in FILES:
+            self.assertTrue((HOOKS.parent / file).is_file(), file)
 
-    def test_every_hook_a_setting_names_is_registered(self) -> None:
-        registered = (HOOKS / "hooks.json").read_text(encoding="utf-8") + (
-            HOOKS / "stop" / "end_turn.py").read_text(encoding="utf-8")
-        for setting in settings.SETTINGS:
-            for script in setting.hooks:
-                self.assertTrue((HOOKS / script).is_file(), script)
-                self.assertIn(script, registered)
+    def test_every_hook_a_switch_turns_off_is_registered(self) -> None:
+        registered = "".join((HOOKS / file).read_text(encoding="utf-8")
+                             for file in ("hooks.json", "modules.tsx", "stop/end_turn.py"))
+        for file in FILES:
+            if file.startswith("hooks/"):
+                self.assertIn(file.partition("/")[2].partition(".tsx")[0], registered)
+
+    def test_the_switch_of_the_checks_turns_every_guide_off(self) -> None:
+        guides = {str(guide.relative_to(HOOKS.parent)) for guide in (HOOKS.parent / "rules").rglob("*.md")}
+        self.assertEqual({guide for guide in guides if settings.is_file_off(guide, self.root)}, set())
+        os.environ["KULMINE_STYLE"] = "off"
+        self.assertEqual({guide for guide in guides if not settings.is_file_off(guide, self.root)}, set())
 
 
 if __name__ == "__main__":

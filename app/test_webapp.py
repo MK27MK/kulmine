@@ -115,9 +115,9 @@ class WebApp(AppCase):
     def test_the_architecture_shows_a_part_turned_off_in_the_settings(self) -> None:
         def verifier() -> dict:
             layers = json.loads(self.get("/api/architecture")[1])["layers"]
-            return next(part for layer in layers for part in layer["parts"] if part["id"] == "verifier")
+            return next(part for layer in layers for part in layer["parts"] if part["name"] == "Verifier")
 
-        self.assertEqual((verifier()["is_off"], verifier()["setting"]["choice"]), (False, "When needed"))
+        self.assertEqual((verifier()["is_off"], verifier()["choice"]), (False, "When needed"))
         self.post("/api/settings", {"key": "verification", "option": "off"})
         self.assertTrue(verifier()["is_off"])
 

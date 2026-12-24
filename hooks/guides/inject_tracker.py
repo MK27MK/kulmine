@@ -3,7 +3,7 @@
 
 `SessionStart` and `SubagentStart`: the status `skills/issue-tracking/scripts/linear.py` reports for the project, such
 as the `mcp__linear-<workspace>__*` tools to use, or `kulmine linear` to connect the workspace. Silent for a project
-without a tracker and with `KULMINE_STYLE=off`.
+without a tracker.
 """
 
 import json
@@ -21,8 +21,6 @@ EVENTS = {"SessionStart", "SubagentStart"}
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name", "")

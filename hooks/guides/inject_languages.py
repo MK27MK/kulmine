@@ -3,7 +3,7 @@
 
 The languages are the project's three (`language` in `.kulmine/config.json`, read by `pages.py`): issues in the
 tracker's, committed work in the work language, chat and pages in the chat's. `UserPromptSubmit` injects them on every
-user message; `SubagentStart` into every subagent. Silent with `KULMINE_STYLE=off`.
+user message; `SubagentStart` into every subagent.
 """
 
 import json
@@ -34,8 +34,6 @@ def languages(cwd: Path) -> str:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name", "")
