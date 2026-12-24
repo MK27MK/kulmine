@@ -26,11 +26,9 @@ addStyle(`
     color: var(--k-bg); box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
   &.k-toolbar :focus-visible { outline-color: var(--k-bg); outline-offset: -4px; }
 
-  /* Out of use the control keeps its place in the order of the Tab key, unseen in a corner of the window. In use it lies
-     over the clock of a marked passage. */
-  &.k-beside { position: fixed; left: 0; top: 0; z-index: 5; display: flex; opacity: 0; pointer-events: none; }
+  /* Out of use the control keeps its place in the order of the Tab key, unseen in a corner of the window. */
+  &.k-beside { position: fixed; left: 0; top: 0; display: flex; opacity: 0; pointer-events: none; }
   &.k-beside.k-on { position: absolute; opacity: 1; pointer-events: auto; }
-  &.k-beside.k-pinned { z-index: 46; }
   &.k-beside.k-column, &.k-beside.k-slim { flex-direction: column; }
   &.k-beside .k-ui-icon { width: 28px; height: 28px; opacity: .6; }
   &.k-beside.k-slim .k-ui-icon { width: 16px; height: 24px; border-radius: 4px; }
@@ -300,10 +298,11 @@ function showControl(passage) {
     return false;
   }
   pointed = passage;
-  control.className = `k-ui k-beside k-on k-${place.shape}${place.isPinned ? " k-pinned" : ""}`;
+  control.className = `k-ui k-beside k-on k-${place.shape}`;
   control.style.color = place.ink;
   control.setAttribute("aria-label", wordsOf(passage).slice(0, 80) || "Passage");
-  pin(control, place);
+  // The control comes before the page's body, so it needs the next layer to lie over the passage and its clock.
+  pin(control, {...place, layer: place.layer + 1});
   showMarkIn(control, passage);
   return true;
 }

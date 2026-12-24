@@ -391,12 +391,25 @@ export async function goTo(passage) {
   return true;
 }
 
-/** Puts an absolutely positioned element of kulmine's at a place of the window, from where it scrolls with the page. */
-export const pin = (element, {left, top}) => Object.assign(element.style, {left: `${left + scrollX}px`, top: `${top + scrollY}px`});
+/** Puts an absolutely positioned element of kulmine's at a place of the window, from where it scrolls with the page, and on
+ * a `layer` of the page. */
+export const pin = (element, {left, top, layer = ""}) =>
+  Object.assign(element.style, {left: `${left + scrollX}px`, top: `${top + scrollY}px`, zIndex: layer});
+
+// The z-index of the outermost box around the element that has one. On the layer of its passage an element of kulmine's
+// goes below the page's sticky header together with the text.
+function layerOf(element) {
+  let layer = 0;
+  for (let around = element; around !== document.body; around = around.parentElement) {
+    const {zIndex} = getComputedStyle(around);
+    if (zIndex !== "auto") layer = Number(zIndex);
+  }
+  return layer;
+}
 
 const OUTLINE_GAP = 4;
 addStyle(`
-  &.k-outline { position: absolute; z-index: 4; border-radius: 8px; pointer-events: none;
+  &.k-outline { position: absolute; border-radius: 8px; pointer-events: none;
     outline: 2px solid color-mix(in srgb, var(--k-ink) 32%, transparent); }`);
 
 /** An outline of kulmine's, drawn around one passage at a time. */
@@ -410,7 +423,7 @@ export function createOutline() {
       const from = Math.max(2, left - OUTLINE_GAP);
       const to = Math.min(document.documentElement.clientWidth - 2, right + OUTLINE_GAP);
       Object.assign(box.style, {width: `${to - from}px`, height: `${bottom - top + 2 * OUTLINE_GAP}px`});
-      pin(box, {left: from, top: top - OUTLINE_GAP});
+      pin(box, {left: from, top: top - OUTLINE_GAP, layer: layerOf(passage.anchor)});
       if (!box.isConnected) attach(box);
     },
     hide: () => box.remove(),
@@ -422,9 +435,9 @@ export function createOutline() {
 const SHAPES = {row: {width: 56, height: 28}, column: {width: 28, height: 56}, slim: {width: 16, height: 48}};
 const GAP = 8;
 
-/** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, ink, isPinned}`: the margin
- * beside its first line, else the free end of a line. It never covers text, a picture, a neighbour of the passage or a
- * box of `taken`; it is null when the passage is hidden or has no free place. `ink` is the text colour of that area, and
+/** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, layer, ink, isPinned}`: the
+ * margin beside its first line, else the free end of a line. It never covers text, a picture, a neighbour of the passage or
+ * a box of `taken`; it is null when the passage is hidden or has no free place. `ink` is the text colour of that area, and
  * a pinned passage stays in the window while the page scrolls. */
 export function placeBeside(passage, taken = []) {
   const {kind, anchor} = passage;
@@ -478,7 +491,7 @@ export function placeBeside(passage, taken = []) {
     // Only the icons have to clear the lines above and below, which may be closer than a button is tall.
     const icons = {...place, top: top + 4, bottom: place.bottom - 4};
     if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => overlapOf(barrier, icons))) continue;
-    return {...place, ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
+    return {...place, layer: layerOf(anchor), ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
   }
   return null;
 }

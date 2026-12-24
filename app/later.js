@@ -29,11 +29,10 @@ addStyle(`
     .k-mark .k-ui-icon:hover { color: var(--k-ink); }
   }
 
-  &.k-clock { position: absolute; z-index: 4; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
+  &.k-clock { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
   &.k-clock svg { width: 16px; height: 16px; }
   &.k-clock.k-slim { width: 16px; height: 24px; }
   &.k-clock.k-slim svg { width: 14px; height: 14px; }
-  &.k-clock.k-pinned { z-index: 45; }
 
   &.k-step { position: fixed; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line); background: var(--k-bg); }
   &.k-step:focus-visible { outline-color: var(--k-muted); outline-offset: -2px; }
@@ -318,8 +317,7 @@ export function startMarks({store, button}) {
     for (const {passage} of here.marks) {
       const place = passage && !passage.range && placeBeside(passage, clocks.map(({element}) => element.getBoundingClientRect()));
       if (!place) continue;
-      const element = uiElement("span", `k-clock${place.shape === "slim" ? " k-slim" : ""}${place.isPinned ? " k-pinned" : ""}`,
-        {role: "img", "aria-label": "Marked for later"});
+      const element = uiElement("span", `k-clock${place.shape === "slim" ? " k-slim" : ""}`, {role: "img", "aria-label": "Marked for later"});
       element.innerHTML = icon("marked");
       element.style.color = place.ink;
       pin(element, place);
