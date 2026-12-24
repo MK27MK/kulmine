@@ -13,7 +13,7 @@
             {
               "file": "hooks/vault/find_vault_notes.py",
               "name": "Note search",
-              "says": "Searches your KB, the notes you keep in Obsidian, by words and by meaning, and lists the best ones for the agent to read first.",
+              "says": "Finds your notes on the message, for the agent to read first. It searches them by words and by meaning.",
               "files": ["app/semantic.py"]
             },
             {
@@ -24,12 +24,12 @@
             {
               "file": "hooks/vault/suggest_vault_connect.py",
               "name": "Connection hint",
-              "says": "Tells you once how to connect a KB, while there is none."
+              "says": "Tells you once how to connect your notes, while none are connected."
             },
             {
               "file": "app/vault.py",
               "name": "kulmine vault",
-              "says": "Connects your KB, searches it, leaves out the folders you exclude and lists the gaps worth fixing.",
+              "says": "Connects your notes and searches them. It skips the folders you exclude and lists the gaps worth fixing.",
               "files": ["app/vault_panel.js"]
             }
           ]
@@ -37,26 +37,26 @@
         {
           "id": "agent-notes",
           "name": "The agent's notes",
-          "summary": "The agent writes in its own branch of your KB, and you take the changes you want.",
+          "summary": "The agent writes in its own branch of your notes, and you take the changes you want.",
           "pieces": [
             {
               "file": "hooks/vault/inject_profile.py",
               "name": "Profile of you",
               "says": "Gives the agent its profile of you: your writing style and the edge of your knowledge in each field.",
               "at": {
-                "SessionStart": "The profile enters the session, or a reminder to start one.",
+                "SessionStart": "The agent gets its profile of you, or a reminder to start one.",
                 "SubagentStart": "Every subagent gets the profile too."
               }
             },
             {
               "file": "app/ai_copy.py",
               "name": "The agent's branch",
-              "says": "Keeps the agent's branch in a folder beside your KB and copies the changes you pick into yours."
+              "says": "Keeps the agent's branch in a folder beside your notes and copies the changes you pick into yours."
             },
             {
               "file": "hooks/vault/deny_vault_writes.py",
               "name": "Lock on your notes",
-              "says": "Keeps the agent out of your branch: only you write there."
+              "says": "Stops the agent from writing in your notes."
             }
           ]
         },
@@ -78,7 +78,7 @@
             {
               "file": "hooks/vault/require_page_terms.py",
               "name": "Terms check",
-              "says": "Sends back a page on a field that leaves out the terms and their notes."
+              "says": "Sends back a page that leaves out its terms and their notes."
             }
           ]
         },
@@ -116,7 +116,7 @@
             },
             {
               "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause: in kulmine when anyone would meet the defect, in the agent's notes when it is your taste."
+              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in the agent's notes for your taste."
             }
           ]
         }
@@ -146,8 +146,8 @@
               "name": "Your languages",
               "says": "Tells the agent the languages you set for the chat, the work and the tracker.",
               "at": {
-                "UserPromptSubmit": "The three languages come with each message.",
-                "SubagentStart": "Every subagent gets them too."
+                "UserPromptSubmit": "The languages you set come with each message.",
+                "SubagentStart": "Every subagent gets the languages too."
               },
               "files": ["skills/pages/scripts/pages.py"]
             },
@@ -201,7 +201,7 @@
             {
               "file": "hooks/chat/limit_questions.py",
               "name": "Question limit",
-              "says": "Sends two or more questions to an interview page instead of the chat."
+              "says": "Turns two or more questions into an interview page."
             }
           ]
         },
@@ -227,7 +227,7 @@
               "name": "Guide delivery",
               "says": "Brings the agent the guides, the rules no hook can check.",
               "at": {
-                "SessionStart": "The guides and the chat rules enter the session. In the cloud, where no model check runs, the writing rules enter too.",
+                "SessionStart": "The guides and the chat rules enter the session. In the cloud the writing rules enter too.",
                 "SubagentStart": "Every subagent gets the guides too.",
                 "UserPromptSubmit": "A new choice between long term and MVP reaches an open session with your next message."
               }
@@ -261,7 +261,7 @@
             {
               "file": "hooks/context/deny_approval_writes.py",
               "name": "Lock on approvals",
-              "says": "Keeps approvals yours: the agent can't write them.",
+              "says": "Stops the agent from approving docs for you.",
               "files": ["hooks/context/rules.md"]
             }
           ]
@@ -280,7 +280,7 @@
         {
           "id": "web-app",
           "name": "Web app",
-          "summary": "Pages, context, glossary, architecture and settings of a project, at one address on your computer.",
+          "summary": "The project's pages, docs, glossary and settings, at one address on your computer.",
           "pieces": [
             {
               "file": "app/webapp.py",
@@ -315,7 +315,7 @@
             {
               "file": "hooks/verify/require_verification.py",
               "name": "Verifier request",
-              "says": "Keeps a turn that changed code open until the verifier passes it.",
+              "says": "Asks for the verifier when a turn that changed code ends. The turn stays open until the verifier passes it.",
               "at": {
                 "SessionStart": "Notes the code already changed before the session.",
                 "UserPromptSubmit": "Takes a snapshot of the changed code as the turn starts.",
@@ -341,21 +341,21 @@
             {
               "file": "hooks/stop/end_turn.py",
               "name": "End-of-turn check",
-              "says": "Runs every check of the turn's end and sends the problems back together. A model reads the reply against the chat and writing rules.",
+              "says": "Runs the last checks and sends their remarks back together. A model reads the reply against the chat and writing rules.",
               "has_model": true,
               "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
             },
             {
               "file": "hooks/chat/check_final_message.py",
               "name": "Length and quotes",
-              "says": "Checks the length, the links, the code blocks and the quotes of the reply."
+              "says": "Sends back a reply that is too long or misquotes you. It checks the links and the code blocks too."
             }
           ]
         },
         {
           "id": "writing-checks",
           "name": "Writing checks",
-          "summary": "Files, commits, issues and comments follow the writing rules, and code follows the naming rules.",
+          "summary": "Files, commits and issues follow the writing rules, and code the naming rules.",
           "setting": "writing_checks",
           "pieces": [
             {
@@ -371,14 +371,14 @@
             },
             {
               "file": "hooks/writing/check_written_text.py",
-              "name": "Names and dashes",
-              "says": "Sends back a variable name that says nothing, like `df` or `tmp`, and an em dash.",
+              "name": "Vague names",
+              "says": "Sends back a vague name like `df`, or an em dash.",
               "files": ["hooks/writing/stand_ins.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
               "name": "Lock on shell writes",
-              "says": "Stops a shell command that would write a file past these checks."
+              "says": "Stops a shell command that writes a file past these checks."
             }
           ]
         },
@@ -415,8 +415,8 @@
               "name": "Docs read",
               "says": "Notes that the docs were read, which lifts the stop.",
               "at": {
-                "PostToolUse": "The agent read the docs itself.",
-                "SubagentStop": "A guide subagent read them."
+                "PostToolUse": "Notes that the agent read the docs.",
+                "SubagentStop": "Notes that a guide subagent read the docs."
               }
             }
           ]
@@ -442,7 +442,7 @@
               "says": "Names the Linear tools that reach this project's workspace.",
               "at": {
                 "SessionStart": "The session learns the project's workspace.",
-                "SubagentStart": "Every subagent learns it too."
+                "SubagentStart": "Every subagent learns the workspace too."
               }
             },
             {
@@ -490,35 +490,36 @@
     ]
   },
   "moments": [
-    { "id": "SessionStart", "name": "Session starts", "says": "A session opens, resumes or has just been compacted.", "scope": "session" },
-    { "id": "UserPromptSubmit", "name": "You send a message", "says": "Your message is in, and the agent hasn't read it yet.", "scope": "turn" },
-    { "id": "PreToolUse", "name": "Before a tool", "says": "The agent is about to edit a file, run a command or use another tool. A hook can stop it and say why.", "scope": "loop" },
-    { "id": "Tool", "name": "Tool runs", "says": "The agent edits, runs a command, uses a skill or starts a subagent.", "scope": "loop" },
-    { "id": "PostToolUse", "name": "After a tool", "says": "The tool is done. A hook can send its result back with a remark.", "scope": "loop" },
-    { "id": "SubagentStart", "name": "Subagent starts", "says": "Another agent starts, knowing only the words it is given.", "scope": "loop" },
-    { "id": "SubagentStop", "name": "Subagent ends", "says": "The other agent hands in its report.", "scope": "loop" },
-    { "id": "Stop", "name": "Turn ends", "says": "The agent wants to end the turn. A hook can send it back to work.", "scope": "turn" },
-    { "id": "Render", "name": "Reply shows", "says": "Claude Code draws the reply and the row above the prompt.", "scope": "turn" }
+    { "id": "SessionStart", "name": "Session starts", "says": "A session opens, resumes or starts again from its summary." },
+    { "id": "UserPromptSubmit", "name": "You send a message", "says": "Your message is in, and the agent hasn't read it yet." },
+    { "id": "PreToolUse", "name": "Before a tool", "says": "The agent is about to edit a file, run a command or use another tool. A hook can stop it and say why." },
+    { "id": "Tool", "name": "Tool runs", "says": "The agent edits, runs a command, uses a skill or starts a subagent." },
+    { "id": "PostToolUse", "name": "After a tool", "says": "The tool is done. A hook can send its result back with a remark." },
+    { "id": "SubagentStart", "name": "Subagent starts", "says": "Another agent starts, knowing only the words it is given." },
+    { "id": "SubagentStop", "name": "Subagent ends", "says": "The other agent hands in its report." },
+    { "id": "Stop", "name": "Turn ends", "says": "The agent wants to end the turn. A hook can send it back to work." },
+    { "id": "Render", "name": "Reply shows", "says": "Claude Code draws the reply and the row above the prompt." }
   ],
   "returns": [
     { "from": "SubagentStop", "to": "PreToolUse", "name": "Next tool", "says": "The agent uses another tool." },
     { "from": "Stop", "to": "PreToolUse", "name": "Sent back", "says": "A check found a problem: the agent goes back to work." },
     { "from": "Render", "to": "UserPromptSubmit", "name": "Next message", "says": "You write again, and a new turn starts." },
-    { "from": "Render", "to": "SessionStart", "name": "Compaction", "says": "A long session is summarized, and its start runs again." }
+    { "from": "Render", "to": "SessionStart", "name": "Session summarized", "says": "A long session is compacted into a summary, and its start runs again." }
   ],
   "story": {
     "request": "Add a date filter to the orders page.",
+    "reply": "The filter works. The pull request waits for your review.",
     "steps": [
       { "moment": "SessionStart", "file": "hooks/vault/inject_profile.py", "says": "The agent starts with its notes on you: how you write and how far you know the field." },
       { "moment": "UserPromptSubmit", "file": "hooks/vault/find_vault_notes.py", "says": "Your note on filters in long lists comes along with the message." },
       { "moment": "Tool", "file": "skills/issue-tracking/SKILL.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
-      { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "It reads `docs/orders.md`. Nobody approved the section on time zones, so it checks the code first." },
+      { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "The agent reads `docs/orders.md`. Nobody approved the section on time zones, so it checks the code first." },
       { "moment": "PostToolUse", "file": "hooks/writing/check_written_text.py", "says": "A variable called `df` comes back, and becomes `orders_in_range`." },
-      { "moment": "Stop", "file": "hooks/verify/require_verification.py", "says": "The code changed, so the turn can't end before someone has used it." },
+      { "moment": "Stop", "file": "hooks/verify/require_verification.py", "goes_back": true, "says": "The code changed, so the hook asks for the verifier before the turn ends." },
       { "moment": "Tool", "file": "agents/verifier.md", "says": "A second agent opens the orders page, picks two dates and sees that the last day is missing." },
-      { "moment": "SubagentStop", "file": "hooks/verify/require_verification.py", "says": "Verdict: FAIL. The agent fixes the filter, and the second verdict is a PASS." },
-      { "moment": "Stop", "file": "hooks/chat/check_final_message.py", "says": "The reply runs to 900 characters for a finished job. It goes back once." },
-      { "moment": "Render", "file": "hooks/chat/hide_text_between_tools.tsx", "says": "You read one short reply: the filter works, and the pull request waits for your review." }
+      { "moment": "SubagentStop", "file": "hooks/verify/require_verification.py", "goes_back": true, "says": "Verdict: FAIL. The agent fixes the filter, and the second verdict is a PASS." },
+      { "moment": "Stop", "file": "hooks/chat/check_final_message.py", "goes_back": true, "says": "The reply runs to 900 characters for a finished job. It goes back once." },
+      { "moment": "Render", "file": "hooks/chat/hide_text_between_tools.tsx", "says": "You read one short reply. The text between the tools stays hidden." }
     ]
   }
 }
