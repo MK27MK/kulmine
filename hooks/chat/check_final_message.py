@@ -189,8 +189,8 @@ def page_problems(text: str, words: str) -> list[str]:
 
 def problems(text: str, is_report: bool) -> list[str]:
     found = []
-    for block in FENCE.findall(text):
-        if len(block.strip().splitlines()) - 2 > MAX_CODE_LINES:
+    for block in FENCE.finditer(text):
+        if len(block[0].strip().splitlines()) - 2 > MAX_CODE_LINES:
             found.append(f"has a code block longer than {MAX_CODE_LINES} lines")
             break
     prose = prose_of(text)

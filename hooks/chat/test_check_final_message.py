@@ -70,10 +70,16 @@ class Problems(unittest.TestCase):
     def test_report_may_list_the_steps_the_user_takes(self):
         steps = "Two steps are left:\n\n1. Reopen the editor.\n2. Review the branch:\n\n"
         command = "git diff main --stat -- " + "docs/guide.md " * (MAX_REPORT_CHARS // 10)
-        for indent in ("", "   "):
-            with self.subTest(indent=indent):
-                block = "\n".join(indent + line for line in ("```bash", command, "```"))
-                self.assertEqual(problems(steps + block, is_report=True), [])
+        for opening_fence, closing_fence in (("```bash", "```"), ("   ```bash", "   ```"), ("   ~~~bash", "   ~~~"),
+                                             ("3. ```bash", "   ```"), ("- ```bash", "  ```")):
+            with self.subTest(opening_fence):
+                reply = f"{steps}{opening_fence}\n   {command}\n{closing_fence}"
+                self.assertEqual(problems(reply, is_report=True), [])
+
+    def test_prose_between_code_in_a_sentence_and_a_block_counts(self):
+        for list_marker in ("", "- "):
+            reply = f"{list_marker}```npm test``` passes.\n\n{'word ' * MAX_REPORT_CHARS}\n\n```bash\nnpm test\n```"
+            self.assertTrue(problems(reply, is_report=True), list_marker)
 
     def test_answer_may_use_markdown(self):
         self.assertEqual(problems("Two causes:\n\n- the path was deleted\n- the library is one major behind", False), [])
