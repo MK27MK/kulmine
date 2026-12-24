@@ -17,7 +17,8 @@ for folder in ("judge", "stop", "verify"):
 from call_judge import JUDGE_TIMEOUT_SECONDS, SIGNED_OUT_NOTICE  # noqa: E402
 from end_turn import (MAX_BLOCKS, MAX_MESSAGE_BLOCKS, MESSAGE_SCRIPTS, SCRIPT_TIMEOUT_SECONDS,  # noqa: E402
                       VERIFY_SCRIPT, VERIFY_TIMEOUT_NOTICE, VERIFY_TIMEOUT_SECONDS, script_answer)
-from require_verification import MAX_DIFF_SECONDS, SKIP_NOTICE, SKIP_TIMEOUT_SECONDS  # noqa: E402
+from code_snapshot import MAX_DIFF_SECONDS  # noqa: E402
+from require_verification import SKIP_NOTICE, SKIP_TIMEOUT_SECONDS  # noqa: E402
 
 SCRIPT = HOOKS / "stop" / "end_turn.py"
 RUN_HOOK = HOOKS / "run_hook.py"

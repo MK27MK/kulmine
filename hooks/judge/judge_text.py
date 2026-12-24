@@ -41,9 +41,9 @@ sys.path.insert(0, str(HOOKS / "judge"))
 sys.path.insert(0, str(HOOKS / "verify"))
 sys.path.insert(0, str(HOOKS / "instructions"))
 from call_judge import ask_judge  # noqa: E402
+from code_snapshot import CODE_SUFFIXES  # noqa: E402
 from harness_files import is_harness_file  # noqa: E402
 from judges import EDIT_JUDGE, HARNESS_EDIT_JUDGE, PUBLISH_JUDGE, judge_prompt  # noqa: E402
-from require_verification import CODE_SUFFIXES  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
 MAX_BLOCKS_PER_TARGET = 2

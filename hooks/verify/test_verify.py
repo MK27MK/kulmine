@@ -9,10 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
-import require_verification  # noqa: E402
-from require_verification import (MAX_DIFF_CHARS, MAX_KEPT_BYTES, MAX_MESSAGES_CHARS, MAX_OTHER_FILES,  # noqa: E402
-                                  MAX_ROUNDS, diff_since, is_code, snapshot)
+import code_snapshot  # noqa: E402
+from code_snapshot import MAX_DIFF_CHARS, MAX_KEPT_BYTES, diff_since, is_code, snapshot  # noqa: E402
+from require_verification import MAX_OTHER_FILES, MAX_ROUNDS  # noqa: E402
 from transcript import is_writing_tool  # noqa: E402
+from user_requests import MAX_MESSAGES_CHARS  # noqa: E402
 
 HOOKS = Path(__file__).resolve().parents[1]
 PASS = "All flows work.\n\nVerdict: PASS"
@@ -571,7 +572,7 @@ class WhenNeeded(Session):
         base, paths = snapshot(self.repo), [f"module{n_of_file}.py" for n_of_file in range(300)]
         for path in paths:
             (self.repo / path).write_text("print('hello')\n" * 100)
-        with mock.patch.object(require_verification, "git", wraps=require_verification.git) as git_calls:
+        with mock.patch.object(code_snapshot, "git", wraps=code_snapshot.git) as git_calls:
             self.assertFalse(diff_since(self.repo, base, paths)[1])
         self.assertLess(git_calls.call_count, 20)
 

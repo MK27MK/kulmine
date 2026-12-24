@@ -297,6 +297,7 @@
               "file": "hooks/verify/require_verification.py",
               "says": "Keeps a turn that changed code open until the verifier passes it. A model lets small changes and rough work go without it.",
               "has_model": true,
+              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py", "hooks/verify/verify_skill.py"],
               "at": {
                 "SessionStart": "Notes the code as the session finds it.",
                 "UserPromptSubmit": "Notes the code as the turn starts.",

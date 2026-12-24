@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verify"))
 import shell  # noqa: E402
 from check_written_text import CODE_SUFFIXES, PROSE  # noqa: E402
-from require_verification import CODE_SUFFIXES as VERIFY_CODE_SUFFIXES  # noqa: E402
+from code_snapshot import CODE_SUFFIXES as VERIFY_CODE_SUFFIXES  # noqa: E402
 
 # The verifier has no file tools and writes only throwaway test pages, never text for the user.
 VERIFIER = "kulmine:verifier"

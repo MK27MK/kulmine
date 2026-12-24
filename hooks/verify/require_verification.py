@@ -21,9 +21,9 @@ verdict is needed and records it, chosen by `hook_event_name`:
 - `SubagentStop` (verifier only): records a fail, or makes the code the verifier found the base when the verdict is a
   pass. Sends the verifier back when its report has no verdict line.
 
-Code is every file `is_code` accepts, committed or not; a turn asks for a verdict only when this session's own tool
-calls wrote some (`written_by_session`), since several sessions may share one checkout. State lives in
-`$CLAUDE_PLUGIN_DATA/verify/`, one file per session, which keeps every failed verdict for the review of the mistakes
+Code is every file `is_code` accepts (`code_snapshot.py`), committed or not; a turn asks for a verdict only when this
+session's own tool calls wrote some (`written_by_session`), since several sessions may share one checkout. State lives
+in `$CLAUDE_PLUGIN_DATA/verify/`, one file per session, which keeps every failed verdict for the review of the mistakes
 that recur. Silent in a session whose switch file `verify/off/<session>` exists (written by the toggle above the prompt,
 `verification_toggle.tsx`), and outside a plugin install (the vendored copy in cloud sessions has no verifier agent).
 
@@ -32,40 +32,27 @@ With the argument `row` it prints the state that toggle's row shows.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import textwrap
 import time
-from collections.abc import Iterator
-from functools import lru_cache
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(HOOKS))
-sys.path.insert(0, str(HOOKS / "judge"))
+sys.path[:0] = [str(HOOKS), str(HOOKS / "judge"), str(HOOKS / "verify")]
 from call_judge import ask_judge  # noqa: E402
+from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, git, is_code, is_in,  # noqa: E402
+                           repo_root, snapshot)
 from settings import chosen  # noqa: E402
-from transcript import NOT_TYPED, is_typed_entry, is_writing_tool, queued_prompt, typed_text  # noqa: E402
+from transcript import is_writing_tool  # noqa: E402
+from user_requests import judged_messages, latest_requests, read_entries  # noqa: E402
+from verify_skill import has_verify_skill  # noqa: E402
 
 VERIFIER = "kulmine:verifier"
 MAX_ROUNDS = 3
-N_OF_REQUESTS = 3
-SKILL = Path(".claude") / "skills" / "verify" / "SKILL.md"
 VERDICT = re.compile(r"^\W*verdict\W+(pass|fail)\b", re.I | re.M)
-# Files whose change can alter the running program's behavior; docs, pages, harness files and data are left out.
-CODE_SUFFIXES = {
-    ".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".css", ".scss", ".sass",
-    ".rs", ".go", ".java", ".kt", ".kts", ".swift", ".m", ".mm", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs",
-    ".rb", ".php", ".ex", ".exs", ".dart", ".scala", ".sql", ".sh", ".html",
-}
-CODE_NAMES = {"package.json", "pyproject.toml", "Cargo.toml", "go.mod", "Package.swift", "Gemfile", "Dockerfile"}
-# The folders of harness files and pages, separate from the program.
-HARNESS_DIRS = {".claude", ".kulmine"}
-NOT_CODE_DIRS = HARNESS_DIRS | {".github", "docs", "vendor", "node_modules"}
 # Git commands that change working-tree files without naming them.
 TREE_REWRITE = re.compile(r"\bgit\s+(checkout|switch|merge|rebase|reset|pull|stash|apply|am|cherry-pick|revert|restore)\b")
 # Prompts Claude Code writes to bring the report of background work or the message of another agent.
@@ -74,11 +61,6 @@ REPORT_PROMPT = re.compile(r"\s*(<(task-notification|agent-message|cross-session
 # Background work that always ends, and wakes the session with its report. A shell command, a monitor or a scheduled
 # prompt may go on for ever, like a development server.
 REPORTING_TASKS = {"subagent", "workflow"}
-# Blocks the app adds to the user's message, entries in the user's name that ask for nothing, and the note before each
-# command Claude Code runs itself, such as `/model sonnet`.
-ADDED_BLOCK = re.compile(r"<(system-reminder|attachment)\b[^>]*>.*?</\1\b[^>]*>", re.S)
-NO_REQUEST = re.compile(r"<(bash|local-command)-|\[Request interrupted by user")
-OWN_COMMAND_NOTE = "<local-command-caveat>"
 
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
@@ -125,124 +107,12 @@ SKIP_SCHEMA = {"type": "object", "properties": {"reason": {"type": "string"}, "o
                "required": ["reason", "ok", "is_small"]}
 SKIP_NOTICE = "kulmine skipped the verifier: {reason}."
 SKIP_TIMEOUT_SECONDS = 45
-MAX_MESSAGES_CHARS = 6000
-MAX_MESSAGE_CHARS = 600
-MAX_DIFF_CHARS = 8000
-MAX_DIFF_SECONDS = 15
 MAX_OTHER_FILES = 30
 MAX_REASON_CHARS = 100
 PAUSE_NOTICE = "kulmine has not verified this change yet: background work is still running."
 
-# The diff needs the uncommitted code of the base: at most this much of it is kept, and a session idle for as long as
-# Claude Code keeps a transcript loses its copy.
-MAX_KEPT_BYTES = 400_000
+# A session idle for as long as Claude Code keeps a transcript loses its state, and with it the copy of the code there.
 MAX_IDLE_SECONDS = 30 * 24 * 60 * 60
-
-
-def git(root: Path, *args: str, stdin: str = "") -> str | None:
-    """The text a git command prints, with accented file names unquoted, or None when it fails. Exit code 1 is an
-    answer: `diff` found differences, `check-ignore` found no ignored file."""
-    try:
-        completed = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", *args], input=stdin,
-                                   capture_output=True, encoding="utf-8", errors="replace", timeout=20)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return completed.stdout if completed.returncode in (0, 1) else None
-
-
-def repo_root(cwd: Path) -> Path | None:
-    top = git(cwd, "rev-parse", "--show-toplevel")
-    return Path(top.strip()) if top else None
-
-
-def empty_tree(root: Path) -> str:
-    """The commit-like id that every file of the working tree differs from."""
-    return (git(root, "hash-object", "-t", "tree", os.devnull) or "").strip()
-
-
-def head_commit(root: Path) -> str:
-    """The commit the working tree is on, or the empty tree in a repository without one."""
-    return (git(root, "rev-parse", "HEAD") or "").strip() or empty_tree(root)
-
-
-def commit_at(root: Path, moment: float) -> str:
-    """The commit the working tree was on at `moment`. A worktree or a clone made later counts from the commit it
-    started on, and a repository made later from the empty tree."""
-    log = git(root, "log", "-g", "--date=unix", "--format=%gd %H %gs", "HEAD") or ""
-    moves = re.findall(r"@\{(\d+)\} (\w+) (.*)", log)  # Newest first.
-    for moved_at, commit, _ in moves:
-        if int(moved_at) < int(moment):
-            return commit
-    if not moves:
-        return head_commit(root)
-    _, first_commit, first_move = moves[-1]
-    return empty_tree(root) if first_move.startswith("commit (initial)") else first_commit
-
-
-def is_in(path: str, folder_names: set[str]) -> bool:
-    return not folder_names.isdisjoint(Path(path).parts[:-1])
-
-
-def is_code(path: str) -> bool:
-    return not is_in(path, NOT_CODE_DIRS) and (Path(path).suffix in CODE_SUFFIXES or Path(path).name in CODE_NAMES)
-
-
-def changed_files(root: Path, commit: str) -> list[str]:
-    """The files that differ from `commit` in the working tree, committed or not, untracked included, harness files left
-    out."""
-    tracked = git(root, "diff", "--name-only", "--no-renames", commit, "--") or ""
-    untracked = git(root, "ls-files", "--others", "--exclude-standard") or ""
-    return sorted({path for path in (tracked + untracked).splitlines() if not is_in(path, HARNESS_DIRS)})
-
-
-def changed_at(path: Path) -> float:
-    """When a file was last written; for a deleted one, when its folder last gained or lost an entry."""
-    while not path.exists():
-        path = path.parent
-    return path.stat().st_mtime
-
-
-def file_versions(root: Path, paths: list[str]) -> dict[str, str | int]:
-    """The version of each of `paths`, by path: the content hash of a code file, the time of the last write of any
-    other, which may be a large data file, and "<deleted>" for a missing one."""
-    versions = {}
-    for path in paths:
-        try:
-            versions[path] = (hashlib.sha256((root / path).read_bytes()).hexdigest() if is_code(path)
-                              else (root / path).stat().st_mtime_ns)
-        except OSError:
-            versions[path] = "<deleted>"
-    return versions
-
-
-def code_texts(root: Path, paths: list[str]) -> dict[str, str | None]:
-    """The text of each code file of `paths`, by path; None for one that `MAX_KEPT_BYTES` leaves out."""
-    text_by_path, n_of_bytes_left = {}, MAX_KEPT_BYTES
-    for path in filter(is_code, paths):
-        try:
-            content = (root / path).read_bytes()
-        except OSError:
-            content = b""  # A deleted file.
-        is_kept = len(content) <= n_of_bytes_left
-        text_by_path[path] = content.decode("utf-8", "replace") if is_kept else None
-        n_of_bytes_left -= len(content) if is_kept else 0
-    return text_by_path
-
-
-def snapshot(root: Path, moment: float | None = None) -> dict:
-    """The checkout as it is now, for `changes_since`: its commit, the version of each file that differs from it and the
-    text of the code among them. With a `moment`, the checkout as it was then, as far as git and the files can tell:
-    what was written later counts as the commit of that moment has it."""
-    commit = commit_at(root, moment) if moment else head_commit(root)
-    paths = [path for path in changed_files(root, commit) if not moment or changed_at(root / path) < moment]
-    return {"at": moment or time.time(), "commit": commit, "versions": file_versions(root, paths),
-            "texts": code_texts(root, paths)}
-
-
-def changes_since(root: Path, base: dict) -> dict[str, str | int]:
-    """The version of each file that differs from the snapshot `base`, by path."""
-    versions = file_versions(root, sorted({*changed_files(root, base["commit"]), *base["versions"]}))
-    return {path: version for path, version in versions.items() if version != base["versions"].get(path)}
 
 
 def data_dir() -> Path:
@@ -375,26 +245,6 @@ def written_by_session(root: Path, transcript_path: str | None, paths: list[str]
             or any(path in command or Path(path).name in command for command in commands)]
 
 
-def diff_since(root: Path, base: dict, paths: list[str]) -> tuple[str, bool]:
-    """The lines that changed in `paths` since `base`, cut at `MAX_DIFF_CHARS`, and whether all of them are there."""
-    diff, is_whole, gives_up_at = "", True, time.monotonic() + MAX_DIFF_SECONDS
-    for path in paths:
-        if len(diff) > MAX_DIFF_CHARS or time.monotonic() > gives_up_at:
-            is_whole = False
-            break
-        base_text = (base["texts"][path] if path in base["texts"]
-                     else git(root, "show", f"{base['commit']}:{path}") or "")
-        file = path if (root / path).exists() else os.devnull
-        file_diff = "" if base_text is None else git(
-            root, "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--ignore-cr-at-eol", "--", "-",
-            file, stdin=base_text) or ""
-        _, first_hunk, more_hunks = file_diff.partition("\n@@")
-        is_whole = is_whole and bool(first_hunk)
-        # A binary or a very large file has no lines to show.
-        diff += f"--- {path}\n+++ {path}{first_hunk}{more_hunks}" if first_hunk else f"{path}: lines not shown\n"
-    return diff[:MAX_DIFF_CHARS], is_whole and len(diff) <= MAX_DIFF_CHARS
-
-
 def ignored_edits(root: Path, transcript_path: str | None, moment: float) -> list[str]:
     """The files git ignores in `root`, like a local configuration, that the session's edits wrote since `moment`."""
     paths = set()
@@ -406,13 +256,6 @@ def ignored_edits(root: Path, transcript_path: str | None, moment: float) -> lis
                     paths.add(str(file.relative_to(root)))
     ignored = (git(root, "check-ignore", "--", *paths) or "").splitlines() if paths else []
     return sorted(path for path in ignored if not is_in(path, HARNESS_DIRS))
-
-
-def without_middle(text: str, max_chars: int) -> str:
-    """`text` cut to about `max_chars` in its middle: a long message states its request at one of its ends."""
-    if len(text) <= max_chars:
-        return text
-    return f"{text[:max_chars // 2].rstrip()} [...] {text[-(max_chars // 2):].lstrip()}"
 
 
 def skip_reason(root: Path, state: dict, event: dict, code: list[str], other_files: list[str]) -> str | None:
@@ -488,70 +331,6 @@ def stop_decision(root: Path, state: dict, event: dict) -> dict | None:
     return block(RUN_REASON.format(files=listing(turn_code)))
 
 
-@lru_cache(maxsize=1)
-def read_entries(path: str | None) -> list[dict]:
-    if not path:
-        return []
-    try:
-        with open(os.path.expanduser(path), encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
-    except (OSError, ValueError):
-        return []
-
-
-def tagged_text(tag: str, text: str) -> str:
-    match = re.search(rf"<{tag}>(.*?)</{tag}>", text, re.S)
-    return match[1].strip() if match else ""
-
-
-def request_text(entry: dict) -> str:
-    """The message the user typed in a transcript entry, with the text they pasted; "" for an entry that asks for
-    nothing, like a command with no words after its name."""
-    typed = queued_prompt(entry)
-    if typed is None and is_typed_entry(entry):
-        typed = typed_text((entry.get("message") or {}).get("content"))
-    text = ADDED_BLOCK.sub("", typed or "").strip()
-    command = tagged_text("command-name", text)
-    if command:
-        command_words = tagged_text("command-args", text)
-        return f"{command} {command_words}" if command_words else ""
-    return "" if NO_REQUEST.match(text) else text
-
-
-def user_requests(transcript_path: str | None) -> Iterator[tuple[str, bool]]:
-    """The messages the user typed in the main session, newest first, each with whether it was queued while the agent
-    worked. The commands Claude Code runs itself are none of them."""
-    entries = read_entries(transcript_path)
-    for entry_before, entry in reversed(list(zip([{}, *entries], entries))):
-        note = typed_text((entry_before.get("message") or {}).get("content")) or ""
-        request = "" if note.startswith(OWN_COMMAND_NOTE) else request_text(entry)
-        if request:
-            yield request, queued_prompt(entry) is not None
-
-
-def latest_requests(transcript_path: str | None) -> list[str]:
-    """The last `N_OF_REQUESTS` messages that opened a turn, with the ones queued after them, oldest first."""
-    requests, n_of_turns = [], 0
-    for request, is_queued in user_requests(transcript_path):
-        requests.append(request)
-        n_of_turns += not is_queued
-        if n_of_turns == N_OF_REQUESTS:
-            break
-    return requests[::-1]
-
-
-def judged_messages(transcript_path: str | None) -> list[str]:
-    """The user's own words in the latest messages, up to `MAX_MESSAGES_CHARS`, oldest first, long ones shortened."""
-    messages, n_of_chars = [], 0
-    for request, _ in user_requests(transcript_path):
-        message = without_middle(NOT_TYPED.sub("", request).strip(), MAX_MESSAGE_CHARS)
-        n_of_chars += len(message)
-        if n_of_chars > MAX_MESSAGES_CHARS:
-            break
-        messages.append(message)
-    return list(filter(None, messages[::-1]))
-
-
 def report_of(event: dict) -> str:
     """The verifier's report: its SubagentHandback message when it used one, else its last message."""
     for entry in reversed(read_entries(event.get("agent_transcript_path"))):
@@ -588,20 +367,12 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
     return None
 
 
-def has_verify_skill(root: Path) -> bool:
-    """Whether the project has a verify skill for a session in this folder: in the folder, in one above it up to `root`,
-    or in the main checkout of a worktree, where a skill git ignores stays."""
-    folders = [folder for folder in (Path.cwd(), *Path.cwd().parents) if root in (folder, *folder.parents)]
-    git_dir = root / (git(root, "rev-parse", "--git-common-dir") or ".git").strip()
-    return any((folder / SKILL).is_file() for folder in (*folders, git_dir.parent))
-
-
 def row_state() -> dict | None:
     """The state the row above the prompt shows, or None outside a repository, where nothing is verified."""
     root = repo_root(Path.cwd())
     if root is None:
         return None
-    return {"choice": chosen("verification"), "hasSkill": has_verify_skill(root),
+    return {"choice": chosen("verification"), "hasSkill": has_verify_skill(root, Path.cwd()),
             "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
 
 
