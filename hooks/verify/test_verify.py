@@ -127,11 +127,10 @@ class Hook(unittest.TestCase):
         self.assertIn("app.py", self.stop()["reason"])
 
     def test_code_a_subagent_wrote_counts(self):
-        self.add_skill()
         main_transcript = self.transcript
         subagents = Path(main_transcript).with_suffix("") / "subagents"
         subagents.mkdir(parents=True)
-        self.transcript = str(subagents / "agent-a1.jsonl")
+        self.transcript = subagents / "agent-a1.jsonl"
         self.write("app.py", "print('v2')\n")
         self.transcript = main_transcript
         self.assertIn("app.py", self.stop()["reason"])
