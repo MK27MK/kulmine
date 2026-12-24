@@ -8,6 +8,9 @@ Point the user to the places where a field's practitioners talk and to the peopl
 - Give the date of its latest post, and leave out one silent for a year.
 - When a place shows its posts only after a sign-in, as X and Discord do, say so and link the practitioner's page that led you to it.
 - Say in one line the user's gain there and your reason for picking it over its neighbors.
-- Name one or two of each kind: a few good ones serve the user better than a complete list.
+- Name at least one person to follow.
+- Name at least one place where practitioners talk.
+- Stop at one or two of each kind: a few good ones serve the user better than a complete list.
 - Put them last on the page, in an element of class `refs`, which the 500-word check leaves out.
 - Propose them, links included, as one note with the field in its name and the tag `#practitioners` alone on its first line ([notes.md](notes.md)): the next session's search finds it by both.
+- Write that note's name, or one of its aliases, in the sentence that introduces them: the page turns those words into the link the user opens and saves the note from.
