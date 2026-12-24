@@ -6,7 +6,7 @@ allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/review.py" *)
 
 # Context review
 
-The user decides which parts of the project's context an agent can trust. The Context screen, at `/context` of kulmine's web app, splits every markdown file into sections: the user approves each one, compares a changed one with its approved text and comments on it.
+The user decides which parts of the project's context an agent can trust, on the Context screen (`/context` of kulmine's web app).
 
 Open comments the user left on sections, one JSON line each:
 
