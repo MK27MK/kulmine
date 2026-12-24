@@ -287,12 +287,17 @@ class UnfinishedBranchTest(ShopTest):
 
 
 class KeptBranchTest(ShopTest):
-    def use_github(self, answer: str) -> None:
-        """The same remote behind a GitHub address, with a `gh` that answers about its pull requests."""
-        address = "https://github.com/acme/shop.git"
+    def use_github(self, answer: str, parent: dict | None = None, answer_about_parent: str = "exit 1") -> None:
+        """The same remote behind a GitHub address, with a `gh` that answers about its pull requests and its parent."""
+        address = "https://github.com/ada/shop.git"
         self.shop.git("remote", "set-url", "origin", address)
         self.shop.git("config", f"url.{self.shop.remote}.insteadOf", address)
-        self.shop.program("gh", answer)
+        repository = json.dumps({"url": address.removesuffix(".git"), "parent": parent})
+        self.shop.program("gh", f"""case "$*" in
+            "repo view"*) echo '{repository}' ;;
+            *"--repo github.com/acme/shop"*) {answer_about_parent} ;;
+            *) {answer} ;;
+        esac""")
 
     def test_the_branch_in_use_and_the_long_lived_ones_stay(self):
         self.shop.finished("current", "staging", "release/2")
@@ -308,12 +313,22 @@ class KeptBranchTest(ShopTest):
         self.shop.git("branch", "basket", "cart")
         self.shop.git("branch", "--quiet", "--set-upstream-to", "origin/cart", "basket")
         self.shop.git("branch", "--quiet", "--set-upstream-to", "origin/main", "search")
-        pulls = [{"headRefName": "cart", "baseRefName": "checkout"}, {"headRefName": "fix", "baseRefName": "main"}]
-        self.use_github(f"echo '{json.dumps(pulls)}'")
+        self.use_github("""echo '[{"headRefName": "cart", "baseRefName": "checkout"},
+                                  {"headRefName": "fix", "baseRefName": "main"}]'""")
         printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "cart", "basket", "checkout"})
         self.assertEqual(self.shop.remote_branches(), {"main", "cart", "checkout"})
         self.assertIn("it has an open pull request", self.verdict(printed, "basket"))
+
+    def test_a_branch_of_a_fork_with_a_pull_request_on_the_parent_stays(self):
+        self.shop.finished("cart", "search")
+        parent = {"name": "shop", "owner": {"login": "acme"}}
+        self.use_github("echo '[]'", parent)
+        self.assertIn("it may have an open pull request", self.verdict(self.shop.delete_all(), "search"))
+        self.use_github("echo '[]'", parent, """echo '[{"headRefName": "cart", "baseRefName": "main"}]'""")
+        self.assertIn("it has an open pull request", self.verdict(self.shop.delete_all(), "origin/cart"))
+        self.assertEqual(self.shop.branches(), {"main", "cart"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
 
     def test_when_nobody_can_tell_the_open_pull_requests_the_published_branches_stay(self):
         self.shop.finished("cart", "gone", "draft")

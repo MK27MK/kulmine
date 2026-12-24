@@ -36,6 +36,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 DAY = 24 * 3600
 IDLE_DAYS = 7
@@ -70,6 +71,13 @@ def git(folder: Path, *arguments: str, typed: str = "") -> str:
     if completed.returncode:
         raise GitError(" ".join(completed.stderr.split()) or f"git {arguments[0]} failed")
     return completed.stdout.rstrip("\n")
+
+
+def gh(folder: Path, *arguments: str) -> Any:
+    """What GitHub's command line answers in a repository."""
+    answer = subprocess.run(["gh", *arguments], cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            timeout=120, check=True)
+    return json.loads(answer.stdout)
 
 
 def lsof(*selection: str) -> str:
@@ -227,15 +235,20 @@ class Repository:
         return re.findall(r"^ \* \[would prune\] (\S+)$", listing, re.M)
 
     def find_open_pull_requests(self) -> list[dict[str, str]] | None:
-        """The two branches of each open pull request, or None when nobody can tell. A remote in a folder has none."""
+        """The two branches of each open pull request, or None when nobody can tell. A fork sends its pull requests to
+        its parent. A remote in a folder has none."""
         address = attempt(self.folder, "config", "--get", f"remote.{self.remote}.url").stdout.strip()
         if not self.remote or (self.folder / address).exists():
             return []
+        listing = ("pr", "list", "--state", "open", "--limit", "100000", "--json", "headRefName,baseRefName")
         try:
-            listing = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json",
-                                      "headRefName,baseRefName"], cwd=self.folder, stdin=subprocess.DEVNULL,
-                                     capture_output=True, text=True, timeout=120)
-            return json.loads(listing.stdout) if listing.returncode == 0 else None
+            pull_requests = gh(self.folder, *listing)
+            repository = gh(self.folder, "repo", "view", "--json", "url,parent")
+            parent, host = repository["parent"], repository["url"].split("/")[2]
+            if parent:
+                address_of_parent = f"{host}/{parent['owner']['login']}/{parent['name']}"
+                pull_requests += gh(self.folder, *listing, "--repo", address_of_parent)
+            return pull_requests
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
 
@@ -317,7 +330,7 @@ class Repository:
         published = {name, upstream} - {self.default_name}  # many branches have the default one as upstream
         if self.pull_requests is None and published & self.commit_by_remote_branch.keys():
             return "it may have an open pull request, `gh` cannot tell"
-        if any(published.intersection(pull.values()) for pull in self.pull_requests or []):
+        if any(published.intersection(branches.values()) for branches in self.pull_requests or []):
             return "it has an open pull request"
         if name in self.stashed:
             return "a stash was made on it"
