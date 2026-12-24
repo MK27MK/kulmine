@@ -60,6 +60,10 @@
                                         instruct an agent (CLAUDE.md, AGENTS.md, skills, rules, subagents), one per
                                         line
 
+  kulmine blame FILE[:LINE]             prints where a line of code comes from, or each part of the file: the
+                                        commit, the Claude Code session and subagent that wrote it, your request
+                                        behind it and the command that reopens the session
+
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for a personal API key and writes the project's MCP server
 
@@ -79,7 +83,8 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "issue-tracking" / "scripts" / "linear.py",
-            "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py"}
+            "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py",
+            "blame": PLUGIN / "hooks" / "git" / "blame.py"}
 
 
 def main(argv: list[str]) -> int:
