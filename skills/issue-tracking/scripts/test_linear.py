@@ -143,12 +143,14 @@ class StatusTest(unittest.TestCase):
             root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
                            mcp={"mcpServers": {"linear-acme": {}}})
             self.assertIn("`mcp__linear-acme__*`", linear.status(root))
+            self.assertIn("Load the `kulmine:issue-tracking` skill", linear.status(root))
 
     def test_asks_to_connect_when_the_key_or_the_server_is_missing(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={}):
             root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
                            mcp={"mcpServers": {"linear-acme": {}}})
             self.assertIn("run `kulmine linear`", linear.status(root))
+            self.assertIn("Load the `kulmine:issue-tracking` skill", linear.status(root))
 
     def test_silent_without_a_tracker(self):
         with tempfile.TemporaryDirectory() as d:

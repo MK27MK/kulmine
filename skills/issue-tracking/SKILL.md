@@ -1,6 +1,6 @@
 ---
 name: issue-tracking
-description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks for the next task or for advice on it, and to re-read an issue's page.
+description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks for the next task ("What should I do now?"), and to re-read an issue's page.
 ---
 
 # Issue tracking
