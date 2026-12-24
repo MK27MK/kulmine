@@ -51,6 +51,7 @@ After a run the project's context, harness files and issues match today's code, 
 
 - Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
+- Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
 - Leave out the private content of the sessions.
 - Without a new fix, deletion or question, end with one line in the chat and no page.
