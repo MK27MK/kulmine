@@ -110,6 +110,11 @@ class Session(unittest.TestCase):
         return self.run_hook("SubagentStop", agent_type="kulmine:verifier", last_assistant_message=report,
                              agent_transcript_path="")
 
+    def add_worktree(self, branch="export"):
+        """A new worktree beside the checkout, on its own branch."""
+        git(self.repo, "worktree", "add", "-q", "-b", branch, str(self.repo.parent / branch))
+        return self.repo.parent / branch
+
 
 class Verifier(Session):
     def test_unchanged_code_ends_the_turn(self):
@@ -495,6 +500,18 @@ class Row(Session):
         switch.parent.mkdir(parents=True)
         switch.write_text("")
         self.assertEqual(self.row(), {"choice": "always", "hasSkill": True, "isSwitchedOff": True})
+
+    def test_the_skill_counts_wherever_claude_code_loads_it_from(self):
+        checkout = self.repo
+        self.write("apps/shop/cart/app.py", "print('cart')\n")
+        self.write("apps/shop/.claude/skills/verify/SKILL.md", "Start with `npm run dev`.\n")
+        self.assertFalse(self.row()["hasSkill"])
+        self.repo = checkout / "apps" / "shop" / "cart"
+        self.assertTrue(self.row()["hasSkill"])
+        self.repo = checkout
+        self.write(".claude/skills/verify/SKILL.md", "Start with `python3 app.py`.\n")
+        self.repo = self.add_worktree()
+        self.assertTrue(self.row()["hasSkill"])
 
     def test_no_row_where_nothing_is_verified(self):
         self.choose("off")

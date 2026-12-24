@@ -457,12 +457,20 @@ def report_of(event: dict) -> str:
     return str(event.get("last_assistant_message") or "")
 
 
+def has_verify_skill(root: Path) -> bool:
+    """Whether the project has a verify skill for a session in this folder: in the folder, in one above it up to `root`,
+    or in the main checkout of a worktree, where a skill git ignores stays."""
+    folders = [folder for folder in (Path.cwd(), *Path.cwd().parents) if root in (folder, *folder.parents)]
+    git_dir = root / (git(root, "rev-parse", "--git-common-dir") or ".git").strip()
+    return any((folder / SKILL).is_file() for folder in (*folders, git_dir.parent))
+
+
 def row_state() -> dict | None:
     """The state the row above the prompt shows, or None outside a repository, where nothing is verified."""
     root = repo_root(Path.cwd())
     if root is None:
         return None
-    return {"choice": chosen("verification"), "hasSkill": (root / SKILL).is_file(),
+    return {"choice": chosen("verification"), "hasSkill": has_verify_skill(root),
             "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
 
 
