@@ -32,7 +32,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "skills" / "context-review" / "scripts",
+for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "skills" / "context-review" / "scripts",
                 PLUGIN / "skills" / "domain-modeling" / "scripts"):
     sys.path.insert(0, str(scripts))
 import ai_copy  # noqa: E402
@@ -43,6 +43,7 @@ import page_data  # noqa: E402
 import review  # noqa: E402
 import settings  # noqa: E402
 import vault  # noqa: E402
+import verify_skill  # noqa: E402
 
 SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
@@ -322,9 +323,12 @@ class Handler(review.Handler):
         self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary()})
 
     def send_settings(self) -> None:
-        """Sends the parts of kulmine with the project's choice for each."""
+        """Sends the parts of kulmine with the project's choice for each, and the request for a verify skill while the
+        project lacks one."""
+        root = self.store.root
         try:
-            self.json(200, {"project": self.store.root.name, **settings.snapshot(self.store.root)})
+            request = None if verify_skill.has_verify_skill(root, root) else verify_skill.REQUEST.read_text(encoding="utf-8")
+            self.json(200, {"project": root.name, "verify_skill_request": request, **settings.snapshot(root)})
         except (settings.Invalid, OSError) as error:
             self.json(400, {"error": str(error)})
 

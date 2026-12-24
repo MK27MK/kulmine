@@ -135,6 +135,16 @@ class WebApp(AppCase):
         config.write_text("{")
         self.assertEqual(self.get("/api/settings")[0], 400)
 
+    def test_the_settings_offer_the_request_for_a_verify_skill_until_the_project_has_one(self) -> None:
+        def request() -> str | None:
+            return json.loads(self.get("/api/settings")[1])["verify_skill_request"]
+
+        self.assertIn(".claude/skills/verify/SKILL.md", request())
+        skill = self.root / ".claude" / "skills" / "verify" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("Start the shop with `npm start`.")
+        self.assertIsNone(request())
+
     def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         modified_seconds = page.stat().st_mtime

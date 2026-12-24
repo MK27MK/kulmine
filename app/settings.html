@@ -56,13 +56,25 @@ h2 { font: 600 20px/1.3 var(--sans); margin: 40px 0 12px; }
 @media (max-width: 600px) { .part.has-choices { grid-template-columns: 1fr; }
   .part.has-choices .control { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 8px; } }
 
+/* A part that lacks something the user can have written: the reason, and the request to paste into Claude Code. */
+.missing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; padding-top: 12px;
+  border-top: 1px solid var(--line); }
+.missing p { flex: 1 1 280px; }
+.missing button { position: relative; height: 32px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 8px; background: transparent;
+  font-size: 13px; cursor: pointer; transition: background-color var(--fast); }
+.missing button::after { content: ""; position: absolute; inset: -5px 0; }
+@media (hover: hover) and (pointer: fine) { .missing button:hover { background: var(--soft); } }
+.missing textarea { flex: 1 0 100%; height: 160px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit;
+  font: 13px/1.5 ui-monospace, Menlo, monospace; resize: vertical; }
+
 .error { margin: 32px 0 0; }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px;
   padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
+.toast:has(button[hidden]) { padding: 14px; }
 .toast button { height: 32px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 8px;
   background: transparent; color: inherit; cursor: pointer; }
 kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .7; margin-left: 4px; }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::before, .choices span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::before, .choices span, .missing button { transition: none; } }
 </style>
 </head>
 <body>
@@ -96,11 +108,16 @@ function part(setting) {
     <p>${esc(setting.description)}</p>
     ${setting.switch ? `<p>Off in every project of this computer: the environment sets <code>${esc(setting.switch)}=off</code>.</p>` : ""}
     <div class="control">${control(setting)}</div>
+    ${setting.key === "verification" ? missingVerifySkill : ""}
   </div>`;
 }
+const missingVerifySkill = `<div class="missing" id="verify-skill" hidden>
+  <p>This project has no verify skill, the recipe the verifier follows to start the app and use it.</p>
+  <button type="button" id="copy-request">Copy the request for one</button>
+  <textarea id="request" aria-label="The request for a verify skill" readonly hidden></textarea></div>`;
 
 // The first answer draws the screen; the later ones only move the controls, so the keyboard keeps its place.
-function show({ project, layers }) {
+function show({ project, layers, verify_skill_request: verifySkillRequest }) {
   const isFirst = !settingByKey.size;
   for (const setting of layers.flatMap(layer => layer.settings)) settingByKey.set(setting.key, setting);
   if (isFirst) {
@@ -113,6 +130,10 @@ function show({ project, layers }) {
     const option = setting.switch ? "off" : setting.choice;
     if (isSwitch(setting)) $(`#setting-${key}`).setAttribute("aria-checked", String(option === "on"));
     else for (const radio of document.querySelectorAll(`input[name="${key}"]`)) radio.checked = radio.value === option;
+    if (key === "verification" && verifySkillRequest !== undefined) {
+      $("#request").value = verifySkillRequest ?? "";
+      $("#verify-skill").hidden = !verifySkillRequest || option === "off";
+    }
   }
 }
 
@@ -155,7 +176,15 @@ async function redo() {
   if (!await choose(step.key, step.option, described(step.key, step.option))) { done.pop(); undone.push(step); }
 }
 
+// The browser may refuse the clipboard: then the request shows, selected, for the user to copy.
+async function copyRequest() {
+  const request = $("#request");
+  try { await navigator.clipboard.writeText(request.value); toast("Copied. Paste it into Claude Code"); }
+  catch { request.hidden = false; request.focus(); request.select(); toast("Copy the selected text, then paste it into Claude Code"); }
+}
+
 $("#layers").addEventListener("click", event => {
+  if (event.target.closest("#copy-request")) return copyRequest();
   const button = event.target.closest(".switch");
   if (button) change(button.closest(".part").dataset.key, button.getAttribute("aria-checked") === "true" ? "off" : "on");
 });
