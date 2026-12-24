@@ -141,7 +141,8 @@ function wikilinkElement(link) {
 }
 
 // The characters Obsidian reads as spaces when it compares a link's heading with the note's.
-const comparable = heading => heading.replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\\r\n]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const comparable = heading => heading.normalize("NFC").replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\\r\n]/g, " ").replace(/\s+/g, " ")
+  .trim().toLowerCase();
 
 /* Where the part a link names starts in the note, as Obsidian finds it: the block `^id` closes, or the heading, each
    further heading under the one before it; null when the note has no such part. */
@@ -309,25 +310,29 @@ class BlockWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-// A table cell's markdown, as text with its math, code, bold, italic and links to notes rendered.
+const IN_CELL = new RegExp([/(?<math>\$[^$\n]+?\$)/, /(?<code>`[^`]+`)/, /(?<bold>\*\*[^*]+\*\*)/, /(?<italic>\*[^*]+\*|_[^_]+_)/,
+  /(?<!!)(?<wikilink>\[\[[^\]\n]+\]\])/, /(?<!!)\[(?<label>[^\]\n]+)\]\((?<address>[^)\s]+)\)/, /(?<lineBreak><br>)/]
+  .map(({source}) => source).join("|"), "g");
+
+// A table cell's markdown, as text with its math, code, bold, italic, links and line breaks rendered.
 function renderInline(parent, text) {
-  const token = /(\$[^$\n]+?\$)|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*|_[^_]+_)|(?<!!)(\[\[[^\]\n]+\]\])/g;
   let last = 0;
-  for (const match of text.matchAll(token)) {
-    parent.append(text.slice(last, match.index));
-    const [whole] = match;
-    let element;
-    if (match[1]) {
-      element = document.createElement("span");
-      renderMath(element, whole.slice(1, -1), false);
-    } else if (match[5]) {
-      element = wikilinkElement(wikilinkOf([...whole.matchAll(WIKILINK)][0]));
-    } else {
-      element = document.createElement(match[2] ? "code" : match[3] ? "strong" : "em");
-      element.textContent = whole.slice(match[3] ? 2 : 1, match[3] ? -2 : -1);
+  for (const {0: whole, index, groups: {math, code, bold, italic, wikilink, label, address, lineBreak}} of text.matchAll(IN_CELL)) {
+    parent.append(text.slice(last, index));
+    const note = label ? noteLinkOf(address) : null;
+    const element = wikilink ? wikilinkElement(wikilinkOf([...whole.matchAll(WIKILINK)][0])) : note ? wikilinkElement({...note, label: ""})
+      : document.createElement(lineBreak ? "br" : code ? "code" : bold ? "strong" : italic ? "em" : "span");
+    if (math) renderMath(element, whole.slice(1, -1), false);
+    if (code) element.textContent = whole.slice(1, -1);
+    if (bold) renderInline(element, whole.slice(2, -2));
+    if (italic) renderInline(element, whole.slice(1, -1));
+    if (label) renderInline(element, label);
+    if (label && !note) {
+      element.className = "k-md-link";
+      element.dataset.href = address;
     }
     parent.append(element);
-    last = match.index + whole.length;
+    last = index + whole.length;
   }
   parent.append(text.slice(last));
 }
@@ -565,38 +570,40 @@ const livePreview = StateField.define({
   provide: field => EditorView.decorations.from(field),
 });
 
-// ---- The look: the page's tokens when it has them, the text in the page's font like Obsidian, not monospace.
+// ---- The look: the colours every part of kulmine on a page shares, the text in the page's font like Obsidian, not
+// monospace.
 const theme = EditorView.theme({
   "&": {fontSize: "14px", color: "inherit", backgroundColor: "transparent"},
   "&.cm-focused": {outline: "none"},
   ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.55", overflow: "auto", overscrollBehavior: "contain"},
-  ".cm-placeholder": {color: "var(--muted, #6b6b6b)"},
-  ".cm-content": {padding: "0", caretColor: "currentColor"},
+  ".cm-placeholder": {color: "var(--k-muted)"},
+  // A long line of code scrolls in its own box, and the text around it stays.
+  ".cm-content": {minWidth: "0", padding: "0", caretColor: "currentColor"},
   ".cm-line": {padding: "0"},
   ".cm-cursor": {borderLeftColor: "currentColor"},
   ".k-md-h": {fontWeight: "650", lineHeight: "1.3"},
   ".k-md-h1": {fontSize: "1.4em", paddingBottom: "4px"},
   ".k-md-h2": {fontSize: "1.2em", paddingBottom: "2px"},
-  ".k-md-syntax": {color: "var(--muted, #8a8a8a)"},
+  ".k-md-syntax": {color: "var(--k-muted)"},
   ".k-md-em": {fontStyle: "italic"},
   ".k-md-strong": {fontWeight: "650"},
-  ".k-md-strike, .k-md-done": {textDecoration: "line-through", color: "var(--muted, #6b6b6b)"},
+  ".k-md-strike, .k-md-done": {textDecoration: "line-through", color: "var(--k-muted)"},
   ".k-md-hl": {backgroundColor: "color-mix(in srgb, #facc15 35%, transparent)", borderRadius: "2px"},
   ".k-md-code": {fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px",
     backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)", borderRadius: "4px", padding: "1px 4px"},
-  ".k-md-link": {color: "var(--accent, #2563eb)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
+  ".k-md-link": {color: "var(--k-accent)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
   ".k-md-wikilink": {textDecoration: "none", cursor: "pointer"},
-  ".k-md-footnote": {fontSize: "12px", lineHeight: "1", verticalAlign: "super", color: "var(--muted, #6b6b6b)"},
-  ".k-md-bullet": {display: "inline-block", width: "1ch", color: "var(--muted, #6b6b6b)"},
+  ".k-md-footnote": {fontSize: "12px", lineHeight: "1", verticalAlign: "super", color: "var(--k-muted)"},
+  ".k-md-bullet": {display: "inline-block", width: "1ch", color: "var(--k-muted)"},
   ".k-md-task": {position: "relative", display: "inline-grid", placeItems: "center", marginRight: "8px",
     verticalAlign: "-3px", cursor: "pointer"},
   ".k-md-task::before": {content: '""', position: "absolute", left: "50%", top: "50%", width: "24px", height: "24px",
     transform: "translate(-50%, -50%)"},
   ".k-md-task input": {width: "16px", height: "16px", margin: "0", cursor: "pointer", pointerEvents: "none"},
-  ".k-md-quote": {borderLeft: "2px solid var(--line, #ddd)", paddingLeft: "12px !important", color: "var(--muted, #555)"},
+  ".k-md-quote": {borderLeft: "2px solid var(--k-line)", paddingLeft: "12px !important", color: "var(--k-muted)"},
   ".k-md-image img": {maxWidth: "100%", height: "auto", verticalAlign: "bottom", borderRadius: "4px"},
   ".k-md-image-block": {display: "block", padding: "4px 0"},
-  ".k-md-hr": {display: "inline-block", width: "100%", height: "0", borderTop: "1px solid var(--line, #ddd)",
+  ".k-md-hr": {display: "inline-block", width: "100%", height: "0", borderTop: "1px solid var(--k-line)",
     verticalAlign: "middle"},
   ".k-md-math-source, .k-md-source-code, .k-md-source-table": {
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px"},
@@ -607,7 +614,7 @@ const theme = EditorView.theme({
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", lineHeight: "1.5"},
   ".k-md-table-wrap": {overflowX: "auto", padding: "4px 0"},
   ".k-md-table": {borderCollapse: "collapse", fontSize: "13px"},
-  ".k-md-table th, .k-md-table td": {border: "1px solid var(--line, #ddd)", padding: "4px 8px", textAlign: "left"},
+  ".k-md-table th, .k-md-table td": {border: "1px solid var(--k-line)", padding: "4px 8px", textAlign: "left"},
 });
 
 // The arrow keys step into a block shown rendered (display math, a table, a code block) instead of jumping past it:

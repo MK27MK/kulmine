@@ -5,69 +5,53 @@
 // A note the vault lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the vault as it happens. A passage of the page opens under a title the user can change. When the
 // vault has a note with that title, the passage goes at its end, and there too the user's save writes it.
-import {attach, closeOnEscape, icon, post, toast} from "/shared.js";
+import {addStyle, attach, closeOnEscape, iconButton, post, showMark, toast} from "/shared.js";
 
-const style = document.createElement("style");
-style.textContent = `
-.k-note { --k-enter: 140ms; --k-exit: 100ms; --k-ease-out: cubic-bezier(0.32, 0.72, 0, 1); }
-.k-note { position: absolute; z-index: 50; width: min(440px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px 12px 12px;
-  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; min-height: 184px; background: var(--surface, #fff); color: var(--ink, var(--fg, #141414));
-  border: 1px solid var(--line, #ddd); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .14);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; opacity: 0; transform: translateY(-4px);
-  transition: opacity var(--k-exit) cubic-bezier(0.55, 0, 1, 0.45), transform var(--k-exit) cubic-bezier(0.55, 0, 1, 0.45); }
-.k-note[hidden] { display: none; }
-.k-note.k-open { opacity: 1; transform: none;
-  transition: opacity var(--k-enter) var(--k-ease-out), transform var(--k-enter) var(--k-ease-out); }
-/* The preview takes the focus only to stay open and to keep its keys: its controls show their own ring. */
-.k-note:focus { outline: none; }
-.k-note-head { display: flex; align-items: center; gap: 8px; margin: 0 -8px 0 0; }
-.k-note-path { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-height: 40px;
-  padding: 4px 8px; margin-left: -8px; border: 0; border-radius: 6px; background: none; color: var(--muted, #6b6b6b);
-  font: inherit; font-size: 12px; line-height: 1.2; text-align: left; cursor: pointer; }
-.k-note-path[hidden] { display: none; }
-/* Its padding, taken back by the margin, keeps the words in line with the text below. */
-.k-note .k-note-title { display: block; width: calc(100% + 16px); height: auto; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 6px;
-  background: none; font: inherit; font-size: 16px; font-weight: 600; line-height: 1.3; field-sizing: content; overflow: hidden; }
-.k-note .k-note-title[hidden] { display: none; }
-.k-note-title::placeholder { color: var(--muted, #6b6b6b); opacity: 1; }
-/* Like the editor below, the field shows its focus with the cursor. */
-.k-note .k-note-title:focus { outline: none; }
-.k-note .k-note-title:focus:not(:read-only) { background: color-mix(in srgb, currentColor 6%, transparent); }
-.k-note-head .k-note-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
-  border-radius: 8px; background: none; color: var(--ink, var(--fg, #141414)); cursor: pointer; }
-.k-note-head .k-note-icon[hidden] { display: none; }
-.k-note-back { margin-left: -8px; }
-@media (hover: hover) and (pointer: fine) {
-  .k-note-head button:hover:not(:disabled), .k-note .k-note-title:hover:not(:read-only, :focus) {
-    background: color-mix(in srgb, currentColor 8%, transparent); transition: background-color 120ms; }
-}
-.k-note-path[aria-expanded="true"] { background: color-mix(in srgb, currentColor 8%, transparent); }
-.k-note-head button:disabled { cursor: default; }
-.k-note-head button:focus-visible { outline: 2px solid var(--muted, #8a8a8a); outline-offset: -2px; }
-.k-note-path .k-note-file { color: var(--ink, var(--fg, #141414)); font-weight: 600; }
-.k-note-path i { font-style: normal; }
-.k-note-path svg { width: 12px; height: 12px; margin-left: 2px; fill: none; stroke: currentColor; stroke-width: 2; }
-.k-note-new { flex: none; padding: 0 4px; border: 1px solid var(--line, #ddd); border-radius: 4px; color: var(--muted, #6b6b6b);
-  font-size: 12px; line-height: 18px; }
-.k-note-new[hidden] { display: none; }
-.k-note-later, .k-note-later[hidden] + .k-note-save { margin-left: auto; }
-.k-note-later:not([hidden]) + .k-note-save { margin-left: -8px; }
-.k-note-icon:active:not(:disabled) { transform: scale(.96); }
-.k-note-save:disabled:not([aria-pressed="true"]) { opacity: .4; }
-.k-note-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
-  stroke-linejoin: round; }
-.k-note-save[aria-pressed="true"] svg { fill: currentColor; }
-.k-note-later[aria-pressed="true"] svg { fill: currentColor; stroke: none; }
-.k-note-editor { min-height: 0; max-height: 50vh; display: grid; grid-template-rows: minmax(0, 1fr); cursor: text; }
-.k-note-editor .cm-editor { min-height: 0; max-height: inherit; }
-.k-note textarea { width: 100%; box-sizing: border-box; height: 100%; min-height: 0; resize: none; padding: 8px;
-  border: 1px solid var(--line, #ddd); border-radius: 6px; background: var(--bg, transparent); color: inherit;
-  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.k-note-status { margin: 0; font-size: 12px; color: var(--muted, #6b6b6b); }
-.k-note-status:empty { display: none; }
-@media (pointer: coarse) { .k-note-path { min-height: 44px; } .k-note-head .k-note-icon { width: 44px; height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .k-note, .k-note.k-open { transition: none; } }`;
-document.head.append(style);
+// The editor stays out of `.k-ui`: the reset there would undo the editor's own styles.
+addStyle(`
+  .k-note-head { display: flex; align-items: center; margin: 0 -8px; }
+  .k-note-head :focus-visible { outline-color: var(--k-muted); outline-offset: -2px; }
+  .k-note-path { flex: 0 1 auto; min-width: 0; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px;
+    padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--k-muted); font-size: 12px; line-height: 1.2;
+    cursor: pointer; }
+  .k-note-path:disabled { cursor: default; }
+  .k-note-path[aria-expanded="true"] { background: color-mix(in srgb, currentColor 8%, transparent); }
+  .k-note-path svg { width: 12px; height: 12px; margin-left: 2px; stroke-width: 2; }
+  .k-note-file { color: var(--k-ink); font-weight: 600; }
+  .k-note-new { flex: none; margin-left: 8px; padding: 0 4px; border: 1px solid var(--k-line); border-radius: 4px;
+    color: var(--k-muted); font-size: 12px; line-height: 18px; }
+  .k-note-tools { display: flex; margin-left: auto; padding-left: 8px; }
+  .k-note-tools [aria-pressed="true"] { opacity: 1; }
+  .k-note-tools [aria-pressed="true"] svg { fill: currentColor; }
+  /* Its padding, taken back by the margin, keeps the words in line with the text below. */
+  .k-note-title { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 6px;
+    background: none; font-size: 16px; font-weight: 600; line-height: 1.3; field-sizing: content; resize: none; overflow: hidden; }
+  /* Like the editor below, the field shows its focus with the cursor. */
+  .k-note-title:focus { outline: none; }
+  .k-note-title:focus:not(:read-only) { background: color-mix(in srgb, currentColor 6%, transparent); }
+  @media (hover: hover) and (pointer: fine) {
+    .k-note-path:hover:not(:disabled), .k-note-title:hover:not(:read-only, :focus) {
+      background: color-mix(in srgb, currentColor 8%, transparent); transition: background-color 120ms; }
+  }
+  @media (pointer: coarse) { .k-note-path { min-height: 44px; } }
+  &.k-note-status { margin: 0; color: var(--k-muted); font-size: 12px; }
+  &.k-note-status:empty { display: none; }`, `
+  .k-note { position: absolute; z-index: 50; width: min(440px, calc(100vw - 16px)); box-sizing: border-box; padding: 8px 12px 12px;
+    display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px; min-height: 184px;
+    background: var(--k-surface); color: var(--k-ink); border: 1px solid var(--k-line); border-radius: 10px;
+    box-shadow: 0 8px 28px rgb(0 0 0 / .14); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    opacity: 0; transform: translateY(-4px); }
+  .k-note[hidden] { display: none; }
+  .k-note.k-open { opacity: 1; transform: none; transition: opacity 140ms var(--k-enter), transform 140ms var(--k-enter); }
+  /* The preview takes the focus only to stay open and to keep its keys: its controls show their own ring. */
+  .k-note:focus { outline: none; }
+  .k-note-editor { min-height: 0; max-height: 50vh; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); cursor: text; }
+  .k-note-editor .cm-editor { min-height: 0; max-height: inherit; }
+  .k-note-editor textarea { width: 100%; box-sizing: border-box; height: 100%; min-height: 0; resize: none; padding: 8px;
+    border: 1px solid var(--k-line); border-radius: 6px; background: var(--bg, transparent); color: inherit;
+    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  @media (prefers-reduced-motion: reduce) { .k-note.k-open { transition: none; } }
+  @media print { .k-note { display: none; } }`);
 
 const preview = document.createElement("div");
 preview.className = "k-note";
@@ -75,23 +59,22 @@ preview.hidden = true;
 preview.tabIndex = -1;
 preview.setAttribute("role", "dialog");
 preview.innerHTML = `
-<div>
+<div class="k-ui">
   <div class="k-note-head">
-    <button type="button" class="k-note-icon k-note-back" data-key="⌘[" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+    ${iconButton("back", "Back", {shortcut: "⌘["})}
     <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" data-tip></button>
-    <span class="k-note-new" hidden>new note</span>
-    <button type="button" class="k-note-icon k-note-later" aria-label="Mark for later" hidden></button>
-    <button type="button" class="k-note-icon k-note-save">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.6-6 4.6z"/></svg></button>
+    <span class="k-note-new">new note</span>
+    <div class="k-note-tools">${iconButton("later", "Mark for later")}${iconButton("save", "Save to vault")}</div>
   </div>
-  <textarea class="k-note-title" rows="1" maxlength="120" aria-label="Title" placeholder="Title" spellcheck="false" hidden></textarea>
+  <textarea class="k-note-title" rows="1" maxlength="120" aria-label="Title" placeholder="Title" spellcheck="false"></textarea>
 </div>
 <div class="k-note-editor"></div>
-<p class="k-note-status" role="status"></p>`;
+<p class="k-ui k-note-status" role="status"></p>`;
 attach(preview);
-const [backButton, pathButton, newLabel, laterButton, saveButton, titleField, editorBox, status] =
-  ["back", "path", "new", "later", "save", "title", "editor", "status"].map(name => preview.querySelector(`.k-note-${name}`));
+const [pathButton, newLabel, titleField, editorBox, status] =
+  ["path", "new", "title", "editor", "status"].map(name => preview.querySelector(`.k-note-${name}`));
+const [backButton, laterButton, saveButton] =
+  ["back", "later", "save"].map(name => preview.querySelector(`[data-act="${name}"]`));
 
 // The connected vault. While there is none, `reason` tells the user why.
 const vault = {name: "", folders: [], reason: ""};
@@ -110,7 +93,10 @@ let anchorBox = null;
 let side = "";
 // The user closed the preview during the first save of its note.
 let isClosing = false;
-// The passage the user closed unsaved last, with the function that hides the toast about it.
+// The anchor, the page element beside the preview, of each passage the user opened and each note they typed in: when the
+// preview closes, a toast gives back the last unsaved note.
+const anchorByNote = new Map();
+// The note the user closed unsaved last, with the function that hides the toast about it.
 let unsaved = null;
 // The notes the user came through, each with the place it was left at.
 let trail = [];
@@ -189,6 +175,17 @@ function settle(note, found) {
     if (editor) editor.replace(kept.draft);
   }
   return kept;
+}
+
+// Reads a note without edits again: the user may have changed it in Obsidian, or written a missing one in any folder.
+async function reread(note) {
+  if (!note.path || note.title !== null || hasEdits(note)) return;
+  const {path, loaded, exists} = note;
+  const target = exists ? `/${path.replace(/\.md$/, "")}` : nameOf(note);
+  const found = await post("/api/vault/link", {target, note: path}).catch(() => ({}));
+  if (!found.exists && found.path !== path || note.path !== path || note.loaded !== loaded) return;
+  settle(note, found);
+  render();
 }
 
 function showLinks(note) {
@@ -308,6 +305,7 @@ function typed(text) {
   const note = current;
   note.draft = text;
   note.message = notice = "";
+  anchorByNote.set(note, anchor);
   // An edit of a note in the vault is written after a short pause in the typing; a new note waits for the save button, and
   // an edit made during that save follows it.
   if (!note.isHeld || note.isWriting) {
@@ -330,7 +328,7 @@ function render() {
     span.textContent = part;
     if (title === null && index === parts.length - 1) span.className = "k-note-file";
     if (index === 0) return [span];
-    const separator = document.createElement("i");
+    const separator = document.createElement("span");
     separator.textContent = "›";
     return [separator, span];
   }));
@@ -354,12 +352,7 @@ function render() {
   }
   // The mark is the term's: a note reached through a link has none.
   laterButton.hidden = !marks || trail.length > 0 || !anchor.matches("a.k-term");
-  if (!laterButton.hidden) {
-    const isMarked = marks.isMarked(anchor);
-    laterButton.innerHTML = icon(isMarked ? "marked" : "later");
-    laterButton.setAttribute("aria-pressed", String(isMarked));
-    laterButton.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
-  }
+  if (!laterButton.hidden) showMark(laterButton, marks.isMarked(anchor));
   // A note in the vault stays saved: its edits are written as they happen, so the button never asks for a save again.
   saveButton.setAttribute("aria-pressed", String(!isHeld));
   enable(saveButton, path && isHeld && !current.isWriting && !isNameless(current) && !isWritten(current));
@@ -428,7 +421,8 @@ export function showNote(asked, element) {
   placeAnew();
   element.setAttribute("aria-expanded", "true");
   requestAnimationFrame(() => preview.classList.add("k-open"));
-  if (!isUnsavedPassage(note)) return;
+  if (!isUnsavedPassage(note)) return reread(note);
+  anchorByNote.set(note, anchor);
   refreshPlace(note);
   // On a touch screen the keyboard would cover half of the page.
   if (!matchMedia("(pointer: fine)").matches) return preview.focus({preventScroll: true});
@@ -452,18 +446,26 @@ export function hideNote() {
   offerReturn();
 }
 
-// A passage the user edited and left unsaved can come back.
+const isLeftUnsaved = note => !note.isWriting && !isEditWaiting(note)
+  && (isUnsavedPassage(note) ? !isAsProposed(note) || note.title !== note.proposed.title : hasEdits(note));
+
+// A note the user edited and left unsaved can come back.
 function offerReturn() {
-  const note = trail[0]?.note || current;
-  if (!isUnsavedPassage(note) || note.isWriting || isAsProposed(note) && note.title === note.proposed.title) return;
-  const element = anchor;
-  unsaved = {note, hideToast: toast("Closed without saving", () => showNote(note, element))};
+  const [unsavedNote, noteAnchor] = [...anchorByNote].findLast(([note]) => isLeftUnsaved(note)) || [];
+  if (!unsavedNote) return;
+  anchorByNote.delete(unsavedNote);
+  const reopen = () => {
+    showNote(unsavedNote, noteAnchor);
+    anchorByNote.set(unsavedNote, noteAnchor);
+  };
+  unsaved = {note: unsavedNote, hideToast: toast("Closed without saving", reopen)};
 }
 
+// The anchor takes the focus before the preview hides: a hidden preview has lost it, and a term focused from nowhere opens
+// its note again.
 function hideAndReturn() {
-  const wasInUse = isInUse();
+  if (isInUse()) anchor.focus({preventScroll: true});
   hideNote();
-  if (wasInUse) anchor.focus({preventScroll: true});
 }
 
 /** Lets the user mark a term for later from its note, and shows the marks as they are now: `offered` is
@@ -504,7 +506,9 @@ function moveTo(note, byKey, view) {
 
 function back(byKey) {
   const last = trail.pop();
-  if (last) turnTo(last.note, byKey, {place: last.place});
+  if (!last) return;
+  turnTo(last.note, byKey, {place: last.place});
+  reread(last.note);
 }
 
 function turnTo(note, byKey, view) {
@@ -588,6 +592,8 @@ async function write(note) {
     isClosing = false;
     if (!note.isHeld) hideNote();
   }
+  // The save of the last edit may fail after the user closed the preview.
+  if (preview.hidden) offerReturn();
   render();
 }
 
@@ -687,7 +693,11 @@ backButton.addEventListener("click", event => {
   if (byKey && trail.length) backButton.focus();
 });
 laterButton.addEventListener("click", () => marks.toggle(anchor));
-saveButton.addEventListener("click", save);
+saveButton.addEventListener("click", event => {
+  // In Safari the click has moved the focus to the preview, and with the focus inside it stays open.
+  if (event.detail) document.activeElement.blur();
+  save();
+});
 // The tree a key opens shows at once, unanimated.
 pathButton.addEventListener("click", event => picker ? picker.close() : openPicker(event.detail > 0));
 addEventListener("resize", () => { if (!preview.hidden) placeAnew(); });

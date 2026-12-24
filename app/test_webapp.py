@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import unittest
 import urllib.error
 import urllib.parse
@@ -295,10 +296,10 @@ class WebApp(AppCase):
                                      "operation": "set", "doc": {"text": "- Payment: keep"}})
         _, added_comment = self.post("/api/page-data", {
             "page": "plan/checkout.html", "collection": "comments", "operation": "add",
-            "doc": {"quote": "pay later", "section": "payment", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
+            "doc": {"quote": "pay later", "section": "payment", "nth": 2, "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
         comment_id = added_comment["id"]
         self.assertEqual(waiting(), [{"page": str((self.root / ".kulmine/pages/plan/checkout.html").resolve()),
-                                      "comment": comment_id, "quote": "pay later", "section": "payment",
+                                      "comment": comment_id, "quote": "pay later", "occurrence": 3, "section": "payment",
                                       "thread": [{"role": "user", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}]}])
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         subprocess.run([*command, "reply", str(page), comment_id, "Rewritten with the fee."], env=env, check=True,
@@ -310,6 +311,10 @@ class WebApp(AppCase):
         self.assertEqual(waiting()[0]["thread"][-1]["text"], "Better")
         refused = subprocess.run([*command, "reply", str(page), "missing", "x"], env=env, capture_output=True)
         self.assertNotEqual(refused.returncode, 0)
+        # An older comment, stored without `nth`, stands on the first occurrence of its quote.
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "operation": "add",
+                                     "doc": {"quote": "fee", "text": "Which fee?", "at": "2026-12-01T10:00:00Z"}})
+        self.assertEqual([comment["occurrence"] for comment in waiting()], [1, 3])
 
     def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
@@ -338,6 +343,17 @@ class WebApp(AppCase):
         self.assertEqual(answer["folders"], ["Finance", "Finance/Quant"])
         self.assertEqual((answer["terms"][0]["exists"], answer["terms"][0]["path"]), (False, "Blood test.md"))
         self.assertEqual(self.post("/api/vault/excluded", {"folders": []})[1]["n_of_notes"], 2)
+
+    def test_an_excluded_folder_stays_private_however_the_list_spells_it(self) -> None:
+        self.add_notes("Diary/Monday.md")
+        (self.vault / vault.EXCLUDED).write_text(json.dumps({"folders": ["diary"]}))
+        self.assertEqual(vault.excluded(self.vault), ["Diary"])
+        self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
+        link = {"target": "diary/Tuesday", "note": "Finance/Quant/Sharpe ratio.md"}
+        self.assertEqual(self.post("/api/vault/link", link)[1],
+                         {"refused": "Tuesday is in Diary, a folder you excluded from kulmine."})
+        kelly, = self.post("/api/vault/terms", {"terms": [{"name": "Kelly", "folder": "diary"}]})[1]["terms"]
+        self.assertEqual(kelly["path"], "Kelly.md")
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
@@ -411,6 +427,28 @@ class WebApp(AppCase):
         self.assertEqual(opened("../Overfitting"), "Finance/Overfitting.md")
         self.assertEqual(opened("./Volatility"), "Finance/Quant/Volatility.md")
         self.assertEqual(opened("v1.2"), "Finance/v1.2.md")
+
+    def test_an_accent_matches_in_both_its_unicode_forms(self) -> None:
+        # NFC writes "à" as one character, NFD as the letter followed by its accent, like the file names of an older Mac.
+        composed, decomposed = (unicodedata.normalize(form, "Città") for form in ("NFC", "NFD"))
+        self.add_notes(f"{decomposed}/{decomposed} ideale.md", f"{composed} alta.md")
+        (self.vault / "Mappe.md").write_text(f"[[{composed} ideale]], [[{composed}/{composed} ideale]], [[{decomposed} alta]]")
+        for target, note in ((f"{composed} ideale", f"{decomposed}/{decomposed} ideale.md"),
+                             (f"{composed}/{composed} ideale", f"{decomposed}/{decomposed} ideale.md"),
+                             (f"{decomposed} alta", f"{composed} alta.md")):
+            self.assertEqual(self.post("/api/vault/link", {"target": target, "note": "Mappe.md"})[1]["content"], note)
+        self.assertEqual(vault.lint(self.vault)["unresolved"], {})
+
+        terms = {"terms": [{"name": f"{composed} ideale"}, {"name": "Utopia", "folder": composed}]}
+        ideal_city, utopia = self.post("/api/vault/terms", terms)[1]["terms"]
+        self.assertEqual(ideal_city["content"], f"{decomposed}/{decomposed} ideale.md")
+        self.assertEqual(ideal_city["breadcrumb"], [composed, f"{composed} ideale"])
+        self.assertEqual(utopia["path"], f"{decomposed}/Utopia.md")
+        self.assertEqual(vault.search(self.vault, f"{composed} ideale")[0]["path"], f"{decomposed}/{decomposed} ideale.md")
+
+        (self.vault / "Carte").mkdir()
+        (self.vault / "Carte" / f"{decomposed}.png").write_bytes(b"\x89PNG")
+        self.assertIsNotNone(vault.embed_file(self.vault, "Mappe.md", f"{composed}.png"))
 
     def test_a_link_to_a_missing_note_proposes_the_path_obsidian_creates(self) -> None:
         self.add_notes("Finance/Volatility.md")
@@ -648,9 +686,10 @@ class WebApp(AppCase):
 
         notes = run("notes", "Finance")
         self.assertEqual(notes.strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
-        self.assertEqual(json.loads(run("exclude", "Journal/"))["excluded"], ["Journal"])
+        self.assertEqual(json.loads(run("exclude", "journal/"))["excluded"], ["Journal"])
         self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
-        self.assertEqual(json.loads(run("include", "Journal"))["n_of_notes"], 2)
+        self.assertEqual(run("notes", "JOURNAL"), "")
+        self.assertEqual(json.loads(run("include", "journal"))["n_of_notes"], 2)
 
 
 class Servers(unittest.TestCase):

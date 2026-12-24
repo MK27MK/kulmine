@@ -3,7 +3,8 @@
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
 // The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
-import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, takenAt, tellFailure, toast,
+  uiElement} from "/shared.js";
 import {byPlaceOnPage, createOutline, describe, findPassages, goTo, isInScripts, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
 
 const COLLECTION = "later";
@@ -13,7 +14,6 @@ const NAME_BY_KIND = {figure: "Figure", table: "Table", card: "Card"};
 addStyle(`
   .k-find { padding: 12px 16px; border-bottom: 1px solid var(--k-line); }
   .k-find input { width: 100%; height: 40px; padding: 0 12px 1px; border: 1px solid var(--k-line); border-radius: 8px; background: var(--k-surface); }
-  .k-find input::placeholder { color: var(--k-muted); opacity: 1; }
   .k-ui-list h3 { padding: 0 8px 4px; font-size: 12px; color: var(--k-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .k-ui-list section { margin: 0 -8px; }
   .k-mark { display: flex; align-items: flex-start; border-radius: 8px; }
@@ -29,21 +29,18 @@ addStyle(`
     .k-mark .k-ui-icon:hover { color: var(--k-ink); }
   }
 
-  &.k-clock { position: absolute; z-index: 4; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
+  &.k-clock { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
   &.k-clock svg { width: 16px; height: 16px; }
   &.k-clock.k-slim { width: 16px; height: 24px; }
   &.k-clock.k-slim svg { width: 14px; height: 14px; }
-  &.k-clock.k-pinned { z-index: 45; }
 
-  /* The bar takes a strip off the bottom of the window, and the page ends above it. */
-  &.k-step { position: fixed; left: 0; right: 0; bottom: 0; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line);
-    background: var(--k-bg); }
+  &.k-step { position: fixed; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line); background: var(--k-bg); }
+  &.k-step:focus-visible { outline-color: var(--k-muted); outline-offset: -2px; }
   &.k-step p { max-width: 640px; margin: 0 auto; padding: 8px 8px 0; font-size: 12px; color: var(--k-muted); text-align: center; }
   &.k-step p:empty { display: none; }
-  &.k-step div { display: flex; align-items: center; justify-content: center; gap: 8px; }
-  &.k-step div div { gap: 0; }
-  .k-step-place { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
-  &.k-step-space { height: var(--k-dock, 0px); }`, `
+  &.k-step div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; }
+  &.k-step div div { flex-wrap: nowrap; gap: 0; }
+  .k-step-place { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }`, `
   /* The page's own box in the corner, which leads to its news, rises above the strip. */
   .k-news { margin-bottom: var(--k-dock, 0px); }
   ::highlight(k-later) { background-color: color-mix(in srgb, currentColor 14%, transparent); }`);
@@ -70,12 +67,11 @@ async function readPage({path, modified, marks}) {
     .sort((first, second) => first.order - second.order || first.at.localeCompare(second.at));
 }
 
-/** Reads the marks of every page of the project again and shows them; answers how many there are. */
-export async function loadMarks() {
+// Reads the marks of every page of the project again and shows them.
+async function loadMarks() {
   const answer = await (await fetch("/api/marks", {cache: "no-store"})).json();
   pages = await Promise.all(answer.pages.map(async page => ({...page, marks: page.path === here?.path ? [] : await readPage(page)})));
   showMarks();
-  return allMarks().length;
 }
 
 function showMarks() {
@@ -94,8 +90,6 @@ export async function saveMark(path, id, saved) {
   else await post("/api/page-data", {page: path, collection: COLLECTION, operation: saved ? "set" : "delete", id, doc: saved});
   if (isListShown()) await loadMarks();
 }
-
-const tellFailure = error => toast(`Not saved: ${error.message}`);
 
 async function markAsRead({path, id, saved}) {
   try {
@@ -120,6 +114,7 @@ export function openFinder({opener, read = markAsRead}) {
   const links = () => [...list.querySelectorAll("a")];
   const markOf = element => allMarks().find(({id}) => id === element.closest(".k-mark").dataset.id);
   let isLoaded = false;
+  let failure = "";
   let shownHtml = "";
 
   const entryHtml = mark => `<li class="k-mark" data-id="${mark.id}">
@@ -134,15 +129,17 @@ export function openFinder({opener, read = markAsRead}) {
     const groups = [...pages.slice(start), ...pages.slice(0, start)]
       .map(page => ({page, marks: marksIn(page).filter(mark => isFound(page, mark))})).filter(({marks}) => marks.length);
     const nothing = allMarks().length ? "No mark has these words."
-      : "Nothing is marked for later. Point at a passage of a page, or select some text, and press the clock.";
+      : failure || "Nothing is marked for later. Point at a passage of a page, or select some text, and press the clock.";
     const html = groups.map(({page, marks}) => `<section><h3>${page.path === here?.path ? "This page" : escapeHtml(page.title)}</h3>
       <ul>${marks.map(entryHtml).join("")}</ul></section>`).join("") || (isLoaded ? `<p class="k-ui-empty">${nothing}</p>` : "");
     if (html === shownHtml) return;
-    // The entry in use keeps the focus; once it is read, the entry that takes its place gets it.
+    // The entry in use keeps the focus; once it is read, the entry that takes its place gets it. After the last entry the
+    // Close button gets it: in the search field ⌘Z would undo the typing instead of bringing the mark back.
     const inUse = list.contains(document.activeElement) ? document.activeElement.closest(".k-mark") : null;
     const index = inUse && links().findIndex(link => link.closest(".k-mark") === inUse);
     list.innerHTML = shownHtml = html;
-    if (inUse) (list.querySelector(`[data-id="${inUse.dataset.id}"] a`) || links()[index] || links().at(-1) || search).focus({preventScroll: true});
+    if (inUse) (list.querySelector(`[data-id="${inUse.dataset.id}"] a`) || links()[index] || links().at(-1)
+      || panel.querySelector('[data-act="close"]')).focus({preventScroll: true});
   }
 
   function readFrom(element) {
@@ -177,7 +174,8 @@ export function openFinder({opener, read = markAsRead}) {
   finder = {show};
   show();
   search.focus();
-  loadMarks().catch(() => []).then(() => { isLoaded = true; show(); });
+  loadMarks().catch(() => { failure = "The marks cannot load: kulmine's web app is not running."; })
+    .then(() => { isLoaded = true; show(); });
 }
 
 // ---- The bar that steps through the marks, from page to page.
@@ -206,13 +204,13 @@ async function openNote(link) {
 }
 
 function createStepper() {
-  const element = uiElement("div", "k-step", {role: "group"});
+  const element = uiElement("div", "k-step", {role: "group", tabindex: "-1"});
   element.innerHTML = `<p></p><div><div>${iconButton("previous", "Previous", {shortcut: "←"})}<span class="k-step-place" role="status"></span>
     ${iconButton("next", "Next", {shortcut: "→"})}</div><div>${iconButton("read", "Mark as read", {shortcut: "⌫"})}
     ${iconButton("list", "All marks")}${iconButton("close", "Close", {shortcut: "Esc"})}</div></div>`;
-  // The last lines of the page scroll clear of the bar.
-  const space = uiElement("div", "k-step-space");
-  attach(space, element);
+  attach(element);
+  const root = document.documentElement;
+  const rootPaddingBottom = getComputedStyle(root).paddingBottom;
   const button = action => element.querySelector(`[data-act="${action}"]`);
   let current = null;
   // The place of the current mark in the list, which the next one takes once the current is read.
@@ -242,7 +240,11 @@ function createStepper() {
     button("read").disabled = at < 0;
     if (at >= 0 && current.passage?.anchor.checkVisibility()) outline.show(current.passage);
     else outline.hide();
-    document.documentElement.style.setProperty("--k-dock", `${element.offsetHeight}px`);
+    // The strip lies above the page's own buttons at the bottom of the window, and the page's last lines scroll clear of it.
+    const {left, right, depth} = takenAt("bottom");
+    Object.assign(element.style, {left: `${left}px`, right: `${right}px`, bottom: `${depth}px`});
+    root.style.paddingBottom = `calc(${rootPaddingBottom} + ${element.offsetHeight}px)`;
+    root.style.setProperty("--k-dock", `${depth + element.offsetHeight}px`);
   }
 
   function close() {
@@ -250,8 +252,8 @@ function createStepper() {
     closeNote();
     outline.hide();
     element.remove();
-    space.remove();
-    document.documentElement.style.removeProperty("--k-dock");
+    root.style.paddingBottom = "";
+    root.style.removeProperty("--k-dock");
     stepper = null;
   }
   const forgetEscape = closeOnEscape(close);
@@ -276,7 +278,8 @@ function createStepper() {
   return {
     show,
     turnTo(mark) { current = mark; show(); },
-    focus() { (button("next").disabled ? button("read") : button("next")).focus({preventScroll: true}); },
+    // On the bar itself Space still scrolls the page. A button reached with the keyboard keeps the focus for the next press.
+    focus() { if (!element.querySelector("button:enabled:focus-visible")) element.focus({preventScroll: true}); },
   };
 }
 
@@ -312,8 +315,7 @@ export function startMarks({store, button}) {
     for (const {passage} of here.marks) {
       const place = passage && !passage.range && placeBeside(passage, clocks.map(({element}) => element.getBoundingClientRect()));
       if (!place) continue;
-      const element = uiElement("span", `k-clock${place.shape === "slim" ? " k-slim" : ""}${place.isPinned ? " k-pinned" : ""}`,
-        {role: "img", "aria-label": "Marked for later"});
+      const element = uiElement("span", `k-clock${place.shape === "slim" ? " k-slim" : ""}`, {role: "img", "aria-label": "Marked for later"});
       element.innerHTML = icon("marked");
       element.style.color = place.ink;
       pin(element, place);
@@ -357,8 +359,9 @@ export function startMarks({store, button}) {
   new MutationObserver(refreshSoon).observe(document.body,
     {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"]});
   document.addEventListener("scroll", event => {
-    if (event.target !== document) refreshSoon();
-    else if (clocks.some(({place}) => place.isPinned)) drawClocks();
+    const isInsidePage = event.target !== document;
+    if (isInsidePage) refreshSoon();
+    if (isInsidePage || clocks.some(({place}) => place.isPinned)) drawClocks();
   }, {passive: true, capture: true});
 
   // The address of a mark opened from another page, or from the home page, ends with its id, or with "first" or "last".

@@ -74,11 +74,12 @@ function rangeOf({kind, anchor, range = null}) {
   return row;
 }
 
-// The nodes around a selected text. A list, a table or a code block keeps its form, however little of it is selected.
+// The nodes around a selected text. A list, a table, a code block or a centred formula keeps its form, however little of it
+// is selected.
 function nodesIn(range) {
   const container = range.commonAncestorContainer;
   const around = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
-  const whole = around.closest("pre") || around.closest("code, kbd, samp, .katex, a")
+  const whole = around.closest("pre, .katex-display") || around.closest("code, kbd, samp, .katex, a")
     || around.matches("table, thead, tbody, tfoot, tr") && around.closest("table");
   if (whole) return [whole];
   return around.matches("ul, ol, dl, blockquote") ? [around] : [...around.childNodes];
@@ -314,25 +315,25 @@ function markdownOf(nodes, range, left) {
   function tableOf(table) {
     const [first] = table.rows;
     const names = table.tHead?.rows[0] || (first && [...first.cells].every(cell => cell.localName === "th") ? first : null);
-    const rows = [...table.rows].filter(row => row !== names && rawText(row).trim());
-    if (!rows.length && !(names && rawText(names).trim())) return [];
+    const bodyRows = [...table.rows].filter(row => row !== names && rawText(row).trim());
+    if (!bodyRows.length && !(names && rawText(names).trim())) return [];
     const caption = table.caption && !isOut(table.caption) ? blocksOf(table.caption.childNodes) : [];
-    const cells = [names, ...rows].map(() => []);
+    const cells = [names, ...bodyRows].map(() => []);
     const alignments = [];
-    [names, ...rows].forEach((row, y) => {
-      let x = 0;
+    [names, ...bodyRows].forEach((row, rowIndex) => {
+      let column = 0;
       for (const cell of row?.cells || []) {
-        while (cells[y][x] !== undefined) x++;
+        while (cells[rowIndex][column] !== undefined) column++;
         // The other places of a cell that covers more than one stay empty.
-        for (let down = 0; down < cell.rowSpan && cells[y + down]; down++) cells[y + down].splice(x, cell.colSpan, ...Array(cell.colSpan).fill(""));
-        cells[y][x] = inFull(() => blocksOf(cell.childNodes)).join("\n").replace(/\n+\t*/g, "<br>").replaceAll("|", "\\|");
-        if (row !== names) alignments[x] ??= getComputedStyle(cell).textAlign;
+        for (const covered of cells.slice(rowIndex, rowIndex + cell.rowSpan)) covered.splice(column, cell.colSpan, ...Array(cell.colSpan).fill(""));
+        cells[rowIndex][column] = inFull(() => blocksOf(cell.childNodes)).join("\n").replace(/\n+\t*/g, "<br>").replaceAll("|", "\\|");
+        if (row !== names) alignments[column] ??= getComputedStyle(cell).textAlign;
       }
     });
     const columns = [...Array(Math.max(...cells.map(({length}) => length))).keys()];
     const lineOf = texts => `| ${columns.map(texts).join(" | ")} |`;
-    return [...caption, [lineOf(x => cells[0][x] ?? ""), lineOf(x => DIVIDER_BY_ALIGNMENT[alignments[x]] || "---"),
-      ...cells.slice(1).map(row => lineOf(x => row[x] ?? ""))].join("\n")];
+    return [...caption, [lineOf(column => cells[0][column] ?? ""), lineOf(column => DIVIDER_BY_ALIGNMENT[alignments[column]] || "---"),
+      ...cells.slice(1).map(row => lineOf(column => row[column] ?? ""))].join("\n")];
   }
 
   const blocks = blocksOf(nodes);
