@@ -298,7 +298,7 @@ class Hook(unittest.TestCase):
         def call_result(content, **details):
             return user([{"type": "tool_result", "tool_use_id": "t", "content": content}], **details)
 
-        issue = json.dumps({"description": 'Add a "Gift card" field.\nShow it before the total.'})
+        issue = json.dumps({"description": 'Add a "Gift card" field.\nShow it before the total. Say "Vouchers".'})
         entries = [
             user("Add a gift card field\nto the checkout"),
             {"type": "attachment", "attachment": {"type": "file", "content": {
@@ -315,6 +315,7 @@ class Hook(unittest.TestCase):
                                ("request Sell gift cards in the shop", True),
                                ("The checkout keeps the cart for one hour.", True),
                                ('Add a "Gift card" field. Show it before the total.', True),
+                               ('Say "Vouchers".', True),
                                ("Every page now shows the gift card field.", False),
                                ("Show the gift card field last", False), ("Show the field first", False),
                                ("Add a field for gift cards", False)):

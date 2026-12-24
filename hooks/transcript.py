@@ -340,9 +340,11 @@ def on_one_line(text: str) -> str:
 def was_read(path: str | None, words: str) -> bool:
     """Whether the agent read `words` in the session (`read_texts`), on one line or on several."""
     line = on_one_line(words)
+    # Letters and digits alone: the transcript may escape every other character of a word, once or twice.
+    longest_word = max(re.findall(r"\w+", line), key=len, default=line)
     return bool(path and line) and any(
         line in on_one_line(text)
-        for entry in entries_with(Path(path), {max(line.split(), key=len)}) for text in read_texts(entry))
+        for entry in entries_with(Path(path), {longest_word}) for text in read_texts(entry))
 
 
 def change_times(file: Path) -> tuple[float, float]:
