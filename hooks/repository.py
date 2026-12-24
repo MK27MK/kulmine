@@ -77,13 +77,3 @@ def common_folder(root: Path) -> Path:
         return (folder / (folder / "commondir").read_text(encoding="utf-8").strip()).resolve()
     except FileNotFoundError:
         return folder.resolve()
-
-
-def commit_moment(root: Path, sha: str, second: int) -> float:
-    """When the commit was made. Git keeps the `second`, and the file of the commit object the fraction, until git packs
-    it: then the end of the second stands for it."""
-    try:
-        written_at = (common_folder(root) / "objects" / sha[:2] / sha[2:]).stat().st_mtime
-    except OSError:
-        return second + 1
-    return written_at if second <= written_at < second + 1 else second + 1

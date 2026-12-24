@@ -100,22 +100,32 @@ class Blame(Repository):
 
     def test_a_repeated_line_belongs_to_the_edit_that_wrote_the_lines_beside_it(self) -> None:
         coupon = self.session("s2", "Coupons", "Let a customer add a coupon to the cart")
-        first, second = "def discount():\n    return total\n", "def coupon():\n    return total\n"
-        self.call("Edit", coupon, file_path=str(self.root / "cart.py"), old_string="", new_string=second)
-        self.write("cart.py", first)
+        first, second = "def discount():\n    return round(total, 2)\n", "def coupon():\n    return round(total, 2)\n"
+        for transcript, function in ((self.transcript, first), (coupon, second)):
+            self.call("Edit", transcript, file_path=str(self.root / "cart.py"), old_string="", new_string=function)
         (self.root / "cart.py").write_text(first + second)
         self.commit("Cart: discounts and coupons")
         self.assertEqual(self.authors(), {"lines 1-2": "Shop cart", "lines 3-4": "Coupons"})
 
-    def test_of_two_sessions_that_wrote_the_same_line_the_note_tells_the_author(self) -> None:
+    def test_a_line_removed_and_added_again_belongs_to_the_last_edit(self) -> None:
+        line = "discount = price * rate"
+        for transcript in (self.transcript, self.session("s2", "Discounts", "Bring the discount back into the cart")):
+            self.call("Edit", transcript, file_path=str(self.root / "cart.py"), old_string="Start",
+                      new_string=f"Start\n{line}")
+        self.commit_by_hand("cart.py", line)
+        self.assertEqual(self.authors("cart.py:2"), {f"line 2: {line}": "Discounts"})
+
+    def test_of_the_agents_that_wrote_the_same_line_the_note_tells_the_author(self) -> None:
         coupon = self.session("s2", "Coupons", "Let a customer add a coupon to the cart")
-        worktree = self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
-        self.write("cart.py", "import math\n")
-        for transcript in (coupon, worktree):
+        subagent = self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
+        for transcript in (coupon, subagent):
             self.call("Write", transcript, file_path=str(self.base / "removed" / "cart.py"), content="import math\n")
+        self.write("cart.py", "import math\n")
         self.commit("Cart: round the total")
-        [entry] = self.blame("cart.py")
-        self.assertEqual((entry["session"], entry.get("agent")), ("Shop cart", None))
+        for note, agent in (("Session: s1", None), ("Session: s1\nAgent: a2", "agent-a1")):
+            self.git("notes", "--ref=kulmine", "add", "-f", "-m", note)
+            [entry] = self.blame("cart.py")
+            self.assertEqual((entry["session"], entry.get("agent")), ("Shop cart", agent))
 
     def test_a_session_that_only_met_the_line_did_not_write_it(self) -> None:
         line, file = "discount = price * rate", str(self.root / "cart.py")
@@ -125,7 +135,8 @@ class Blame(Repository):
         self.call("Edit", other, file_path=file, old_string=f"{line}\ntotal = 0", new_string=f"{line}\ntotal = 1")
         (self.root / "cart.py").write_text(f"{line}\ntotal = 1\n")
         self.commit("Cart: add a discount", is_noted=False)
-        self.call("Write", other, at=time.time() + 60, file_path=file, content=f"{line}\ntotal = 0\n")
+        self.call("Edit", other, at=time.time() + 60, file_path=file, old_string="total = 1",
+                  new_string=f"{line}\ntotal = 1")
         self.assertEqual(self.authors("cart.py:1"), {f"line 1: {line}": "Shop cart"})
 
     def test_an_edit_of_some_words_of_a_line_wrote_it(self) -> None:
@@ -141,14 +152,50 @@ class Blame(Repository):
         self.commit_by_hand("README.md", "We bake the rolls at night.")
         self.assertEqual([*self.authors("README.md:2").values()], [UNKNOWN])
 
+    def test_the_recorded_patch_tells_the_lines_an_edit_changed(self) -> None:
+        discount, tax = "discount = price * 0.10", "tax = price * rate + 1"
+        self.write("cart.py", f"{discount}\n{tax}\n")
+        self.commit("Cart: add a discount and the tax")
+        sales, file = self.session("s2", "Sales", "Raise the discount to fifteen per cent"), str(self.root / "cart.py")
+        for old_text, new_text, patch in (
+                ("0.10", "0.15", [f"-{discount}", "+discount = price * 0.15", f" {tax}"]),
+                ("tax", "if rate:\n    tax", [f"-{tax}", "+if rate:", f"+    {tax}"])):
+            tool_use_id = self.call("Edit", sales, file_path=file, old_string=old_text, new_string=new_text)
+            self.finish(tool_use_id, sales, toolUseResult={"filePath": file, "structuredPatch": [{"lines": patch}]})
+        (self.root / "cart.py").write_text(f"discount = price * 0.15\nif rate:\n    {tax}\n")
+        self.commit("Leftovers")
+        self.assertEqual(self.authors(), {"lines 1-2": "Sales", "line 3": "Shop cart"})
+
+    def test_a_session_that_wrote_the_whole_file_again_wrote_the_lines_it_changed(self) -> None:
+        self.write("cart.py", "discount = price * rate\n\ntax = 22\n")
+        taxes, file = self.session("s2", "Taxes", "Lower the tax to twenty per cent"), str(self.root / "cart.py")
+        cart_text = "discount = price * rate\n\ntax = 20\n"
+        tool_use_id = self.call("Write", taxes, file_path=file, content=cart_text)
+        (self.root / "cart.py").write_text(cart_text)
+        self.git("commit", "-qam", "Cart: lower the tax")
+        session_by_lines = {"lines 1-2": "Shop cart", "line 3": "Taxes"}
+        self.assertEqual(self.authors(), session_by_lines)
+        self.finish(tool_use_id, taxes, toolUseResult={"type": "update", "filePath": file, "structuredPatch": [
+            {"lines": [" discount = price * rate", " ", "-tax = 22", "+tax = 20"]}]})
+        self.assertEqual(self.authors(), session_by_lines)
+
     def test_a_shell_command_wrote_the_lines_it_holds(self) -> None:
-        reader = self.session("s2", "Reading", "Where does the cart return its total?")
-        script = "python3 - <<'EOF'\nold = 'x'\nnew = 'discount = price * rate'\nopen('cart.py', 'w').write(new)\nEOF"
-        self.call("Bash", command=script)
-        self.call("Bash", reader, command="grep -n 'return total' cart.py")
-        (self.root / "cart.py").write_text("discount = price * rate\nreturn total\n")
+        reader = self.session("s2", "Reading", "Where does the cart compute its total?")
+        self.call("Bash", command="python3 -c \"open('cart.py', 'w').write('label = \\\"ten per cent\\\" * rate')\"")
+        self.call("Bash", command="cat >> cart.py <<'EOF'\nprint(\"Ten per cent off\\n\")\nEOF")
+        for command in ("grep -n 'total = price - discount' cart.py",
+                        "python3 -c \"assert 'total = price - discount' in open('cart.py').read()\""):
+            self.call("Bash", reader, command=command)
+        (self.root / "cart.py").write_text(
+            "label = \"ten per cent\" * rate\nprint(\"Ten per cent off\\n\")\ntotal = price - discount\n")
         self.git("commit", "-qam", "Cart: add a discount")
-        self.assertEqual(self.authors(), {"line 1": "Shop cart", "line 2": UNKNOWN})
+        self.assertEqual(self.authors(), {"lines 1-2": "Shop cart", "line 3": UNKNOWN})
+
+    def test_a_short_line_by_hand_equal_to_one_of_a_session(self) -> None:
+        self.write("cart.py", "def total():\n    return price\n")
+        self.commit("Cart: add the total")
+        self.commit_by_hand("cart.py", "\ndef rounded():\n    return price")
+        self.assertEqual(self.authors(), {"lines 1-2": "Shop cart", "lines 3-5": UNKNOWN})
 
     def test_a_file_under_its_older_name_or_in_a_worktree_since_removed(self) -> None:
         self.write("basket.py", "Start\ndiscount = 10\n")
@@ -189,7 +236,8 @@ class Blame(Repository):
 
     def test_a_long_line_is_cut(self) -> None:
         self.write("README.md", "The shop sells bread. " * 20)
-        self.assertEqual([*self.authors("README.md:1")], ["line 1: " + "The shop sells bread. " * 7 + "The…"])
+        self.assertEqual([*self.authors("README.md:1")], [
+            "line 1: " + "The shop sells bread. " * 8 + "The shop sells bread.…"])
 
     def test_without_an_edit_the_session_that_committed_is_named_as_such(self) -> None:
         (self.root / "cart.py").write_text("generated = 1\n")
@@ -215,18 +263,21 @@ class Blame(Repository):
         self.transcript.unlink()
         self.assertEqual(self.authors("cart.py:1"), {"line 1: discount = 10": "s1 (its transcript is gone)"})
 
-    def test_a_line_committed_by_hand_right_before_the_session_wrote_the_file(self) -> None:
-        self.commit_by_hand("cart.py", "tax = 22")
-        self.write("cart.py", "Start\ntax = 22\ndiscount = 10\n")
-        self.commit("Cart: add a discount")
-        self.assertEqual(self.authors(), {"line 1": UNKNOWN, "line 2": UNKNOWN, "line 3": "Shop cart"})
-
-    def test_a_noted_session_of_another_project(self) -> None:
-        elsewhere = self.session("s2", "Blog", "Fix the shop too, while you are at it", project="-Users-ada-blog")
-        self.call("Write", elsewhere, file_path=str(self.root / "cart.py"), content="discount = 10\n")
+    def test_a_session_of_another_project(self) -> None:
+        blog = self.session("s2", "Blog", "Fix the shop too, while you are at it", project="-Users-ada-blog")
+        self.call("Write", blog, file_path=str(self.root / "cart.py"), content="discount = 10\n")
         (self.root / "cart.py").write_text("discount = 10\n")
-        self.bash("git commit -qam 'Cart: add a discount'", session="s2")
+        self.git("commit", "-qam", "Cart: add a discount")
         self.assertEqual(self.authors(), {"line 1": "Blog"})
+        self.call("Bash", blog, cwd=self.base, command="echo 'total = price - discount' >> cart.py")
+        self.commit_by_hand("cart.py", "total = price - discount")
+        self.assertEqual(self.authors(), {"line 1": "Blog", "line 2": UNKNOWN})
+        # A path in a folder that is gone counts only for a session the note ties to this repository.
+        self.call("Write", blog, file_path=str(self.base / "removed" / "tax.py"), content="tax = 22\n")
+        self.commit_by_hand("tax.py", "tax = 22")
+        self.assertEqual(self.authors("tax.py"), {"line 1": UNKNOWN})
+        self.git("notes", "--ref=kulmine", "add", "-m", "Session: s2")
+        self.assertEqual(self.authors("tax.py"), {"line 1": "Blog"})
 
     def test_the_request_is_in_the_users_own_words(self) -> None:
         request = "Add a discount to the cart, ten per cent"
@@ -240,7 +291,7 @@ class Blame(Repository):
                 ("<!-- reply 3 --> Keep the discount under the total", "Keep the discount under the total"),
                 ("<command-message>shop:price</command-message>\n<command-name>/shop:price</command-name>\n"
                  "<command-args>round every price up</command-args>", "/shop:price round every price up"),
-                ("Round every price up. " * 20, "Round every price up. " * 7 + "Round…")):
+                ("Round every price up. " * 20, "Round every price up. " * 8 + "Round every price up.…")):
             transcript = self.session("s2", "Prices", request)
             self.ask(typed, transcript)
             self.call("Write", transcript, file_path=str(self.root / "cart.py"), content=f"price = {len(typed)}\n")

@@ -2,22 +2,22 @@
 """`kulmine blame FILE[:LINE]`: from a line of code to the Claude Code session that wrote it and the request behind it.
 
 `git blame` names the commit of a line, but the session that commits may only collect the work of another session or of a
-subagent. So the author is the last edit of the file, before that commit, that added the line: an `Edit` or a `Write`, or
-a shell command that names the file and holds the line. The edits come from the transcripts Claude Code keeps on this
-computer, of the sessions that ran in the repository and of the ones the commits' notes name (`note_commits.py`).
+subagent. So the author is the last edit of the file, before that commit, that added the line, or else the first shell
+command that names the file and holds the line. The edits come from the transcripts Claude Code keeps on this computer:
+first the ones of the sessions that ran in the repository and of the ones the commits' notes name (`note_commits.py`),
+then, for a line they leave open, the ones of every other project.
 
 A line no edit explains leads to the session that made its commit: the one in the note, the cloud session in the commit's
 `Claude-Session` line, or the one whose `git commit` command gives the title. The rest was written by hand, or its
 transcript is gone: Claude Code deletes them after `cleanupPeriodDays`.
 
-The transcripts' format is internal to Claude Code and changes between versions, so an entry this script cannot read is
-skipped.
+The transcripts' format is internal to Claude Code and changes between versions, so this script skips an entry it cannot
+read.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
@@ -25,30 +25,30 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Iterator, NamedTuple
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from note_commits import REF, gives_title  # noqa: E402
-from repository import checkout, commit_moment, common_folder, git  # noqa: E402
-from transcript import (is_typed_entry, named_files, queued_prompt, session_transcripts, typed_text,  # noqa: E402
-                        written_at)
+from note_commits import REF  # noqa: E402
+from repository import GIT, checkout, git  # noqa: E402
+from transcript import (Call, calls_in, entries_with, is_typed_entry, parsed, queued_prompt, seconds,  # noqa: E402
+                        session_transcripts, shortened, typed_text)
 
 PROJECTS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
 BLAMED = re.compile(r"([0-9a-f]{40,64}) \d+ \d+")
 NOTE = re.compile(r"Session: (\S+)(?:\nAgent: (\S+))?")
+COMMITTING = re.compile(GIT + r"(commit|merge)\b")
 # Shorter text, such as `return None`, is in many places by chance: alone it proves nothing.
 MIN_DISTINCT_CHARS = 20
 # Words that mark the transcript lines with the session's name or a typed message, to parse no other.
 NAME_OR_MESSAGE = (b'"user"', b'"queued_command"', b'"custom-title"', b'"ai-title"')
-# Text in a typed message that the user did not write: `<system-reminder>`, `<bash-input>`, `<!-- reply 3 -->`.
+# Text Claude Code inserted in a typed message: `<system-reminder>`, `<bash-input>`, `<!-- reply 3 -->`.
 INJECTED = re.compile(
     r"<(\w+[-_][\w-]+|attachment)\b[^>]*>.*?</\1\b[^>]*>|<!--.*?-->|\[Request interrupted[^\]]*\]", re.S)
 PASTED = re.compile(r"<pasted_content\b[^>]*>(.*?)</pasted_content", re.S)
 # A slash command as typed. A skill's entry opens with its message, one of Claude Code's own commands with its name.
 COMMAND = re.compile(r"\s*(<command-message>.*?</command-message>\s*)?<command-name>(.*?)</command-name>"
                      r"(?:\s*<command-message>.*?</command-message>)?(?:\s*<command-args>(.*?)</command-args>)?", re.S)
-MAX_SHOWN_CHARS = 160
 # A shorter request, such as "yes, go ahead", is shown with the last longer one before it.
 MIN_REQUEST_CHARS = 30
 
@@ -61,19 +61,19 @@ class Line(NamedTuple):
 class Commit(NamedTuple):
     title: str
     authored_at: int
-    committed_at: float
-    file: str  # the blamed file's path in this commit
-    authors: list[tuple[str, str]]  # the session and agent of each paragraph in its note
+    committed_at: int  # The end of its second.
+    file: str  # The blamed file's path in this commit.
+    authors: list[tuple[str, str]]  # The session and agent of each paragraph in its note.
     cloud_session: str
 
 
 class Edit(NamedTuple):
     at: float
     transcript: Path
-    is_shell: bool
-    text: str  # the new text or the whole shell command, without indentation
-    added: set[str]  # the new lines the old text lacked; none for a shell command, which may hold them inside a string
-    parts: set[str]  # the first and the last of them, which may be only some words of a line of the file
+    text: str  # The plain lines of the new text, or of the whole shell command.
+    lines: set[str]  # The ones it wrote; none for a shell command, which may hold them inside a string.
+    parts: set[str]  # The ones that only moved, or that may be only some words of a line of the file.
+    is_compared: bool  # Whether the old text is known, so `lines` leaves out the ones that were there.
 
 
 class Origin(NamedTuple):
@@ -86,7 +86,7 @@ class Origin(NamedTuple):
 
 
 def is_committed(sha: str) -> bool:
-    """Whether `sha` names a commit: git gives a line not committed yet a hash of zeros."""
+    """Whether `sha` names a commit: git gives an uncommitted line a hash of zeros."""
     return bool(sha.strip("0"))
 
 
@@ -109,94 +109,99 @@ def blamed(root: Path, file: str) -> tuple[list[Line], dict[str, Commit]]:
         elif printed:
             key, _, field = printed.partition(" ")
             fields_by_sha[sha][key] = field
-    committed = [*filter(is_committed, fields_by_sha)]
-    logged = git(root, "log", "--no-walk", "--no-show-signature", f"--notes={REF}",
-                 "--format=%x1e%H%x1f%N%x1f%(trailers:key=Claude-Session,valueonly)", *committed) if committed else None
-    marks_by_sha = {sha: marks for sha, *marks in (record.split("\x1f") for record in (logged or "").split("\x1e")[1:])}
+    committed_shas = [*filter(is_committed, fields_by_sha)]
+    commit_records = committed_shas and git(
+        root, "log", "--no-walk", "--no-show-signature", f"--notes={REF}",
+        "--format=%x1e%H%x1f%N%x1f%(trailers:key=Claude-Session,valueonly)", *committed_shas) or ""
+    marks_by_sha = {sha: marks for sha, *marks in (record.split("\x1f") for record in commit_records.split("\x1e")[1:])}
     commits = {}
     for sha, fields in fields_by_sha.items():
         note, trailer = marks_by_sha.get(sha, ("", ""))
-        commits[sha] = Commit(fields["summary"], int(fields["author-time"]),
-                              commit_moment(root, sha, int(fields["committer-time"])), fields["filename"],
-                              NOTE.findall(note), trailer.strip())
+        commits[sha] = Commit(fields["summary"], int(fields["author-time"]), int(fields["committer-time"]) + 1,
+                              fields["filename"], NOTE.findall(note), trailer.strip())
     return lines, commits
 
 
-def transcripts(root: Path, commits: dict[str, Commit]) -> list[Path]:
-    """The transcripts of the sessions that ran in a checkout of the repository, and of the ones the notes name. The
-    oldest comes first: a forked session's transcript starts with a copy of the original's entries, and of two equal
-    ones the caller takes the first."""
-    checkouts = re.findall(r"^worktree (.+)$", git(root, "worktree", "list", "--porcelain") or "", re.M)
-    names = tuple(re.sub(r"[^A-Za-z0-9]", "-", folder)[:200] + "-" for folder in [str(root), *checkouts])
-    found = {path for folder in PROJECTS.glob("*") if f"{folder.name}-".startswith(names)
-             for path in folder.rglob("*.jsonl")}
+def transcripts(checkouts: list[str], commits: dict[str, Commit]) -> tuple[list[Path], list[Path]]:
+    """The transcripts of the sessions that ran in one of the repository's checkouts and of the ones the notes name, then
+    the ones of the other projects. The oldest comes first: a forked session's transcript starts with a copy of the
+    original's entries, and of two equal ones the caller takes the first."""
+    names = tuple(re.sub(r"[^A-Za-z0-9]", "-", folder)[:200] + "-" for folder in checkouts)
+    own = {path for folder in PROJECTS.glob("*") if f"{folder.name}-".startswith(names)
+           for path in folder.rglob("*.jsonl")}
     for session in {session for commit in commits.values() for session, _ in commit.authors}:
-        found.update(path for main in PROJECTS.glob(f"*/{session}.jsonl") for path in session_transcripts(str(main)))
-    return sorted(found, key=lambda path: (getattr(path.stat(), "st_birthtime", 0), path))
+        own.update(path for main in PROJECTS.glob(f"*/{session}.jsonl") for path in session_transcripts(str(main)))
+    paths = sorted(PROJECTS.rglob("*.jsonl"), key=lambda path: (getattr(path.stat(), "st_birthtime", 0), path))
+    return [path for path in paths if path in own], [path for path in paths if path not in own]
 
 
-def tool_calls(transcript: Path, needles: set[str]) -> Iterator[tuple[float, dict]]:
-    """The time and content of each tool call on a line of the transcript that holds one of `needles`."""
-    try:
-        text = transcript.read_bytes()
-    except OSError:
-        return
-    for needle in needles:
-        encoded, position = json.dumps(needle, ensure_ascii=False)[1:-1].encode(), 0
-        while (position := text.find(encoded, position)) >= 0:
-            start, end = text.rfind(b"\n", 0, position) + 1, text.find(b"\n", position)
-            position = end if end >= 0 else len(text)
-            if b'"tool_use"' not in text[start:position]:
-                continue
-            try:
-                entry = json.loads(text[start:position])
-                # Only an `assistant` entry is a call: the record of a request repeats earlier ones.
-                blocks = entry["message"]["content"] if entry["type"] == "assistant" else []
-                calls = [block for block in blocks if block["type"] == "tool_use" and isinstance(block["input"], dict)]
-            except (ValueError, KeyError, TypeError):
-                continue
-            yield from ((written_at(entry), call) for call in calls)
-
-
-def is_same_file(root: Path, path: str, file: str) -> bool:
-    """Whether `path` is the repository's `file` in one of its checkouts, or in a folder outside any repository: a
-    worktree since removed, or a copy the agent worked on."""
+def is_same_file(path: str, file: str, checkouts: list[str], is_own: bool) -> bool:
+    """Whether `path` is the repository's `file` in one of its `checkouts`. A folder that is gone may have been a worktree
+    or a copy the agent worked on: a session that ran in the repository proves it, or the folder's place in a checkout."""
     if not path.endswith("/" + file):
         return False
     folder = path[:-len(file) - 1]
     found = checkout(folder)
-    return found is None or (found == Path(folder).resolve() and common_folder(found) == common_folder(root))
+    return str(found) in checkouts and found == Path(folder).resolve() if found else (
+        is_own or folder.startswith(tuple(f"{root}/" for root in checkouts)))
 
 
-def stripped_lines(text: object) -> list[str]:
-    return [line.strip() for line in str(text).split("\n")]
+def names_file(command: str, file: str) -> bool:
+    """Whether the shell command names the repository's `file`, by its path or by the end of it."""
+    words = re.findall(rf"""[^\s"'`=;|&<>(),:]*{re.escape(Path(file).name)}(?![\w-])""", command)
+    return any(word.endswith("/" + file) or f"/{file}".endswith("/" + re.sub(r"^(\.\.?/)+", "", word)) for word in words)
 
 
-def new_text(change: dict) -> tuple[str, set[str], set[str]]:
-    """The `text`, `added` and `parts` of an `Edit`."""
-    old_lines = stripped_lines(change.get("old_string", ""))
-    new_lines = stripped_lines(change.get("new_string", change.get("content", "")))
-    added = set(Counter(new_lines) - Counter(old_lines))
-    return "\n".join(new_lines), added, {line for line in added & {new_lines[0], new_lines[-1]}
-                                         if len(line) >= MIN_DISTINCT_CHARS}
+def plain_lines(text: object) -> list[str]:
+    """The lines without indentation and without backslashes: a shell command escapes some characters of the text it
+    writes."""
+    return [line.strip() for line in str(text).replace("\\", "").split("\n")]
 
 
-def edits(root: Path, files: set[str], paths: list[Path]) -> list[Edit]:
-    """The edits of the file, under each of the names it had, and the shell commands that name it."""
-    names = {"/".join(Path(file).parts[start:]) for file in files for start in range(len(Path(file).parts))}
+def edits(paths: list[Path], files: set[str], checkouts: list[str], is_own: bool) -> list[Edit]:
+    """The edits of the file, under each of the names it had, and the shell commands that write and name it."""
     found = []
     for transcript in paths:
-        for at, call in tool_calls(transcript, {Path(file).name for file in files}):
-            details = call["input"]
-            if call.get("name") == "Bash":
-                command = str(details.get("command", ""))
-                if any(name in names or is_same_file(root, name, file)
-                       for name in named_files(command) for file in files):
-                    found.append(Edit(at, transcript, True, "\n".join(stripped_lines(command)), set(), set()))
-            elif any(is_same_file(root, str(details.get("file_path", "")), file) for file in files):
-                found.extend(Edit(at, transcript, False, *new_text(change))
-                             for change in details.get("edits") or [details] if isinstance(change, dict))
+        tool_uses, results = {}, {}
+        for entry in entries_with(transcript, {Path(file).name for file in files}):
+            tool_uses.update((tool_use.get("id"), (Call(entry, tool_use), tool_use["input"]))
+                             for tool_use in calls_in(entry))
+            results.update(recorded(entry))
+        for call_id, (call, details) in tool_uses.items():
+            if call.file and any(is_same_file(call.file, file, checkouts, is_own) for file in files):
+                changes = [results[call_id]] if call_id in results else [
+                    given(change) for change in details.get("edits") or [details] if isinstance(change, dict)]
+                found += [Edit(call.start, transcript, *change) for change in changes]
+            elif call.is_writing and any(names_file(call.command, file) for file in files) and (
+                    is_own or not {str(root) for root in call.checkouts}.isdisjoint(checkouts)):
+                found.append(Edit(call.start, transcript, "\n".join(plain_lines(call.command)), set(), set(), False))
     return found
+
+
+def recorded(entry: dict) -> dict[str, tuple[str, set[str], set[str], bool]]:
+    """The last four fields of an edit from the patch Claude Code records in its result, by the call's id. A subagent's
+    transcript has none."""
+    details = entry.get("toolUseResult")
+    try:
+        lines = [line for hunk in details["structuredPatch"] for line in hunk["lines"]]
+        call_id = entry["message"]["content"][0]["tool_use_id"]
+    except (KeyError, TypeError, IndexError):
+        return {}
+    if details.get("type") == "create":
+        lines = [f"+{line}" for line in str(details.get("content")).split("\n")]
+    unchanged_or_added, added, removed = (plain_lines("\n".join(line[1:] for line in lines if line[:1] in marks))
+                                          for marks in (" +", "+", "-"))
+    return {call_id: ("\n".join(unchanged_or_added), set(Counter(added) - Counter(removed)), {*added} & {*removed}, True)}
+
+
+def given(change: dict) -> tuple[str, set[str], set[str], bool]:
+    """The last four fields of an edit from the text the agent gave."""
+    if "content" in change:
+        file_lines = plain_lines(change["content"])
+        return "\n".join(file_lines), set(file_lines), set(), False
+    old_lines, new_lines = plain_lines(change.get("old_string")), plain_lines(change.get("new_string"))
+    added = set(Counter(new_lines) - Counter(old_lines))
+    return "\n".join(new_lines), added, added & {new_lines[0], new_lines[-1]}, True
 
 
 def main_transcript(transcript: Path) -> Path:
@@ -207,22 +212,27 @@ def main_transcript(transcript: Path) -> Path:
 
 def writing_edit(lines: list[Line], index: int, commit: Commit, candidates: list[Edit]) -> Edit | None:
     """The one of the `candidates` that wrote the line at `index` before its commit. The same line may be in several
-    places, so first comes the one that also wrote the lines beside it, then the one that holds more of the line, then
-    one by the agent or the session in the commit's note, then the last."""
-    text, around = lines[index].text, lines[max(index - 1, 0):index + 2]
-    pairs = [f"{first.text}\n{second.text}" for first, second in zip(around, around[1:]) if first.text and second.text]
+    places, so of equal matches first comes the one that also holds the lines beside it, then one by the agent or the
+    session in the commit's note, then the last. Of the texts that only hold the line it is the first, since a later one
+    may have found it there."""
+    text, surrounding_lines = lines[index].text, lines[max(index - 1, 0):index + 2]
+    beside = [(above, below) for above, below in zip(surrounding_lines, surrounding_lines[1:]) if above.text and below.text]
+    pairs = [f"{above.text}\n{below.text}" for above, below in beside]
+    is_beside_its_own = any(above.commit == below.commit for above, below in beside)
 
     def match(edit: Edit) -> int:
-        """3 when the edit added the line, 2 when it is a shell command that holds it, 1 when it added part of it."""
-        if edit.is_shell:
-            is_proof = len(text) >= MIN_DISTINCT_CHARS or any(pair in edit.text for pair in pairs)
-            return 2 if text in edit.text and is_proof else 0
-        return 3 if text in edit.added else int(any(part in text for part in edit.parts))
+        """3 when the edit added the line, 2 when its text holds it, 1 when it moved the line or added part of it."""
+        is_distinct = len(text) >= MIN_DISTINCT_CHARS or any(pair in edit.text for pair in pairs)
+        if text in edit.lines and (is_distinct or not is_beside_its_own):
+            return 3 if edit.is_compared else 2
+        if is_distinct and not edit.is_compared and text in edit.text:
+            return 2
+        return int(any(len(part) >= MIN_DISTINCT_CHARS and part in text for part in edit.parts))
 
     def evidence(edit: Edit) -> tuple:
         session, agent = main_transcript(edit.transcript).stem, edit.transcript.stem.partition("agent-")[2]
-        return (sum(pair in edit.text for pair in pairs), match(edit), (session, agent) in commit.authors,
-                session in dict(commit.authors), edit.at)
+        return (match(edit), sum(pair in edit.text for pair in pairs), (session, agent) in commit.authors,
+                session in dict(commit.authors), edit.at if edit.is_compared else -edit.at)
 
     return max((edit for edit in candidates if edit.at <= commit.committed_at and match(edit)), key=evidence,
                default=None)
@@ -230,6 +240,7 @@ def writing_edit(lines: list[Line], index: int, commit: Commit, candidates: list
 
 def writing_edits(lines: list[Line], commits: dict[str, Commit], candidates: list[Edit]) -> list[Edit | None]:
     """The edit that wrote each line. A line without a word, such as a bracket, goes with the line beside it."""
+    lines = [Line(line.commit, *plain_lines(line.text)) for line in lines]
     found = [writing_edit(lines, index, commits[line.commit], candidates) if re.search(r"\w", line.text) else None
              for index, line in enumerate(lines)]
     for indexes, step in ((range(1, len(lines)), 1), (range(len(lines) - 2, -1, -1), -1)):
@@ -261,17 +272,17 @@ def session_details(transcript: Path) -> tuple[str, list[tuple[float, str]]]:
     for line in lines:
         if b'"tool_use_id"' in line or not any(mark in line for mark in NAME_OR_MESSAGE):
             continue
+        entry = parsed(line)
         try:
-            entry = json.loads(line)
             if entry.get("type") in ("custom-title", "ai-title"):
                 name_by_kind[entry["type"]] = entry.get("customTitle") or entry.get("aiTitle")
                 continue
             typed = typed_text(entry["message"]["content"]) if is_typed_entry(entry) else queued_prompt(entry)
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (KeyError, TypeError, AttributeError):
             continue
         request = request_text(typed or "")
         if request:
-            requests.append((written_at(entry), request))
+            requests.append((seconds(entry.get("timestamp")), request))
     return name_by_kind.get("custom-title") or name_by_kind.get("ai-title") or transcript.stem, requests
 
 
@@ -279,9 +290,9 @@ def session_details(transcript: Path) -> tuple[str, list[tuple[float, str]]]:
 def started_at(transcript: Path) -> float:
     """The time of the transcript's first entry that has one, or 0."""
     try:
-        with transcript.open(encoding="utf-8") as entries:
-            return next(filter(None, (written_at(json.loads(entry)) for entry in entries)), 0.0)
-    except (OSError, ValueError, AttributeError):
+        with transcript.open("rb") as lines:
+            return next(filter(None, (seconds(parsed(line).get("timestamp")) for line in lines)), 0.0)
+    except OSError:
         return 0.0
 
 
@@ -289,14 +300,10 @@ def started_at(transcript: Path) -> float:
 def agent_name(transcript: Path) -> str:
     """The task and the type of a subagent, from the file Claude Code keeps beside its transcript."""
     try:
-        details = json.loads(transcript.with_suffix(".meta.json").read_text(encoding="utf-8"))
+        details = parsed(transcript.with_suffix(".meta.json").read_bytes())
         return f"{details['description']} ({details['agentType']})"
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, KeyError):
         return transcript.stem
-
-
-def shortened(words: str) -> str:
-    return words if len(words) <= MAX_SHOWN_CHARS else words[:MAX_SHOWN_CHARS].rsplit(" ", 1)[0] + "…"
 
 
 def origin(sha: str, transcript: Path, at: float) -> Origin:
@@ -326,9 +333,13 @@ def committer(sha: str, commit: Commit, paths: list[Path]) -> Origin:
     else:
         # The longest run of characters that JSON writes as they are.
         words = max(re.findall(r"[\w ,.:;()-]+", commit.title), key=len, default=commit.title)
-        calls = [(at, path) for path in paths if is_committed(sha) and started_at(path) <= commit.authored_at
-                 and path.stat().st_mtime >= commit.authored_at for at, call in tool_calls(path, {words})
-                 if at <= commit.committed_at and gives_title(str(call["input"].get("command", "")), commit.title)]
+        title = commit.title.replace("\\", "")
+        open_then = [path for path in paths if is_committed(sha)
+                     and started_at(path) <= commit.committed_at and commit.authored_at <= path.stat().st_mtime]
+        calls = [(call.start, path) for path in open_then for entry in entries_with(path, {words})
+                 for call in (Call(entry, tool_use) for tool_use in calls_in(entry))
+                 if call.start <= commit.committed_at and COMMITTING.search(call.command)
+                 and title in " ".join(call.command.split())]
         if not calls:
             return Origin(sha, "none found on this computer: written by hand, or its transcript is gone")
     at, transcript = max(calls, key=lambda call: call[0])
@@ -350,23 +361,30 @@ def ranges(numbers: list[int]) -> str:
 
 def origins(root: Path, lines: list[Line], commits: dict[str, Commit], numbers: list[int]) -> dict[Origin, list[int]]:
     """The numbers of the lines that share each origin, in the order of the file."""
-    last_commit_at = max(commits[lines[number - 1].commit].committed_at for number in numbers)
-    paths = [path for path in transcripts(root, commits) if started_at(path) <= last_commit_at]
-    edit_by_index = writing_edits(lines, commits, edits(root, {commit.file for commit in commits.values()}, paths))
+    checkouts = re.findall(r"^worktree (.+)$", git(root, "worktree", "list", "--porcelain") or "", re.M) + [str(root)]
+    own, others = transcripts(checkouts, commits)
+    files = {commit.file for commit in commits.values()}
+    candidates, edit_by_index = [], [None] * len(lines)
+    for paths in (own, others):
+        last_commit_at = max((commits[lines[number - 1].commit].committed_at for number in numbers
+                              if not edit_by_index[number - 1]), default=0)
+        candidates += edits([path for path in paths if started_at(path) <= last_commit_at], files, checkouts, paths is own)
+        edit_by_index = writing_edits(lines, commits, candidates)
     committer_by_sha, numbers_by_origin = {}, defaultdict(list)
     for number in numbers:
         sha, edit = lines[number - 1].commit, edit_by_index[number - 1]
         if not edit and sha not in committer_by_sha:
-            committer_by_sha[sha] = committer(sha, commits[sha], paths)
+            committer_by_sha[sha] = committer(sha, commits[sha], own + others)
         numbers_by_origin[origin(sha, edit.transcript, edit.at) if edit else committer_by_sha[sha]].append(number)
     return numbers_by_origin
 
 
-def paragraph(heading: str, found: Origin, commit: Commit) -> str:
+def paragraph(heading: str, line_origin: Origin, commit: Commit) -> str:
     """One entry of the answer: the lines, then where they come from."""
+    sha, session, agent, request, reopen = line_origin
     date = datetime.fromtimestamp(commit.authored_at).strftime("%Y-%m-%d")
-    fields = {"commit": f"{found.commit[:7]} {date} {commit.title}" if is_committed(found.commit) else "none yet",
-              "session": found.session, "agent": found.agent, "request": found.request, "reopen": found.reopen}
+    fields = {"commit": f"{sha[:7]} {date} {commit.title}" if is_committed(sha) else "none yet",
+              "session": session, "agent": agent, "request": request, "reopen": reopen}
     return "\n".join([heading, *(f"  {name:<9}{text}".replace("\n", "\n" + " " * 11)
                                  for name, text in fields.items() if text)])
 
@@ -391,8 +409,8 @@ def main(argv: list[str]) -> int:
         parser.error(f"{file} has {len(lines)} lines")
     line = f": {shortened(lines[int(wanted) - 1].text)}" if wanted else ""
     numbers_by_origin = origins(root, lines, commits, [int(wanted)] if wanted else [*range(1, len(lines) + 1)])
-    print("\n\n".join(paragraph(ranges(numbers) + line, found, commits[found.commit])
-                      for found, numbers in numbers_by_origin.items()))
+    print("\n\n".join(paragraph(ranges(numbers) + line, line_origin, commits[line_origin.commit])
+                      for line_origin, numbers in numbers_by_origin.items()))
     return 0
 
 

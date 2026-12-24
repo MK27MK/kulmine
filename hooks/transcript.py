@@ -47,11 +47,6 @@ TIMESTAMP = re.compile(rb'"timestamp":\s*"([^"]+)"')
 IS_ERROR = re.compile(rb'"is_error":\s*true')
 IS_DENIED = re.compile(rb'"permissionDecision":\s*\{"decision":\s*"reject"')
 
-# The words of a shell command, its quoted strings whole, and the start of a path that only the shell can resolve.
-SHELL_WORD = re.compile(r"""[^\s'"`=;|&<>(),:]+""")
-QUOTED = re.compile(r"""(["'])([^"'\n]+)\1""")
-UNRESOLVED = re.compile(r"^(?:\.{1,2}/|\$\{?\w+\}?/)+")
-
 
 class Call:
     """A tool call that can write files, when it has a `file` or a `command`."""
@@ -195,22 +190,6 @@ def read_turn(path: str | None) -> tuple[str, str, bool]:
 def shortened(line: str, max_chars: int = 200) -> str:
     """`line` cut at the last whole word within `max_chars`, with an ellipsis when cut."""
     return line if len(line) <= max_chars else line[:max_chars].rsplit(" ", 1)[0] + "…"
-
-
-def written_at(entry: dict) -> float:
-    """When Claude Code wrote the transcript entry, in seconds since the epoch; 0 when the entry doesn't say."""
-    try:
-        return datetime.fromisoformat(str(entry.get("timestamp")).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return 0.0
-
-
-def named_files(command: str) -> set[str]:
-    """Each word of a shell command that may name a file, without the folders only the shell can resolve."""
-    joined = re.sub(r"""["'](?=/)|(?<=/)["']""", "", command)  # `"$ROOT"/app.py` is one word.
-    words = {UNRESOLVED.sub("", os.path.expanduser(word))
-             for word in SHELL_WORD.findall(joined) + [quoted for _, quoted in QUOTED.findall(command)]}
-    return {os.path.realpath(word) if os.path.isabs(word) else word for word in words}
 
 
 def session_transcripts(path: str | None) -> list[Path]:
