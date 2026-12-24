@@ -15,19 +15,19 @@
 - **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
   belongs in a `kulmine:pages` page.
 
-Prose is the message without code blocks, inline code, URLs, `>` quotes of the user's words and the titles of the issues
-it cites. A code block longer than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a
-noun ("what the user knows", `hooks/writing/stand_ins.py`), an issue of the project's tracker team cited for the first
-time with no title in parentheses after its ID and a `>` quote that is not the user's words verbatim are always
+Prose is the message without code blocks, inline code, URLs, `>` quotes and the titles of the issues it cites. A code
+block longer than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a noun ("what the
+user knows", `hooks/writing/stand_ins.py`), an issue of the project's tracker team cited for the first time with no title
+in parentheses after its ID and a `>` quote whose words the agent read nowhere in the session are always
 sent back to be rewritten in place, and so is a reply with no `>` quote to a prompt that asks two or more questions (two `?` in the typed
 words): the agent quotes each request, or sends the reply again unchanged when the questions are one request. A
 message that asks the user two or more questions (two `?` in its prose) is sent back to `kulmine:interviewing`. Every
 check is code and every problem it names can be fixed, so it reports each wrong attempt, `stop_hook_active` or not.
 `hooks/stop/end_turn.py` runs it and decides whether to block: it merges these problems with the model check's and caps the
 attempts per turn.
-
-Silent with `KULMINE_STYLE=off`.
 """
+
+from __future__ import annotations
 
 import json
 import os
@@ -36,8 +36,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from guides.inject_languages import pages, project  # noqa: E402
-from transcript import FENCE, NOT_TYPED, read_turn  # noqa: E402
+from guides.inject_languages import pages  # noqa: E402
+from settings import project  # noqa: E402
+from transcript import FENCE, own_words, read_turn, was_read  # noqa: E402
 from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 MAX_PAGE_CHARS = 200
@@ -71,7 +72,7 @@ REPORT_REASON = (
     "work, and it {problem}. Rewrite it in at most {limit} characters of prose, with no heading or "
     "table: the result and the step the user takes next, as a short list when the user takes several (\"Done.\" is enough when there is none). Keep a "
     "contradiction you found between the code and a doc, issue or glossary term, naming that file or term: the user "
-    "has to fix it. Leave out the "
+    "has to fix it. Keep your reason for leaving the field's standard, in one sentence. Leave out the "
     "method, how it works, ranges, caveats and what you did not test. If the user really needs the details, put them "
     "in a page with `kulmine:pages` and write only its link instead. Write in the language of the user's last "
     "message, do not apologize, do not mention this check and do not repeat the old text."
@@ -80,7 +81,7 @@ REWRITE_REASON = ("kulmine: your last chat message {problem}. Rewrite it in the 
                   "not apologize, do not mention this check and do not repeat the old text.")
 ANSWER_REASON = (
     "kulmine: your last chat message {problem}. Move the content into a page with the skill that fits it: "
-    "`kulmine:domain-expansion` for an explanation of a concept, a method or a convention (a why question, a "
+    "`kulmine:self-improvement` for an explanation of a concept, a method or a convention (a why question, a "
     "comparison of two methods), `kulmine:interviewing` for questions, `kulmine:prototyping` for options, "
     "`kulmine:researching` for research, `kulmine:pages` for anything else. Open it and leave in chat only its "
     "link. Write in the language of the user's last message, do not apologize, do not mention this check and do not "
@@ -139,10 +140,13 @@ def flat(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None) -> list[str]:
-    """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote that is not
-    the user's words verbatim. A retry (`stop_hook_active`) skips the check for unquoted questions, whose way out is
-    sending the same message again, and so does an answer in a page, where the questions are answered."""
+def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None,
+                    transcript_path: str | None = None) -> list[str]:
+    """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote found neither
+    in the prompt nor in the rest of the transcript. A retry (`stop_hook_active`) skips the check for unquoted questions,
+    whose way out is sending the same message again, and so does an answer in a page, where the questions are answered.
+
+    Each problem completes "the reply" and may end with a colon and its fix, for the agent alone (`request`)."""
     found = []
     untitled = untitled_issues(text, team) if team else []
     if untitled:
@@ -150,28 +154,28 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
                      "in parentheses after the ID (the title does not count toward the message's length)")
     if "\u2014" in prose_of(EM_DASH_ENTITY.sub("\u2014", text)):
         found.append("uses an em dash")
-    phrases = new_stand_ins(prose_of(text), user_words=NOT_TYPED.sub("", prompt or ""))
+    phrases = new_stand_ins(prose_of(text), user_words=own_words(prompt or ""))
     if phrases:
-        found.append(stand_in_problem(phrases))
+        found.append(f"has {stand_in_problem(phrases)}")
     if prose_of(text).count("?") >= 2:
         found.append("has two or more questions: ask the ones meant for the user in a page with "
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
     if prompt:
-        typed = flat(NOT_TYPED.sub("", prompt))
-        n_of_question_marks = prose_of(NOT_TYPED.sub("", prompt)).count("?")
+        typed = flat(own_words(prompt))
+        n_of_question_marks = prose_of(own_words(prompt)).count("?")
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
-                         "its answer (if they are one request, send the same message again)")
-        misquoted = [line for line in quote_lines(text) if flat(line) not in typed]
+                         "its answer: if they are one request, send the same message again")
+        misquoted = [line for line in quote_lines(text) if flat(line) not in typed and not was_read(transcript_path, line)]
         if misquoted:
-            found.append(f"quotes with `>` words the user did not type verbatim ({misquoted[0][:60]!r})")
+            found.append(f"quotes with `>` words neither the user nor a source wrote: {misquoted[0][:60]!r}")
     return found
 
 
 def page_problems(text: str, words: str) -> list[str]:
     """What breaks the page message form: the link plus one sentence with the result."""
     if not words:
-        return ["has no sentence with the result"]
+        return ["lacks the sentence with the result"]
     prose = prose_of(text)
     found = []
     lines = prose.splitlines()
@@ -185,8 +189,8 @@ def page_problems(text: str, words: str) -> list[str]:
 
 def problems(text: str, is_report: bool) -> list[str]:
     found = []
-    for block in FENCE.findall(text):
-        if len(block.strip().splitlines()) - 2 > MAX_CODE_LINES:
+    for block in FENCE.finditer(text):
+        if len(block[0].strip().splitlines()) - 2 > MAX_CODE_LINES:
             found.append(f"has a code block longer than {MAX_CODE_LINES} lines")
             break
     prose = prose_of(text)
@@ -204,13 +208,19 @@ def problems(text: str, is_report: bool) -> list[str]:
 
 
 def is_question(prompt: str) -> bool:
-    typed = FENCE.sub("", NOT_TYPED.sub("", prompt))
+    typed = FENCE.sub("", own_words(prompt))
     return "?" in typed
 
 
+def request(template: str, broken_rules: list[str], limit: int, reply: str = "the reply") -> dict:
+    """The block response: `reason` gives the agent the problems with their fixes, `fault` gives the user the problems
+    alone."""
+    faults = ", ".join(problem.partition(": ")[0] for problem in broken_rules)
+    return {"decision": "block", "reason": template.format(problem=", ".join(broken_rules), limit=limit),
+            "fault": f"{reply} {faults}"}
+
+
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin)
     except ValueError:
@@ -221,21 +231,20 @@ def main() -> None:
     message = event.get("last_assistant_message")
     if not isinstance(message, str):
         message = final_text
-    style_problems = always_problems(message, prompt, bool(event.get("stop_hook_active")), tracker_team(event.get("cwd")))
+    style_problems = always_problems(message, prompt, bool(event.get("stop_hook_active")), tracker_team(event.get("cwd")),
+                                     event.get("transcript_path"))
     words = words_beside_page_link(message)
     if words is not None:
         found = page_problems(message, words) + style_problems
         if found:
-            reason = PAGE_REASON.format(problem=", ".join(found), limit=MAX_PAGE_CHARS)
-            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+            print(json.dumps(request(PAGE_REASON, found, MAX_PAGE_CHARS, "the reply links a page and"), ensure_ascii=False))
         return
     is_report = has_written and not is_question(prompt)
     form_problems = problems(message, is_report)
     found = form_problems + style_problems
     if found:
         template = REPORT_REASON if is_report else ANSWER_REASON if form_problems else REWRITE_REASON
-        reason = template.format(problem=", ".join(found), limit=MAX_REPORT_CHARS)
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        print(json.dumps(request(template, found, MAX_REPORT_CHARS), ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ _os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -54,7 +56,8 @@ class AppCase(unittest.TestCase):
         webapp.Handler.project = webapp.glossary.Project(self.root)
         webapp.Handler.store = webapp.approvals.Store(self.root)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), webapp.Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # The server looks for a shutdown at every poll: with the default half second, each test would end by waiting for it.
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def tearDown(self) -> None:
@@ -81,8 +84,9 @@ class AppCase(unittest.TestCase):
 
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
-        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"), ("/flow", "Flow"),
-                              ("/review", "Context"), ("/vault", "Context")]:
+        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"),
+                              ("/architecture", "Architecture"), ("/settings", "Settings"), ("/review", "Context"),
+                              ("/vault", "Context"), ("/flow", "Architecture")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
@@ -96,9 +100,95 @@ class WebApp(AppCase):
                          [("plan/checkout.html", "plan", "Ship the new checkout")])
         served_page = self.get("/pages/plan/checkout.html")[1]
         self.assertIn("Ship the new checkout", served_page)
-        self.assertEqual(served_page.count('<script src="/comments.js" defer></script>'), 1)
-        self.assertEqual(self.get("/comments.js")[0], 200)
+        self.assertEqual(served_page.count('import("/page_tools.js")'), 1)
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
+
+    def test_the_tools_load_at_the_start_of_the_body_or_at_the_end_of_a_page_without_one(self) -> None:
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        head = '<head><script>const example = "<body>";</script></head>'
+        for before, after in [(f'{head}<BODY class="wide">', "<main>Pay later</main></body>"), ("<main>Pay later</main>", "")]:
+            page.write_text(before + after)
+            self.assertEqual(self.get("/pages/plan/checkout.html")[1], before + webapp.TOOLS_TAG.decode() + after)
+
+    def source_by_script_of_a_page(self) -> dict[str, str]:
+        source_by_script, waiting = {}, {"/page_tools.js", "/terms.js"}
+        while waiting:
+            script = waiting.pop()
+            status, source_by_script[script] = self.get(script)
+            self.assertEqual(status, 200, script)
+            waiting |= set(re.findall(r'(?:from |import\()"(/[a-z_]+\.js)"', source_by_script[script])) - set(source_by_script)
+        return source_by_script
+
+    def test_every_script_a_page_loads_is_served_with_the_scripts_it_imports(self) -> None:
+        loaded = set(self.source_by_script_of_a_page())
+        self.assertTrue({"/comments.js", "/later.js", "/page_markdown.js", "/note_editor.js", "/folder_picker.js"} <= loaded, loaded)
+
+    def test_kulmine_puts_its_elements_beside_the_body_of_a_page(self) -> None:
+        """Inside a body laid out in columns they would change the page's layout, and the page's layout would move them."""
+        inside = r'document\.body\??\.(append|prepend|insertBefore|insertAdjacent\w+\("(afterbegin|beforeend))'
+        for script, source in {"the tag": webapp.TOOLS_TAG.decode(), **self.source_by_script_of_a_page()}.items():
+            self.assertNotRegex(source, inside, script)
+
+    def test_a_page_in_the_folder_of_a_renamed_type_shows_among_those_of_the_new_type(self) -> None:
+        old_folder = self.root / ".kulmine" / "pages" / "domain-expansion"
+        old_folder.mkdir()
+        (old_folder / "sharpe.html").write_text("<!doctype html><title>What the Sharpe ratio measures</title>")
+        listed = json.loads(self.get("/api/pages")[1])["pages"]
+        self.assertEqual({page["path"]: page["type"] for page in listed},
+                         {"plan/checkout.html": "plan", "domain-expansion/sharpe.html": "self-improvement"})
+        self.assertEqual(self.get("/pages/domain-expansion/sharpe.html")[0], 200)
+
+    def test_the_architecture_shows_a_part_turned_off_in_the_settings(self) -> None:
+        def verifier() -> dict:
+            layers = json.loads(self.get("/api/architecture")[1])["layers"]
+            return next(part for layer in layers for part in layer["parts"] if part["name"] == "Verifier")
+
+        self.assertEqual((verifier()["is_off"], verifier()["choice"]), (False, "When needed"))
+        self.post("/api/settings", {"key": "verification", "option": "off"})
+        self.assertTrue(verifier()["is_off"])
+
+    def test_the_settings_screen_reads_and_writes_the_projects_choices(self) -> None:
+        def choice_by_key(answer: dict) -> dict:
+            return {setting["key"]: setting["choice"] for layer in answer["layers"] for setting in layer["settings"]}
+
+        config = self.root / ".kulmine" / "config.json"
+        config.write_text('{"language": "it"}')
+        self.assertEqual(choice_by_key(json.loads(self.get("/api/settings")[1]))["verification"], "auto")
+        status, changed = self.post("/api/settings", {"key": "verification", "option": "off"})
+        self.assertEqual((status, choice_by_key(changed)["verification"]), (200, "off"))
+        self.assertEqual(json.loads(config.read_text()), {"language": "it", "settings": {"verification": "off"}})
+        self.assertEqual(self.post("/api/settings", {"key": "verification", "option": "sometimes"})[0], 400)
+        config.write_text("{")
+        self.assertEqual(self.get("/api/settings")[0], 400)
+
+    def test_choices_saved_at_the_same_moment_are_all_kept(self) -> None:
+        keys = [setting.key for setting in webapp.settings.SETTINGS if "off" in setting.options]
+        config = self.root / ".kulmine" / "config.json"
+        for _ in range(20):
+            windows = [threading.Thread(target=self.post, args=("/api/settings", {"key": key, "option": "off"})) for key in keys]
+            for window in windows:
+                window.start()
+            for window in windows:
+                window.join()
+            self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {"settings": dict.fromkeys(keys, "off")})
+            config.unlink()
+
+    def test_a_request_without_a_json_object_gets_a_reason(self) -> None:
+        paths = ("/api/settings", "/api/page-data", "/api/pages/rename", "/api/context/delete", "/api/vault/connect")
+        for path in paths:
+            for body in ([], "off", None, 5):
+                status, answer = self.post(path, body)
+                self.assertEqual((status, answer), (400, {"error": "the request must hold a JSON object"}), (path, body))
+
+    def test_the_settings_offer_the_request_for_a_verify_skill_until_the_project_has_one(self) -> None:
+        def request() -> str | None:
+            return json.loads(self.get("/api/settings")[1])["verify_skill_request"]
+
+        self.assertIn(".claude/skills/verify/SKILL.md", request())
+        skill = self.root / ".claude" / "skills" / "verify" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("Start the shop with `npm start`.")
+        self.assertIsNone(request())
 
     def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
@@ -144,17 +234,43 @@ class WebApp(AppCase):
         comment_id = added_comment["id"]
         self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "id": comment_id,
                                      "operation": "update", "doc": {"n": 3}})
-        stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])["collections"]
-        self.assertEqual(stored["comments"], {comment_id: {"text": "why?", "n": 3}})
+        stored = json.loads(self.get("/api/page-data?page=plan/checkout.html")[1])
+        self.assertEqual(stored["collections"]["comments"], {comment_id: {"text": "why?", "n": 3}})
         self.assertEqual(self.post("/api/page-data", {**reply, "page": "../../.git/config.html"})[0], 404)
         self.assertEqual(self.get("/api/page-data?page=plan/missing.html")[0], 404)
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         self.assertEqual(page_data.read(page)["replies"]["latest"]["text"], "- Payment: keep")
+        self.assertEqual(stored["file"], page.as_uri())
         forged = urllib.request.Request(self.url + "/api/page-data", json.dumps(reply).encode(), method="POST",
                                         headers={"Content-Type": "application/json"})
         with self.assertRaises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(forged)
         self.assertEqual(refused.exception.code, 403)
+
+    def test_the_app_lists_the_passages_marked_for_later_on_every_page(self) -> None:
+        def marked() -> dict:
+            return {page["path"]: page["marks"] for page in json.loads(self.get("/api/marks")[1])["pages"]}
+
+        def change(page: str, operation: str, mark: dict | None) -> None:
+            status, _ = self.post("/api/page-data", {"page": page, "collection": "later", "id": "m1", "operation": operation,
+                                                     "doc": mark})
+            self.assertEqual(status, 200)
+
+        (self.root / ".kulmine" / "pages" / "refunds.html").write_text("<!doctype html><title>How refunds work</title>")
+        (self.root / ".kulmine" / "pages" / "unmarked.html").write_text("<!doctype html><title>Prices</title>")
+        self.assertEqual(marked(), {})
+        fee, deadline = {"kind": "paragraph", "quote": "The fee is 2%."}, {"kind": "entry", "quote": "Thirty days"}
+        change("plan/checkout.html", "set", fee)
+        change("refunds.html", "set", deadline)
+        self.assertEqual(marked(), {"plan/checkout.html": {"m1": fee}, "refunds.html": {"m1": deadline}})
+        titles = {page["title"] for page in json.loads(self.get("/api/marks")[1])["pages"]}
+        self.assertEqual(titles, {"Ship the new checkout", "How refunds work"})
+        # A page in the trash takes its marks along, and an undo brings them back.
+        self.post("/api/pages/delete", {"path": "refunds.html"})
+        self.assertEqual(list(marked()), ["plan/checkout.html"])
+        self.post("/api/pages/restore", {"path": "refunds.html"})
+        change("plan/checkout.html", "delete", None)
+        self.assertEqual(list(marked()), ["refunds.html"])
 
     def test_the_agent_reads_and_answers_a_page_from_the_command_line(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
@@ -224,6 +340,7 @@ class WebApp(AppCase):
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
         self.assertIn("kulmine-terms", self.get("/terms.js")[1])
+        self.assertIn("export function showNote", self.get("/note_preview.js")[1])
         self.assertIn("export function createNoteEditor", self.get("/note_editor.js")[1])
         self.assertIn("export function openFolderPicker", self.get("/folder_picker.js")[1])
         terms = {"terms": [{"name": "Sharpe Ratio", "folder": "Finance"},
@@ -248,6 +365,83 @@ class WebApp(AppCase):
         self.assertEqual((self.vault / sharpe["path"]).read_text(), "Excess return over volatility.")
         for path in ["../escape.md", ".obsidian/app.md", "Finance/notes.txt", ""]:
             self.assertEqual(self.post("/api/vault/note", {"path": path, "content": "x", "base": None})[0], 400, path)
+
+    def test_a_title_finds_the_note_saved_without_the_characters_obsidian_refuses(self) -> None:
+        vault.connect(str(self.vault))
+
+        def look_up() -> dict:
+            return self.post("/api/vault/terms", {"terms": [{"name": "Is a ratio of 2 good?", "folder": "Finance"}]})[1]["terms"][0]
+
+        proposed = look_up()
+        self.assertEqual((proposed["exists"], proposed["path"]), (False, "Finance/Is a ratio of 2 good.md"))
+        self.post("/api/vault/note", {"path": proposed["path"], "content": "After few attempts.", "base": None})
+        found = look_up()
+        self.assertEqual((found["exists"], found["path"], found["content"]), (True, proposed["path"], "After few attempts."))
+        # A note that carries the exact title wins over the one with the same letters.
+        for file_name in ("Issue #12.md", "Issue 12.md"):
+            (self.vault / file_name).write_text(file_name)
+        issue, = self.post("/api/vault/terms", {"terms": [{"name": "Issue #12"}]})[1]["terms"]
+        self.assertEqual(issue["path"], "Issue #12.md")
+
+    def add_notes(self, *notes: str) -> None:
+        """Notes whose content is their own path, in a connected vault."""
+        vault.connect(str(self.vault))
+        for note in notes:
+            (self.vault / note).parent.mkdir(parents=True, exist_ok=True)
+            (self.vault / note).write_text(note)
+
+    def test_a_link_opens_the_note_obsidian_opens(self) -> None:
+        self.add_notes("Finance/Overfitting.md", "Finance/Quant/Overfitting.md", "Learning/Models/Overfitting.md",
+                       "Learning/Models/Folds.md", "Volatility.md", "Finance/Quant/Volatility.md", "Finance/v1.2.md")
+
+        def opened(target: str, linking_note: str = "Finance/Quant/Sharpe ratio.md") -> str:
+            status, note = self.post("/api/vault/link", {"target": target, "note": linking_note})
+            self.assertEqual((status, note["exists"], note["content"]), (200, True, note["path"]), target)
+            return note["path"]
+
+        # Of three namesakes: the one under the linking note's folder, or else the one with the shortest path.
+        self.assertEqual(opened("overfitting"), "Finance/Quant/Overfitting.md")
+        self.assertEqual(opened("Overfitting", "Learning/Models/Folds.md"), "Learning/Models/Overfitting.md")
+        self.assertEqual(opened("Overfitting", "Volatility.md"), "Finance/Overfitting.md")
+        # A note at the vault's root wins over a namesake beside the linking note.
+        self.assertEqual(opened("Volatility"), "Volatility.md")
+        self.assertEqual(opened("Models/Overfitting.md"), "Learning/Models/Overfitting.md")
+        self.assertEqual(opened("/Finance/Overfitting"), "Finance/Overfitting.md")
+        self.assertEqual(opened("../Overfitting"), "Finance/Overfitting.md")
+        self.assertEqual(opened("./Volatility"), "Finance/Quant/Volatility.md")
+        self.assertEqual(opened("v1.2"), "Finance/v1.2.md")
+
+    def test_a_link_to_a_missing_note_proposes_the_path_obsidian_creates(self) -> None:
+        self.add_notes("Finance/Volatility.md")
+        settings = self.vault / ".obsidian" / "app.json"
+
+        def proposed(target: str) -> str:
+            status, note = self.post("/api/vault/link", {"target": target, "note": "Finance/Volatility.md"})
+            self.assertEqual((status, note["exists"], note["content"]), (200, False, None), target)
+            return note["path"]
+
+        self.assertEqual(proposed("Tail risk"), "Tail risk.md")
+        self.assertEqual(proposed("Finance/Options/Greeks"), "Finance/Options/Greeks.md")
+        self.assertEqual(proposed("../../../Risk: a draft"), "Risk a draft.md")
+        settings.write_text(json.dumps({"newFileLocation": "current"}))
+        self.assertEqual(proposed("Tail risk"), "Finance/Tail risk.md")
+        settings.write_text(json.dumps({"newFileLocation": "folder", "newFileFolderPath": "Finance/Quant"}))
+        self.assertEqual(proposed("Tail risk"), "Finance/Quant/Tail risk.md")
+        settings.write_text(json.dumps({"newFileLocation": "folder", "newFileFolderPath": "Gone"}))
+        self.assertEqual(proposed("Tail risk"), "Tail risk.md")
+
+    def test_a_link_to_an_excluded_folder_or_to_a_file_says_so(self) -> None:
+        self.add_notes("Health/Blood test.md", "recovery-codes.md")
+        (self.vault / "Finance" / "slides.pdf").write_bytes(b"%PDF")
+        vault.save_excluded(self.vault, ["Health", "recovery-codes.md"])
+
+        def refused(target: str) -> dict:
+            return self.post("/api/vault/link", {"target": target, "note": "Finance/Quant/Sharpe ratio.md"})[1]
+
+        self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a folder you excluded from kulmine."})
+        self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a folder you excluded from kulmine."})
+        self.assertEqual(refused("recovery-codes"), {"refused": "You excluded the note recovery-codes from kulmine."})
+        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it in Obsidian."})
 
     def test_the_vault_answer_lists_its_folders_for_the_folder_picker(self) -> None:
         vault.connect(str(self.vault))
@@ -325,6 +519,23 @@ class WebApp(AppCase):
                          ["Finance/Sortino ratio.md", "Finance/Quant/Sharpe ratio.md"])
         self.assertEqual(vault.search(self.vault, "volatility"), [])
         self.assertEqual(vault.search(self.vault, "the and of"), [])
+
+    def test_search_ranks_by_words_when_the_cache_is_read_only(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        cache = self.root.parent / "cache"
+        python = cache / "venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.touch()
+        cache.chmod(0o500)
+        try:
+            with mock.patch.multiple(semantic, CACHE=cache, VENV_PYTHON=python), \
+                    mock.patch.object(semantic.subprocess, "Popen") as popen:
+                found_notes = [match["path"] for match in vault.search(self.vault, "sharpe ratio")]
+        finally:
+            cache.chmod(0o700)
+        self.assertEqual(found_notes, ["Finance/Quant/Sharpe ratio.md"])
+        popen.assert_not_called()
 
     def test_search_finds_a_note_by_its_aliases_and_summary(self) -> None:
         (self.vault / "Finance" / "Sortino ratio.md").write_text(
@@ -415,6 +626,15 @@ class WebApp(AppCase):
             vault.lint(self.vault, "Finance/Quant")
         self.assertIn("Finance/Quant/Sharpe ratio.md", vault.notes(self.vault))
 
+    def test_lint_reads_an_aliased_link_inside_a_table(self) -> None:
+        self.add_notes("Finance/Volatility.md")
+        (self.vault / "Finance" / "Ratios.md").write_text(
+            "| Ratio | Uses |\n| --- | --- |\n| [[Sharpe ratio\\|Sharpe]] | [[Volatility#Yearly\\|volatility]] |\n"
+            "| [[Omega ratio\\|Omega]] | losses |\n")
+        report = vault.lint(self.vault)
+        self.assertEqual(report["unresolved"], {"Omega ratio": ["Finance/Ratios.md"]})
+        self.assertEqual(report["orphans"], {})
+
     def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
         vault.connect(str(self.vault))
         (self.vault / "Journal").mkdir()
@@ -430,6 +650,59 @@ class WebApp(AppCase):
         self.assertEqual(json.loads(run("exclude", "Journal/"))["excluded"], ["Journal"])
         self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
         self.assertEqual(json.loads(run("include", "Journal"))["n_of_notes"], 2)
+
+
+class Servers(unittest.TestCase):
+    """The background servers of `kulmine open`, started as a person starts them."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "shop"
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        switches = {setting.switch for setting in webapp.settings.SETTINGS}
+        self.environment = {name: value for name, value in os.environ.items() if name not in switches}
+        self.environment["KULMINE_APP_HOME"] = str(Path(folder.name) / "state")
+        self.addCleanup(lambda: [webapp.stop(server) for server in [self.ping()] if server])
+
+    def ping(self) -> dict | None:
+        with mock.patch.object(webapp, "SERVERS", Path(self.environment["KULMINE_APP_HOME"]) / "servers"):
+            return webapp.running(self.root)
+
+    def open(self, script: Path = HERE / "webapp.py", **switches: str) -> dict:
+        """The server `kulmine open` finds or starts."""
+        opened = subprocess.run([sys.executable, str(script), "open", "--no-open", "--root", str(self.root)],
+                                env={**self.environment, **switches}, capture_output=True, text=True, check=True).stdout
+        server = self.ping()
+        self.assertTrue(server, opened)
+        self.assertIn(server["url"], opened)
+        return server
+
+    def test_the_same_app_serves_every_open(self) -> None:
+        self.assertEqual(self.open()["pid"], self.open()["pid"])
+
+    def test_an_app_with_other_switches_gives_its_address_to_a_new_one(self) -> None:
+        first = self.open()
+        second = self.open(KULMINE_VERIFY="off")
+        self.assertNotEqual(first["pid"], second["pid"])
+        self.assertEqual(first["url"], second["url"])
+
+    def test_an_app_with_older_code_gives_its_address_to_a_new_one(self) -> None:
+        copy = Path(self.environment["KULMINE_APP_HOME"]).parent / "older"
+        for folder in ("app", "hooks", "skills"):
+            shutil.copytree(HERE.parent / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+        # An app from before `/api/stop` answers its ping without a version.
+        code = (copy / "app" / "webapp.py").read_text(encoding="utf-8")
+        for sentence in (', "version": VERSION', '''        if self.path == "/api/stop":
+            return self.stop()
+'''):
+            self.assertIn(sentence, code)
+            code = code.replace(sentence, "")
+        (copy / "app" / "webapp.py").write_text(code, encoding="utf-8")
+        first = self.open(copy / "app" / "webapp.py")
+        second = self.open()
+        self.assertNotEqual(first["pid"], second["pid"])
+        self.assertEqual(first["url"], second["url"])
 
 
 if __name__ == "__main__":

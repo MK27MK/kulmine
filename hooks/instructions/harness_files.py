@@ -2,16 +2,18 @@
 """Recognize the harness files of a project (the files that instruct an agent) and guide the agent before it writes one.
 
 A harness file, by its path inside its git repository: a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `SKILL.md`
-anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` file in `rules/`, `agents/`,
-`output-styles/` or `commands/` at the root or under `.claude/`; a hook's `hooks/<hook>/rules.md`.
+anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` file at any depth in `rules/`,
+`agents/`, `output-styles/` or `commands/` at the root or under `.claude/`; a hook's `hooks/<hook>/rules.md`.
 
 `harness_files.py guide`, on `PreToolUse` for `Edit|Write|NotebookEdit`: the first edit of a harness file in a session is denied once, with the
 rules of `rules.md` beside this script as the reason, so the agent writes the file knowing them and retries. The model
 check of `hooks/judge/judge_text.py` then reads every edit of a harness file against the same rules.
 
 `harness_files.py [list] [--root DIR]` (`kulmine harness`) prints the harness files of the repository around DIR, one path a line, for the
-periodic review of the `instructing-agents` skill.
+review of the `instructing-agents` skill.
 """
+
+from __future__ import annotations
 
 import argparse
 import json
@@ -50,7 +52,7 @@ def is_harness_path(relative: str) -> bool:
         folders = folders[1:]
     if folders[:1] == ("skills",) and len(folders) >= 2:
         return parts[-1] != "README.md"
-    if len(folders) == 1 and folders[0] in HARNESS_FOLDERS:
+    if folders and folders[0] in HARNESS_FOLDERS:
         return True
     return len(folders) == 2 and folders[0] == "hooks" and parts[-1] == "rules.md"
 

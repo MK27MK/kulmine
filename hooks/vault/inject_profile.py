@@ -6,7 +6,7 @@ knowledge in each field, as the agent keeps it in its own branch of the vault.
 `kulmine: profile` and puts their text in the context, with the instruction to write and explain from it. The agent
 chooses the note's name and folder; the field is how this hook finds it. With no vault, no AI copy or no such note it
 says only where to start one, so the agent builds the profile the first time a session shows something about the
-user. Silent with no vault connected or with `KULMINE_STYLE=off`.
+user. Silent with no vault connected.
 
 In a cloud session `SessionStart` first opens the vault the project's config names (`cloud_vault.open_vault`), and
 where the session cannot reach its repository yet, asks the agent to attach it. `PostToolUse` on the session's
@@ -63,6 +63,15 @@ def context(connected_vault: Path) -> str:
     return CONTEXT.format(paths=", ".join(paths), text=body)
 
 
+def profile_context() -> str:
+    """The profile in the vault connected on this computer, or the way to start one, "" when there is no vault to read."""
+    connected_vault = vault.connected()
+    try:
+        return context(connected_vault.resolve()) if connected_vault else ""
+    except (OSError, ai_copy.Invalid):
+        return ""
+
+
 ADD_REPO = "__add_repo"
 ATTACH = ("The user's Obsidian vault is the GitHub repository {repository}, which this cloud session has not attached yet. "
           "The user named it in the project's `.kulmine/config.json` so that you attach it at the start of every cloud "
@@ -88,7 +97,6 @@ def open_cloud_vault(project: Path, is_attached: bool) -> tuple[str, str]:
     """Open the vault in a cloud session, and return what to tell the agent and what to tell the user, "" for nothing.
     `is_attached` when the session has just attached the vault's repository."""
     try:
-        cloud_vault.put_command_on_path()
         repository = cloud_vault.configured_repository(project)
         folder = cloud_vault.open_vault(project)
     except cloud_vault.OutOfReach as error:
@@ -120,8 +128,6 @@ def is_vault_attached(payload: dict, project: Path) -> bool:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name", "")
@@ -135,11 +141,7 @@ def main() -> None:
     instruction = warning = ""
     if event != "SubagentStart" and cloud_vault.is_cloud_session():
         instruction, warning = open_cloud_vault(project, is_attached=event == "PostToolUse")
-    connected_vault = vault.connected()
-    try:
-        profile = context(connected_vault.resolve()) if connected_vault else ""
-    except (OSError, ai_copy.Invalid):
-        profile = ""
+    profile = profile_context()
     if not (instruction or profile):
         return
     hook_reply: dict[str, object] = {"hookSpecificOutput": {

@@ -59,8 +59,7 @@ class CloudVault(unittest.TestCase):
         project = home / "project"
         self.commit(project, {".kulmine/config.json": json.dumps({"vault": {"repository": repository}})}, "Config")
         self.git(project, "remote", "add", "origin", str(self.github / "project.git"))
-        return {**self.environment(home), "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": str(project),
-                "CLAUDE_ENV_FILE": str(home / "session-env")}
+        return {**self.environment(home), "CLAUDE_CODE_REMOTE": "true", "CLAUDE_PROJECT_DIR": str(project)}
 
     def laptop_session(self) -> dict:
         home = self.base / "laptop"
@@ -157,7 +156,6 @@ class CloudVault(unittest.TestCase):
         context = found["hookSpecificOutput"]["additionalContext"]
         self.assertIn(str(cloud / "Notes" / "Svelte" / "Runes.md"), context)
         self.assertNotIn("Private", context)
-        self.assertIn(str(KULMINE.parent), (self.base / "cloud" / "session-env").read_text())
         self.assertEqual(self.run_hook("suggest_vault_connect.py", env, hook_event_name="SessionStart"), {})
 
     def test_the_agents_commits_travel_between_the_cloud_and_the_laptop(self):

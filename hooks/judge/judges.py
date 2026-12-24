@@ -13,8 +13,8 @@ Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/wri
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
   rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
   (`hooks/instructions/harness_files.py`).
-- `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that saves an issue, a
-  comment or a document will publish, against the writing rules (`hooks/judge/judge_text.py`).
+- `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
+  comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
 No judge is a prompt hook: a prompt hook keeps no state, so it judges every rewrite from scratch and can raise a new
 fault each time without end. The hooks call each judge from code (`call_judge.py`), keep its findings per turn and
@@ -47,6 +47,7 @@ Flag only a violation you can quote word for word and tie to one rule, and propo
 
 LISTED_VIOLATIONS = ("List each violation in `violations`: `quote` copied character for character from the judged "
                      "text, `rule` the rule it breaks, `rewrite` the text that replaces the quote.")
+ISSUE_IDS_PASS = "An issue ID such as `ABC-12` is known to its readers and needs no definition. "
 
 # The judge of the chat message that ends a turn. `hooks/stop/end_turn.py` calls it from code, once per turn, because
 # a prompt hook keeps no state between the attempts of a turn and so finds new faults in every rewrite.
@@ -59,6 +60,7 @@ STOP_JUDGE = {
               "of cited issues and the `>` quotes: leave those out. The message is written in the user's language; "
               "judge it in that language. "
               "What the user asked about is never session noise: a message about hooks answers a request about hooks. "
+              "An empty `user_request` means the message reports on work that ended while the user typed nothing. "
               f"Every rewrite you propose passes those code checks: a report of finished work is at most "
               f"{MAX_REPORT_CHARS} characters of prose, with the user's steps as a short list when there are several, a message with a page link is the link and one sentence of "
               f"at most {MAX_PAGE_CHARS}, any other answer at most {MAX_ANSWER_CHARS}. "
@@ -83,7 +85,7 @@ EDIT_JUDGE = {
               "not its markup, scripts or styles; code against the coding rules, and its comments and user-facing "
               "strings against the writing rules. For an Edit, judge only the words of `new_string` that "
               "`tool_input.old_string` did not have. Code already checks em dashes and forbidden variable names: "
-              "leave those out. " + LISTED_VIOLATIONS),
+              "leave those out. " + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
     "fix": "fix the text you just wrote in <file> with another edit: ...",
 }
 
@@ -97,7 +99,7 @@ HARNESS_EDIT_JUDGE = {
               "and the harness file rules. A placement rule is broken only when the added text itself shows it, "
               "since you see this edit and not the other files. For an Edit, judge only the words of `new_string` "
               "that `tool_input.old_string` did not have. Code already checks em dashes: leave those out. "
-              + LISTED_VIOLATIONS),
+              + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
     "fix": EDIT_JUDGE["fix"],
 }
 
@@ -107,8 +109,10 @@ PUBLISH_JUDGE = {
     "target": ("the text this tool call will publish: the commit, merge or tag message, the pull request's, issue's "
                "or release's title and body, or the comment's or document's text in `tool_input`"),
     "sources": [WRITING],
-    "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. A call that publishes no prose: "
-              "return {\"ok\": true}. " + LISTED_VIOLATIONS),
+    "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. The markers of a commit convention "
+              "are identifiers too, known to their readers: a prefix such as `fix(api):`, the label in parentheses "
+              "that ends a subject, a trailer such as `Fixes ABC-12`. " + ISSUE_IDS_PASS + "A call that publishes no "
+              "prose: return {\"ok\": true}. " + LISTED_VIOLATIONS),
     "fix": "rewrite the text, then call the tool again: ...",
 }
 

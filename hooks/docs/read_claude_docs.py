@@ -64,12 +64,11 @@ def main() -> None:
     if marker(event["session_id"]).exists():
         return
     tool_input = event.get("tool_input") or {}
-    cwd = Path(event.get("cwd") or os.getcwd())
     if event.get("tool_name") == "Bash":
-        command = str(tool_input.get("command") or "")
-        file_paths = [str(cwd / Path(name).expanduser()) for name in shell.written_paths(command, str(cwd))]
-        for sources, destination in shell.copies(command):
-            target = cwd / Path(destination).expanduser()
+        command, cwd = str(tool_input.get("command") or ""), event.get("cwd") or os.getcwd()
+        file_paths = shell.written_paths(command, cwd)
+        for sources, destination in shell.copies(command, cwd):
+            target = Path(destination)
             file_paths += [str(target / Path(source).name) if target.is_dir() else str(target) for source in sources]
     else:
         file_paths = [str(tool_input.get("file_path", ""))]

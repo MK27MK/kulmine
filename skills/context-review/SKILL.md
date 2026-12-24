@@ -6,7 +6,7 @@ allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/review.py" *)
 
 # Context review
 
-`scripts/review.py` serves the project's context as a local page: every markdown file split into sections, each with its status (To review, Changed since its approval, Approved), the approved text beside a changed one, at `/context` of kulmine's web app (`app/webapp.py`), beside the user's Obsidian vault on the same screen and the glossary at `/glossary`. Approvals and comments live in `.kulmine/approvals.json`.
+The user decides which parts of the project context and of the harness files an agent can trust, on the Context screen (`/context` of kulmine's web app).
 
 Open comments the user left on sections, one JSON line each:
 

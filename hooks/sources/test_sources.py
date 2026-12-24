@@ -25,6 +25,15 @@ def answer(identifier, is_error=False):
     return user([{"type": "tool_result", "tool_use_id": identifier, "content": "…", "is_error": is_error}])
 
 
+def reply(words):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": words}]}}
+
+
+REPORT = user("<side-sessions-event>The branch is ready.</side-sessions-event>")
+FINISHED_TASK = {**user("<task-notification>The build ended.</task-notification>"),
+                 "origin": {"kind": "task-notification"}}
+
+
 def transcript(*entries):
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as transcript_file:
         for entry in entries:
@@ -50,8 +59,22 @@ class Sources(unittest.TestCase):
         self.assertEqual(files, ["notes.md"])
 
     def test_pasted_text_is_not_the_users_words(self) -> None:
-        links, _ = sources(f"Look <pasted_content id='1'>{LINK}</pasted_content>", Path("/"))
+        links, _ = sources(f"Look\n<pasted_content id='1'>\n{LINK}\n</pasted_content id='1'>", Path("/"))
         self.assertEqual(links, [])
+
+    def test_text_the_app_adds_is_not_the_users_words(self) -> None:
+        for added in (f"<bash-input>npm start</bash-input><bash-stdout>Open {LINK}</bash-stdout><bash-stderr></bash-stderr>",
+                      f"<launch-selected-element><html><a href={LINK}>Docs</a></html></launch-selected-element>"):
+            links, _ = sources(f"{added}\n\nMake it blue", Path("/"))
+            self.assertEqual(links, [], added)
+
+    def test_a_quoted_line_holds_no_sources(self) -> None:
+        links, files = sources(f"> See {LINK} and docs/plan.md\nWhat does it mean? Read {LINK}/faq", Path("/"))
+        self.assertEqual((links, files), ([f"{LINK}/faq"], []))
+
+    def test_the_arguments_of_a_slash_command_are_the_users_words(self) -> None:
+        links, _ = sources(f"<command-name>/plan</command-name><command-args>Follow {LINK}</command-args>", Path("/"))
+        self.assertEqual(links, [LINK])
 
 
 class Stop(unittest.TestCase):
@@ -105,6 +128,19 @@ class Stop(unittest.TestCase):
         summary = {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": f"Summary of {LINK}"}}
         self.assertIsNone(stop([user("Carry on"), summary]))
 
+    def test_a_report_before_any_answer_hides_no_source(self) -> None:
+        self.assertIn("never opened", stop([user(f"Follow {LINK}"), REPORT, reply("Done.")])["reason"])
+
+    def test_a_source_is_asked_for_only_at_the_answer_to_the_user(self) -> None:
+        failed_fetch = [call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
+        typed_meanwhile = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": f"Read {LINK}/b"}}
+        for calls in ([], failed_fetch):
+            for later_event in (REPORT, FINISHED_TASK):
+                with self.subTest(calls=calls, later_event=later_event):
+                    entries = [user(f"Follow {LINK}"), *calls, reply(f"{LINK} is in the footer."), later_event]
+                    self.assertIsNone(stop([*entries, reply("The branch is ready.")]))
+                    self.assertIn(f"{LINK}/b", stop([*entries, typed_meanwhile, reply("It is ready.")])["reason"])
+
 
 class Edit(unittest.TestCase):
     def test_an_edit_after_a_failed_file_is_denied(self) -> None:
@@ -112,8 +148,9 @@ class Edit(unittest.TestCase):
             (Path(folder) / "spec.pdf").write_text("x")
             entries = [user("Build what spec.pdf says"), call("a", "Read", file_path=f"{folder}/spec.pdf"),
                        answer("a", is_error=True)]
-            decision = edit(entries, cwd=folder)
-        self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+            for later_entries in ([], [reply("spec.pdf fails to open."), REPORT]):
+                decision = edit([*entries, *later_entries], cwd=folder)
+                self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_an_edit_before_opening_a_link_passes(self) -> None:
         self.assertIsNone(edit([user(f"Follow {LINK}")]))

@@ -2,7 +2,10 @@
 """When `check_written_text.py` sends an edit back and `deny_unchecked_shell_writes.py` denies a shell command. Run
 with `python3 -I -m unittest discover -s hooks/writing`."""
 
+from __future__ import annotations
+
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,8 +16,8 @@ HOOK = Path(__file__).resolve().parent / "check_written_text.py"
 SHELL_HOOK = Path(__file__).resolve().parent / "deny_unchecked_shell_writes.py"
 
 
-def run(tool_input: dict) -> dict | None:
-    event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": tool_input}
+def run(tool_input: dict, cwd: str = "/p") -> dict | None:
+    event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "cwd": cwd, "tool_input": tool_input}
     completed = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
                                check=True)
     return json.loads(completed.stdout) if completed.stdout.strip() else None
@@ -26,8 +29,10 @@ class Writing(unittest.TestCase):
         self.assertEqual(decision["decision"], "block")
         self.assertIn("guide.md", decision["reason"])
 
-    def test_an_em_dash_in_code_spans_passes(self) -> None:
+    def test_an_em_dash_in_code_passes(self) -> None:
         self.assertIsNone(run({"file_path": "/p/page.HTML", "content": "<p>Use `—`.</p>"}))
+        self.assertIsNone(run({"file_path": "/p/docs/guide.md",
+                               "new_string": '1. Print the label:\n\n   ```bash\n   echo "Tea — black"\n   ```'}))
 
     def test_clean_prose_passes(self) -> None:
         self.assertIsNone(run({"file_path": "/p/docs/guide.md", "new_string": "Cache expiry: one hour."}))
@@ -70,11 +75,20 @@ class Writing(unittest.TestCase):
         self.assertEqual(run({"file_path": "/p/a.js", "content": "for (let i = 0; i < n; i++) {}"})["decision"], "block")
 
     def test_one_letter_parameters_are_sent_back(self) -> None:
-        for code in ("def first(l):\n    return l\n", "trades.sort(key=lambda t: t.price)\n",
-                     "const total = (a, b) => a + b;\n", "function pick(x) {\n}\n"):
+        for code in ("def first(l):\n    return l\n", "def first[T](x: list[T]) -> T:\n    return x[0]\n",
+                     "trades.sort(key=lambda t: t.price)\n", "with opened_pair() as (a, b):\n    pass\n",
+                     "const total = (a, b) => a + b;\n", "const first = (x: number[]): number => 1;\n",
+                     "function pick(x) {\n}\n", "export function first<T>(x: T[]): T {\n}\n",
+                     "button.onclick = function(x) {\n};\n", "try {\n} catch (e) {\n}\n",
+                     "class Cart {\n  async push (e) {\n  }\n}\n", "class Cart {\n  set total(x: number) {\n  }\n}\n"):
             self.assertEqual(run({"file_path": "/p/app.py", "content": code})["decision"], "block", code)
         self.assertIsNone(run({"file_path": "/p/app.py", "content": "def first(trades, *, n_of_days=1):\n    pass\n"}))
-        self.assertIsNone(run({"file_path": "/p/app.py", "content": "print(len(trades))\nif (is_open) {\n}\n"}))
+
+    def test_a_condition_names_no_parameter(self) -> None:
+        for code in ("print(len(trades))\nif (is_open) {\n}\n", "while (n < limit) {\n}\n",
+                     'if price or not (b"pear" in line or line):\n    pass\n', "for price in (a, b):\n    pass\n",
+                     "if function(x):\n    pass\n", "switch (x) {\n  case (y): {\n  }\n}\n"):
+            self.assertIsNone(run({"file_path": "/p/app.py", "content": code}), code)
 
     def test_an_em_dash_in_a_code_comment_is_sent_back(self) -> None:
         self.assertEqual(run({"file_path": "/p/app.py", "new_string": "# fast \u2014 cheap"})["decision"], "block")
@@ -82,7 +96,7 @@ class Writing(unittest.TestCase):
 
     def test_descriptive_names_and_keyword_arguments_pass(self) -> None:
         for code in ("trades = load()", "post(data=payload)", "for trade in trades:", "if n_of_days == 1:",
-                     "for _ in range(3):"):
+                     "for _ in range(3):", "# The {} of the table.".format("form")):
             self.assertIsNone(run({"file_path": "/p/app.py", "new_string": code}), code)
 
     def test_a_name_the_replaced_text_already_had_passes(self) -> None:
@@ -92,11 +106,20 @@ class Writing(unittest.TestCase):
         self.assertIsNone(run({"file_path": "/p/config.json", "content": "{\"data\": 1}"}))
         self.assertIsNone(run({}))
 
+    def test_throwaway_code_passes_until_the_session_or_a_repository_is_in_its_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            script = {"file_path": f"{folder}/measure.py", "content": "data = load()"}
+            self.assertIsNone(run(script))
+            self.assertIsNotNone(run({"file_path": f"{folder}/notes.md", "content": "Fast \u2014 cheap."}))
+            self.assertIsNotNone(run(script, cwd=folder))
+            Path(folder, ".git").mkdir()
+            self.assertIsNotNone(run(script))
 
-def run_shell(command: str) -> dict | None:
-    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/p", "tool_input": {"command": command}}
+
+def run_shell(command: str, cwd: str = "/p", **environment: str) -> dict | None:
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}}
     completed = subprocess.run([sys.executable, str(SHELL_HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                               check=True)
+                               check=True, env={**os.environ, **environment})
     return json.loads(completed.stdout) if completed.stdout.strip() else None
 
 
@@ -193,9 +216,76 @@ class Shell(unittest.TestCase):
             self.assertIsNone(run_shell(command), command)
 
     def test_reads_and_writes_outside_the_project_pass(self) -> None:
-        for command in ("cat docs/guide.md", "echo hi > /tmp/notes.md", "echo hi > \"$TMPDIR/notes.md\"",
-                        "git log > history.txt", "python3 -m unittest 2>&1 | tail"):
+        for command in ("cat docs/guide.md", "grep '>' notes.md", 'grep -c ">>" notes.md', "grep \\> notes.md",
+                        "echo hi > /tmp/notes.md", "echo hi > \"$TMPDIR/notes.md\"", "git log > history.txt", "python3 -m unittest 2>&1 | tail"):
             self.assertIsNone(run_shell(command), command)
+
+
+class ShellBesideThrowawayCode(unittest.TestCase):
+    """A shop's repository beside a temporary folder with throwaway code and photos."""
+
+    def setUp(self) -> None:
+        temporary_folder = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary_folder.cleanup)
+        self.shop, self.scratch = (Path(temporary_folder.name).resolve() / folder_name for folder_name in ("shop", "scratch"))
+        for folder in (self.shop / ".git", self.shop / "scripts", self.shop / "src", self.scratch / "tool", self.scratch / "photos"):
+            folder.mkdir(parents=True)
+        for script in ("measure.py", "tool/stock.py"):
+            (self.scratch / script).write_text("n_of_pears = 3\n")
+        (self.scratch / "photos" / "pear.png").write_bytes(b"")
+
+    def assert_denied(self, is_denied: bool, commands: tuple[str, ...], subfolder: str = "") -> None:
+        """Check the answer to each command from a subfolder of the shop. `SHOP` and `SCRATCH` stand for the two folders."""
+        for command in commands:
+            with self.subTest(command=command):
+                decision = run_shell(command.replace("SCRATCH", str(self.scratch)).replace("SHOP", str(self.shop)),
+                                     str(self.shop / subfolder), TMPDIR=str(self.scratch))
+                self.assertEqual(decision is not None, is_denied)
+
+    def test_throwaway_code_stays_out_of_the_project(self) -> None:
+        self.assert_denied(True, (
+            'cp "$TMPDIR/measure.py" scripts/measure.py', 'mv "${TMPDIR:-/tmp}/measure.py" scripts/',
+            'S=SCRATCH; cp "$S/measure.py" scripts/', 'export S=SCRATCH && bash -c "cp $S/measure.py scripts/"',
+            "cd SCRATCH && cp measure.py SHOP/scripts/measure.py", "cp -r SCRATCH/tool scripts/tool",
+            'cp "$TMPDIR"/tool/* scripts/', "cp SCRATCH/measure.py scripts/measure.py 2>/dev/null"))
+        self.assert_denied(True, ("cp SCRATCH/measure.py ../scripts/", "cat SCRATCH/measure.py > ../scripts/measure.py"), "src")
+
+    def test_a_write_in_a_folder_outside_the_project_passes_after_cd(self) -> None:
+        self.assert_denied(False, (
+            "cd SCRATCH && cat > probe.py <<'EOF'\nn_of_figs = 1\nEOF", 'cd "$TMPDIR" && cp measure.py probe.py',
+            "pushd SCRATCH; sed -i '' 's/3/4/' measure.py", "cp -r SCRATCH/tool SCRATCH/copy 2>/dev/null",
+            "cd SCRATCH && python3 - <<'EOF'\nopen(\n    'notes.md', 'w').write('Pears')\nEOF",
+            "git init -q SCRATCH/blog && cd SCRATCH/blog && cd $(git rev-parse --show-toplevel) && echo Pears > notes.md"))
+
+    def test_a_write_in_the_project_is_denied_wherever_the_command_goes_first(self) -> None:
+        self.assert_denied(True, (
+            "cd src && echo Pears > notes.md", '(cd "$TMPDIR" && ls) && echo Pears > notes.md',
+            'cd "$TMPDIR" && python3 measure.py; cd - && echo Pears > notes.md'))
+        self.assert_denied(True, (
+            'cd "$(git rev-parse --show-toplevel)" && echo Pears > notes.md',
+            'ROOT=$(git rev-parse --show-toplevel 2>/dev/null); cp "$TMPDIR/measure.py" "$ROOT/scripts/"'), "src")
+        self.assertIn("`../notes.md`", str(run_shell("echo Pears > ../notes.md", str(self.shop / "src"))))
+
+    def test_a_place_only_the_run_can_tell_is_never_denied(self) -> None:
+        self.assert_denied(False, (
+            'D=$(mktemp -d); cd "$D" && echo Pears > notes.md', "cd `mktemp -d` && echo Pears > notes.md",
+            'cd "$UNKNOWN_FOLDER" && echo Pears > notes.md', 'cp "$UNKNOWN_FOLDER/stock.py" scripts/',
+            "echo Pears > \"$UNKNOWN_FOLDER/notes.md\"", 'echo Pears > "scripts/$UNKNOWN_NAME.md"'))
+
+    def test_a_comment_a_continued_line_a_loop_and_a_condition_hide_no_command(self) -> None:
+        self.assert_denied(True, (
+            "# Don't lose the script\ncp SCRATCH/measure.py scripts/", "curl -s https://example.com/#prices > prices.md",
+            "ls SCRATCH && \\\n  cp SCRATCH/measure.py scripts/",
+            'for script in measure.py stock.py; do cp "$TMPDIR/$script" scripts/; done',
+            'if [ -f "$TMPDIR/measure.py" ]; then cp "$TMPDIR/measure.py" scripts/; fi',
+            "if ! ls scripts/measure.py; then { cp SCRATCH/measure.py scripts/; }; fi",
+            "find src \\( -name a -o -name b \\) -exec cat {} \\; > notes.md", "echo '>' > notes.md", "echo pears>notes.md"))
+        self.assert_denied(False, (
+            "# cp SCRATCH/measure.py scripts/\nls", "ls scripts  # > notes.md",
+            "cd SCRATCH && for fruit in pear fig; do sed -i '' 's/3/4/' $fruit.py; done"))
+
+    def test_a_folder_without_text_is_copied_freely(self) -> None:
+        self.assert_denied(False, ("cp -r SCRATCH/photos photos", "cp SCRATCH/photos/* ."))
 
 
 if __name__ == "__main__":

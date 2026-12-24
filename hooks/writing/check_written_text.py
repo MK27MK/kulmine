@@ -9,12 +9,13 @@
   single letter, as an assignment at the start of a line (tuple targets included), a loop variable or a `with` or
   `except` alias, unless the text the edit replaced already had it.
 
-An em dash or a name the user typed this turn passes: the user dictated it. A shell command that would write the same
-text past this check is denied by `deny_unchecked_shell_writes.py`.
+An em dash or a name the user typed this turn passes: the user dictated it. Throwaway code (`is_scratch`) passes too: it has
+no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
+it into the project.
 
 The rules live in `rules.md` beside this script; the agent meets them only through this hook and the model checks.
 
-A model checks the rest of the rules (`hooks/judge/judges.py`). Silent with `KULMINE_STYLE=off`.
+A model checks the rest of the rules (`hooks/judge/judges.py`).
 """
 
 import json
@@ -24,7 +25,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from transcript import read_turn  # noqa: E402
+from repository import is_scratch  # noqa: E402
+from transcript import FENCE, read_turn  # noqa: E402
 from stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 PROSE = {".md", ".html"}
@@ -33,17 +35,24 @@ RULES = Path(__file__).resolve().parent / "rules.md"
 TARGETS = r"(?P<targets>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)"
 ASSIGNMENT = re.compile(r"^[ \t]*(?:(?:const|let|var)[ \t]+)?\(?" + TARGETS + r"\)?[ \t]*(?::[^=\n]+)?=(?![=>])", re.M)
 C_LOOP = re.compile(r"\bfor[ \t]*\([ \t]*(?:(?:const|let|var|int|size_t|auto)[ \t]+)?(?P<targets>[A-Za-z_]\w*)[ \t]*=")
-LOOP = re.compile(r"\bfor[ \t]*\(?[ \t]*(?:(?:const|let|var)[ \t]+)?[(\[]?" + TARGETS + r"[)\]]?[ \t]+(?:in|of)\b")
-ALIAS = re.compile(r"^[ \t]*(?:with|except|async[ \t]+with)\b[^\n]*?\bas[ \t]+" + TARGETS, re.M)
-# Function, lambda and arrow-function parameters: `def f(a, b=1)`, `function f(a)`, `lambda a:`, `(a, b) =>`.
-PARAMETERS = re.compile(r"(?:\b(?:def|function)[ \t]+\w+[ \t]*\(|(?<![\w)])\()(?P<parameters>[^()]*)\)"
-                        r"(?=[ \t]*(?:->[^:\n]*)?:[ \t]*(?:#.*)?$|[ \t]*=>|[ \t]*\{)|\blambda\b(?P<lambda_parameters>[^:]*):",
-                        re.M)
+LOOP = re.compile(r"\bfor\b[ \t]*\(?[ \t]*(?:(?:const|let|var)[ \t]+)?[(\[]?" + TARGETS + r"[)\]]?[ \t]+(?:in|of)\b")
+ALIAS = re.compile(r"^[ \t]*(?:with|except|async[ \t]+with)\b[^\n]*?\bas[ \t]+\(?" + TARGETS, re.M)
+# The parameters in each way to write a function: `def first[T](a, b=1) -> T:`, `lambda a, b:`, `(a, b): T =>`,
+# `function first<T>(a): T {` and `catch (a) {`, `add(a) {`. After a control word the parenthesis holds a condition.
+PARAMETER_LIST = r"[ \t]*\((?P<parameters>[^()]*)\)[ \t]*"
+RETURN_TYPE = r"(?::[^(){}=;\n]*)?"
+CONTROL_WORD = r"(?:if|for|while|switch|case|with|return)\b"
+PARAMETERS = [re.compile(pattern, re.M) for pattern in (
+    r"\bdef[ \t]+\w+[ \t]*(?:\[[^()]*\])?" + PARAMETER_LIST + r"(?:->[^:\n]*)?:",
+    r"\blambda\b(?P<parameters>[^:]*):",
+    r"(?<![\w)])" + PARAMETER_LIST + RETURN_TYPE + "=>",
+    r"\b(?:function\b[ \t*]*\w*[ \t]*(?:<[^()]*>)?|catch)" + PARAMETER_LIST + RETURN_TYPE + r"\{",
+    r"^[ \t]*(?:(?:static|async|get|set)[ \t]+)*(?!" + CONTROL_WORD + r")[\w$#]+" + PARAMETER_LIST + RETURN_TYPE + r"\{",
+)]
 PARAMETER_NAME = re.compile(r"^\**([A-Za-z_]\w*)")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
 COMMENT = re.compile(r"(?:^|\s)(?:#|//)[^\n]*")
-FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 REASON = ("kulmine: the text you just wrote in {name} breaks a rule: {problems}. Fix it now with another edit, "
           "without mentioning this check.")
@@ -58,9 +67,8 @@ def forbidden_names() -> set[str]:
 def bad_names(code: str) -> list[str]:
     names = [name.strip() for pattern in (ASSIGNMENT, LOOP, C_LOOP, ALIAS) for match in pattern.finditer(code)
              for name in match["targets"].split(",")]
-    names += [PARAMETER_NAME.match(parameter.strip()).group(1) for match in PARAMETERS.finditer(code)
-              for parameter in (match["parameters"] or match["lambda_parameters"] or "").split(",")
-              if PARAMETER_NAME.match(parameter.strip())]
+    names += [name[1] for pattern in PARAMETERS for match in pattern.finditer(code)
+              for parameter in match["parameters"].split(",") if (name := PARAMETER_NAME.match(parameter.strip()))]
     forbidden = forbidden_names()
     return sorted({name for name in names if name in forbidden or (len(name) == 1 and name != "_")})
 
@@ -89,14 +97,15 @@ def problems(file_path: str, new_text: str, old_text: str = "", user_words: str 
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         event = json.load(sys.stdin)
         tool_input = event.get("tool_input") or {}
+        session_folder = Path(event.get("cwd") or os.getcwd()).resolve()
     except (ValueError, AttributeError):
         return
     file_path = str(tool_input.get("file_path", ""))
+    if Path(file_path).suffix.lower() in CODE_SUFFIXES and is_scratch(file_path, session_folder):
+        return
     new_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
     user_words = read_turn(event.get("transcript_path"))[0]
     found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words)

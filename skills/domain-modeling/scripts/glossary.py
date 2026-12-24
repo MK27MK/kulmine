@@ -356,6 +356,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         return host in {"127.0.0.1", "localhost"}
 
+    def posted(self, header: str) -> dict | None:
+        """The JSON object a page of the app posted, or None once the request is refused. A page on another site can post
+        here too; only the app's own requests carry `header`."""
+        self.last_seen[0] = time.time()
+        if not self.local() or self.headers.get(header) != "1":
+            return self.send(403, b"forbidden", "text/plain")
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError as error:
+            return self.json(400, {"error": str(error)})
+        return body if isinstance(body, dict) else self.json(400, {"error": "the request must hold a JSON object"})
+
     def do_GET(self) -> None:
         self.last_seen[0] = time.time()
         if not self.local():
@@ -363,8 +375,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/":
             return self.send(200, PAGE.read_bytes(), "text/html")
-        if path == "/api/ping":
-            return self.json(200, {"root": str(self.project.root), "pid": os.getpid()})
         if path == "/api/glossary":
             return self.json(200, self.project.snapshot())
         if path == "/api/version":
@@ -372,12 +382,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
-        self.last_seen[0] = time.time()
-        # A page on another site can post here too; only this page's own requests carry this header.
-        if not self.local() or self.headers.get("X-Glossary") != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted("X-Glossary")
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             action = {"/api/save": self.project.save, "/api/delete": self.project.delete,
                       "/api/approve": self.project.approve, "/api/comment": self.project.comment,
                       "/api/resolve": self.project.resolve}.get(self.path)

@@ -1,5 +1,5 @@
 {
-  "description": "kulmine: holds the agent to its rules with hooks. Code sends back a final message too long for its turn, a page link without one result sentence, an em dash, a misquote, unquoted answers to several questions, two questions outside an interview page; an edit with an em dash or a forbidden variable name; a shell write or commit that skips these checks; work after a source the user gave failed to open. A model checks the rest of the final message, every edit, and every commit, pull request, issue, comment or document. The first edit of a harness file in a session brings the rules for instructing agents, and a model checks every such edit against them. Only the guides no hook can check enter each session up front. Each prompt brings the user's Obsidian notes on it; the vault and the approvals file are never written; a turn that changed code ends only after kulmine:verifier passes it, unless switched off; unapproved context is named when read; Claude Code settings stay locked until its docs are read.",
+  "description": "kulmine: holds the agent to its rules with hooks. Code sends back a final message too long for its turn, a page link without one result sentence, an em dash, a misquote, unquoted answers to several questions, two questions outside an interview page; an edit with an em dash or a forbidden variable name; a shell write or commit that skips these checks; work after a source the user gave failed to open. A model checks the rest of the final message, every edit, commit, pull request, issue, comment and document. The first edit of a harness file brings the rules for instructing agents. Changes are committed before a turn ends, each commit with its session. Each prompt brings the user's Obsidian notes on it; the vault and the approvals file are never written; a turn that changed code ends only after kulmine:verifier passes it, unless the change is small and plain, meant to stay rough or unchecked, or verification is off; unapproved context is named when read; Claude Code settings stay locked until its docs are read.",
   "modules": [
     "./modules.tsx"
   ],
@@ -10,6 +10,11 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\" judged",
             "timeout": 5
           },
           {
@@ -57,6 +62,11 @@
           },
           {
             "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\" judged",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/inject_profile.py\"",
             "timeout": 5
           }
@@ -97,6 +107,15 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_languages.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
             "timeout": 5
           }
         ]
@@ -213,7 +232,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.*__save_(issue|comment|document)$",
+        "matcher": "^mcp__.*__(save_(issue|comment|document)|(Bulk)?(Create|Update)(Issue|Document|Project|ProjectMilestone|ProjectUpdate|Initiative|InitiativeUpdate)|Upsert(Project|Initiative)UpdateDraft|(Post|Edit)(PullRequest)?Comment|UpdatePullRequest|SubmitPullRequestReview)$",
         "hooks": [
           {
             "type": "command",
@@ -275,11 +294,21 @@
         ]
       },
       {
-        "matcher": "^mcp__linear-.*__get_issue$",
+        "matcher": "^mcp__linear-.*__(get_issue|RetrieveEntities)$",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"git/note_commits.py\"",
             "timeout": 10
           }
         ]
@@ -301,6 +330,23 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/inject_profile.py\"",
             "timeout": 180
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"git/note_commits.py\"",
+            "timeout": 10
           }
         ]
       }

@@ -28,6 +28,7 @@ import shutil
 import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pages" / "scripts"))
@@ -185,7 +186,8 @@ def status(root: Path) -> str | None:
     if not workspace or server_name(workspace) not in servers or workspace not in keys:
         return (f"Linear is not connected for this project: ask the user to run `kulmine linear` in a terminal in "
                 f"`{root}`, then to restart the session. Until then the session's Linear tools may reach another "
-                f"workspace: use them for team {tracker['team']} only after `get_workspace` shows the team's workspace.")
+                f"workspace: use them for team {tracker['team']} only after `GetCurrentUser` "
+                "with its `organization` selected shows the team's workspace.")
     identity = (" There you act as your own Linear user, so Linear tells the issues you write from the user's."
                 if isinstance(keys[workspace], dict) else "")
     return (f"This project's Linear workspace is `{workspace}`: for its tracker use only the "
@@ -207,20 +209,30 @@ def written_by_agent(issue: dict) -> bool:
     return True
 
 
-def proposal(workspace: str, issue_id: str) -> bool | None:
-    """Whether the agent's own Linear user wrote `issue_id` with no person's edit since; None when the workspace's
-    agent acts as the person, or Linear does not answer."""
-    if not linear_headers.is_agent(workspace):
-        return None
+def authorship(issue_id: str, authorization: str) -> dict | None:
+    """`AUTHORSHIP`'s answer for an issue, or None when Linear does not give one."""
+    request = urllib.request.Request(API_URL, data=json.dumps({"query": AUTHORSHIP, "variables": {"id": issue_id}})
+                                     .encode(), headers={"Authorization": authorization,
+                                                         "Content-Type": "application/json"})
     try:
-        request = urllib.request.Request(API_URL, data=json.dumps({"query": AUTHORSHIP, "variables": {"id": issue_id}})
-                                         .encode(), headers={"Authorization": linear_headers.authorization(workspace),
-                                                             "Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=5) as response:
-            issue = (json.load(response).get("data") or {}).get("issue")
-    except (OSError, ValueError, LookupError, KeyError):
+            return (json.load(response).get("data") or {}).get("issue")
+    except (OSError, ValueError):
         return None
-    return written_by_agent(issue) if issue else None
+
+
+def proposals(workspace: str, issue_ids: list[str]) -> list[str]:
+    """The identifiers of the issues among `issue_ids` that the agent's own Linear user wrote with no person's edit
+    since. Empty when the workspace's agent acts as the person. An issue Linear does not answer for is left out."""
+    if not issue_ids or not linear_headers.is_agent(workspace):
+        return []
+    try:
+        authorization = linear_headers.authorization(workspace)
+    except (OSError, ValueError, LookupError, KeyError):
+        return []
+    with ThreadPoolExecutor(max_workers=len(issue_ids)) as pool:
+        issues = pool.map(lambda issue_id: authorship(issue_id, authorization), issue_ids)
+        return [issue["identifier"] for issue in issues if issue and written_by_agent(issue)]
 
 
 def ask_personal_key(tracker: dict) -> str:

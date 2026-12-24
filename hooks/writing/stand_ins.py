@@ -14,7 +14,8 @@ own bad example, or a string in double quotes, names the phrase without using it
 
 import re
 
-FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
+from transcript import FENCE
+
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 SCRIPT_OR_STYLE = re.compile(r"<(script|style)\b.*?</\1>", re.S | re.I)
 TAG = re.compile(r"<[^>\n]*>")
@@ -55,5 +56,5 @@ def new_stand_ins(new_text: str, old_text: str = "", user_words: str = "") -> li
 
 def problem(phrases: list[str]) -> str:
     quoted = ", ".join(f'"{phrase}"' for phrase in phrases[:5])
-    return (f"{quoted} stands in for a thing instead of naming it: name the subject or the object "
+    return (f"{quoted} in place of a name: name the subject or the object "
             "(\"the user's knowledge\", not \"what the user knows\"; \"the mechanism\", not \"how it works\")")

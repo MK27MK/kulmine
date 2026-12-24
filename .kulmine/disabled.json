@@ -2,7 +2,7 @@
   "parts": [
     {
       "id": "feeb33ef",
-      "path": "skills/domain-expansion/page.md",
+      "path": "skills/self-improvement/page.md",
       "text": "- Mark as your own every claim no source backs.\n",
       "whole_line": true,
       "before": " its examples.\n- Give the reference for every claim taken from it.\n- Read primary sources (official documentation, code, specifications) when the user names none.\n- Cite each primary source you read.\n",
@@ -11,16 +11,16 @@
     },
     {
       "id": "09eb6657",
-      "path": "skills/domain-expansion/page.md",
+      "path": "skills/self-improvement/page.md",
       "text": "- Give the reference for every claim taken from it.\n",
       "whole_line": true,
-      "before": "# The domain-expansion page\n\n## Sources\n\n- Follow the source the user studies from (book, course, article, document): its order, its notation, its examples.\n",
+      "before": "# The self-improvement page\n\n## Sources\n\n- Follow the source the user studies from (book, course, article, document): its order, its notation, its examples.\n",
       "after": "- Read primary sources (official documentation, code, specifications) when the user names none.\n- Cite each primary source you read.\n\n## Citations\n\n- Cite each claim with a numbered superscript note a",
       "line": 6
     },
     {
       "id": "aaa67f62",
-      "path": "skills/domain-expansion/page.md",
+      "path": "skills/self-improvement/page.md",
       "text": "- Show a trap only when it would change the user's next decision, at the point where they would fall into it.\n",
       "whole_line": true,
       "before": "on the knowledge the notes already hold instead of re-explaining it.\n- Let the topic choose the page's form: a mechanism, a comparison, a derivation and a history each read best in a different shape.\n",
@@ -29,16 +29,16 @@
     },
     {
       "id": "43198381",
-      "path": "skills/domain-expansion/page.md",
+      "path": "skills/self-improvement/page.md",
       "text": "- Add the one or two unknown unknowns that change the user's reading of that answer: points they would never think to ask about.\n",
       "whole_line": true,
-      "before": "nt\n\nBuild the page with `kulmine:pages`, type `domain-expansion`. No section order is fixed: shape each page around its topic.\n\n- Answer the question the user asked first, in one sentence at the top.\n",
+      "before": "nt\n\nBuild the page with `kulmine:pages`, type `self-improvement`. No section order is fixed: shape each page around its topic.\n\n- Answer the question the user asked first, in one sentence at the top.\n",
       "after": "- Start from their notes and their own words, and build on the knowledge the notes already hold instead of re-explaining it.\n- Let the topic choose the page's form: a mechanism, a comparison, a deriva",
       "line": 29
     },
     {
       "id": "d12a0f1c",
-      "path": "skills/domain-expansion/page.md",
+      "path": "skills/self-improvement/page.md",
       "text": "- Let the topic choose the page's form: a mechanism, a comparison, a derivation and a history each read best in a different shape.\n",
       "whole_line": true,
       "before": ".\n\n- Answer the question the user asked first, in one sentence at the top.\n- Start from their notes and their own words, and build on the knowledge the notes already hold instead of re-explaining it.\n",
@@ -47,10 +47,10 @@
     },
     {
       "id": "8ab11c65",
-      "path": "skills/domain-expansion/page.md",
+      "path": "skills/self-improvement/page.md",
       "text": " No section order is fixed: shape each page around its topic.",
       "whole_line": false,
-      "before": " or a prompt that uses the field's terms correctly. The page goes past their notes and shows the traps of the part they know.\n\n## Content\n\nBuild the page with `kulmine:pages`, type `domain-expansion`.",
+      "before": " or a prompt that uses the field's terms correctly. The page goes past their notes and shows the traps of the part they know.\n\n## Content\n\nBuild the page with `kulmine:pages`, type `self-improvement`.",
       "after": "\n\n- Answer the question the user asked first, in one sentence at the top.\n- Start from their notes and their own words, and build on the knowledge the notes already hold instead of re-explaining it.\n-",
       "line": 26
     }

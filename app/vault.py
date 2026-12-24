@@ -154,6 +154,11 @@ def obsidian_url(vault: Path, note: str) -> str:
 UNSAFE_IN_NAMES = re.compile(r'[\\/:*?"<>|#^\[\]]')
 
 
+def safe_name(name: str) -> str:
+    """`name` as a file's name: without the characters Obsidian refuses or the leading dot of a hidden file."""
+    return " ".join(UNSAFE_IN_NAMES.sub(" ", name).split()).lstrip(".")
+
+
 def note_index(vault: Path, every_folder: bool = False) -> dict[str, list[str]]:
     """The notes kulmine reads, by their lowercased name without `.md`; with `every_folder`, also those in the folders
     it skips, as Obsidian sees them to resolve a link."""
@@ -175,28 +180,90 @@ def breadcrumb(vault: Path, note: str) -> list[str]:
     return list(Path(note).with_suffix("").parts)
 
 
+def shown_note(vault: Path, note: str, exists: bool) -> dict:
+    """A note as a page shows it: one the vault lacks has a path and no content."""
+    return {"path": note, "exists": exists, "breadcrumb": breadcrumb(vault, note),
+            "content": (vault / note).read_text(encoding="utf-8", errors="replace") if exists else None,
+            "url": obsidian_url(vault, note) if exists else None}
+
+
+def from_folder(folder: str, target: str) -> str:
+    """The path from the vault's root of a link target that starts with `./` or `../`, read from the linking note's
+    `folder`; any other target as it is."""
+    if not target.startswith(("./", "../")):
+        return target
+    folder_names = folder.split("/") if folder else []
+    while target.startswith(("./", "../")):
+        step, _, target = target.partition("/")
+        if step == "..":
+            folder_names = folder_names[:-1]
+    return "/".join([*folder_names, target])
+
+
+def link_destination(target: str, linking_note: str, notes_by_name: dict[str, list[str]]) -> str | None:
+    """The note a link reaches, as Obsidian finds it: the note at that path, else the note whose path ends with it, the
+    linking note's folder first and then the shortest path. Case never matters."""
+    folder = linking_note.rpartition("/")[0].casefold()
+    path = from_folder(folder, target.strip().casefold().removesuffix(".md")) + ".md"
+    namesakes = notes_by_name.get(path.rpartition("/")[2].removesuffix(".md"), [])
+    for note in namesakes:
+        if note.casefold() == path.removeprefix("/"):
+            return note
+    ending_notes = [note for note in namesakes if note.casefold().endswith(path) and not path.startswith("/")]
+    return min(ending_notes, key=lambda note: (not note.casefold().startswith(folder), len(note), note), default=None)
+
+
+def new_note_path(vault: Path, target: str, linking_note: str) -> str:
+    """Where Obsidian creates the note of a link that reaches none: at the link's own path, or for a bare name in the
+    folder its `newFileLocation` setting gives new notes."""
+    linking_folder = linking_note.rpartition("/")[0]
+    names = [safe_name(name) for name in from_folder(linking_folder, target.strip().removesuffix(".md")).split("/")]
+    if "/" not in target:
+        settings = obsidian_settings(vault)
+        folder = {"current": linking_folder, "folder": str(settings.get("newFileFolderPath") or "").strip("/")}.get(
+            str(settings.get("newFileLocation")), "")
+        names = [folder if folder in readable_folders(vault) else "", *names]
+    return "/".join(name for name in names if name) + ".md"
+
+
+def follow_link(vault: Path, target: str, linking_note: str) -> dict:
+    """The note a link opens, or an empty one where Obsidian would create it. `refused` holds the reason when the link
+    opens neither: it leads to a folder kulmine skips, or to a file that is no note."""
+    if not target.strip():
+        raise Invalid("the link names no note")
+    note = link_destination(target, linking_note, note_index(vault, every_folder=True))
+    name = target.strip().rpartition("/")[2]
+    if note is None and Path(name).suffix and files_named(vault, name):
+        return {"refused": f"{name} is a file, not a note: open it in Obsidian."}
+    path = note or new_note_path(vault, target, linking_note)
+    for skipped in excluded(vault):
+        if path == skipped:
+            return {"refused": f"You excluded the note {Path(path).stem} from kulmine."}
+        if path.startswith(skipped + "/"):
+            return {"refused": f"{Path(path).stem} is in {skipped}, a folder you excluded from kulmine."}
+    return shown_note(vault, path, note is not None)
+
+
 def term_notes(vault: Path, terms: list[dict]) -> list[dict]:
     """For each term `{name, aliases, folder}`, the vault's note named like it or one of its aliases, or else the path
     a new note would get in `folder`. A new note is only proposed: `save_note` creates it."""
     notes_by_name = note_index(vault)
     vault_folders = readable_folders(vault)
+
+    def notes_named(names: list[str]) -> list[str]:
+        return [note for name in names for note in notes_by_name.get(name.casefold(), [])]
+
     found = []
     for term in terms:
         name = str(term.get("name") or "").strip()
         folder = existing_folder(vault, str(term.get("folder") or ""), vault_folders)
-        matches = [note for candidate in [name, *(term.get("aliases") or [])]
-                   for note in notes_by_name.get(str(candidate).strip().casefold(), [])]
+        names = [name, *(str(alias).strip() for alias in term.get("aliases") or [])]
+        # The note saved from a name lacks the characters Obsidian refuses in it.
+        matches = notes_named(names) or notes_named([safe_name(name) for name in names])
         # A note inside the term's folder wins over a namesake elsewhere in the vault.
         matches.sort(key=lambda note: (not note.startswith(folder + "/") if folder else False, len(note)))
-        if matches:
-            note = matches[0]
-            content = (vault / note).read_text(encoding="utf-8", errors="replace")
-            found.append({"name": name, "path": note, "exists": True, "content": content,
-                          "url": obsidian_url(vault, note), "breadcrumb": breadcrumb(vault, note)})
-        else:
-            note = str(Path(folder) / (UNSAFE_IN_NAMES.sub(" ", name).strip() + ".md"))
-            found.append({"name": name, "path": note, "exists": False, "content": None,
-                          "url": None, "breadcrumb": breadcrumb(vault, note)})
+        note = matches[0] if matches else str(Path(folder) / (safe_name(name) + ".md"))
+        found.append({"name": name, **shown_note(vault, note, bool(matches))})
     return found
 
 
@@ -224,15 +291,28 @@ MIME_TYPE_BY_SUFFIX = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "imag
                ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp", ".avif": "image/avif"}
 
 
+def obsidian_settings(vault: Path) -> dict:
+    """The settings the user changed in Obsidian for this vault; one left at its default is missing."""
+    try:
+        return json.loads((vault / ".obsidian" / "app.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def attachment_folder(vault: Path) -> str:
     """The folder Obsidian puts new attachments in, from its `attachmentFolderPath` setting; empty for the vault root
     or a folder relative to each note."""
-    try:
-        settings = json.loads((vault / ".obsidian" / "app.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ""
-    folder = str(settings.get("attachmentFolderPath") or "").strip().strip("/")
+    folder = str(obsidian_settings(vault).get("attachmentFolderPath") or "").strip().strip("/")
     return "" if folder.startswith(".") else folder
+
+
+def files_named(vault: Path, name: str) -> list[Path]:
+    """The vault's files called `name`, whatever the case, outside the hidden folders."""
+    found = []
+    for parent, children, files in os.walk(vault):
+        children[:] = [child for child in children if not child.startswith(".")]
+        found.extend(Path(parent) / file for file in files if file.casefold() == name.casefold())
+    return found
 
 
 def embed_file(vault: Path, note: str, target: str) -> Path | None:
@@ -249,14 +329,10 @@ def embed_file(vault: Path, note: str, target: str) -> Path | None:
     for candidate in candidates:
         if inside(vault, candidate) and candidate.is_file():
             return candidate.resolve()
-    target_name_folded = Path(target).name.casefold()
-    namesakes = []
-    for parent, children, files in os.walk(vault):
-        children[:] = [child for child in children if not child.startswith(".")]
-        namesakes.extend(Path(parent) / file for file in files if file.casefold() == target_name_folded)
     # A file under the note's own folder wins, then the one nearest the vault's root.
-    namesakes.sort(key=lambda file: (not file.parent.relative_to(vault).is_relative_to(note_folder),
-                                     len(file.relative_to(vault).parts), str(file)))
+    namesakes = sorted(files_named(vault, Path(target).name),
+                       key=lambda file: (not file.parent.relative_to(vault).is_relative_to(note_folder),
+                                         len(file.relative_to(vault).parts), str(file)))
     namesakes_inside_vault = [file for file in namesakes if inside(vault, file)]
     return namesakes_inside_vault[0].resolve() if namesakes_inside_vault else None
 
@@ -565,7 +641,8 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | 
 
 
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
-WIKILINK = re.compile(r"!?\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]")
+# Inside a table a link writes its pipe as `\|`.
+WIKILINK = re.compile(r"!?\[\[([^\]|#^\\]+)(?:[#^][^\]|]*)?\\?(?:\|[^\]]*)?\]\]")
 STUB_CHARS = 120
 # A name or alias found in more notes than this is a common word ("todo", "range"), not a pointer to one note.
 MAX_NOTES_NAMING = 5
@@ -592,21 +669,6 @@ def lint(vault: Path, folder: str = "", summaries: bool = True) -> dict:
     linted_notes = [note for note in notes(vault, folder) if not is_lint_skipped(note)]
     notes_by_name = note_index(vault, every_folder=True)
 
-    every_note = sorted(note for notes in notes_by_name.values() for note in notes)
-
-    def resolve(target: str, linking_note: str) -> str | None:
-        """The note a link reaches, as Obsidian finds it: by name, by a path from the vault's root or the end of
-        one, or by a path relative to the linking note (`./`, `../`); case never matters."""
-        target = target.strip().removesuffix(".md")
-        if "/" not in target:
-            matches = notes_by_name.get(target.casefold(), [])
-            return min(matches, key=len) if matches else None
-        if target.startswith(("./", "../")):
-            target = os.path.normpath(Path(linking_note).parent / target)
-        path = f"{target}.md".casefold()
-        return next((note for note in every_note if note.casefold() == path or note.casefold().endswith("/" + path)),
-                    None)
-
     linked_notes: set[str] = set()
     bare_targets: set[str] = set()
     plain_texts: dict[str, str] = {}
@@ -626,7 +688,7 @@ def lint(vault: Path, folder: str = "", summaries: bool = True) -> dict:
         for target in WIKILINK.findall(text):
             if "/" not in target:
                 bare_targets.add(target.strip().removesuffix(".md").casefold())
-            reached = resolve(target, note)
+            reached = link_destination(target, note, notes_by_name)
             if reached and reached != note:
                 linked_notes.add(reached)
 
@@ -651,7 +713,7 @@ def lint(vault: Path, folder: str = "", summaries: bool = True) -> dict:
     for note in linted_notes:
         text = (vault / note).read_text(encoding="utf-8", errors="replace")
         for target in WIKILINK.findall(CODE.sub("", text)):
-            if Path(target).suffix not in ("", ".md") or resolve(target, note) is not None:
+            if Path(target).suffix not in ("", ".md") or link_destination(target, note, notes_by_name) is not None:
                 continue
             spelling = spellings.setdefault(target.strip().casefold(), target.strip())
             naming_notes = unresolved.setdefault(spelling, [])

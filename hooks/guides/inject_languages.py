@@ -3,7 +3,7 @@
 
 The languages are the project's three (`language` in `.kulmine/config.json`, read by `pages.py`): issues in the
 tracker's, committed work in the work language, chat and pages in the chat's. `UserPromptSubmit` injects them on every
-user message; `SubagentStart` into every subagent. Silent with `KULMINE_STYLE=off`.
+user message; `SubagentStart` into every subagent.
 """
 
 import json
@@ -12,18 +12,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "hooks"))
 sys.path.insert(0, str(ROOT / "skills" / "pages" / "scripts"))
 import pages  # noqa: E402
+from settings import project  # noqa: E402
 
 EVENTS = {"UserPromptSubmit", "SubagentStart"}
-
-
-def project(start: Path) -> Path:
-    """The nearest folder, from `start` upwards, with `.kulmine/config.json`; `start` itself when there is none."""
-    for folder in (start, *start.parents):
-        if (folder / ".kulmine" / "config.json").is_file():
-            return folder
-    return start
 
 
 def languages(cwd: Path) -> str:
@@ -40,8 +34,6 @@ def languages(cwd: Path) -> str:
 
 
 def main() -> None:
-    if os.environ.get("KULMINE_STYLE") == "off":
-        return
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name", "")

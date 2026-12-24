@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""What the user saves on a kulmine page, kept for the agent: the reply a page composes, the comments on a session page.
+"""What the user saves on a kulmine page: for the agent, the reply a page composes and the comments on its text; for
+themselves, the passages marked for later.
 
 Each page served by kulmine's web app (`/pages/<path>`) has its own store of collections of JSON documents, which the
 page reads and writes through `/api/page-data` and the agent through this command. The store lives under

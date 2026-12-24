@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Serve kulmine's web app for a project: the home page with the project's pages, the context at `/context` (the review
-of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary` and the map of where each part of kulmine enters Claude
-Code's agentic loop at `/flow`.
+of the project's markdown files and the user's Obsidian vault), the glossary at `/glossary`, the layers of kulmine and the
+moments of a session in which each part acts at `/architecture` and the parts the project turns on and off at `/settings`.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
 under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`, and stop after 30 minutes
-unused. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
-The user's saves on a page (its reply, its comments) go through `/api/page-data` into `page_data.py`'s store. Standard
-library only, Python 3.9 or later.
+unused. One that loaded other code, as before an update of kulmine, or other environment switches gives its place to a new
+one. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
+The user's saves on a page (its reply, its comments, their marks for later) go through `/api/page-data` into
+`page_data.py`'s store. Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -21,47 +22,75 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-for scripts in (HERE, PLUGIN / "skills" / "context-review" / "scripts", PLUGIN / "skills" / "domain-modeling" / "scripts"):
+for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "skills" / "context-review" / "scripts",
+                PLUGIN / "skills" / "domain-modeling" / "scripts"):
     sys.path.insert(0, str(scripts))
 import ai_copy  # noqa: E402
 import approvals  # noqa: E402
+import architecture  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
 import review  # noqa: E402
+import settings  # noqa: E402
 import vault  # noqa: E402
+import verify_skill  # noqa: E402
 
 SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
 HEADER = "X-Kulmine-App"
 PAGES = page_data.PAGES
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
+CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE, "/flow": HERE / "flow.html"}
-# The review and the vault were screens of their own before they joined in Context: old links still land there.
-NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault"}
-SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js", "/comments.js")
-# Every page served under /pages/ gets the comments script, so a page stamped before comments existed takes them too.
-COMMENTS_TAG = b'<script src="/comments.js" defer></script>'
+SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE,
+           "/architecture": HERE / "architecture.html", "/settings": HERE / "settings.html"}
+# Screens that joined another one: the review and the vault are in Context, the flow is in Architecture.
+NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/context#vault", "/flow": "/architecture#flow"}
+SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/vault_panel.js",
+           "/page_tools.js", "/shared.js", "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
+# Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
+# keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
+# inside another, like a thumbnail on the home page, loads none of them.
+TOOLS_TAG = b"""<script>if (window.self === window.top) {
+  const root = document.documentElement;
+  root.style.paddingTop = `calc(${getComputedStyle(root).paddingTop} + 48px)`;
+  addEventListener("DOMContentLoaded", () => import("/page_tools.js"));
+}</script>"""
+BODY_TAG = re.compile(rb"<body[^>]*>", re.I)
+# The page types that changed name: a page in the old folder keeps its address and shows among those of the new type.
+TYPE_BY_OLD_TYPE = {"domain-expansion": "self-improvement"}
 
 
-def with_comments(html: bytes) -> bytes:
-    """The page with the comments script before its closing body tag, or at its end when it has none."""
-    closing_body_tag_at = html.lower().rfind(b"</body>")
-    if closing_body_tag_at < 0:
-        return html + COMMENTS_TAG
-    return html[:closing_body_tag_at] + COMMENTS_TAG + html[closing_body_tag_at:]
+def loaded_version() -> str:
+    """What a running server must have in common with the command that finds it: kulmine's code and the switches of the
+    environment, which a server reads once."""
+    code = sorted((str(file), file.stat().st_mtime_ns) for folder in CODE_FOLDERS for file in (PLUGIN / folder).rglob("*.py"))
+    switches = [(setting.key, settings.is_switched_off(setting)) for setting in settings.SETTINGS]
+    return hashlib.sha256(json.dumps([code, switches]).encode()).hexdigest()[:16]
+
+
+VERSION = loaded_version()
+
+
+def with_tools(html: bytes) -> bytes:
+    """The page with kulmine's tools at the start of its body, or at the end of the file when it has no body tag."""
+    body_tag = BODY_TAG.search(html, max(0, html.lower().find(b"</head>")))
+    start = body_tag.end() if body_tag else len(html)
+    return html[:start] + TOOLS_TAG + html[start:]
 
 
 def pages(root: Path) -> list[dict]:
@@ -71,9 +100,20 @@ def pages(root: Path) -> list[dict]:
         head = page.read_text(encoding="utf-8", errors="replace")[:4000]
         title = TITLE.search(head)
         relative = page.relative_to(root / PAGES)
-        found.append({"path": str(relative), "type": relative.parts[0] if len(relative.parts) > 1 else "",
+        folder = relative.parts[0] if len(relative.parts) > 1 else ""
+        found.append({"path": str(relative), "type": TYPE_BY_OLD_TYPE.get(folder, folder),
                       "title": html.unescape(" ".join(title[1].split())) if title else page.stem, "modified": page.stat().st_mtime})
     return sorted(found, key=lambda page: -page["modified"])
+
+
+def marked_pages(root: Path) -> list[dict]:
+    """The project's pages with passages the user marked for later, each with its `marks` by id."""
+    marked = []
+    for page in pages(root):
+        marks = page_data.read(page_data.page_file(root, page["path"])).get("later")
+        if marks:
+            marked.append({**page, "marks": marks})
+    return marked
 
 
 def trash_folder(root: Path) -> Path:
@@ -143,11 +183,16 @@ def restore_page(root: Path, relative: str) -> None:
 class Handler(review.Handler):
     """The review page's handler, with the app's screens and the pages, page data and vault API on top."""
 
+    # One choice is read, changed and written at a time: two windows may save at once.
+    settings_lock = threading.Lock()
+
     def do_GET(self) -> None:
         path, _, query = self.path.partition("?")
         if not self.local():
             return self.send(403, b"forbidden", "text/plain")
         self.last_seen[0] = time.time()
+        if path == "/api/ping":
+            return self.json(200, {"root": str(self.store.root), "pid": os.getpid(), "version": VERSION})
         if path in SCREENS:
             return self.send(200, SCREENS[path].read_bytes(), "text/html")
         if path in NEW_PATH_BY_OLD_PATH:
@@ -161,16 +206,23 @@ class Handler(review.Handler):
             return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/javascript")
         if path == "/api/pages":
             return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
+        if path == "/api/marks":
+            return self.json(200, {"pages": marked_pages(self.store.root)})
         if path.startswith("/pages/"):
             page = page_data.page_file(self.store.root, urllib.parse.unquote(path.removeprefix("/pages/")))
             if page is None:
                 return self.send(404, b"not found", "text/plain")
-            return self.send(200, with_comments(page.read_bytes()), "text/html")
+            return self.send(200, with_tools(page.read_bytes()), "text/html")
         if path == "/api/page-data":
             page = page_data.page_file(self.store.root, urllib.parse.parse_qs(query).get("page", [""])[0])
             if page is None:
                 return self.json(404, {"error": "no such page"})
-            return self.json(200, {"collections": page_data.read(page)})
+            return self.json(200, {"collections": page_data.read(page), "file": page.as_uri()})
+        if path == "/api/settings":
+            return self.send_settings()
+        if path == "/api/architecture":
+            root = self.store.root
+            return self.json(200, {"project": settings.project_name(root), **architecture.snapshot(root)})
         if path == "/api/vault":
             return self.json(200, vault.snapshot())
         if path == "/api/vault/known":
@@ -224,14 +276,16 @@ class Handler(review.Handler):
             return self.change_page()
         if self.path in ("/api/context/delete", "/api/context/restore"):
             return self.change_context_file()
+        if self.path == "/api/settings":
+            return self.change_setting()
+        if self.path == "/api/stop":
+            return self.stop()
         if not self.path.startswith("/api/vault/"):
             return super().do_POST()
-        self.last_seen[0] = time.time()
-        # A page on another site can post here too; only this app's own requests carry this header.
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             if self.path == "/api/vault/terms" and vault.connected() is None:
                 # No vault is a normal state: the page keeps the agent's proposals and says how to save them.
                 return self.json(200, {"vault": None, "terms": []})
@@ -245,6 +299,9 @@ class Handler(review.Handler):
                     return self.json(200, {"vault": str(connected_vault), "name": connected_vault.name,
                                            "folders": vault.readable_folders(connected_vault),
                                            "terms": vault.term_notes(connected_vault, body.get("terms") or [])})
+                if self.path == "/api/vault/link":
+                    return self.json(200, vault.follow_link(connected_vault, str(body.get("target") or ""),
+                                                            str(body.get("note") or "")))
                 if self.path == "/api/vault/note":
                     return self.json(200, vault.save_note(connected_vault, body.get("path") or "", str(body.get("content") or ""),
                                                           body.get("base"), str(body.get("from") or "")))
@@ -268,12 +325,11 @@ class Handler(review.Handler):
 
     def change_page(self) -> None:
         """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         root = self.store.root
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             relative = str(body.get("path") or "")
             if self.path == "/api/pages/restore":
                 restore_page(root, relative)
@@ -293,12 +349,11 @@ class Handler(review.Handler):
 
     def change_context_file(self) -> None:
         """Deletes or restores a markdown file of the Context screen: `{path}`, answered with the files to review."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         root = self.store.root
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             relative = str(body.get("path") or "")
             if self.path == "/api/context/delete":
                 delete_context_file(root, relative)
@@ -308,13 +363,40 @@ class Handler(review.Handler):
             return self.json(400, {"error": str(error)})
         self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary()})
 
+    def send_settings(self) -> None:
+        """Sends the parts of kulmine with the project's choice for each, and the request for a verify skill while the
+        project lacks one."""
+        root = self.store.root
+        try:
+            request = None if verify_skill.has_verify_skill(root, root) else verify_skill.REQUEST.read_text(encoding="utf-8")
+            self.json(200, {"verify_skill_request": request, **settings.snapshot(root)})
+        except (settings.Invalid, OSError) as error:
+            self.json(400, {"error": str(error)})
+
+    def change_setting(self) -> None:
+        """Writes one choice of the project: `{key, option}`, answered with every setting."""
+        body = self.posted(HEADER)
+        if body is None:
+            return
+        try:
+            with self.settings_lock:
+                settings.choose(self.store.root, str(body.get("key") or ""), str(body.get("option") or ""))
+        except (ValueError, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.send_settings()
+
+    def stop(self) -> None:
+        """Ends the server, for the next `open` to start one with the code and the environment of now."""
+        if self.posted(HEADER) is not None:
+            self.json(200, {})
+            threading.Thread(target=self.server.shutdown).start()
+
     def save_page_data(self) -> None:
         """One write to a page's store: `{page, collection, operation, id, doc}`, answered with the whole store."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             page = page_data.page_file(self.store.root, str(body.get("page") or ""))
             if page is None:
                 return self.json(404, {"error": "no such page"})
@@ -332,15 +414,30 @@ def record(root: Path) -> Path:
     return SERVERS / (hashlib.sha256(str(root).encode()).hexdigest()[:16] + ".json")
 
 
-def running(root: Path) -> str | None:
+def running(root: Path) -> dict | None:
+    """The server running for `root`, as its ping describes it and with its `url`, or None."""
     try:
         url = json.loads(record(root).read_text())["url"]
         with urllib.request.urlopen(url + "api/ping", timeout=2) as response:
-            if json.load(response)["root"] == str(root):
-                return url
+            server = json.load(response)
+        return {**server, "url": url} if server["root"] == str(root) else None
     except Exception:
+        return None
+
+
+def stop(server: dict) -> None:
+    """Stop a running server and wait until its address is free for the next one."""
+    request = urllib.request.Request(server["url"] + "api/stop", b"{}", {HEADER: "1"})
+    try:
+        try:
+            urllib.request.urlopen(request, timeout=2).close()
+        except urllib.error.HTTPError:
+            os.kill(server["pid"], signal.SIGTERM)  # A server from before `/api/stop`.
+        for _ in range(40):
+            socket.create_connection(("127.0.0.1", urllib.parse.urlsplit(server["url"]).port), timeout=1).close()
+            time.sleep(0.05)
+    except OSError:
         pass
-    return None
 
 
 def preferred_port(root: Path) -> int:
@@ -374,7 +471,9 @@ def serve(root: Path, port: int | None) -> None:
     try:
         server.serve_forever()
     finally:
-        record(root).unlink(missing_ok=True)
+        # A newer server may have written its own record since.
+        if json.loads(record(root).read_text())["pid"] == os.getpid():
+            record(root).unlink()
 
 
 def again(root: Path) -> str:
@@ -389,17 +488,23 @@ def failed(reason: str) -> int:
     return 1 if sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "flow": "Flow"}
-# The names the screens had before the review and the vault joined in Context.
-SCREEN_BY_OLD_NAME = {"review": "context", "vault": "context#vault"}
+SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "architecture": "Architecture",
+                "settings": "Settings"}
+# The screens that joined another one, by the name they had.
+SCREEN_BY_OLD_NAME = {"review": "context", "vault": "context#vault", "flow": "architecture#flow"}
 
 
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
-    """Start or find the server of `root` and print the address of `screen` ("", "context", "glossary" or "flow", or
-    the old "review" and "vault")."""
+    """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, an old one, or a
+    page's path."""
     screen = SCREEN_BY_OLD_NAME.get(screen, screen)
-    url = running(root)
-    if url is None:
+    server = running(root)
+    if server and server.get("version") != VERSION:
+        stop(server)
+        server = None
+    if server:
+        url = server["url"]
+    else:
         try:
             probe = socket.socket()
             probe.bind(("127.0.0.1", 0))
@@ -437,8 +542,8 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: context (the review and the vault), glossary, flow, or the file of a "
-                             "page in .kulmine/pages (default: the home page)")
+                        help="the screen to open: context (the review and the vault), glossary, architecture, "
+                             "settings, or the file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
@@ -448,7 +553,7 @@ def main(argv: list[str]) -> int:
     if screen not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
         page = Path(screen).resolve()
         if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
-            parser.error(f"{screen} is neither context, glossary, flow nor a page in {root / PAGES}")
+            parser.error(f"{screen} is neither {', '.join(filter(None, SCREEN_NAMES))} nor a page in {root / PAGES}")
         screen = "pages/" + urllib.parse.quote(str(page.relative_to(root / PAGES)))
     return start(root, screen,
                  open_browser=not options.no_open and sys.stdout.isatty())

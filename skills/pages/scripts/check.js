@@ -20,11 +20,13 @@ document.querySelectorAll('.katex-mathml mtext').forEach(e => e.textContent.star
 const textNodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
 for (let node; (node = textNodes.nextNode());)
   if (!node.parentElement.closest('script, style, pre, code, textarea, .katex') && /\\[([a-zA-Z]|\$\$/.test(node.textContent)) issues.push(`LaTeX not rendered: "${node.textContent.trim().slice(0, 40)}"`);
-const sectionsByNumber = {};
-document.querySelectorAll('main > *').forEach((section, i) => new Set(section.innerText.match(/\d[\d.,]*\d/g)).forEach(n => !/^(19|20)\d\d$/.test(n) && n.replace(/\D/g, '').length > 2 && (sectionsByNumber[n] ??= new Set()).add(i)));
+const sectionsByNumber = {}, replies = document.querySelectorAll('[data-k-reply]');
+replies.forEach(e => e.hidden = true); // a reply repeats the choices
+document.querySelectorAll('main > :not([hidden])').forEach((section, i) => new Set(section.innerText.match(/\d[\d.,]*\d/g)).forEach(n => !/^(19|20)\d\d$/.test(n) && n.replace(/\D/g, '').length > 2 && (sectionsByNumber[n] ??= new Set()).add(i)));
+replies.forEach(e => e.hidden = false);
 Object.entries(sectionsByNumber).forEach(([n, sections]) => sections.size > 1 && issues.push(`${n} appears in ${sections.size} sections`));
 // Effort budget of a teaching page: its prose, without the references and the formulas.
-if (location.pathname.includes('/domain-expansion/')) {
+if (/\/(self-improvement|domain-expansion)\//.test(location.pathname)) {
   const main = document.querySelector('main') || document.body, prose = main.cloneNode(true);
   prose.querySelectorAll('script, style, .katex, #references, [id^="ref-"], .refs').forEach(e => e.remove());
   const n_of_words = prose.textContent.split(/\s+/).filter(Boolean).length;

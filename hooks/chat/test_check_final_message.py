@@ -5,9 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1])]
 from check_final_message import (MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS, always_problems, is_question,
-                                 page_problems, problems, read_turn, untitled_issues, words_beside_page_link)  # noqa: E402
+                                 page_problems, problems, untitled_issues, words_beside_page_link)  # noqa: E402
+from transcript import own_words, read_turn, turn_id  # noqa: E402
 
 SCRIPT = Path(__file__).parent / "check_final_message.py"
 QUESTIONS_SCRIPT = Path(__file__).parent / "limit_questions.py"
@@ -67,8 +68,18 @@ class Problems(unittest.TestCase):
         self.assertTrue(problems("word " * (MAX_REPORT_CHARS // 4), is_report=True))
 
     def test_report_may_list_the_steps_the_user_takes(self):
-        steps = "Two steps are left:\n\n1. Reopen the editor.\n2. Review the branch:\n\n```bash\ngit diff main --stat\n```"
-        self.assertEqual(problems(steps, is_report=True), [])
+        steps = "Two steps are left:\n\n1. Reopen the editor.\n2. Review the branch:\n\n"
+        command = "git diff main --stat -- " + "docs/guide.md " * (MAX_REPORT_CHARS // 10)
+        for opening_fence, closing_fence in (("```bash", "```"), ("   ```bash", "   ```"), ("   ~~~bash", "   ~~~"),
+                                             ("3. ```bash", "   ```"), ("- ```bash", "  ```")):
+            with self.subTest(opening_fence):
+                reply = f"{steps}{opening_fence}\n   {command}\n{closing_fence}"
+                self.assertEqual(problems(reply, is_report=True), [])
+
+    def test_prose_between_code_in_a_sentence_and_a_block_counts(self):
+        for list_marker in ("", "- "):
+            reply = f"{list_marker}```npm test``` passes.\n\n{'word ' * MAX_REPORT_CHARS}\n\n```bash\nnpm test\n```"
+            self.assertTrue(problems(reply, is_report=True), list_marker)
 
     def test_answer_may_use_markdown(self):
         self.assertEqual(problems("Two causes:\n\n- the path was deleted\n- the library is one major behind", False), [])
@@ -86,7 +97,9 @@ class Problems(unittest.TestCase):
 
     def test_long_code_block_is_sent_back(self):
         code = "\n".join(f"line {n}" for n in range(30))
-        self.assertTrue(problems(f"```\n{code}\n```", is_report=False))
+        for opening_fence, closing_fence in (("```", "```"), ("1. ```", "   ```"), ("~~~", "~~~")):
+            with self.subTest(opening_fence):
+                self.assertTrue(problems(f"{opening_fence}\n{code}\n{closing_fence}", is_report=False))
 
 
 PAGE = "http://127.0.0.1:43117/pages/report/export-csv.html"
@@ -111,7 +124,7 @@ class PageLink(unittest.TestCase):
         self.assertIsNone(words_beside_page_link("Done: https://example.com/v17"))
 
     def test_page_message_form(self):
-        self.assertEqual(page_problems(PAGE, ""), ["has no sentence with the result"])
+        self.assertEqual(page_problems(PAGE, ""), ["lacks the sentence with the result"])
         sentence = f"The export works and waits for review: {PAGE}"
         self.assertEqual(page_problems(sentence, words_beside_page_link(sentence)), [])
         self.assertTrue(page_problems(RELAYED_REPORT, words_beside_page_link(RELAYED_REPORT)))
@@ -125,8 +138,26 @@ class Question(unittest.TestCase):
         self.assertFalse(is_question("add a width slider"))
 
     def test_pasted_text_and_reminders_are_ignored(self):
-        self.assertFalse(is_question('fix this <pasted_content id="1">is it broken?</pasted_content id="1">'))
-        self.assertFalse(is_question("rename it <system-reminder>any questions?</system-reminder>"))
+        self.assertFalse(is_question('fix this\n<pasted_content id="1">\nis it broken?\n</pasted_content id="1">'))
+        self.assertFalse(is_question("<system-reminder>any questions?</system-reminder>\nrename it"))
+
+
+class OwnWords(unittest.TestCase):
+    def test_blocks_on_lines_of_their_own_are_left_out(self):
+        for added in ("<system-reminder>\nLinked sessions: none\n</system-reminder>",
+                      '<scheduled-task name="tidy" file="/tasks/tidy.md">\nRun it.\n</scheduled-task>',
+                      "<bash-input>ls</bash-input><bash-stdout>a.py</bash-stdout><bash-stderr></bash-stderr>",
+                      "<launch-selected-element>\n<element tag=\"p\">\n<text>Pears</text>\n</element>\n</launch-selected-element>",
+                      '<pasted_content id="1">\n</pasted_content>\n<system-reminder>\n</pasted_content id="1">'):
+            self.assertEqual(own_words(f"{added}\nMake it bold\n{added}").strip(), "Make it bold", added)
+
+    def test_tags_the_user_typed_stay(self):
+        for typed in ('Why does <price-tag value="3">Pears</price-tag> render twice?',
+                      "<price-tag>Pears</price-tag> renders twice",
+                      "<design_doc>\nhttps://example.com/pears/design\n</design_doc>",
+                      "<h1>\nPears\n</h1>",
+                      "<file-path>\n" * 50_000):
+            self.assertEqual(own_words(typed), typed)
 
 
 class Turn(unittest.TestCase):
@@ -161,6 +192,22 @@ class Turn(unittest.TestCase):
         quoted = "> why not a number field?\nA slider shows the range."
         self.assertEqual(always_problems(quoted, read_turn(path)[0]), [])
 
+    def test_a_report_of_another_session_opens_a_turn_without_words_of_the_user(self):
+        report = user("<system-reminder>\nLinked sessions: price (idle)\n</system-reminder>\n"
+                      "<side-sessions-event>\nThe price branch is ready.\n</side-sessions-event>", uuid="report")
+        entries = [user("Raise the price to 12.", uuid="typed"), assistant(tool("Write", file_path="app.py", content="12")),
+                   tool_result(), assistant(text("Raised."))]
+        self.assertEqual(turn_id(write_transcript(entries)), "typed")
+        path = write_transcript([*entries, report, assistant(text("The branch is ready to merge."))])
+        self.assertEqual(turn_id(path), "report")
+        self.assertEqual(read_turn(path), ("", "The branch is ready to merge.", False))
+
+    def test_a_skill_typed_without_words_opens_a_turn(self):
+        skill = user("<command-message>shop:price</command-message>\n<command-name>/shop:price</command-name>", uuid="skill")
+        path = write_transcript([user("Raise the price to 12.", uuid="typed"), assistant(text("Raised.")), skill])
+        self.assertEqual(turn_id(path), "skill")
+        self.assertIn("/shop:price", read_turn(path)[0])
+
     def test_read_only_turn_does_not_write(self):
         path = write_transcript([
             user([text("list the files")]),
@@ -193,6 +240,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(decision["decision"], "block")
         self.assertIn("report of finished work", decision["reason"])
         self.assertIn("Keep a contradiction you found between the code and a doc", decision["reason"])
+        self.assertIn("Keep your reason for leaving the field's standard", decision["reason"])
 
     def test_a_background_task_notification_is_not_the_users_message(self):
         message = "The toggle is on the settings page and the verifier passed it."
@@ -245,6 +293,37 @@ class Hook(unittest.TestCase):
             assistant(text(PAGE)),
         ])
         self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
+
+    def test_a_quote_may_repeat_any_words_the_agent_read(self) -> None:
+        def call_result(content, **details):
+            return user([{"type": "tool_result", "tool_use_id": "t", "content": content}], **details)
+
+        issue = json.dumps({"description": 'Add a "Gift card" field.\nShow it before the total. Say "Vouchers".'})
+        entries = [
+            user("Add a gift card field\nto the checkout"),
+            {"type": "attachment", "attachment": {"type": "file", "content": {
+                "type": "text", "file": {"content": "Gift cards expire after a year."}}}},
+            assistant(text("Every page now shows the gift card field.")),
+            user("Which requests led to the field?"),
+            call_result("request  Sell gift cards in the shop"),
+            call_result("     1\tThe checkout keeps the cart\n     2\tfor one hour."),
+            call_result([{"type": "text", "text": issue}]),
+            call_result("File created", toolUseResult={"content": "Show the gift card field last"}),
+            user("Stop hook feedback: words nobody wrote: 'Show the field first'", isMeta=True),
+        ]
+        for quote, is_read in (("Add a gift card field to the checkout", True), ("Gift cards expire", True),
+                               ("request Sell gift cards in the shop", True),
+                               ("The checkout keeps the cart for one hour.", True),
+                               ('Add a "Gift card" field. Show it before the total.', True),
+                               ('Say "Vouchers".', True),
+                               ("Every page now shows the gift card field.", False),
+                               ("Show the gift card field last", False), ("Show the field first", False),
+                               ("Add a field for gift cards", False)):
+            with self.subTest(quote):
+                message = f"> {quote}\nIt led to the field."
+                transcript_path = write_transcript([*entries, assistant(text(message))])
+                decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
+                self.assertEqual("neither the user nor a source" not in str(decision), is_read)
 
     def test_a_second_wrong_attempt_is_blocked_too(self):
         event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}

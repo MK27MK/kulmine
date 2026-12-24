@@ -1,3 +1,7 @@
+import json
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,6 +53,19 @@ class PathTest(unittest.TestCase):
             (Path(d) / ".kulmine/config.json").write_text('{"tracker": {"kind": "linear", "team": "ENG"}}')
             pages.page_path(Path(d), "plan", "x")
             self.assertEqual((Path(d) / ".kulmine/pages/.gitignore").read_text(), "*\n")
+
+    def test_git_ignores_the_local_pages_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shop = Path(folder)
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            for day in ("friday", "sunday", "sunday"):
+                pages.page_path(shop, "report", f"maintenance {day}", is_local=True).write_text("<p>Three fixes</p>")
+            pages.page_path(shop, "report", "sales").write_text("<p>Five teapots</p>")
+            status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=shop, check=True,
+                                    capture_output=True, text=True).stdout
+            self.assertEqual(status, "?? .kulmine/pages/report/sales.html\n")
+            self.assertEqual((shop / ".kulmine/pages/report/.gitignore").read_text(),
+                             "/.gitignore\n/maintenance-friday.html\n/maintenance-sunday.html\n")
 
 
 class ConfigTest(unittest.TestCase):
@@ -179,3 +196,79 @@ class StampTest(unittest.TestCase):
         stamped = pages.stamp(self.page(), COMPONENT)
         self.assertEqual(stamped.count("kulmine:component:start"), 1)
         self.assertLess(stamped.index("v2"), stamped.index("</body>"))
+
+
+# The least of a browser the component needs to run in node: one element that answers every property and call with
+# itself, except for the choices of the page, and a storage that outlives each page load.
+BROWSER = """
+const window = globalThis, location = { protocol: "file:" }, scrollY = 0, scrollTo = () => {}, setTimeout = run => run();
+const stored = {}, texts = [];
+const localStorage = { getItem: key => stored[key], setItem: (key, text) => { stored[key] = text; } };
+let pick;
+const document = new Proxy(() => {}, {
+  get: (_, name) => ({
+    value: "", [Symbol.toPrimitive]: () => "",
+    querySelectorAll: selector => selector === "[data-k-id]" ? choices : document,
+  })[name] ?? document,
+  set: (_, name, assigned) => {
+    if (name === "_pick") pick = assigned;
+    if (name === "textContent") texts.push(assigned);
+    return true;
+  },
+  apply: () => document,
+});
+"""
+# Every round is one page load, its reply printed before the user picks the first option of each question.
+ROUNDS = """
+for (const questions of rounds) {
+  eval(component);
+  window.kulmine.interview(document, { questions });
+  console.log(JSON.stringify(window.kulmine.compose("Reply")));
+  questions.forEach(() => pick?.(0));
+}
+"""
+
+
+def question(question_id: str, text: str, *options: str) -> dict:
+    return {"id": question_id, "q": text, "opts": [{"t": option} for option in options]}
+
+
+@unittest.skipUnless(shutil.which("node"), "node runs the component")
+class ComponentTest(unittest.TestCase):
+    def printed(self, constants: str, steps: str) -> list:
+        """The JSON lines `steps` prints in a page that holds the component's code and `constants`."""
+        component = re.search(r"<script data-kulmine>(.*?)</script>", pages.COMPONENT.read_text(encoding="utf-8"), re.S)
+        script = f"{{ const component = {json.dumps(component.group(1))}, {constants}; {BROWSER} {steps} }}"
+        completed = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True)
+        return [json.loads(line) for line in completed.stdout.splitlines()]
+
+    def opening_replies(self, *rounds: list[dict]) -> list[str]:
+        return self.printed(f"choices = [], rounds = {json.dumps(rounds)}", ROUNDS)
+
+    def test_an_option_may_hold_a_comma(self):
+        for options, labels in (("Drop it|Leave it, for now", ["Drop it", "Leave it, for now"]),
+                                ("Leave it, for now|", ["Leave it, for now"]), ("keep, drop", ["keep", "drop"])):
+            with self.subTest(options):
+                choice = f"{{ getAttribute: name => name === 'data-k-options' ? {json.dumps(options)} : 'draft', appendChild() {{}} }}"
+                self.assertEqual(self.printed(f"choices = [{choice}]",
+                                              "eval(component); console.log(JSON.stringify(texts));"), [labels])
+
+    def test_a_round_opens_with_the_answers_to_the_questions_it_repeats_alone(self):
+        who = question("1", "Who joins?", "Anyone", "Customers")
+        how = question("2", "How do we tell them?", "A text", "An email")
+        late = question("1", "Who answers late?", "Goes last", "Leaves")
+        how_by_voice = question("2", "How do we tell them?", "A call", "A voice message")
+        how_in_several_ways = {**how, "multi": True}
+        self.assertEqual(
+            self.opening_replies([who, how], [late, how], [late, how_by_voice], [late, how_in_several_ways]),
+            ["Reply\n\n(no choices)",
+             "Reply\n\n- How do we tell them?: A text",
+             "Reply\n\n- Who answers late?: Goes last",
+             "Reply\n\n- Who answers late?: Goes last"])
+
+    def test_the_same_question_on_two_subjects_keeps_two_answers(self):
+        for field in ("area", "short", "topic"):
+            with self.subTest(field):
+                home, cart = ({**question(subject, "Which layout?", "One column", "Two columns"), field: subject}
+                              for subject in ("Home", "Cart"))
+                self.assertEqual(self.opening_replies([home], [home, cart])[-1].count("One column"), 1)

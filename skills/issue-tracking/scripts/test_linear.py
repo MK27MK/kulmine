@@ -1,6 +1,8 @@
 """`kulmine linear`: the project files it writes and the status line the hook shows. Run with
 `python3 -I -m unittest discover -p 'test_*.py'` in this folder."""
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
@@ -115,7 +117,15 @@ class AuthorshipTest(unittest.TestCase):
 
     def test_no_answer_when_the_agent_acts_as_the_person(self):
         with mock.patch.object(linear_headers, "is_agent", return_value=False):
-            self.assertIsNone(linear.proposal("acme", "ENG-1"))
+            self.assertEqual(linear.proposals("acme", ["ENG-1"]), [])
+
+    def test_names_only_the_issues_the_agent_wrote(self):
+        answers = {"ENG-1": {"identifier": "ENG-1", "creator": {"app": True}},
+                   "ENG-2": {"identifier": "ENG-2", "creator": {"app": False}}, "ENG-3": None}
+        with mock.patch.object(linear_headers, "is_agent", return_value=True), \
+                mock.patch.object(linear_headers, "authorization", return_value="Bearer t"), \
+                mock.patch.object(linear, "authorship", side_effect=lambda issue_id, _: answers[issue_id]):
+            self.assertEqual(linear.proposals("acme", list(answers)), ["ENG-1"])
 
 
 class CheckTest(unittest.TestCase):

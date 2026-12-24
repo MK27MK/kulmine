@@ -1,27 +1,21 @@
 ---
 name: orchestrate
-description: Orchestrates large tasks using subagents and sub-sessions.
+description: Splits a large task among sub-sessions that work in parallel, while this one stays free to answer the user.
 disable-model-invocation: true
 ---
 
 # Orchestrate
 
-In this session you act as the orchestrator: you don't write code or edit project files. Your job is to split the tasks, start the sub-sessions, check their results and keep the user updated. That way you stay free to answer them while the sub-sessions work.
-Split the work among sub-sessions so as to minimize the time it takes to finish, but without scattering it too much, so that each session is a self-contained unit of work.
+The sub-sessions do the work and you stay free to answer the user: leave the reading, the edits and the tests to them. Split the task into a few self-contained parts that run in parallel.
 
-## Rules
-
-- Prompt the sub-sessions in the same language as this chat.
-- Every sub-session prompt contains:
-  - the goal;
-  - the files or area to touch, and those not to touch;
-  - when the work counts as finished;
-  - the request to split the work in turn among subagents when it has independent parts: the subagents work in the sub-session's checkout, on different files, without a worktree each, because a new worktree has no dependencies or build cache; parts that touch the same files go one after the other;
-  - how to verify: subagents run only the tests of the area they touch; the project's full suite runs once, at the end, on the sub-session's branch with everything merged;
-  - what to do with a command that doesn't finish: stop it and report it, without waiting, because whoever waits on a stuck process warns nobody.
-- One writer per set of files: two sub-sessions never edit the same files. If their areas can overlap, each works in its own worktree.
-- A sub-session that reports waiting on a process for more than five minutes is stuck: have it stop the process and say what is blocking it.
-- Bring a decision a sub-session is waiting on to the user right away and on its own, with AskUserQuestion, because at the bottom of a status update it doesn't get read and the sub-session stays stuck.
-- When a sub-session finishes, show it while the others keep working, so the user can ask for corrections and the sub-session is put back to work.
-- When all sub-sessions are done, list the branches they produced to the user and ask whether to merge them. Merge them only on their confirmation.
-- When you get messages from the sub-sessions that aren't relevant to the user, stay silent in the main session.
+- Give each set of files one writer; where two areas can overlap, each sub-session works in its own worktree.
+- Write each sub-session's prompt in the language of this chat, with the goal, the files to touch, the files to leave alone and the point where the work is finished: it knows nothing of this chat.
+- Pass these rules on in the prompt:
+  - Give independent parts to subagents in your own checkout, on different files: a worktree of their own would lack the dependencies and the build cache.
+  - Have subagents run only the tests of their area, and run the full suite once, at the end, on your own branch.
+  - Stop a command that doesn't finish and report it: an agent waiting on a stuck process warns nobody.
+- Treat a sub-session that waits on a process for more than five minutes as stuck: have it stop the process and name the blocker.
+- Bring a decision a sub-session waits for to the user at once and on its own, with AskUserQuestion: at the bottom of a status update nobody reads it.
+- Check a finished part against its goal and show it while the others work, so the user's corrections reach it in time.
+- List the branches when all are done, and merge them only on the user's confirmation.
+- Stay silent on sub-session messages that don't concern the user.
