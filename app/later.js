@@ -38,6 +38,7 @@ addStyle(`
   /* The bar takes a strip off the bottom of the window, and the page ends above it. */
   &.k-step { position: fixed; left: 0; right: 0; bottom: 0; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line);
     background: var(--k-bg); }
+  &.k-step:focus-visible { outline-offset: -2px; }
   &.k-step p { max-width: 640px; margin: 0 auto; padding: 8px 8px 0; font-size: 12px; color: var(--k-muted); text-align: center; }
   &.k-step p:empty { display: none; }
   &.k-step div { display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -206,7 +207,7 @@ async function openNote(link) {
 }
 
 function createStepper() {
-  const element = uiElement("div", "k-step", {role: "group"});
+  const element = uiElement("div", "k-step", {role: "group", tabindex: "-1"});
   element.innerHTML = `<p></p><div><div>${iconButton("previous", "Previous", {shortcut: "←"})}<span class="k-step-place" role="status"></span>
     ${iconButton("next", "Next", {shortcut: "→"})}</div><div>${iconButton("read", "Mark as read", {shortcut: "⌫"})}
     ${iconButton("list", "All marks")}${iconButton("close", "Close", {shortcut: "Esc"})}</div></div>`;
@@ -276,7 +277,8 @@ function createStepper() {
   return {
     show,
     turnTo(mark) { current = mark; show(); },
-    focus() { (button("next").disabled ? button("read") : button("next")).focus({preventScroll: true}); },
+    // On the bar itself Space still scrolls the page. A button reached with the keyboard keeps the focus for the next press.
+    focus() { if (!element.querySelector("button:enabled:focus-visible")) element.focus({preventScroll: true}); },
   };
 }
 
