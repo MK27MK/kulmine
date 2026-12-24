@@ -18,7 +18,7 @@ After a run the project's context, harness files and issues match today's code, 
 
 - **Project context**: the user's open comments (`kulmine review comments`, `kulmine glossary comments`; `reply` answers one), then each claim in docs, decisions, glossary and other markdown, against the code or its source.
 - **Harness files**: the review of `kulmine:instructing-agents`, with its fixes on this run's branch and its report on this run's page.
-- **Issue tracker**: issues that are done, stale, duplicated or blocked by finished work, or lack a project, label, relation or title as `kulmine:issue-tracking` asks.
+- **Issue tracker**: the state of each open issue, its fields and its relations.
 - **Finished branches and worktrees**: `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox, lists them with the proof (`CLAUDE_SKILL_DIR` is this file's folder).
 - **Recurring mistakes**: in this project's sessions, for each new correction by the user (`~/.claude/projects/`, read with `${CLAUDE_SKILL_DIR}/../../hooks/transcript.py`), unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
 
@@ -31,10 +31,12 @@ After a run the project's context, harness files and issues match today's code, 
 - Run the `kulmine` commands and write the page in the project's folder, where the user's comments are.
 - Leave that folder's changes uncommitted: a commit would land on the branch the user has open.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
-- In the tracker, make the changes a fact proves (merged work closes its issue) and fill in a missing label, relation or project, one the team already has.
+- Correct each issue's state and blocker that git contradicts.
+- Ask the user about each issue duplicated, overtaken by events or in progress for a month without a change.
+- Give every other issue the title and label `kulmine:issue-tracking` asks for, one of the team's existing projects, and the relation to each issue it blocks.
 - Delete the finished branches and worktrees by name, with the script's `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
-- Ask the user about an unfamiliar branch name.
+- Ask the user about an unfamiliar branch name, and about the files or commits that alone keep a finished worktree.
 - Run without an issue of your own: one every two days would bury the user's.
 - Leave alone the approvals, the user's notes, and the files and issues of a session at work.
 
