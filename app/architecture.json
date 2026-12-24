@@ -425,6 +425,32 @@
           ]
         },
         {
+          "setting": "commits",
+          "pieces": [
+            {
+              "file": "hooks/git/require_commit.py",
+              "name": "Commit request",
+              "says": "Sends the turn back while files the agent wrote are uncommitted.",
+              "files": ["hooks/git/rules.md"]
+            }
+          ]
+        },
+        {
+          "setting": "commit_notes",
+          "pieces": [
+            {
+              "file": "hooks/git/note_commits.py",
+              "name": "Commit notes",
+              "says": "Writes a git note on each new commit with the session and the subagent behind it."
+            },
+            {
+              "file": "hooks/git/blame.py",
+              "name": "kulmine blame",
+              "says": "Goes from a line of code to its commit, its session and your request."
+            }
+          ]
+        },
+        {
           "name": "Maintenance",
           "summary": "On your schedule, the docs, the harness files and the issues match the code again.",
           "pieces": [
@@ -460,7 +486,12 @@
       {
         "file": "hooks/transcript.py",
         "name": "Turn reader",
-        "says": "Reads the turn so far: your messages and the agent's tool calls."
+        "says": "Reads the session so far: your messages, the agent's tool calls and the files they changed."
+      },
+      {
+        "file": "hooks/repository.py",
+        "name": "Repository reader",
+        "says": "Reads the project's repository: its checkout, branches and changed files."
       },
       {
         "file": "hooks/shell.py",

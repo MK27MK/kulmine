@@ -72,6 +72,7 @@ class Architecture(unittest.TestCase):
                          {"PreToolUse": ["Bash", "Linear"], "PostToolUse": ["Edit", "Write"]})
         self.assertEqual(list(self.moments("hooks/verify/require_verification.py")),
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
+        self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
         self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})
@@ -94,7 +95,10 @@ class Architecture(unittest.TestCase):
     def test_each_file_of_a_setting_is_in_its_part_or_shows_off_with_it(self) -> None:
         for setting in settings.SETTINGS:
             for option in (settings.OFF, setting.default):
-                with mock.patch.dict(os.environ, {setting.switch: option}):
+                # An environment switch turns off most settings, and the project's choice the others.
+                if not setting.switch:
+                    settings.choose(self.root, setting.key, option)
+                with mock.patch.dict(os.environ, {setting.switch: option} if setting.switch else {}):
                     pieces = [piece for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]
                               for piece in part["pieces"] if set(piece["files"]) & set(setting.files)]
                     self.assertTrue(pieces, setting.key)

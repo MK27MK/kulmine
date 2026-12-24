@@ -81,6 +81,26 @@ class GuidesTest(Project):
         self.assertEqual(subagent_guides, inject_guides.rules(self.root))
         self.assertNotIn(chat_rules, subagent_guides)
 
+    def test_the_rules_on_commits_reach_the_main_session_of_a_repository(self) -> None:
+        commit_rules = inject_guides.text(inject_guides.COMMITS)
+        self.assertNotIn(commit_rules, context("inject_guides.py", "SessionStart", self.root))
+        (self.root / ".git").mkdir()
+        self.assertIn(commit_rules, context("inject_guides.py", "SessionStart", self.root))
+        self.assertNotIn(commit_rules, context("inject_guides.py", "SubagentStart", self.root))
+        choose(self.root, "commits", "off")
+        self.assertNotIn(commit_rules, context("inject_guides.py", "SessionStart", self.root))
+
+    def test_turning_commits_off_or_on_reaches_an_open_session_once(self) -> None:
+        (self.root / ".git").mkdir()
+        context("inject_guides.py", "SessionStart", self.root)
+        for option, words in (("off", "commit only when the user asks"), ("on", inject_guides.text(inject_guides.COMMITS))):
+            choose(self.root, "commits", option)
+            self.assertIn(words, context("inject_guides.py", "UserPromptSubmit", self.root))
+            self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+        (self.root / ".git").rmdir()
+        choose(self.root, "commits", "off")
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+
     def test_cloud_sessions_also_carry_the_judged_rules(self) -> None:
         cloud_guides = inject_guides.rules(self.root, is_cloud=True)
         for rule in inject_guides.JUDGED:

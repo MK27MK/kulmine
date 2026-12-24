@@ -77,6 +77,14 @@ SETTINGS = (
             hooks=("vault/find_vault_notes.py", "vault/inject_profile.py", "vault/suggest_vault_connect.py",
                    "vault/require_page_terms.py"),
             guides=("vault.md",)),
+    Setting("commits", GIT, "Commits",
+            "The agent commits every change it makes before the turn ends, on a new branch when you are on the default one. "
+            "Tell it not to commit, and it leaves the files as they are.",
+            switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
+    Setting("commit_notes", GIT, "Session of each commit",
+            "Each commit made on this computer carries the id of its session and agent, in a git note. Run "
+            "kulmine blame FILE:LINE to go from a line of code to the request behind it.",
+            hooks=("git/note_commits.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.

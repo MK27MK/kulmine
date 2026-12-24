@@ -24,6 +24,8 @@ import settings  # noqa: E402
 WORDS = HERE / "architecture.json"
 HOOK_SCRIPT = re.compile(r'run_hook\.py" "([^"]+)"')
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---", re.S)
+# Claude Code fires `PostToolUseFailure` after a failed command and `PostToolUse` after the others: the map shows one moment.
+MOMENT_BY_EVENT = {"PostToolUseFailure": "PostToolUse"}
 
 
 def tool_names(matcher: str) -> list[str]:
@@ -39,12 +41,13 @@ def hook_moments() -> dict[str, dict[str, list[str]]]:
     tools_by_moment_by_file: dict[str, dict[str, list[str]]] = {}
     hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     for event, entries in hooks.items():
+        moment = MOMENT_BY_EVENT.get(event, event)
         for entry in entries:
             for hook in entry["hooks"]:
                 script = HOOK_SCRIPT.search(hook["command"])
                 if script is None:
                     continue
-                tools = tools_by_moment_by_file.setdefault(f"hooks/{script[1]}", {}).setdefault(event, [])
+                tools = tools_by_moment_by_file.setdefault(f"hooks/{script[1]}", {}).setdefault(moment, [])
                 tools.extend(name for name in tool_names(entry.get("matcher", "")) if name not in tools)
     for script in end_turn.CHECK_SCRIPTS:
         tools_by_moment_by_file.setdefault(f"hooks/{script}", {}).setdefault("Stop", [])

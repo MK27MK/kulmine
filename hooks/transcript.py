@@ -2,13 +2,25 @@
 
 A transcript is one JSON entry per line. The user's typed words are the `user` entries that are not tool results, meta
 notes or compaction summaries, plus the messages queued while the turn ran; pasted blocks, reminders and attachments
-inside them are not the user's own words (`own_words`).
+inside them are not the user's own words (`own_words`). A subagent's calls are in a transcript of its own, in a folder
+beside the session's (`session_transcripts`).
 """
 
 from __future__ import annotations
 
 import json
+import math
+import os
 import re
+from bisect import bisect_left
+from collections import defaultdict
+from contextlib import suppress
+from datetime import datetime
+from functools import cached_property
+from pathlib import Path
+from typing import Iterator
+
+from repository import GIT, checkouts_of, folders_of, git_folder
 
 # A block of code, indented when it belongs to a list item.
 FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```[ \t]*$", re.M | re.S)
@@ -21,10 +33,59 @@ END_OF_BLOCK = re.compile(r"[ \t]*(?=<|$)", re.M)
 
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 WRITE_MCP = re.compile(r"^mcp__.*__(bulk_?)?(save|create|update|upsert|delete|edit|write|post|publish|submit|upload|send|merge)", re.I)
+# The words of a shell command that writes: git, other programs, package managers, formatters, a redirect, a line of code.
 WRITE_SHELL = re.compile(
-    r"\bgit\s+(commit|push|merge|rebase|reset|checkout|switch)\b|\bsed\s+-i|\b(rm|mv|cp|tee|mkdir|touch)\s"
-    r"|>>?\s*(?!/dev/null)[\w./~$\"']"
-)
+    GIT + r"(commit|push|merge|rebase|reset|checkout|switch|pull|stash(?!\s+(list|show))|apply|am|cherry-pick|revert"
+    r"|restore|mv|rm|clean)\b"
+    r"|\b(sed|perl)\s+-\w*i|\b(rm|mv|cp|ln|tee|mkdir|touch|chmod|rsync|patch|unzip|tar)\s|\s(-delete|--fix|--write)\b"
+    r"|\b(curl|wget)\b[^;&|\n]*\s-\w*[oO]|\b(npm|pnpm|yarn|bun|uv|pip3?|cargo|poetry)\s+(add|i|install|remove|update|version)\b"
+    r"|(^|\s)(?!-)[\w-]*(fmt|format)(?![\w./=-])"
+    r"|>>?\s*(?!/dev/null)[\w./~$\"']|\bopen\([^()\n]*,\s*[\"'][wax]|\.write_(text|bytes)\(|writeFile"
+    r"|\b(shutil|os)\.(copy|move|rmtree|remove|rename|replace)|\.unlink\(")
+# Git commands that put back the uncommitted changes they found, the user's among them.
+GIVES_BACK = re.compile(GIT + r"(pull|rebase|stash)\b")
+SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh|[cm]?js|ts|rb|pl)\b")
+
+# The marks of a call that starts or ends, found without parsing its line: the line of a result can hold megabytes.
+CALL_ID = re.compile(rb'"(?:tool_use_id|toolUseId)":\s*"([^"]+)"')
+TIMESTAMP = re.compile(rb'"timestamp":\s*"([^"]+)"')
+IS_ERROR = re.compile(rb'"is_error":\s*true')
+IS_DENIED = re.compile(rb'"permissionDecision":\s*\{"decision":\s*"reject"')
+
+
+class Call:
+    """A tool call that can write files, when it has a `file` or a `command`."""
+
+    def __init__(self, entry: dict, tool_use: dict) -> None:
+        name, tool_input = str(tool_use.get("name")), tool_use["input"]
+        self.start = seconds(entry.get("timestamp"))
+        self.end: float | None = None  # The time of its result.
+        self.folder = str(entry.get("cwd") or os.getcwd())
+        self.file = self.command = ""
+        if name in WRITE_TOOLS:
+            self.file = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        elif name == "Bash" or name.startswith("mcp__"):
+            words = tool_input.get("command") if name == "Bash" else "\n".join(map(str, tool_input.values()))
+            self.command = str(words or "").replace("\\", "")
+
+    @cached_property
+    def is_writing(self) -> bool:
+        return bool(self.file or WRITE_SHELL.search(self.command))
+
+    @cached_property
+    def checkouts(self) -> set[Path]:
+        """The checkouts it can write in."""
+        return checkouts_of("", os.path.dirname(self.file)) if self.file else checkouts_of(self.command, self.folder)
+
+    @cached_property
+    def text(self) -> str:
+        """The command and the scripts it runs, as they are now."""
+        texts = [self.command]
+        for script in {Path(folder, name) for folder in folders_of(self.command, self.folder)
+                       for name in SCRIPT_NAME.findall(self.command)}:
+            with suppress(OSError):
+                texts.append(script.read_text(encoding="utf-8", errors="replace"))
+        return "\n".join(texts)
 
 
 def queued_prompt(entry: dict) -> str | None:
@@ -153,3 +214,147 @@ def read_turn(path: str | None) -> tuple[str, str, bool]:
             final_parts.extend(block.get("text", "") for block in reversed(content) if block.get("type") == "text")
     user_words = "\n\n".join([prompt, *reversed(mid_turn_prompts)]).strip()
     return user_words, "\n\n".join(reversed(final_parts)), has_written
+
+
+def shortened(line: str, max_chars: int = 200) -> str:
+    """`line` cut at the last whole word within `max_chars`, with an ellipsis when cut."""
+    return line if len(line) <= max_chars else line[:max_chars].rsplit(" ", 1)[0] + "…"
+
+
+def session_transcripts(path: str | None) -> list[Path]:
+    """The session's transcript, then the ones of its subagents, nested folders included."""
+    if not path:
+        return []
+    main = Path(path).expanduser()
+    return [main, *sorted((main.with_suffix("") / "subagents").rglob("*.jsonl"))]
+
+
+def seconds(timestamp: object) -> float:
+    """The time a transcript entry gives, in seconds since the epoch, or 0 for none."""
+    try:
+        return datetime.fromisoformat(str(timestamp).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def writing_calls(transcript_path: str | None) -> list[Call] | None:
+    """The calls of the session and its subagents that can write files, or None without a readable transcript."""
+    call_by_id, allowed_at_by_id, is_readable = {}, {}, False
+    for transcript in session_transcripts(transcript_path):
+        try:
+            lines = transcript.read_bytes().split(b"\n")
+        except OSError:
+            continue
+        for line in filter(None, lines):
+            is_readable, is_result = True, b'"tool_result"' in line
+            if is_result or b'"call-started"' in line:
+                found = CALL_ID.search(line)
+                call_id = found[1].decode() if found else ""
+                call = call_by_id.get(call_id)
+                if is_result and (not call or call.end is not None):  # The record of a request repeats earlier results.
+                    continue
+                timestamp = TIMESTAMP.search(line)
+                moment = seconds(timestamp[1].decode()) if timestamp else 0.0
+                if not is_result:  # This row may come before the call's own.
+                    allowed_at_by_id[call_id] = moment
+                elif IS_DENIED.search(line) or (call.file and IS_ERROR.search(line)):
+                    del call_by_id[call_id]
+                else:
+                    call.start, call.end = allowed_at_by_id.get(call_id, call.start), moment
+            elif b'"tool_use"' in line:
+                entry = parsed(line)
+                for tool_use in calls_in(entry):
+                    call = Call(entry, tool_use)
+                    if call.file or call.command:
+                        call_by_id[tool_use.get("id")] = call
+    return list(call_by_id.values()) if is_readable else None
+
+
+def parsed(line: bytes) -> dict:
+    """The entry on a line of the transcript, or an empty one when the line is broken."""
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def calls_in(entry: dict) -> list[dict]:
+    """The tool calls of an `assistant` entry. The record of a request repeats earlier ones."""
+    message = entry.get("message") if entry.get("type") == "assistant" else None
+    blocks = message.get("content") if isinstance(message, dict) else None
+    return [block for block in blocks if isinstance(block, dict) and isinstance(block.get("input"), dict)
+            ] if isinstance(blocks, list) else []
+
+
+def entries_with(transcript: Path, needles: set[str]) -> Iterator[dict]:
+    """The entries of the transcript that hold one of `needles`."""
+    try:
+        text = transcript.read_bytes()
+    except OSError:
+        return
+    for needle in needles:
+        encoded, position = json.dumps(needle, ensure_ascii=False)[1:-1].encode(), 0
+        while (position := text.find(encoded, position)) >= 0:
+            start, end = text.rfind(b"\n", 0, position) + 1, text.find(b"\n", position)
+            position = end if end >= 0 else len(text)
+            yield parsed(text[start:position])
+
+
+def change_times(file: Path) -> tuple[float, float]:
+    """The times of the file's last write, and of its last write or move. A deleted file has those of the nearest folder
+    left, and a submodule those of its reflog, since a new commit there changes it."""
+    if (file / ".git").exists():
+        file = git_folder(file) / "logs" / "HEAD"
+    while not os.path.lexists(file):
+        file = file.parent
+    status = file.lstat()
+    return status.st_mtime, status.st_ctime
+
+
+def is_named(names: list[str], command: str) -> bool:
+    return any(name in command and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", command) for name in names)
+
+
+def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
+                       counts_doubts: bool = True) -> dict[str, float]:
+    """The `paths` of the checkout at `root` that the session's `calls` wrote, each with the time of its last write. The
+    user, or another session at work in the same checkout, wrote the rest.
+
+    An edit tool writes the file it is given. A shell command, or an MCP tool, wrote a file that changed while it ran, if
+    it holds a word that writes (`WRITE_SHELL`) or the file's name, or runs a script that holds the name. The next change
+    in the folder hides the time of a deletion, so the name alone tells the command that deleted a file, or a folder
+    around it. The writes of a background command go unseen, and so do those of a program that gives no name.
+
+    With `counts_doubts` the name alone is enough for every file, a git command wrote the changes it put back, and a
+    command without a result wrote each file that changed since it began. Without a readable transcript every path
+    counts."""
+    if calls is None:
+        return dict.fromkeys(paths, 0.0) if counts_doubts else {}
+    path_by_file = {os.path.realpath(root / path): path for path in paths if not (root / path).is_symlink()}
+    times_by_path = {path: change_times(root / path) for path in paths}
+    names_by_path = {path: [Path(path).name, *(folder.name for folder in (root / path).parents if not folder.exists())]
+                     for path in paths}
+    changes = sorted((moment, path) for path, times in times_by_path.items() for moment in times)
+    known_by_name = [path for path in paths if counts_doubts or not os.path.lexists(root / path)]
+    moments_by_path = defaultdict(list)
+    # Some disks cut a file's time to the second, and Claude Code cuts the times of the transcript to the millisecond.
+    has_fractions = any(moment % 1 for moment, _ in changes)
+    for call in calls:
+        start, ended_at = call.start if has_fractions else int(call.start), call.start if call.end is None else call.end
+        end = math.inf if call.end is None and counts_doubts else ended_at + 0.001
+        meanwhile = changes[bisect_left(changes, (start,)):bisect_left(changes, (end,))]
+        if call.file:
+            path = path_by_file.get(os.path.realpath(call.file))
+            if path and start <= max(times_by_path[path]):
+                moments_by_path[path] += [moment for moment, changed in meanwhile if changed == path] or [ended_at]
+            continue
+        is_sure = call.is_writing and (counts_doubts or not GIVES_BACK.search(call.command))
+        writes = [(moment, path) for moment, path in meanwhile if is_sure or is_named(names_by_path[path], call.text)]
+        if call.is_writing:
+            writes += [(ended_at, path) for path in known_by_name
+                       if start <= max(times_by_path[path]) and is_named(names_by_path[path], call.command)]
+        for moment, path in writes:
+            if not call.checkouts.isdisjoint({root, root / path}):  # `root / path` is a submodule.
+                moments_by_path[path].append(moment)
+    return {path: max(moments) for path, moments in moments_by_path.items()}

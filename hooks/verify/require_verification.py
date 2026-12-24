@@ -46,15 +46,13 @@ from call_judge import ask_judge  # noqa: E402
 from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, git, is_code, is_in,  # noqa: E402
                            repo_root, snapshot)
 from settings import chosen  # noqa: E402
-from transcript import is_writing_tool  # noqa: E402
+from transcript import is_writing_tool, writing_calls, written_by_session  # noqa: E402
 from user_requests import judged_messages, latest_requests, read_entries  # noqa: E402
 from verify_skill import has_verify_skill  # noqa: E402
 
 VERIFIER = "kulmine:verifier"
 MAX_ROUNDS = 3
 VERDICT = re.compile(r"^\W*verdict\W+(pass|fail)\b", re.I | re.M)
-# Git commands that change working-tree files without naming them.
-TREE_REWRITE = re.compile(r"\bgit\s+(checkout|switch|merge|rebase|reset|pull|stash|apply|am|cherry-pick|revert|restore)\b")
 # Prompts Claude Code writes to bring the report of background work or the message of another agent.
 REPORT_PROMPT = re.compile(r"\s*(<(task-notification|agent-message|cross-session-message)\b"
                            r"|Another Claude session sent a message:)")
@@ -220,31 +218,6 @@ def close_turn(state: dict) -> None:
         checkout["has_code_left"] = bool(unsettled_code(state, changes_since(Path(root), checkout["base"])))
 
 
-def written_by_session(root: Path, transcript_path: str | None, paths: list[str]) -> list[str]:
-    """The `paths` this session's own tool calls wrote: a file an `Edit`, `Write` or `NotebookEdit` call names, or a
-    file a writing shell command names by path or file name. A git command that rewrites the working tree claims every
-    path. Another session working in the same checkout writes the rest. Without a readable transcript, every path."""
-    entries = read_entries(transcript_path)
-    if not entries:
-        return paths
-    written_files, commands = set(), []
-    for entry in entries:
-        for block in (entry.get("message") or {}).get("content") or []:
-            if not isinstance(block, dict) or block.get("type") != "tool_use" or not is_writing_tool(block):
-                continue
-            tool_input = block.get("input") or {}
-            file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
-            if file_path:
-                written_files.add(str((root / file_path).resolve()) if not os.path.isabs(file_path)
-                                  else str(Path(file_path).resolve()))
-            elif block.get("name") == "Bash":
-                commands.append(str(tool_input.get("command", "")))
-    if any(TREE_REWRITE.search(command) for command in commands):
-        return paths
-    return [path for path in paths if str((root / path).resolve()) in written_files
-            or any(path in command or Path(path).name in command for command in commands)]
-
-
 def ignored_edits(root: Path, transcript_path: str | None, moment: float) -> list[str]:
     """The files git ignores in `root`, like a local configuration, that the session's edits wrote since `moment`."""
     paths = set()
@@ -299,7 +272,7 @@ def stop_decision(root: Path, state: dict, event: dict) -> dict | None:
     checkout, failures = state["checkouts"][str(root)], state["failures"][state["n_of_past_failures"]:]
     changes = changes_since(root, checkout["base"])
     code = unsettled_code(state, changes)
-    own_code = written_by_session(root, event.get("transcript_path"), list(code))
+    own_code = list(written_by_session(root, writing_calls(event.get("transcript_path")) if code else [], list(code)))
     turn_code = [path for path in own_code if code[path] != checkout["changes_at_turn_start"].get(path)]
 
     # The verdict waits for the work the session left running, except a task that was there at an earlier prompt: it may

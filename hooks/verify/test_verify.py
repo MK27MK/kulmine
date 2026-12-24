@@ -171,6 +171,14 @@ class Verifier(Session):
         self.write("app.py", "print('v2')\n", {"command": "sed -i '' 's/v1/v2/' app.py"})
         self.assertIn("app.py", self.stop()["reason"])
 
+    def test_code_a_subagent_wrote_counts(self):
+        main_transcript = self.transcript
+        self.transcript = main_transcript.with_suffix("") / "subagents" / "agent-a1.jsonl"
+        self.transcript.parent.mkdir(parents=True)
+        self.write("app.py", "print('v2')\n")
+        self.transcript = main_transcript
+        self.assertIn("app.py", self.stop()["reason"])
+
     def test_a_git_checkout_claims_every_changed_file(self):
         self.write("app.py", "print('v2')\n", {"command": "git checkout other-branch"})
         self.assertIn("app.py", self.stop()["reason"])

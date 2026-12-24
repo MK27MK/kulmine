@@ -9,14 +9,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
 for folder in ("judge", "stop", "verify"):
     sys.path.insert(0, str(HOOKS / folder))
 from call_judge import JUDGE_TIMEOUT_SECONDS, SIGNED_OUT_NOTICE  # noqa: E402
-from end_turn import (MAX_BLOCKS, MAX_MESSAGE_BLOCKS, MESSAGE_SCRIPTS, SCRIPT_TIMEOUT_SECONDS,  # noqa: E402
-                      VERIFY_SCRIPT, VERIFY_TIMEOUT_NOTICE, VERIFY_TIMEOUT_SECONDS, script_answer)
+from end_turn import (CHECK_SCRIPTS, MAX_BLOCKS, MAX_MESSAGE_BLOCKS, MESSAGE_SCRIPTS,  # noqa: E402
+                      SCRIPT_TIMEOUT_SECONDS, VERIFY_SCRIPT, VERIFY_TIMEOUT_NOTICE, VERIFY_TIMEOUT_SECONDS,
+                      script_answer)
 from code_snapshot import MAX_DIFF_SECONDS  # noqa: E402
 from require_verification import SKIP_NOTICE, SKIP_TIMEOUT_SECONDS  # noqa: E402
 
@@ -91,20 +93,43 @@ class EndTurn(unittest.TestCase):
         subprocess.run([sys.executable, str(RUN_HOOK), VERIFY_SCRIPT], input=json.dumps(event), text=True, check=True,
                        env=self.env, cwd=self.cwd)
 
-    def change_code(self):
-        """Move the session into a repository and an install with the verifier, and change its code in this turn."""
-        self.cwd = self.cwd.resolve() / "app"
-        self.cwd.mkdir()
+    def git(self, *arguments):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.com", *arguments], check=True, cwd=self.cwd)
+
+    def work_in_a_repository(self):
+        """Move the session into a repository with one commit."""
+        self.git("init", "-q", "shop")
+        self.cwd = self.cwd.resolve() / "shop"
+        self.git("commit", "-q", "--allow-empty", "-m", "Start")
+
+    def install_the_verifier(self):
         self.env["CLAUDE_PLUGIN_ROOT"] = str(HOOKS.parent)
-        for arguments in (["init", "-q"], ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q",
-                                           "--allow-empty", "-m", "start"]):
-            subprocess.run(["git", "-C", str(self.cwd), *arguments], check=True, capture_output=True)
         self.run_verify_script("SessionStart")
-        stylesheet = self.cwd / "style.css"
-        stylesheet.write_text("h1 { font-size: 13px }\n")
+
+    def record(self, tool_use):
         with self.transcript.open("a") as transcript:
-            transcript.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": "w1", "name": "Write", "input": {"file_path": str(stylesheet)}}]}}) + "\n")
+            transcript.write(json.dumps({"type": "assistant", "cwd": str(self.cwd), "message": {"content": [tool_use]},
+                                         "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
+
+    def write(self, name):
+        """Have the session write a file."""
+        self.record({"type": "tool_use", "id": f"toolu_{name}", "name": "Write",
+                     "input": {"file_path": str(self.cwd / name)}})
+        (self.cwd / name).write_text("new\n")
+
+    def commit(self, name):
+        """Have the session commit a file."""
+        self.record({"type": "tool_use", "id": f"toolu_commit_{name}", "name": "Bash",
+                     "input": {"command": f"git add {name} && git commit -qm 'Add {name}'"}})
+        self.git("add", name)
+        self.git("commit", "-q", "-m", f"Add {name}")
+
+    def change_code(self):
+        """Have the session change code in a repository, with the verifier installed, and commit it."""
+        self.work_in_a_repository()
+        self.install_the_verifier()
+        self.write("style.css")
+        self.commit("style.css")
 
     def test_a_clean_message_ends_the_turn(self):
         self.assertIsNone(self.stop(is_active=False))
@@ -232,6 +257,38 @@ class EndTurn(unittest.TestCase):
         self.assertIn("skipped the verifier", notice)
         self.assertIn("with these problems open", notice)
 
+    def test_a_request_to_commit_waits_for_the_next_commit(self):
+        self.work_in_a_repository()
+        self.write("cart.py")
+        self.assertIn("- `cart.py` on", self.stop(is_active=False)["reason"])
+        self.write("tax.py")
+        self.assertIsNone(self.stop())
+        self.type_prompt("Thanks. Now the tip?")
+        self.write("tip.py")
+        self.assertIsNone(self.stop(is_active=False))
+        self.commit("tax.py")
+        self.assertIn("- `tip.py` on", self.stop()["reason"])
+        self.commit("tip.py")
+        self.assertIsNone(self.stop())
+
+    def test_the_requests_to_commit_of_a_turn_have_a_limit(self):
+        self.work_in_a_repository()
+        n_of_requests = 0
+        for n_of_file in range(MAX_BLOCKS + 1):
+            self.write(f"{n_of_file}.py")
+            n_of_requests += (self.stop(is_active=n_of_file > 0) or {}).get("decision") == "block"
+            self.commit(f"{n_of_file}.py")
+        self.assertEqual(n_of_requests, MAX_BLOCKS)
+
+    def test_the_verifier_comes_before_the_commit_and_its_requests_leave_room_for_one(self):
+        self.work_in_a_repository()
+        self.install_the_verifier()
+        self.write("cart.py")
+        for n_of_attempt in range(MAX_BLOCKS):
+            self.assertIn("verifier", self.stop(is_active=n_of_attempt > 0)["reason"])
+        self.assertIn("uncommitted", self.stop()["reason"])
+        self.assertIn("systemMessage", self.stop())
+
     def test_a_signed_out_claude_is_told_once_a_day(self):
         self.env["FAKE_JUDGE"] = "signed out"
         self.assertEqual(self.stop(is_active=False), {"systemMessage": SIGNED_OUT_NOTICE})
@@ -240,7 +297,7 @@ class EndTurn(unittest.TestCase):
 
     def test_the_longest_run_fits_in_the_time_of_the_hook(self):
         [[entry]] = [group["hooks"] for group in json.loads((HOOKS / "hooks.json").read_text())["hooks"]["Stop"]]
-        longest_run_seconds = (VERIFY_TIMEOUT_SECONDS + len(MESSAGE_SCRIPTS) * SCRIPT_TIMEOUT_SECONDS
+        longest_run_seconds = (VERIFY_TIMEOUT_SECONDS + (len(CHECK_SCRIPTS) - 1) * SCRIPT_TIMEOUT_SECONDS
                                + JUDGE_TIMEOUT_SECONDS)
         self.assertLess(longest_run_seconds, entry["timeout"])
         self.assertLess(MAX_DIFF_SECONDS + SKIP_TIMEOUT_SECONDS, VERIFY_TIMEOUT_SECONDS)

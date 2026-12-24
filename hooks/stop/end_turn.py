@@ -9,14 +9,16 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
 1. **Verifier.** `verify/require_verification.py` first: while it asks for `kulmine:verifier`, the final message is
    not written yet, so nothing else is checked. Its notice of a skipped verifier reaches the user when the turn ends,
    and so does the news that it ran out of time (`VERIFY_TIMEOUT_NOTICE`).
-2. **Message checks.** `chat/check_final_message.py`, `sources/require_user_sources.py` and the judge, whose findings
+2. **Commit.** `git/require_commit.py`, whose first request of the turn passes the limits below, since the verifier may
+   have used them up. The time of its last request is the only state kept from turn to turn.
+3. **Message checks.** `chat/check_final_message.py`, `sources/require_user_sources.py` and the judge, whose findings
    go back together in one block, so the agent fixes them in one rewrite.
-3. **Judge.** A model judges the first final message of the turn against the chat and writing rules
+4. **Judge.** A model judges the first final message of the turn against the chat and writing rules
    (`STOP_JUDGE` in `judge/judges.py`), called with `claude -p` by `judge/call_judge.py`. On each rewrite it checks only whether its
    first findings are fixed and raises nothing new, so the open findings can only shrink. A judge that fails (no
    `claude`, a timeout, an error, an unreadable answer) lets the message pass, and so does a project that turned the
    reply checks off (`reply_checks` in `settings.py`). The user hears once a day that `claude` is signed out.
-4. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
+5. **Limits.** The message is sent back at most `MAX_MESSAGE_BLOCKS` times and the turn is blocked at most
    `MAX_BLOCKS` times. Claude Code's own cap of 8 resets at every tool call, so it never ends a loop that runs tools
    between attempts; these limits count every attempt of the turn. Past a limit the turn ends, the user sees the
    problems left as a `systemMessage`, and each is logged in `~/.kulmine/stop-unresolved.jsonl` (`UNRESOLVED_LOG`).
@@ -41,18 +43,19 @@ sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
 from call_judge import ask_judge, signed_out_notice  # noqa: E402
 from settings import is_on  # noqa: E402
-from transcript import read_turn, turn_id  # noqa: E402
+from transcript import read_turn, shortened, turn_id  # noqa: E402
 from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
+COMMIT_SCRIPT = "git/require_commit.py"
 MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.py"]
 # Every script this hook runs, for the web app's map of kulmine (`app/architecture.py`).
-CHECK_SCRIPTS = [VERIFY_SCRIPT, *MESSAGE_SCRIPTS]
+CHECK_SCRIPTS = [VERIFY_SCRIPT, COMMIT_SCRIPT, *MESSAGE_SCRIPTS]
 # One rewrite only: Claude Code shows every attempt, so each block leaves another version of the message on screen.
 MAX_MESSAGE_BLOCKS = 1
 MAX_BLOCKS = 6
-# `hooks.json` gives this hook 240 s. Its longest run takes 205: 75 for the verifier's script, 45 of them for its own
-# question to a model, 20 for each of the two message scripts and 90 for the judge of the message.
+# `hooks.json` gives this hook 240 s. Its longest run takes 225: 75 for the verifier's script, 45 of them for its own
+# question to a model, 20 for each of the other three scripts and 90 for the judge of the message.
 VERIFY_TIMEOUT_SECONDS = 75
 SCRIPT_TIMEOUT_SECONDS = 20
 VERIFY_TIMEOUT_NOTICE = ("kulmine ran out of time before it could tell whether this turn needs the verifier, so the "
@@ -105,8 +108,8 @@ def save_state(session: str, state: dict) -> bool:
 
 
 def new_turn() -> dict:
-    return {"n_of_blocks": 0, "n_of_message_blocks": 0, "is_judged": False, "judge_findings": None,
-            "verify_notice": None, "told_notice": None}
+    return {"n_of_blocks": 0, "is_commit_asked": False, "n_of_message_blocks": 0, "is_judged": False,
+            "judge_findings": None, "verify_notice": None, "told_notice": None}
 
 
 def script_answer(script: str, event_text: str, timeout_seconds: float = SCRIPT_TIMEOUT_SECONDS) -> dict:
@@ -153,13 +156,6 @@ def judge_reason(message: str, user_words: str, state: dict) -> str | None:
     return str(verdict["reason"])
 
 
-def shortened(line: str, max_chars: int = 200) -> str:
-    """`line` cut at the last whole word within `max_chars`, with an ellipsis when cut."""
-    if len(line) <= max_chars:
-        return line
-    return line[:max_chars].rsplit(" ", 1)[0] + "…"
-
-
 def log_unresolved(event: dict, problems: list[str]) -> None:
     """Append the problems to `UNRESOLVED_LOG`; a log that cannot be written loses the line, never the turn's end."""
     try:
@@ -183,6 +179,12 @@ def decision(event: dict, state: dict) -> dict | None:
     if verify_reason and has_blocks_left:
         state["n_of_blocks"] += 1
         return {"decision": "block", "reason": verify_reason}
+    if has_blocks_left or not state["is_commit_asked"]:
+        commit_reason = script_reason(COMMIT_SCRIPT, json.dumps({**event, "commit_asked_at": state["commit_asked_at"]}))
+        if commit_reason:
+            state["n_of_blocks"] += 1
+            state.update(is_commit_asked=True, commit_asked_at=time.time())
+            return {"decision": "block", "reason": commit_reason}
     message = event.get("last_assistant_message")
     user_words, final_text, _ = read_turn(event.get("transcript_path"))
     if not isinstance(message, str):
@@ -230,7 +232,8 @@ def main() -> None:
     state = load_state(session)
     key = turn_id(event.get("transcript_path"))
     is_same_turn = state.get("turn") == key if key else bool(event.get("stop_hook_active"))
-    state = {**new_turn(), **(state if is_same_turn else {}), "turn": key}
+    state = {**new_turn(), "commit_asked_at": state.get("commit_asked_at", 0), **(state if is_same_turn else {}),
+             "turn": key}
     hook_output = decision(event, state)
     if save_state(session, state) and hook_output:
         print(json.dumps(hook_output, ensure_ascii=False))
