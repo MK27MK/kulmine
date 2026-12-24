@@ -19,8 +19,8 @@ The proof is the content, since a squash or a rebase rewrites the commits.
 Nobody uses it when for IDLE_DAYS no commit, file or Claude Code session has touched it and no process works in it. A
 sandbox hides the other processes, so inside one every worktree stays.
 
-`git worktree remove` deletes without a word ignored files, edits hidden from `git status`, commits a reset or a detached
-HEAD left behind and a rebase in progress: a worktree that holds one of them stays.
+`git worktree remove` deletes without a word ignored files, files in the folder of a submodule, edits hidden from `git
+status`, commits a reset or a detached HEAD left behind and a rebase in progress: a worktree that holds one of them stays.
 """
 
 from __future__ import annotations
@@ -49,9 +49,17 @@ DETACHED = "(no branch)"  # the name a stash gives to a detached HEAD
 LONG_LIVED = re.compile(r"main|master|trunk|dev(elop(ment)?)?|stag(e|ing)|prod(uction)?|live|preview|beta|next|canary"
                         r"|gh-pages|releases?([-/].*)?", re.I)
 # Ignored files and folders that a tool writes again by itself.
-REGENERATED = {"node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", "coverage", ".next", ".nuxt",
-               ".svelte-kit", ".turbo", ".vite", ".cache", ".gradle", ".build", "DerivedData", "Pods", ".tox",
-               ".pytest_cache", ".mypy_cache", ".ruff_cache", ".eslintcache", ".DS_Store"}
+REGENERATED = {"node_modules", ".venv", "venv", "__pycache__", ".next", ".nuxt", ".svelte-kit", ".turbo", ".vite",
+               ".cache", ".gradle", ".build", "DerivedData", "Pods", ".tox", ".pytest_cache", ".mypy_cache",
+               ".ruff_cache", ".eslintcache", ".DS_Store"}
+# People give these names to folders of their own too: a tool writes one again only beside a file that sets the tool up.
+SETUP_FILES_BY_OUTPUT_FOLDER = {
+    "build": ("package.json", "pyproject.toml", "setup.py", "build.gradle", "build.gradle.kts", "CMakeLists.txt",
+              "pubspec.yaml"),
+    "coverage": ("package.json",),
+    "dist": ("package.json", "pyproject.toml", "setup.py"),
+    "target": ("Cargo.toml", "pom.xml", "build.sbt"),
+}
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
                "BISECT_LOG")
 
@@ -126,15 +134,35 @@ def filtered_work(folder: Path) -> str | None:
                      if not filecmp.cmp(folder / name, Path(checkout, name), shallow=False)), None)
 
 
+def submodule_work(folder: Path) -> str | None:
+    """The first submodule whose folder holds anything. `git status` overlooks the files in the folder of a submodule nobody
+    initialized there."""
+    for entry in git(folder, "ls-files", "--stage", "-z").split("\0"):
+        mode, _, name = entry.partition("\t")
+        if mode.startswith("160000") and (folder / name).is_dir() and any((folder / name).iterdir()):
+            return name
+    return None
+
+
+def is_regenerated(folder: Path, name: str) -> bool:
+    """Whether a tool writes an ignored file of a worktree again by itself."""
+    path = Path(name)  # relative, since the worktree itself may lie in a folder called `build`
+    return not REGENERATED.isdisjoint(path.parts) or any(
+        (folder / parent.parent / setup_file).is_file() for parent in path.parents
+        for setup_file in SETUP_FILES_BY_OUTPUT_FOLDER.get(parent.name, ()))
+
+
 def ignored_work(folder: Path, main_folder: Path) -> str | None:
     """The first ignored file that would be lost with a worktree. A file a tool writes again is no loss, nor a file the
     main folder has with the same content."""
     for name in filter(None, git(folder, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")):
         path, original = folder / name, main_folder / name
-        if path.is_symlink() or REGENERATED.intersection(path.relative_to(folder).parts):
+        if name.endswith("/"):
+            return f"its ignored folder {name} is a repository of its own"
+        if path.is_symlink() or is_regenerated(folder, name):
             continue
         if not original.is_file() or not filecmp.cmp(path, original, shallow=False):
-            return name
+            return f"its ignored file {name} exists nowhere else"
     return None
 
 
@@ -149,11 +177,13 @@ def uncommitted_work(folder: Path, main_folder: Path) -> str | None:
         # Lower case marks --assume-unchanged, S marks --skip-worktree.
         if (entry[:1].islower() or entry[:1] == "S") and (folder / entry[2:]).exists():
             return f"git is told to overlook the changes in {entry[2:]}"
+    submodule = submodule_work(folder)
+    if submodule:
+        return f"the folder of its submodule {submodule} holds files"
     filtered = filtered_work(folder)
     if filtered:
         return f"a filter hides from git the content of {filtered}"
-    ignored = ignored_work(folder, main_folder)
-    return f"its ignored file {ignored} exists nowhere else" if ignored else None
+    return ignored_work(folder, main_folder)
 
 
 @dataclass

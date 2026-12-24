@@ -596,6 +596,49 @@ class WorktreeTest(ShopTest):
                 self.assertIn(reason, self.verdict(printed, folder))
         self.assertEqual(self.shop.branches(), {"main", *names})
 
+    def test_a_worktree_with_a_file_in_a_submodule_folder_stays(self):
+        library = self.shop.root.parent / "library"
+        self.shop.git("init", "--quiet", str(library))
+        self.shop.write("prices.txt", "one euro", library)
+        self.shop.commit("Open the library", library)
+        self.shop.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(library), "library")
+        self.shop.commit("Price with the library")
+        self.shop.push()
+        cart, search = self.shop.worktree("cart"), self.shop.worktree("search")
+        self.shop.write("library/draft.md", "a week of notes", cart)
+        self.shop.age(cart)
+        self.assertEqual(self.shop.git("status", "--porcelain", "--untracked-files=all", "--ignored", folder=cart), "")
+        self.assertIn("the folder of its submodule library holds files", self.verdict(self.shop.delete_all(), cart))
+        self.assertTrue((cart / "library/draft.md").exists())
+        self.assertFalse(search.exists())
+
+    def test_an_ignored_folder_goes_only_when_a_tool_writes_it_again(self):
+        self.shop.write(".gitignore", "build/\ndata/\ndist/\nnode_modules/\ntarget/\n")
+        self.shop.write("package.json", "{}")
+        self.shop.write("engine/Cargo.toml", "[package]")
+        self.shop.commit("Pack the shop")
+        self.shop.push()
+        names = ("packed", "thesis", "labels", "site", "library")
+        folders = [self.shop.worktree(name) for name in names]
+        packed, thesis, labels, site, library = folders
+        for name in ("build/main.js", "dist/cart/index.js", "engine/target/debug/engine"):
+            self.shop.write(name, "made by a tool", packed)
+        self.shop.write("engine/build/notes.md", "made by hand", thesis)
+        self.shop.write("data/target/labels.csv", "made by hand", labels)
+        for repository in (site / "dist/site", library / "node_modules/library"):
+            self.shop.git("init", "--quiet", str(repository))
+            self.shop.write("draft.md", "made by hand", repository)
+        self.shop.age(*folders)
+        printed = self.shop.delete_all()
+        self.assertFalse(packed.exists())
+        for folder, reason in {thesis: "its ignored file engine/build/notes.md exists nowhere else",
+                               labels: "its ignored file data/target/labels.csv exists nowhere else",
+                               site: "its ignored folder dist/site/ is a repository of its own",
+                               library: "its ignored folder node_modules/library/ is a repository of its own"}.items():
+            with self.subTest(folder.name):
+                self.assertIn(reason, self.verdict(printed, folder))
+                self.assertTrue(folder.exists())
+
     def test_a_worktree_with_an_operation_of_git_waiting_in_it_stays(self):
         markers = ("rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
                    "BISECT_LOG")
