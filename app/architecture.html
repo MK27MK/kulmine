@@ -97,7 +97,7 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 :is(.walls, .opening, .leader, .guide, .axis, .lane) { fill: none; stroke: var(--faint); }
 :is(.guide, .axis) { stroke-dasharray: 2 3; }
 .mark { fill: none; stroke: var(--kind); stroke-width: var(--mark, 8px); stroke-linecap: round; }
-.mark .hollow { stroke: var(--bg); stroke-width: calc(var(--mark, 8px) - 3px); }
+.mark .hollow { stroke: var(--bg); stroke-width: calc(var(--mark, 8px) * 5 / 8); }
 /* From the side the rooms are out of sight: the flow puts the files at their moments. */
 .inside, .mark, .dot { transition: opacity var(--fade) linear; }
 .stage[data-view="flow"] .inside, .stage[data-view="plan"] .plate:not(.is-flat) .mark { opacity: 0; }
