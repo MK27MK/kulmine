@@ -470,8 +470,8 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: context (the review and the vault), glossary, flow, settings, or the "
-                             "file of a page in .kulmine/pages (default: the home page)")
+                        help="the screen to open: context (the review and the vault), glossary, architecture, "
+                             "settings, or the file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
