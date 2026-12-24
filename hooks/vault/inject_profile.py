@@ -63,6 +63,15 @@ def context(connected_vault: Path) -> str:
     return CONTEXT.format(paths=", ".join(paths), text=body)
 
 
+def profile_context() -> str:
+    """The profile in the vault connected on this computer, or the way to start one, "" when there is no vault to read."""
+    connected_vault = vault.connected()
+    try:
+        return context(connected_vault.resolve()) if connected_vault else ""
+    except (OSError, ai_copy.Invalid):
+        return ""
+
+
 ADD_REPO = "__add_repo"
 ATTACH = ("The user's Obsidian vault is the GitHub repository {repository}, which this cloud session has not attached yet. "
           "The user named it in the project's `.kulmine/config.json` so that you attach it at the start of every cloud "
@@ -133,11 +142,7 @@ def main() -> None:
     instruction = warning = ""
     if event != "SubagentStart" and cloud_vault.is_cloud_session():
         instruction, warning = open_cloud_vault(project, is_attached=event == "PostToolUse")
-    connected_vault = vault.connected()
-    try:
-        profile = context(connected_vault.resolve()) if connected_vault else ""
-    except (OSError, ai_copy.Invalid):
-        profile = ""
+    profile = profile_context()
     if not (instruction or profile):
         return
     hook_reply: dict[str, object] = {"hookSpecificOutput": {

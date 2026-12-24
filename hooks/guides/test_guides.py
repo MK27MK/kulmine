@@ -27,7 +27,7 @@ TEXT_LIMIT_CHARACTERS = 10_000
 
 def run_hook(script: str, event: str, cwd: Path, data_folder: Path | None = None) -> str:
     env = {name: setting for name, setting in os.environ.items() if name not in {"KULMINE_STYLE", "CLAUDE_CODE_REMOTE"}}
-    env["CLAUDE_PLUGIN_DATA"] = str(data_folder or cwd / "plugin-data")
+    env.update(CLAUDE_PLUGIN_DATA=str(data_folder or cwd / "plugin-data"), KULMINE_CONFIG_HOME=str(cwd))
     return subprocess.run([sys.executable, "-I", str(HERE / script)], input=json.dumps(
         {"hook_event_name": event, "cwd": str(cwd), "session_id": "s1"}), env=env, capture_output=True, text=True,
         check=True).stdout
@@ -115,7 +115,7 @@ class GuidesTest(Project):
 
 
 class StartTextsTest(Project):
-    """The texts all the hooks add as a session or a subagent starts, with every part on and each text at its longest."""
+    """The texts all the hooks of an event add for the agent, with every part on and each text at its longest."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -133,7 +133,7 @@ class StartTextsTest(Project):
         (self.root / "transcript.jsonl").write_text(json.dumps({"type": "user", "origin": {"kind": "human"}, "message": {
             "role": "user", "content": "Add a coupon field to the checkout. " * 1000}}))
 
-    def start_texts(self, event: str, is_cloud: bool) -> list[str]:
+    def hook_texts(self, event: str, is_cloud: bool = False) -> list[str]:
         env = {name: setting for name, setting in os.environ.items() if not name.startswith(("KULMINE_", "CLAUDE"))}
         env.update(CLAUDE_PLUGIN_ROOT=str(inject_guides.ROOT), CLAUDE_PLUGIN_DATA=str(self.root / "data"),
                    HOME=str(self.root), KULMINE_CONFIG_HOME=str(self.root), CLAUDE_CODE_REMOTE=str(is_cloud).lower())
@@ -156,7 +156,7 @@ class StartTextsTest(Project):
                                             ("SubagentStart", False, guides),
                                             ("SubagentStart", True, [*guides, *judged])):
             with self.subTest(event=event, is_cloud=is_cloud):
-                texts = self.start_texts(event, is_cloud)
+                texts = self.hook_texts(event, is_cloud)
                 arrived_files = {rule_file for rule_file in (*guides, commits, *judged)
                                  if any(inject_guides.text(rule_file) in text for text in texts)}
                 self.assertEqual(arrived_files, set(rule_files))
@@ -164,6 +164,15 @@ class StartTextsTest(Project):
                         ["the user's latest requests"] if event == "SubagentStart" else []):
                     self.assertTrue(any(words in text for text in texts), words)
                 self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
+
+    def test_the_notes_turned_on_in_an_open_session_bring_the_profile_once(self) -> None:
+        choose(self.shop, "kb_notes", "off")
+        self.hook_texts("SessionStart")
+        choose(self.shop, "kb_notes", "on")
+        switch_texts, later_texts = self.hook_texts("UserPromptSubmit"), self.hook_texts("UserPromptSubmit")
+        self.assertEqual([sum("Your profile of the user" in text for text in texts) for texts in (switch_texts, later_texts)],
+                         [1, 0])
+        self.assertLessEqual(max(map(len, switch_texts)), TEXT_LIMIT_CHARACTERS)
 
 
 class SolutionsTest(Project):
