@@ -59,7 +59,8 @@ SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/fold
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
 # inside another, like a thumbnail on the home page, loads none of them.
 TOOLS_TAG = b"""<script>if (window.self === window.top) {
-  document.body?.insertAdjacentHTML("beforebegin", '<div id="k-room" style="height: 48px; user-select: none"></div>');
+  const root = document.documentElement;
+  root.style.paddingTop = `calc(${getComputedStyle(root).paddingTop} + 48px)`;
   addEventListener("DOMContentLoaded", () => import("/page_tools.js"));
 }</script>"""
 BODY_TAG = re.compile(rb"<body[^>]*>", re.I)

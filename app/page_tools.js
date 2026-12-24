@@ -13,7 +13,7 @@ addStyle(`
   /* They stand before the body: could their text be selected, Select All would stop at it. */
   &.k-bar, &.k-beside { -webkit-user-select: none; user-select: none; }
 
-  &.k-bar { display: flex; justify-content: flex-end; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
+  &.k-bar { position: absolute; top: 0; right: 0; display: flex; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
   &.k-bar button { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--k-line);
     border-radius: 999px; background: var(--k-surface); font-weight: 600; cursor: pointer; }
   &.k-bar button:active { transform: scale(.96); }
@@ -41,15 +41,15 @@ addStyle(`
     &.k-bar button:hover { background: color-mix(in srgb, var(--k-ink) 6%, var(--k-surface)); transition: background-color 120ms; }
     &.k-beside .k-ui-icon:hover { opacity: 1; }
   }
-  @media (pointer: coarse) { &.k-bar button { height: 44px; } }
-  @media (max-width: 359px) { &.k-bar button span:not(.k-count) { display: none; } }`);
+  @media (pointer: coarse) { &.k-bar { padding-top: 4px; } &.k-bar button { height: 44px; } }
+  @media (max-width: 359px) { &.k-bar button span:not(.k-count) { display: none; } }`, `
+  @media print { html { padding-top: 0 !important; } }`);
 
 // ---- The bar.
 const bar = uiElement("div", "k-bar");
 bar.innerHTML = [["comment", "Comments"], ["later", "For later"]].map(([name, label]) =>
   `<button type="button" aria-expanded="false">${icon(name)}<span>${label}</span><span class="k-count"></span></button>`).join("");
-// The web app keeps this room above the page's body.
-document.getElementById("k-room")?.remove();
+// It lies in the room the web app keeps above the page's body, and comes first on the way of the Tab key.
 document.body.before(bar);
 const [commentsButton, laterButton] = bar.children;
 // A page that fills the window and never scrolls ends below it now: it scrolls to its last lines.
