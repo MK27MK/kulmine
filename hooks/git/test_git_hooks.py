@@ -143,19 +143,34 @@ class NotedCommits(Repository):
         self.assertEqual(self.notes(), ["s1 a1"])
 
     def test_every_way_of_giving_the_title(self) -> None:
-        (self.root / ".git" / "message.txt").write_text("Read from a file\n")
-        for command in ("git commit --allow-empty -m \"Say \\\"hello\\\" to \\$USER\"",
-                        "git commit -q --allow-empty -m \"$(cat <<'EOF'\nTitle in a heredoc\n\nIt's the body.\nEOF\n)\"",
-                        "git commit -q --allow-empty -m wip",
-                        "git commit -q --allow-empty \\\n  -m 'On a continued line'",
-                        "git commit --allow-empty -F .git/message.txt",
-                        "git commit -q --allow-empty -F .git/message.txt",
-                        "for step in 1 2; do git commit --allow-empty -m \"Step $step\"; done"):
+        (self.root / ".git" / "title").write_text("Read from a file\n")
+        self.git("config", "alias.ci", "commit")
+        for command in (*(f"{EMPTY_COMMIT} {arguments}" for arguments in (
+                            "-m \"Say \\\"hello\\\" to \\$USER\"", "-m 'It'\\''s ready'", "-m $'Tab'", "-m wip",
+                            "-m \"$(cat <<'EOF'\nTitle in a heredoc\n\nIt's the body.\nEOF\n)\"", "-m \"$(cat .git/title)\"",
+                            "-m \"Release $(date +%Y)\"", "\\\n  -m 'On a continued line'", "-F .git/title")),
+                        "git commit --allow-empty -F .git/title", "git ci -q --allow-empty -m 'By an alias'",
+                        "for step in 1 2; do git commit --allow-empty -m \"Step $step\"; done",
+                        f"for step in 1 2; do {EMPTY_COMMIT} -m \"Step $step\"; done"):
+            before = self.git("rev-parse", "HEAD")
             self.bash(command)
-            self.assertEqual(self.notes(), ["s1"], command)
+            new_commits = self.git("rev-list", f"{before}..HEAD").split()
+            self.assertEqual(len(new_commits), 2 if command.startswith("for") else 1, command)
+            self.assertEqual([self.notes(sha) for sha in new_commits], [["s1"]] * len(new_commits), command)
 
     def test_a_command_that_commits_and_then_fails(self) -> None:
         self.bash("git commit -q --allow-empty -m 'Before the tests' && false")
+        self.assertEqual(self.notes(), ["s1"])
+
+    def test_a_commit_a_script_shows(self) -> None:
+        (self.root / "release.sh").write_text("git commit --allow-empty -m Release\n")
+        self.bash("sh release.sh")
+        self.assertEqual(self.notes(), ["s1"])
+
+    def test_an_event_without_the_duration_of_the_command(self) -> None:
+        event = self.run_command("git commit -q --allow-empty -m 'Add a coupon field'")
+        del event["duration_ms"]
+        self.run_hook("git/note_commits.py", event)
         self.assertEqual(self.notes(), ["s1"])
 
     def test_a_commit_in_another_folder(self) -> None:
@@ -164,7 +179,7 @@ class NotedCommits(Repository):
         (self.root / "docs").mkdir()
         for folder, command in ((self.root, "cd docs && git commit -q --allow-empty -m 'From a subfolder'"),
                                 (self.base / "coupon", "git -C ../coupon commit -q --allow-empty -m 'In a worktree'"),
-                                (self.base / "coupon", f"W={self.base}/coupon; cd \"$W\" && git commit -q --allow-empty -m V"),
+                                (self.base / "coupon", f"W={self.base}/coupon; cd \"$W\" && {EMPTY_COMMIT} -m Variable"),
                                 (self.base / "my blog", "git -C '../my blog' commit -q --allow-empty -m 'Another repo'")):
             self.bash(command)
             self.assertEqual(self.notes(folder=folder), ["s1"], command)
@@ -172,15 +187,18 @@ class NotedCommits(Repository):
         self.assertEqual(self.notes("coupon"), ["s1 a1"])
 
     def test_a_commit_by_hand_belongs_to_nobody(self) -> None:
-        quiet = "git commit -q --allow-empty"
-        for command in ("true", "git log -1 --oneline", "git commit -q -m 'Nothing to commit'", quiet + " -m 'By the agent'",
-                        quiet + " -m 'By the agent' && " + quiet + " --amend --no-edit",
-                        "git commit --allow-empty -F .git/message.txt"):
-            (self.root / ".git" / "message.txt").write_text("From a file\n")
-            self.commit_by_hand("cart.py", "By hand")
-            by_hand = self.git("rev-parse", "HEAD")
-            self.bash(command)
-            self.assertEqual(self.notes(by_hand), [], command)
+        (self.root / ".git" / "title").write_text("From a file\n")
+        for command in ("git log --oneline | grep 'By hand'", "git commit -q -m 'Nothing to commit'",
+                        f"{EMPTY_COMMIT} -m 'By hand'", f"{EMPTY_COMMIT} -F .git/title",
+                        f"{EMPTY_COMMIT} -m 'By the agent' && {EMPTY_COMMIT} --amend --no-edit"):
+            for seconds_ago, seconds_waited in ((3, 0), (3, 5)):  # Before the command and while it ran.
+                self.commit_by_hand("cart.py", "By hand", seconds_ago)
+                by_hand = self.git("rev-parse", "HEAD")
+                self.bash(command, seconds_waited=seconds_waited)
+                self.assertEqual(self.notes(by_hand), [], command)
+        self.commit_by_hand("cart.py", "By hand", seconds_ago=3)
+        self.bash("git commit -q -F .git/title")  # Git finds nothing left to commit.
+        self.assertEqual(self.notes(), [])
 
     def test_an_old_commit_with_the_same_title_stays_as_it_is(self) -> None:
         self.bash("git commit -q --allow-empty -m 'Start'")
@@ -242,6 +260,12 @@ class NotedCommits(Repository):
             list(pool.map(lambda event: self.run_hook("git/note_commits.py", event), events))
         self.assertEqual([self.notes(f"HEAD~{n_of_commit}") for n_of_commit in range(8)], [["s1"]] * 8)
 
+    def test_all_the_notes_are_one_commit_more(self) -> None:
+        for n_of_commit in range(3):
+            self.bash(f"git commit -q --allow-empty -m 'Commit {n_of_commit}'")
+        everywhere, on_the_branch = (self.git("log", *scope, "--format=%h").split() for scope in (["--all"], []))
+        self.assertEqual(len(everywhere), len(on_the_branch) + 1)
+
     def test_the_repository_keeps_the_rewrite_settings_of_the_user(self) -> None:
         self.git("config", "notes.rewriteRef", "refs/notes/*")
         self.bash("git commit -q --allow-empty -m 'Add a coupon field'")
@@ -255,13 +279,13 @@ class NotedCommits(Repository):
         try:
             self.git("init", "-q", "--ref-format=reftable", str(self.base / "blog"))
         except subprocess.CalledProcessError:
-            self.skipTest("this git has no reftable format")
+            self.skipTest("this git lacks the reftable format")
         self.bash("git commit -q --allow-empty -m 'First post'", folder=self.base / "blog")
         self.assertEqual(self.notes(folder=self.base / "blog"), ["s1"])
 
     def test_no_process_starts_without_a_new_reflog_line(self) -> None:
-        old = time.time() - START_DELAY_SECONDS - 5
-        os.utime(self.root / ".git" / "logs" / "HEAD", (old, old))
+        long_ago = time.time() - START_DELAY_SECONDS - 5
+        os.utime(self.root / ".git" / "logs" / "HEAD", (long_ago, long_ago))
         shim = self.base / "bin" / "git"
         shim.parent.mkdir()
         shim.write_text(f"#!/bin/sh\ntouch {self.base}/started\nexit 1\n")

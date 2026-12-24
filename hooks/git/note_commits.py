@@ -9,11 +9,13 @@ it, and `kulmine blame` follows it to the transcripts, which stay on this comput
 
 It runs after every Bash call, failed ones too, since a command can commit and then fail. It starts no process until the
 reflog of a checkout the command worked in has changed since the command began. The reflog then lists the new commits, and
-`made_by` tells the command's own from the ones the user made by hand in the same minutes.
+`made_by` tells the command's own from the ones the user made by hand meanwhile. A commit made in the background, or by a
+script whose output lacks git's line on it, stays without a note.
 
-A commit amended or rebased, by anyone, keeps its note: git copies it (`notes.rewriteRef`, which the first note sets in
-the repository's configuration). A second session that amends the commit adds its own lines. Git replaces the whole
-ref at each note, so two hooks that write at once would lose one: each waits for a lock on the shared git folder.
+When anyone amends or rebases a commit, git copies its note to the new one (`notes.rewriteRef`, which the first note sets
+in the repository's configuration). A second session that amends the commit adds its own lines. Git replaces the whole
+ref at each note, so two hooks that write at once would lose one: each waits for a lock on the shared git folder. The ref
+keeps no history, so `git log --all` shows one more commit for all the notes.
 
 Silent in a cloud session: its commits carry a `Claude-Session` line, and its transcript is on claude.ai.
 """
@@ -28,7 +30,6 @@ import time
 from contextlib import contextmanager, suppress
 from fnmatch import fnmatch
 from pathlib import Path
-from string import Template
 from typing import Iterator, NamedTuple
 
 try:
@@ -37,22 +38,24 @@ except ImportError:  # Windows
     fcntl = None
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from repository import checkout, common_folder, git, git_folder  # noqa: E402
+from repository import GIT, checkouts_of, common_folder, git, git_folder  # noqa: E402
+from transcript import calls_in, entries_with, seconds, session_transcripts  # noqa: E402
 
 REF = "refs/notes/kulmine"
+IDENTITY = ("-c", "user.name=kulmine", "-c", "user.email=kulmine@localhost")
 # How long after the command's end this hook may start on a busy computer.
 START_DELAY_SECONDS = 10
 # A file git writes with every line of the reflog: the log itself, or the list of tables of the reftable format.
 REFLOGS = ("logs/HEAD", "reftable/tables.list")
 MAX_REFLOG_LINES = 500
 
-WORD = r"""(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|()<>"'])+"""
-ASSIGNMENT = re.compile(rf"(?:^|[\s;&(])(\w+)=({WORD})")
-FOLDER = re.compile(rf"(\bcd|\bpushd|\s-C)\s+({WORD})")
-# A git command that commits, with its arguments up to the next command.
-COMMITTING = re.compile(rf"\bgit\b(?:\s+-[Cc]\s+{WORD}|\s+--?[\w-]+(?:=\S*)?)*\s+"
-                        r"(commit|merge|pull|cherry-pick|revert|rebase|am)\b([^;&|\n]*)")
-MESSAGE_OPTION = re.compile(r"\s(?:-[a-zA-Z]*m|--message)")
+# The subcommand of a git command and its arguments, up to the next command.
+GIT_COMMAND = re.compile(GIT + r"([\w-]+)([^;&|\n]*)")
+# The start of the message a git command gives, up to a part only the shell can compute. `cherry-pick -m 1` gives none.
+MESSAGE = re.compile(r"""\s(?:-[a-zA-Z]*m|--message)[\s=]*(?:"([^"`$]*)|'([^']*)|([^\s"'`$\d][^\s"'`$]*))""")
+# The git commands that make one commit each time they run, and the words of a command that runs others many times.
+SINGLE_KINDS = {"commit", "amend", "merge"}
+LOOP = re.compile(r"\b(do|xargs)\b")
 # The line git prints for a new commit: `[main 1a2b3c4] Title`.
 PRINTED = re.compile(r"\[[^\]\n]* ([0-9a-f]{4,40})\] ")
 # A reflog line of a commit git wrote. The other lines (`checkout`, `reset`, a fast-forward) move HEAD to one it had.
@@ -65,27 +68,11 @@ class Commit(NamedTuple):
     action: str  # as the reflog names it: `commit (amend)`, `rebase (pick)`, `merge topic`
     title: str
 
-    def is_kind(self, kinds: set[str]) -> bool:
-        """Whether one of the `kinds` makes such a commit: a git command, or `amend` for `git commit --amend`. A merge
-        that ends with `git commit` is of both kinds."""
-        return "(pick)" not in self.action and not kinds.isdisjoint(re.findall(r"[\w-]+", self.action))
-
-
-def folders(command: str, cwd: str) -> list[str]:
-    """The folders the command may have worked in: `cwd`, each `cd` target and each `git -C` target."""
-    variables = dict(os.environ)
-
-    def expanded(word: str) -> str:
-        return os.path.expanduser(Template(re.sub(r"[\"']", "", word)).safe_substitute(variables))
-
-    for name, word in ASSIGNMENT.findall(command):
-        variables[name] = expanded(word)
-    found, current = [cwd], cwd
-    for program, word in FOLDER.findall(command):
-        found.append(os.path.join(current, expanded(word)))
-        if program.strip() != "-C":
-            current = found[-1]
-    return found
+    def is_kind(self, kind: str) -> bool:
+        """Whether this kind of git command makes such a commit; `amend` stands for `git commit --amend`. A merge that ends
+        with `git commit` is of both kinds."""
+        words = re.findall(r"[\w-]+", self.action)
+        return "pick" not in words and kind in (["amend"] if "amend" in words else words)
 
 
 def is_reflog_new(root: Path, start: float) -> bool:
@@ -93,41 +80,48 @@ def is_reflog_new(root: Path, start: float) -> bool:
     return any((folder / log).stat().st_mtime >= start for log in REFLOGS if (folder / log).is_file())
 
 
+def called_at(event: dict) -> float:
+    """When the agent called the command, from its transcript; 0 while Claude Code has not written the call there yet."""
+    author = f"agent-{event['agent_id']}" if event.get("agent_id") else event["session_id"]
+    call_ids = {event["tool_use_id"]} if event.get("tool_use_id") else set()
+    return next((seconds(entry.get("timestamp")) for transcript in session_transcripts(event.get("transcript_path"))
+                 if transcript.stem == author for entry in entries_with(transcript, call_ids) if calls_in(entry)), 0)
+
+
 def created_since(root: Path, start: float) -> list[Commit]:
     """The commits HEAD's reflog gained since `start`, oldest first."""
-    listed = git(root, "log", "--walk-reflogs", "--date=unix", f"--max-count={MAX_REFLOG_LINES}", "--no-show-signature",
+    reflog = git(root, "log", "--walk-reflogs", "--date=unix", f"--max-count={MAX_REFLOG_LINES}", "--no-show-signature",
                  "--format=%H%x1f%gd%x1f%gs%x1f%s", "HEAD", "--") or ""
     commits = []
-    for line in filter(None, listed.split("\n")):
+    for line in filter(None, reflog.split("\n")):
         sha, selector, message, title = line.split("\x1f")
         if CREATED.match(message) and int(re.sub(r"\D", "", selector)) >= int(start):
             commits.append(Commit(sha, message.partition(": ")[0], title))
     return commits[::-1]
 
 
-def gives_title(command: str, title: str) -> bool:
-    """Whether the command holds the title as a quoted string, as a line, or after `-m`."""
-    pattern = re.escape(title.replace("\\", "")).replace(r"\ ", r"\s+")
-    return bool(title) and re.search(
-        rf"""(?:^|["'\n])\s*{pattern}\s*(?:["'\n]|$)|(?:\s-[a-zA-Z]*m|--message)[\s=]+{pattern}(?:[\s;&|)]|$)""",
-        command) is not None
-
-
 def made_by(command: str, printed: str, commits: list[Commit]) -> list[Commit]:
-    """The `commits` the command made, told from the ones the user made by hand in the same minutes:
-
-    - the ones git printed, and the ones whose title the command gives;
-    - with a git command that gives no title (`git commit --amend --no-edit`, `git merge`), the ones of its kind, unless
-      git printed some of that kind: then it printed them all;
-    - the ones with the title of a commit above: the command made the commit, then a rebase moved it."""
+    """The `commits` the command made, told from the ones the user made by hand while it ran. Git printed them, or a git
+    command in it made them: `git commit` and `git merge` one at most, the last with the title they give or of their kind,
+    and a loop, or a command such as `git cherry-pick`, all of its kind."""
     command = command.replace("\\\n", " ").replace("\\", "")
-    printed_commits = [commit for commit in commits if commit.sha.startswith(tuple(PRINTED.findall(printed)))]
-    untitled_kinds = {"amend" if "--amend" in arguments else kind
-                      for kind, arguments in COMMITTING.findall(command) if not MESSAGE_OPTION.search(arguments)}
-    untitled_kinds -= {kind for kind in untitled_kinds if any(commit.is_kind({kind}) for commit in printed_commits)}
-    titles = {commit.title for commit in commits if commit in printed_commits
-              or gives_title(command, commit.title) or commit.is_kind(untitled_kinds)}
-    return [commit for commit in commits if commit.title in titles]
+    shas = tuple(PRINTED.findall(printed))
+    # The commits git printed come first, then the latest.
+    unclaimed = sorted(commits[::-1], key=lambda commit: commit.sha.startswith(shas), reverse=True)
+    made = [commit for commit in commits if commit.sha.startswith(shas)]
+    for kind, arguments in GIT_COMMAND.findall(command):
+        kind = "amend" if "--amend" in arguments else kind
+        message = MESSAGE.search(arguments)
+        title = "".join(filter(None, message.groups())).strip() if message else ""
+        titled = [commit for commit in unclaimed if title in commit.title]
+        # An alias, as in `git ci -m`, hides the kind: then the title alone counts.
+        matching = [commit for commit in titled if commit.is_kind(kind)] or (titled if title else [])
+        claimed = matching[:1] if (title or kind in SINGLE_KINDS) and not LOOP.search(command) else matching
+        made += claimed
+        unclaimed = [commit for commit in unclaimed if commit not in claimed]
+    # The command made a commit, then moved it with a rebase.
+    titles = {commit.title for commit in made}
+    return [commit for commit in commits if commit in made or ("(pick)" in commit.action and commit.title in titles)]
 
 
 @contextmanager
@@ -136,12 +130,12 @@ def locked(folder: Path) -> Iterator[None]:
     if fcntl is None:
         yield
         return
-    handle = os.open(folder, os.O_RDONLY)
+    open_folder = os.open(folder, os.O_RDONLY)
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        fcntl.flock(open_folder, fcntl.LOCK_EX)
         yield
     finally:
-        os.close(handle)
+        os.close(open_folder)
 
 
 def follow_rewrites(root: Path) -> None:
@@ -158,8 +152,10 @@ def note(root: Path, commits: list[Commit], author: str) -> None:
         for commit in commits:
             authors = (git(root, "notes", f"--ref={REF}", "show", commit.sha) or "").strip().split("\n\n")
             if author not in authors:
-                git(root, "-c", "user.name=kulmine", "-c", "user.email=kulmine@localhost",
-                    "notes", f"--ref={REF}", "append", "-m", author, commit.sha)
+                git(root, *IDENTITY, "notes", f"--ref={REF}", "append", "-m", author, commit.sha)
+        only_commit = git(root, *IDENTITY, "commit-tree", f"{REF}^{{tree}}", "-m", "The session of each commit")
+        if only_commit:
+            git(root, "update-ref", REF, only_commit.strip())
 
 
 def main() -> None:
@@ -168,16 +164,20 @@ def main() -> None:
     try:
         event = json.load(sys.stdin)
         session, command = event["session_id"], event["tool_input"]["command"]
-        start = time.time() - (event.get("duration_ms") or 0) / 1000 - START_DELAY_SECONDS
     except (ValueError, KeyError, TypeError):
         return
+    # Claude Code may leave the duration out: then every reflog counts as new.
+    earliest = time.time() - event["duration_ms"] / 1000 - START_DELAY_SECONDS if event.get("duration_ms") is not None else 0
+    roots = [root for root in checkouts_of(command, event.get("cwd") or os.getcwd()) if is_reflog_new(root, earliest)]
+    if not roots:
+        return
+    start = max(earliest, called_at(event))  # The call waited for a permission, or the hook started at once.
     author = f"Session: {session}" + (f"\nAgent: {event['agent_id']}" if event.get("agent_id") else "")
     printed = json.dumps(event.get("tool_response") or event.get("error"), ensure_ascii=False)
-    for root in {checkout(folder) for folder in folders(command, event.get("cwd") or os.getcwd())} - {None}:
-        if is_reflog_new(root, start):
-            commits = made_by(command, printed, created_since(root, start))
-            if commits:
-                note(root, commits, author)
+    for root in roots:
+        commits = made_by(command, printed, created_since(root, start))
+        if commits:
+            note(root, commits, author)
 
 
 if __name__ == "__main__":
