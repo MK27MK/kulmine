@@ -168,6 +168,11 @@ class WrittenBySession(unittest.TestCase):
         calls = writing_calls(str(self.transcript))
         self.assertEqual(set(written_by_session(self.root, calls, ["library", *PATHS])), {"library"})
 
+    def test_a_checkout_without_changes_costs_no_look_at_the_calls(self) -> None:
+        calls = mock.MagicMock()
+        self.assertEqual(written_by_session(self.root, calls, []), {})
+        calls.__iter__.assert_not_called()
+
     def test_a_stash_gives_back_everybodys_changes(self) -> None:
         for command in ("git stash -q && git merge main && git stash pop", "git pull -q --rebase",
                         "git rebase --autostash main"):
