@@ -11,7 +11,7 @@ whose only job is to open it (a read, a fetch, an MCP tool, a lone `curl` or `wg
 - `Stop`: sends the agent back when a source failed and the final message does not name it, every attempt; and once,
   when a link was never opened: whether the user gave it to consult or as text of the task is a question of meaning,
   so the agent decides it, and sending the same message again ends it. A file merely named and never opened passes: a
-  path in a sentence is often context, not a request to read. Code in the user's words holds no sources. After the
+  path in a sentence is often context, not a request to read. Code and `>` quotes hold no sources. After the
   agent's answer to the user, a report of another session or a finished background task starts it again: its next
   messages are checked only against the words the user typed meanwhile.
 
@@ -36,6 +36,7 @@ URL = re.compile(r"https?://[^\s<>\"'`)\]]+")
 PATH_WORD = re.compile(r"[\w.~@-]*/[\w./~@-]*|[\w-]+\.[A-Za-z]\w{0,5}")
 TRAILING = ".,;:!?"
 INLINE_CODE = re.compile(r"`[^`\n]+`")
+QUOTE = re.compile(r"^[ \t]*>.*", re.M)
 EDIT_REASON = ("kulmine: the user gave {sources}, and it failed to open. Stop here: tell the user in chat which "
                "source failed and why, before any work without the source.")
 STOP_REASON = "kulmine: {problems}. Then rewrite your last chat message."
@@ -86,7 +87,7 @@ def turn(path: str | None, is_end: bool = False) -> tuple[str, list[tuple[dict, 
 def sources(words: str, cwd: Path) -> tuple[list[str], list[str]]:
     """The links and the files the user's own words name: those on disk, and paths with a folder and a suffix that
     may be missing, so a failed read of them counts."""
-    typed = INLINE_CODE.sub(" ", FENCE.sub(" ", own_words(words)))
+    typed = INLINE_CODE.sub(" ", QUOTE.sub(" ", FENCE.sub(" ", own_words(words))))
     links = list(dict.fromkeys(match.rstrip(TRAILING) for match in URL.findall(typed)))
     without_links = URL.sub(" ", typed)
     files = []

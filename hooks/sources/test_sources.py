@@ -68,6 +68,10 @@ class Sources(unittest.TestCase):
             links, _ = sources(f"{added}\n\nMake it blue", Path("/"))
             self.assertEqual(links, [], added)
 
+    def test_a_quoted_line_holds_no_sources(self) -> None:
+        links, files = sources(f"> See {LINK} and docs/plan.md\nWhat does it mean? Read {LINK}/faq", Path("/"))
+        self.assertEqual((links, files), ([f"{LINK}/faq"], []))
+
     def test_the_arguments_of_a_slash_command_are_the_users_words(self) -> None:
         links, _ = sources(f"<command-name>/plan</command-name><command-args>Follow {LINK}</command-args>", Path("/"))
         self.assertEqual(links, [LINK])
