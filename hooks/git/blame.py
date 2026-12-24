@@ -8,8 +8,8 @@ first the ones of the sessions that ran in the repository and of the ones the co
 then, for a line they leave open, the ones of every other project.
 
 A line no edit explains leads to the session that made its commit: the one in the note, the cloud session in the commit's
-`Claude-Session` line, or the one whose `git commit` command gives the title. The rest was written by hand, or its
-transcript is gone: Claude Code deletes them after `cleanupPeriodDays`.
+`Claude-Session` line, or the one whose `git commit` command gives the title. The rest was written by hand or on another
+computer, or its transcript is gone: Claude Code deletes them after `cleanupPeriodDays`.
 
 The transcripts' format is internal to Claude Code and changes between versions, so this script skips an entry it cannot
 read.
@@ -345,7 +345,8 @@ def committer(sha: str, commit: Commit, paths: list[Path]) -> Origin:
                  if call.start <= commit.committed_at and COMMITTING.search(call.command)
                  and title in " ".join(call.command.split())]
         if not calls:
-            return Origin(sha, "none found on this computer: written by hand, or its transcript is gone")
+            return Origin(sha, "none found on this computer: written by hand or on another computer, "
+                               "or its transcript is gone")
     at, transcript = max(calls, key=lambda call: call[0])
     found = origin(sha, transcript, at)
     return found._replace(session=f"{found.session} (made the commit; the edit was not found)")

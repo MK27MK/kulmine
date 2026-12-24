@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_git_hooks import HOOKS, Repository  # noqa: E402
 
-UNKNOWN = "none found on this computer: written by hand, or its transcript is gone"
+UNKNOWN = "none found on this computer: written by hand or on another computer, or its transcript is gone"
 NOT_FOUND = "(made the commit; the edit was not found)"
 
 
