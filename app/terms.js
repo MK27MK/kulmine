@@ -66,10 +66,14 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
 
   // ---- Show a term's note in the preview, and ask the vault which terms already have one.
   import("/note_preview.js").then(({newNote, placeNotes, showNote, isShownBeside, isInUse, focusEditor}) => {
+    // With a click this soon after the note opened the user aimed at the term.
+    const AIM_MS = 500;
     let showTimer = 0;
+    let shownAt = 0;
     const termLink = target => target instanceof Element ? target.closest("a.k-term") : null;
     const show = link => {
       clearTimeout(showTimer);
+      shownAt = performance.now();
       showNote(entryByLink.get(link).note, link);
     };
     const entryByLink = new Map();
@@ -90,8 +94,9 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
     document.addEventListener("pointerout", event => { if (termLink(event.target)) clearTimeout(showTimer); });
     document.addEventListener("click", event => {
       const link = termLink(event.target);
-      // The first tap shows the note; a click on an open note that exists follows the link into Obsidian.
-      if (!link || isShownBeside(link) && entryByLink.get(link).note.exists) return;
+      // The first click shows the note; a click on an open note that exists follows the link into Obsidian.
+      const isOpen = isShownBeside(link) && performance.now() - shownAt > AIM_MS;
+      if (!link || isOpen && entryByLink.get(link).note.exists) return;
       event.preventDefault();
       show(link);
     });
