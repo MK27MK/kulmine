@@ -1,6 +1,5 @@
 # The user's notes
 
-- Read the notes the hook lists before you answer, write or choose.
 - Follow the view or decision a note records when you choose for the user.
 - Name the note you followed.
 - Say the choice is yours when the notes are silent on it.

@@ -1,3 +1,7 @@
+import json
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -179,3 +183,58 @@ class StampTest(unittest.TestCase):
         stamped = pages.stamp(self.page(), COMPONENT)
         self.assertEqual(stamped.count("kulmine:component:start"), 1)
         self.assertLess(stamped.index("v2"), stamped.index("</body>"))
+
+
+# The least of a browser the component needs to run in node: one element that answers every property and call with
+# itself, and a storage that outlives each page load. Every round is one load, its reply printed before the user picks
+# the first option of each question.
+ROUNDS = """
+const window = globalThis, location = { protocol: "file:" }, scrollY = 0, scrollTo = () => {}, setTimeout = run => run();
+const stored = {};
+const localStorage = { getItem: key => stored[key], setItem: (key, text) => { stored[key] = text; } };
+let pick;
+const document = new Proxy(() => {}, {
+  get: (_, name) => ({ value: "", [Symbol.toPrimitive]: () => "" })[name] ?? document,
+  set: (_, name, assigned) => { if (name === "_pick") pick = assigned; return true; },
+  apply: () => document,
+});
+for (const questions of rounds) {
+  eval(component);
+  window.kulmine.interview(document, { questions });
+  console.log(JSON.stringify(window.kulmine.compose("Reply")));
+  questions.forEach(() => pick?.(0));
+}
+"""
+
+
+def question(question_id: str, text: str, *options: str) -> dict:
+    return {"id": question_id, "q": text, "opts": [{"t": option} for option in options]}
+
+
+@unittest.skipUnless(shutil.which("node"), "node runs the component")
+class InterviewRoundsTest(unittest.TestCase):
+    def opening_replies(self, *rounds: list[dict]) -> list[str]:
+        component = re.search(r"<script data-kulmine>(.*?)</script>", pages.COMPONENT.read_text(encoding="utf-8"), re.S)
+        script = f"{{ const component = {json.dumps(component.group(1))}, rounds = {json.dumps(rounds)}; {ROUNDS} }}"
+        completed = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, check=True)
+        return [json.loads(line) for line in completed.stdout.splitlines()]
+
+    def test_a_round_opens_with_the_answers_to_the_questions_it_repeats_alone(self):
+        who = question("1", "Who joins?", "Anyone", "Customers")
+        how = question("2", "How do we tell them?", "A text", "An email")
+        late = question("1", "Who answers late?", "Goes last", "Leaves")
+        how_by_voice = question("2", "How do we tell them?", "A call", "A voice message")
+        how_in_several_ways = {**how, "multi": True}
+        self.assertEqual(
+            self.opening_replies([who, how], [late, how], [late, how_by_voice], [late, how_in_several_ways]),
+            ["Reply\n\n(no choices)",
+             "Reply\n\n- How do we tell them?: A text",
+             "Reply\n\n- Who answers late?: Goes last",
+             "Reply\n\n- Who answers late?: Goes last"])
+
+    def test_the_same_question_on_two_subjects_keeps_two_answers(self):
+        for field in ("area", "short", "topic"):
+            with self.subTest(field):
+                home, cart = ({**question(subject, "Which layout?", "One column", "Two columns"), field: subject}
+                              for subject in ("Home", "Cart"))
+                self.assertEqual(self.opening_replies([home], [home, cart])[-1].count("One column"), 1)

@@ -1,13 +1,13 @@
 ---
 name: researching
-description: Investigate a question against high-trust primary sources and capture the findings as an HTML page in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent.
+description: Answers a question from primary sources, with each claim linked to its source. Use it when the user wants a topic researched, docs or API facts gathered, a choice backed by evidence, or the reading done in the background.
 ---
 
-Use a **background agent** to do the research, so you keep working while it reads. Start it with a fresh context window.
+The user decides and acts on findings they can trust, without doing the reading. Give the research to a **background agent** with a fresh context window, so you keep working while it reads. Put in its prompt the question, the choice that depends on it and these constraints:
 
-Its job:
-
-1. Investigate the question against **primary sources** (official docs, source code, specs, first-party APIs), not a secondary write-up of them. Follow every claim back to its source.
-2. Write the findings as a page following `${CLAUDE_PLUGIN_ROOT}/skills/pages/SKILL.md`, at the path its `path` command gives for type `research`: the answer first, then each claim with its source linked. The page has two reading modes, switched by a toggle at the top and again in the sticky sidebar or bar: **Executive summary**, the default, shows in the same sections only the claims the reader needs to decide or act, each still with its source; **Extended** shows every claim. Mark the summary claims in the markup (a class) so one file serves both modes; a section with no summary claim disappears from the summary and its table of contents, and a link to a claim hidden in the summary switches to Extended.
-
-When it finishes, open the page following `kulmine:pages` and give the user its address.
+- Answer from primary sources (official docs, source code, specs, first-party APIs), and follow every claim back to its source.
+- Write the findings on a page with `kulmine:pages`, type `research`.
+- Open the page on an executive summary: the answer and the claims the user needs to decide or act, each with its source linked.
+- Let one switch extend the summary to every claim.
+- When the research supports a choice, name the field's default and the reason for following or leaving it.
+- Reply with the answer in one sentence and the page's address.
