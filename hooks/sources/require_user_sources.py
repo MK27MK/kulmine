@@ -11,7 +11,9 @@ whose only job is to open it (a read, a fetch, an MCP tool, a lone `curl` or `wg
 - `Stop`: sends the agent back when a source failed and the final message does not name it, every attempt; and once,
   when a link was never opened: whether the user gave it to consult or as text of the task is a question of meaning,
   so the agent decides it, and sending the same message again ends it. A file merely named and never opened passes: a
-  path in a sentence is often context, not a request to read. Code in the user's words holds no sources.
+  path in a sentence is often context, not a request to read. Code in the user's words holds no sources. After the
+  agent's answer to the user, a report of another session or a finished background task starts it again: its next
+  messages are checked only against the words the user typed meanwhile.
 
 The rules live in `rules.md` beside this script; the agent meets them only through this hook.
 """
@@ -26,7 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import shell  # noqa: E402
-from transcript import FENCE, is_typed_entry, own_words, queued_prompt, typed_text  # noqa: E402
+from transcript import (FENCE, is_typed_entry, opens_turn, origin_kind, own_words, queued_prompt,  # noqa: E402
+                        typed_text)
 
 OPENING_TOOLS = {"Read", "WebFetch", "NotebookRead"}
 URL = re.compile(r"https?://[^\s<>\"'`)\]]+")
@@ -38,9 +41,10 @@ EDIT_REASON = ("kulmine: the user gave {sources}, and it failed to open. Stop he
 STOP_REASON = "kulmine: {problems}. Then rewrite your last chat message."
 
 
-def turn(path: str | None) -> tuple[str, list[tuple[dict, bool | None]]]:
+def turn(path: str | None, is_end: bool = False) -> tuple[str, list[tuple[dict, bool | None]]]:
     """The words the user typed this turn, and each tool call since, with whether it returned an error (None while
-    it has no result yet)."""
+    it has no result yet). With `is_end` it skips the words the agent answered before a report or a finished task
+    started it again."""
     if not path:
         return "", []
     try:
@@ -61,6 +65,10 @@ def turn(path: str | None) -> tuple[str, list[tuple[dict, bool | None]]]:
                 prompts.append(typed)
                 start = index
                 break
+        elif opens_turn(entry) or origin_kind(entry) == "task-notification":
+            start = index
+        elif is_end and start < len(entries) and entry.get("type") == "assistant":
+            break
     calls, errors_by_id = [], {}
     for entry in entries[start + 1:]:
         content = (entry.get("message") or {}).get("content")
@@ -139,7 +147,7 @@ def listing(names: list[str]) -> str:
 
 def check(event: dict) -> dict | None:
     cwd = Path(event.get("cwd") or os.getcwd())
-    words, calls = turn(event.get("transcript_path"))
+    words, calls = turn(event.get("transcript_path"), is_end=event.get("hook_event_name") == "Stop")
     links, files = sources(words, cwd)
     failed = [source for source in links + files if status(source, calls, cwd) == "failed"]
     if event.get("hook_event_name") == "PreToolUse":

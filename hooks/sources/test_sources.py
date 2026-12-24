@@ -25,6 +25,15 @@ def answer(identifier, is_error=False):
     return user([{"type": "tool_result", "tool_use_id": identifier, "content": "…", "is_error": is_error}])
 
 
+def reply(words):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": words}]}}
+
+
+REPORT = user("<side-sessions-event>The branch is ready.</side-sessions-event>")
+FINISHED_TASK = {**user("<task-notification>The build ended.</task-notification>"),
+                 "origin": {"kind": "task-notification"}}
+
+
 def transcript(*entries):
     with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as transcript_file:
         for entry in entries:
@@ -115,9 +124,18 @@ class Stop(unittest.TestCase):
         summary = {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": f"Summary of {LINK}"}}
         self.assertIsNone(stop([user("Carry on"), summary]))
 
-    def test_the_report_of_another_session_opens_no_turn(self) -> None:
-        report = user("<side-sessions-event>The branch is ready.</side-sessions-event>")
-        self.assertIn("never opened", stop([user(f"Follow {LINK}"), report])["reason"])
+    def test_a_report_before_any_answer_hides_no_source(self) -> None:
+        self.assertIn("never opened", stop([user(f"Follow {LINK}"), REPORT, reply("Done.")])["reason"])
+
+    def test_a_source_is_asked_for_only_at_the_answer_to_the_user(self) -> None:
+        failed_fetch = [call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
+        typed_meanwhile = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": f"Read {LINK}/b"}}
+        for calls in ([], failed_fetch):
+            for later_event in (REPORT, FINISHED_TASK):
+                with self.subTest(calls=calls, later_event=later_event):
+                    entries = [user(f"Follow {LINK}"), *calls, reply(f"{LINK} is in the footer."), later_event]
+                    self.assertIsNone(stop([*entries, reply("The branch is ready.")]))
+                    self.assertIn(f"{LINK}/b", stop([*entries, typed_meanwhile, reply("It is ready.")])["reason"])
 
 
 class Edit(unittest.TestCase):
@@ -126,8 +144,9 @@ class Edit(unittest.TestCase):
             (Path(folder) / "spec.pdf").write_text("x")
             entries = [user("Build what spec.pdf says"), call("a", "Read", file_path=f"{folder}/spec.pdf"),
                        answer("a", is_error=True)]
-            decision = edit(entries, cwd=folder)
-        self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+            for later_entries in ([], [reply("spec.pdf fails to open."), REPORT]):
+                decision = edit([*entries, *later_entries], cwd=folder)
+                self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_an_edit_before_opening_a_link_passes(self) -> None:
         self.assertIsNone(edit([user(f"Follow {LINK}")]))
