@@ -43,8 +43,7 @@ addStyle(`
   &.k-step p:empty { display: none; }
   &.k-step div { display: flex; align-items: center; justify-content: center; gap: 8px; }
   &.k-step div div { gap: 0; }
-  .k-step-place { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
-  &.k-step-space { height: var(--k-dock, 0px); }`, `
+  .k-step-place { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }`, `
   /* The page's own box in the corner, which leads to its news, rises above the strip. */
   .k-news { margin-bottom: var(--k-dock, 0px); }
   ::highlight(k-later) { background-color: color-mix(in srgb, currentColor 14%, transparent); }`);
@@ -210,9 +209,9 @@ function createStepper() {
   element.innerHTML = `<p></p><div><div>${iconButton("previous", "Previous", {shortcut: "←"})}<span class="k-step-place" role="status"></span>
     ${iconButton("next", "Next", {shortcut: "→"})}</div><div>${iconButton("read", "Mark as read", {shortcut: "⌫"})}
     ${iconButton("list", "All marks")}${iconButton("close", "Close", {shortcut: "Esc"})}</div></div>`;
-  // The last lines of the page scroll clear of the bar.
-  const space = uiElement("div", "k-step-space");
-  attach(space, element);
+  attach(element);
+  const root = document.documentElement;
+  const rootPaddingBottom = getComputedStyle(root).paddingBottom;
   const button = action => element.querySelector(`[data-act="${action}"]`);
   let current = null;
   // The place of the current mark in the list, which the next one takes once the current is read.
@@ -242,7 +241,9 @@ function createStepper() {
     button("read").disabled = at < 0;
     if (at >= 0 && current.passage?.anchor.checkVisibility()) outline.show(current.passage);
     else outline.hide();
-    document.documentElement.style.setProperty("--k-dock", `${element.offsetHeight}px`);
+    // The last lines of the page scroll clear of the bar.
+    root.style.paddingBottom = `calc(${rootPaddingBottom} + ${element.offsetHeight}px)`;
+    root.style.setProperty("--k-dock", `${element.offsetHeight}px`);
   }
 
   function close() {
@@ -250,8 +251,8 @@ function createStepper() {
     closeNote();
     outline.hide();
     element.remove();
-    space.remove();
-    document.documentElement.style.removeProperty("--k-dock");
+    root.style.paddingBottom = "";
+    root.style.removeProperty("--k-dock");
     stepper = null;
   }
   const forgetEscape = closeOnEscape(close);

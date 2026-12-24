@@ -43,7 +43,7 @@ addStyle(`
   }
   @media (pointer: coarse) { &.k-bar { padding-top: 4px; } &.k-bar button { height: 44px; } }
   @media (max-width: 359px) { &.k-bar button span:not(.k-count) { display: none; } }`, `
-  @media print { html { padding-top: 0 !important; } }`);
+  @media print { html { padding-block: 0 !important; } }`);
 
 // ---- The bar.
 const bar = uiElement("div", "k-bar");
