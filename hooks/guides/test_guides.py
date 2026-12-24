@@ -19,6 +19,10 @@ import inject_languages  # noqa: E402
 from settings import choose  # noqa: E402
 
 LONG_TERM, MVP = (inject_guides.text(inject_guides.solutions_guide(solutions)) for solutions in ("long-term", "mvp"))
+HOOKS_BY_EVENT = json.loads((inject_guides.ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+# Claude Code keeps a longer text of a hook in a file and shows the agent only its first 2,000 characters
+# (https://code.claude.com/docs/en/hooks.md#json-output).
+TEXT_LIMIT_CHARACTERS = 10_000
 
 
 def run_hook(script: str, event: str, cwd: Path, data_folder: Path | None = None) -> str:
@@ -72,15 +76,6 @@ class LanguagesTest(Project):
 
 
 class GuidesTest(Project):
-    def test_the_main_session_also_carries_the_chat_rules_and_a_subagent_only_the_guides(self) -> None:
-        chat_rules, writing_rules = (inject_guides.text(rule) for rule in inject_guides.JUDGED)
-        session_guides = context("inject_guides.py", "SessionStart", self.root)
-        self.assertIn(chat_rules, session_guides)
-        self.assertNotIn(writing_rules, session_guides)
-        subagent_guides = context("inject_guides.py", "SubagentStart", self.root)
-        self.assertEqual(subagent_guides, inject_guides.rules(self.root))
-        self.assertNotIn(chat_rules, subagent_guides)
-
     def test_the_rules_on_commits_reach_the_main_session_of_a_repository(self) -> None:
         commit_rules = inject_guides.text(inject_guides.COMMITS)
         self.assertNotIn(commit_rules, context("inject_guides.py", "SessionStart", self.root))
@@ -101,11 +96,6 @@ class GuidesTest(Project):
         (self.root / ".git").rmdir()
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
-    def test_cloud_sessions_also_carry_the_judged_rules(self) -> None:
-        cloud_guides = inject_guides.rules(self.root, is_cloud=True)
-        for rule in inject_guides.JUDGED:
-            self.assertIn(inject_guides.text(rule), cloud_guides)
-
     def test_judged_rules_are_the_ones_the_judges_read(self) -> None:
         sys.path.insert(0, str(inject_guides.ROOT / "hooks" / "judge"))
         import judges
@@ -122,6 +112,58 @@ class GuidesTest(Project):
         self.assertIn(vault_guide, context("inject_guides.py", "UserPromptSubmit", self.root))
         choose(self.root, "kb_notes", "off")
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+
+
+class StartTextsTest(Project):
+    """The texts all the hooks add as a session or a subagent starts, with every part on and each text at its longest."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.shop, notes = self.root / "shop", self.root / "notes"
+        for repository, branch in ((self.shop, "main"), (notes, "ai")):
+            subprocess.run(["git", "init", "-q", "-b", branch, str(repository)], check=True)
+        (self.shop / ".kulmine").mkdir()
+        (self.shop / ".kulmine/config.json").write_text(json.dumps(
+            {"tracker": {"kind": "linear", "team": "SHOP"}, "settings": {"solutions": "mvp"}}))
+        (notes / "Reader.md").write_text("---\nkulmine: profile\n---\n" + "Knows how a cache works. " * 1000)
+        git_in_notes = ["git", "-C", str(notes), "-c", "user.name=Test", "-c", "user.email=test@example.com"]
+        for arguments in (["add", "."], ["commit", "-qm", "Notes"]):
+            subprocess.run([*git_in_notes, *arguments], check=True)
+        (self.root / "config.json").write_text(json.dumps({"vault": str(notes)}))
+        (self.root / "transcript.jsonl").write_text(json.dumps({"type": "user", "origin": {"kind": "human"}, "message": {
+            "role": "user", "content": "Add a coupon field to the checkout. " * 1000}}))
+
+    def start_texts(self, event: str, is_cloud: bool) -> list[str]:
+        env = {name: setting for name, setting in os.environ.items() if not name.startswith(("KULMINE_", "CLAUDE"))}
+        env.update(CLAUDE_PLUGIN_ROOT=str(inject_guides.ROOT), CLAUDE_PLUGIN_DATA=str(self.root / "data"),
+                   HOME=str(self.root), KULMINE_CONFIG_HOME=str(self.root), CLAUDE_CODE_REMOTE=str(is_cloud).lower())
+        payload = json.dumps({"hook_event_name": event, "cwd": str(self.shop), "session_id": "s1", "agent_id": "a1",
+                              "agent_type": "kulmine:verifier", "transcript_path": str(self.root / "transcript.jsonl")})
+        texts = []
+        for command in (hook["command"] for entry in HOOKS_BY_EVENT[event] for hook in entry["hooks"]):
+            printed_json = subprocess.run(command, shell=True, input=payload, env=env, cwd=self.shop, capture_output=True,
+                                          text=True, check=True).stdout
+            hook_output = json.loads(printed_json or "{}")
+            texts += [hook_output.get("systemMessage", ""),
+                      hook_output.get("hookSpecificOutput", {}).get("additionalContext", "")]
+        return texts
+
+    def test_each_agent_gets_its_rules_whole(self) -> None:
+        guides = [*inject_guides.RULES.glob("*.md"), inject_guides.solutions_guide("mvp")]
+        commits, chat, judged = inject_guides.COMMITS, inject_guides.CHAT, inject_guides.JUDGED
+        for event, is_cloud, rule_files in (("SessionStart", False, [*guides, commits, chat]),
+                                            ("SessionStart", True, [*guides, commits, *judged]),
+                                            ("SubagentStart", False, guides),
+                                            ("SubagentStart", True, [*guides, *judged])):
+            with self.subTest(event=event, is_cloud=is_cloud):
+                texts = self.start_texts(event, is_cloud)
+                arrived_files = {rule_file for rule_file in (*guides, commits, *judged)
+                                 if any(inject_guides.text(rule_file) in text for text in texts)}
+                self.assertEqual(arrived_files, set(rule_files))
+                for words in ["Your profile of the user", "Linear is not connected"] + (
+                        ["the user's latest requests"] if event == "SubagentStart" else []):
+                    self.assertTrue(any(words in text for text in texts), words)
+                self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
 
 
 class SolutionsTest(Project):

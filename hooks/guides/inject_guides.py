@@ -5,17 +5,17 @@ A rule a hook can check lives in that hook's `rules.md`. The guides are the file
 work and decisions, and the one in `rules/solutions/` for the kind of solution the project chose (`solutions` in
 `hooks/settings.py`). A guide that only serves a part the project turned off stays out (`guides` in the same file).
 
-- `SessionStart` injects them into the main session, at start and again after a compaction, together with the chat
-  rules (`CHAT`): the Stop hook's model check reads every final reply against them, and an agent that writes the reply
-  without having read them gets it sent back on most turns. The rules on commits (`COMMITS`) come along for the same
-  reason, in a git repository whose project keeps them on.
-- `SubagentStart` injects the guides into every subagent, which has a system prompt of its own and writes no chat
-  reply to the user.
+- `SessionStart` injects them into the main session, at start and again after a compaction. The rules on commits
+  (`COMMITS`) come along in a git repository whose project keeps them on, so the agent commits before the Stop hook asks.
+- `SubagentStart` injects the guides into every subagent, which has a system prompt of its own.
 - `UserPromptSubmit` brings the user's switch of a setting (`SWITCHED_KEYS`) to an open session, which holds the guide of
   the earlier choice. The choice a session last heard is in `<setting>/<session>` in the plugin's data folder.
 
-In a cloud session (`CLAUDE_CODE_REMOTE`), where the model checks do not run, the first two also inject the rules those
-checks hold (`JUDGED`), so the agent meets them up front instead.
+With the argument `judged`, a second hook on the first two events injects the rules the model checks hold. The main session
+gets the chat rules (`CHAT`): the Stop hook reads every final reply against them, and an agent that writes the reply
+without having read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), where those checks do
+not run, every agent gets all of them (`JUDGED`) up front instead. Two hooks share the text because Claude Code shows the
+agent only the beginning of a text past 10,000 characters.
 """
 
 from __future__ import annotations
@@ -52,15 +52,14 @@ def solutions_guide(solutions: str) -> Path:
     return RULES / "solutions" / f"{solutions}.md"
 
 
-def rules(folder: Path, is_cloud: bool = False, is_main_session: bool = False) -> str:
-    """Every guide for the project around `folder`; in the main session the rules on commits and the chat rules too, and
-    in a cloud session every rule the model checks hold."""
+def rules(folder: Path, is_main_session: bool = False) -> str:
+    """Every guide for the project around `folder`, and in the main session the rules on commits."""
     guides = [guide for guide in sorted(RULES.glob("*.md"))
               if not settings.is_file_off(f"rules/{guide.name}", folder)]
     guides.append(solutions_guide(settings.chosen("solutions", folder)))
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
         guides.append(COMMITS)
-    return "\n\n".join(text(guide) for guide in guides + (JUDGED if is_cloud else [CHAT] if is_main_session else []))
+    return "\n\n".join(map(text, guides))
 
 
 def new_guide(key: str, option: str, folder: Path) -> str:
@@ -105,12 +104,14 @@ def main() -> None:
         folder = Path(payload.get("cwd") or os.getcwd())
     except (OSError, ValueError, AttributeError):
         return
-    is_cloud = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     option_by_key = {key: settings.chosen(key, folder) for key in SWITCHED_KEYS}
-    if event == "SubagentStart":
-        guides = rules(folder, is_cloud)
+    if sys.argv[1:] == ["judged"]:
+        is_cloud = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+        guides = "\n\n".join(map(text, JUDGED if is_cloud else [CHAT] if event == "SessionStart" else []))
+    elif event == "SubagentStart":
+        guides = rules(folder)
     elif event == "SessionStart":
-        guides = rules(folder, is_cloud, is_main_session=True)
+        guides = rules(folder, is_main_session=True)
         for key, option in option_by_key.items():
             remember(session, key, option)
     elif event == "UserPromptSubmit":
