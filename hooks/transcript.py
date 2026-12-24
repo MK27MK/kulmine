@@ -302,6 +302,14 @@ def entries_with(transcript: Path, needles: set[str]) -> Iterator[dict]:
             yield parsed(text[start:position])
 
 
+def was_read(path: str | None, words: str) -> bool:
+    """Whether the agent read `words` in the session: typed by the user, or in the result of a call. The notes of a hook
+    or a compaction may repeat the agent's own."""
+    return bool(path) and any(
+        queued_prompt(entry) or entry.get("type") == "user" and not (entry.get("isMeta") or entry.get("isCompactSummary"))
+        for entry in entries_with(Path(path), {words}))
+
+
 def change_times(file: Path) -> tuple[float, float]:
     """The times of the file's last write, and of its last write or move. A deleted file has those of the nearest folder
     left, and a submodule those of its reflog, since a new commit there changes it."""

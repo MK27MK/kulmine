@@ -15,10 +15,10 @@
 - **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
   belongs in a `kulmine:pages` page.
 
-Prose is the message without code blocks, inline code, URLs, `>` quotes of the user's words and the titles of the issues
-it cites. A code block longer than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a
-noun ("what the user knows", `hooks/writing/stand_ins.py`), an issue of the project's tracker team cited for the first
-time with no title in parentheses after its ID and a `>` quote that is not the user's words verbatim are always
+Prose is the message without code blocks, inline code, URLs, `>` quotes and the titles of the issues it cites. A code
+block longer than `MAX_CODE_LINES` lines, an em dash in the prose, a free relative clause in place of a noun ("what the
+user knows", `hooks/writing/stand_ins.py`), an issue of the project's tracker team cited for the first time with no title
+in parentheses after its ID and a `>` quote whose words the agent read nowhere in the session are always
 sent back to be rewritten in place, and so is a reply with no `>` quote to a prompt that asks two or more questions (two `?` in the typed
 words): the agent quotes each request, or sends the reply again unchanged when the questions are one request. A
 message that asks the user two or more questions (two `?` in its prose) is sent back to `kulmine:interviewing`. Every
@@ -38,7 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guides.inject_languages import pages  # noqa: E402
 from settings import project  # noqa: E402
-from transcript import FENCE, own_words, read_turn  # noqa: E402
+from transcript import FENCE, own_words, read_turn, was_read  # noqa: E402
 from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 MAX_PAGE_CHARS = 200
@@ -140,10 +140,11 @@ def flat(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None) -> list[str]:
-    """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote that is not
-    the user's words verbatim. A retry (`stop_hook_active`) skips the check for unquoted questions, whose way out is
-    sending the same message again, and so does an answer in a page, where the questions are answered.
+def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None,
+                    transcript_path: str | None = None) -> list[str]:
+    """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote found neither
+    in the prompt nor in the rest of the transcript. A retry (`stop_hook_active`) skips the check for unquoted questions,
+    whose way out is sending the same message again, and so does an answer in a page, where the questions are answered.
 
     Each problem completes "the reply" and may end with a colon and its fix, for the agent alone (`request`)."""
     found = []
@@ -165,9 +166,9 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
                          "its answer: if they are one request, send the same message again")
-        misquoted = [line for line in quote_lines(text) if flat(line) not in typed]
+        misquoted = [line for line in quote_lines(text) if flat(line) not in typed and not was_read(transcript_path, line)]
         if misquoted:
-            found.append(f"quotes with `>` words the user did not type verbatim: {misquoted[0][:60]!r}")
+            found.append(f"quotes with `>` words neither the user nor a source wrote: {misquoted[0][:60]!r}")
     return found
 
 
@@ -230,7 +231,8 @@ def main() -> None:
     message = event.get("last_assistant_message")
     if not isinstance(message, str):
         message = final_text
-    style_problems = always_problems(message, prompt, bool(event.get("stop_hook_active")), tracker_team(event.get("cwd")))
+    style_problems = always_problems(message, prompt, bool(event.get("stop_hook_active")), tracker_team(event.get("cwd")),
+                                     event.get("transcript_path"))
     words = words_beside_page_link(message)
     if words is not None:
         found = page_problems(message, words) + style_problems

@@ -285,6 +285,24 @@ class Hook(unittest.TestCase):
         ])
         self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
 
+    def test_a_quote_may_repeat_any_words_the_agent_read(self) -> None:
+        entries = [
+            user("Add a gift card field to the checkout"),
+            assistant(text("Every page now shows the gift card field.")),
+            user("Which requests led to the field?"),
+            assistant(tool("Bash", command="kulmine blame checkout.py:12")),
+            user([{"type": "tool_result", "tool_use_id": "t", "content": "request  Sell gift cards in the shop"}]),
+            user("Stop hook feedback: words nobody wrote: 'Show the field first'", isMeta=True),
+        ]
+        for quote, is_read in (("Add a gift card field", True), ("Sell gift cards in the shop", True),
+                               ("Every page now shows the gift card field.", False), ("Show the field first", False),
+                               ("Add a field for gift cards", False)):
+            with self.subTest(quote):
+                message = f"> {quote}\nIt led to the field."
+                transcript_path = write_transcript([*entries, assistant(text(message))])
+                decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
+                self.assertEqual("neither the user nor a source" not in str(decision), is_read)
+
     def test_a_second_wrong_attempt_is_blocked_too(self):
         event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}
         self.assertEqual(run_hook(event)["decision"], "block")
