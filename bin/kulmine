@@ -52,6 +52,8 @@
                                         latest copied into it, as JSON
   kulmine vault ai path                 brings your latest notes into the agent's branch and prints the AI copy's
                                         folder, where the agent writes freely
+  kulmine vault ai sync                 sends the agent's commits to the vault's GitHub repository and brings in the
+                                        ones made on another computer or in a cloud session
   kulmine vault ai diff BRANCH          prints the notes BRANCH changes; --file NOTE prints one note's diff
   kulmine vault ai merge BRANCH C...    copies the commits C of BRANCH into the vault
   kulmine vault ai revert C             undoes C, an AI change already copied into the vault

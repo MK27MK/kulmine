@@ -85,3 +85,19 @@ mkdir -p .github/workflows && cp vendor/kulmine/hooks/vendor/consumer-workflow.y
 ```
 
 Commit and push to `main`, then run the `kulmine` workflow once from the Actions tab. From then on it updates `vendor/kulmine` every day and pushes the commit to `main` on its own.
+
+To give those sessions your Obsidian vault, keep the vault in a GitHub repository and name it in the project's `.kulmine/config.json`:
+
+```json
+{"vault": {"repository": "you/notes"}}
+```
+
+Then give the [Claude GitHub App](https://github.com/apps/claude/installations/select_target) access to that repository, so the agent can save its notes there, and send the agent's branch to it once, from your computer:
+
+```bash
+kulmine vault ai sync
+```
+
+Start each session on the project alone: a session opened on several repositories loads no project hooks, and kulmine stays off. At its start the agent attaches the vault's repository, and kulmine clones the notes beside the project, without the attachments and the folders you excluded, and connects them. If the agent doesn't attach it, ask it to clone the repository into the session.
+
+Every commit the agent makes on `ai` goes to GitHub at once, from the cloud and from your computer, so the two never drift apart. Your own branch is only read.
