@@ -3,14 +3,16 @@
 
 `PreToolUse` on `Bash`: denies a command that writes a prose or code file of the project (a redirect, `tee`,
 `sed -i`, `perl -i`, or a `cp` or `mv` from outside the project, as `hooks/shell.py` reads them): the agent writes it
-with Edit or Write instead, where `check_written_text.py` and the edit judge read it. Files outside the session's
-folder, such as a scratchpad, stay free, and so does the `kulmine:verifier` agent, which has no file tools. It also
-denies a `git commit`, `gh pr|issue` or `gh api` text in a form the judges' `if` conditions miss
-(`unjudged_publishing`), and a commit, pull request or issue text with an em dash.
+with Edit or Write instead, where `check_written_text.py` and the edit judge read it. The project is the checkout around
+the session's folder. Files outside it, such as a scratchpad, stay free, and so do a path with a variable only the run can
+tell and the `kulmine:verifier` agent, which has no file tools. It also denies a `git commit`, `gh pr|issue` or `gh api`
+text in a form the judges' `if` conditions miss (`unjudged_publishing`), and a commit, pull request or issue text with an
+em dash.
 """
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -22,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verify"))
 import shell  # noqa: E402
 from check_written_text import CODE_SUFFIXES, PROSE  # noqa: E402
 from code_snapshot import CODE_SUFFIXES as VERIFY_CODE_SUFFIXES  # noqa: E402
+from repository import checkout, is_scratch  # noqa: E402
 
 # The verifier has no file tools and writes only throwaway test pages, never text for the user.
 VERIFIER = "kulmine:verifier"
@@ -41,28 +44,39 @@ SHELL_REASON = ("kulmine: this command writes {names} with the shell, where kulm
                 "it with Edit or Write instead.")
 
 
-def shell_written_files(command: str, cwd: Path) -> list[Path]:
-    """The project's prose and code files the command writes: inside `cwd`, with a checked suffix."""
-    written_files = []
-    for name in shell.written_paths(command, str(cwd)):
-        path = Path(os.path.realpath(cwd / Path(name).expanduser()))
-        if path.suffix.lower() in SHELL_CHECKED and path.is_relative_to(cwd) and "$" not in name:
-            written_files.append(path)
-    return written_files
+def is_inside(path: Path, project: Path) -> bool:
+    """Whether the path is surely in the project: a `$` in it is a variable only the run can tell."""
+    return path.is_relative_to(project) and "$" not in str(path.relative_to(project))
 
 
-def shell_copied_files(command: str, cwd: Path) -> list[Path]:
-    """The project's prose and code files a `cp` or `mv` fills from outside the project, where no check saw the text."""
+def shell_written_files(command: str, cwd: Path, project: Path) -> list[Path]:
+    """The project's prose and code files the command writes."""
+    written_paths = [Path(os.path.realpath(path)) for path in shell.written_paths(command, str(cwd))]
+    return [path for path in written_paths if path.suffix.lower() in SHELL_CHECKED and is_inside(path, project)]
+
+
+def shell_copied_files(command: str, cwd: Path, project: Path) -> list[Path]:
+    """The project's prose and code files a `cp` or `mv` fills from outside the project, where no check saw the text, and
+    the folders it fills with throwaway ones. A pattern such as `*.py` counts once."""
     copied_files = []
-    for sources, destination in shell.copies(command):
-        target = Path(os.path.realpath(cwd / Path(destination).expanduser()))
-        for source in sources:
-            origin = Path(os.path.realpath(cwd / Path(source).expanduser()))
-            path = target / origin.name if target.is_dir() else target
-            if (path.suffix.lower() in SHELL_CHECKED and path.is_relative_to(cwd)
-                    and not origin.is_relative_to(cwd)):
-                copied_files.append(path)
+    for sources, destination in shell.copies(command, str(cwd)):
+        target = Path(os.path.realpath(destination))
+        for source in (source for source in sources if "$" not in source):
+            for origin in (Path(os.path.realpath(match)) for match in glob.glob(source) or [source]):
+                path = target / origin.name if target.is_dir() else target
+                if is_inside(path, project) and not origin.is_relative_to(project) and brings_text(origin, path, cwd):
+                    copied_files.append(path)
+                    break
     return copied_files
+
+
+def brings_text(origin: Path, path: Path, cwd: Path) -> bool:
+    """Whether a copy of `origin` to `path` brings prose or code no check saw: a file of its own, or the ones in a throwaway
+    folder."""
+    if origin.is_dir():
+        return is_scratch(str(origin / "file"), cwd) and any(
+            file.suffix.lower() in SHELL_CHECKED for file in origin.rglob("*"))
+    return path.suffix.lower() in SHELL_CHECKED
 
 
 def is_built(word: str) -> bool:
@@ -125,9 +139,10 @@ def unjudged_publishing(command: str) -> str | None:
 
 def deny_reason(command: str, cwd: Path) -> str | None:
     """The reason to deny the command, or None when it writes and publishes only what the checks see."""
-    files = shell_written_files(command, cwd) + shell_copied_files(command, cwd)
+    project = checkout(str(cwd)) or cwd
+    files = shell_written_files(command, cwd, project) + shell_copied_files(command, cwd, project)
     if files:
-        return SHELL_REASON.format(names=", ".join(f"`{path.relative_to(cwd)}`" for path in dict.fromkeys(files)))
+        return SHELL_REASON.format(names=", ".join(f"`{os.path.relpath(path, cwd)}`" for path in dict.fromkeys(files)))
     hidden_form = unjudged_publishing(command)
     if hidden_form:
         return PUBLISH_REASON.format(form=hidden_form)

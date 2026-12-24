@@ -58,15 +58,11 @@ stash switch tag""".split())
 def history_change(command: str, cwd: Path, vault_folder: Path) -> str:
     """The first step of the command that changes the vault's git history: a `git` write run in the vault (`-C` or a
     `cd` before it), or `kulmine vault ai merge` or `revert`; "" when there is none."""
-    working_folder = cwd
-    for words in shell.invocations(command):
-        program = Path(words[0]).name
-        if program == "cd" and len(words) > 1:
-            working_folder = (working_folder / Path(words[1]).expanduser()).resolve()
-        elif program == "git":
-            repository, arguments = working_folder, words[1:]
+    for step in shell.steps_from(command, str(cwd)):
+        if step.program == "git":
+            repository, arguments = Path(step.folder), step.arguments
             while len(arguments) >= 2 and arguments[0] == "-C":
-                repository = (repository / Path(arguments[1]).expanduser()).resolve()
+                repository = Path(shell.placed(arguments[1], str(repository)))
                 arguments = arguments[2:]
             subcommand = next((argument for argument in arguments if not argument.startswith("-")), "")
             in_vault = repository.resolve().is_relative_to(vault_folder)
@@ -74,9 +70,10 @@ def history_change(command: str, cwd: Path, vault_folder: Path) -> str:
             in_shared_repository = in_vault or repository.resolve().is_relative_to(ai_copy.copy_path(vault_folder))
             if (subcommand in GIT_WRITES and in_vault
                     or subcommand in REF_WRITES and in_shared_repository and touches_user_branch(arguments)):
-                return " ".join(words[:6])
-        elif program == "kulmine" and words[1:3] == ["vault", "ai"] and words[3:4] in (["merge"], ["revert"]):
-            return " ".join(words[:4])
+                return " ".join(["git", *step.arguments[:5]])
+        elif (step.program == "kulmine" and step.arguments[:2] == ["vault", "ai"]
+              and step.arguments[2:3] in (["merge"], ["revert"])):
+            return " ".join(["kulmine", *step.arguments[:3]])
     return ""
 
 
@@ -85,10 +82,10 @@ def touched_paths(tool_name: str, tool_input: dict, cwd: Path) -> list[Path]:
     if tool_name != "Bash":
         return [cwd / Path(str(tool_input.get("file_path") or tool_input.get("notebook_path") or ""))]
     command = str(tool_input.get("command") or "")
-    names = shell.written_paths(command, str(cwd))
-    for sources, destination in shell.copies(command):
-        names += [*sources, destination]
-    return [cwd / Path(name).expanduser() for name in names]
+    paths = shell.written_paths(command, str(cwd))
+    for sources, destination in shell.copies(command, str(cwd)):
+        paths += [*sources, destination]
+    return [Path(path) for path in paths]
 
 
 def main() -> None:

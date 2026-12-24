@@ -2,23 +2,35 @@
 
 A shell command can do what a file tool does: a redirect, `tee` or `dd` writes a file, `cp`, `mv` and `rsync` copy one, `sed -i` and `perl -i` edit one in
 place, `cat`, `head`, `tail` and `sed -n` read one. The hooks that check those tools ask this module which paths a
-command touches, as the command names them (relative paths stay relative to the command's folder).
+command touches, followed from its folder through its `cd` steps and its variables (`steps_from`).
 
 A heredoc's body is text, not commands, and is left out. A command that does not parse names no path.
 """
 
 from __future__ import annotations
 
+import glob
+import os
 import re
 import shlex
+from functools import lru_cache
 from pathlib import Path, PurePath
+from typing import Iterator, Mapping, NamedTuple
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1[^\n]*\n.*?\n[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1(?P<rest>[^\n]*)\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
+# Quoted text, or the signs `shlex` reads otherwise than a shell: a line break, which ends a command, and the number of a
+# redirect, as in `2>`.
+UNQUOTED_SIGN = re.compile(r"""(?P<quoted>'[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?P<end>\n)|(?<!\S)\d+(?=[<>])""", re.S)
 STEP_OPERATORS = {";", "&&", "||", "|", "&", "(", ")", "|&"}
+# An operator inside a run of them, such as `);`.
+OPERATOR = re.compile(r"&>>|&>|&&|\|\||\|&|>>|>\||>&|<<<|<<|<&|<>|[();<>|&]")
+# `$NAME`, `${NAME}` or `${NAME:-default}`.
+VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}]*))?\})")
 REDIRECTS = {">", ">>", "&>", ">|", "&>>"}
 READERS = {"cat", "head", "tail", "less", "more", "bat", "nl"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
-WRAPPERS = {"sudo", "command", "env", "xargs", "timeout", "gtimeout", "nice", "nohup", "time", "exec", "builtin"}
+WRAPPERS = {"sudo", "command", "env", "xargs", "timeout", "gtimeout", "nice", "nohup", "time", "exec", "builtin",
+            "export", "readonly", "declare", "typeset", "local", "(", ")"}
 DIFF_TARGET = re.compile(r"^\+\+\+ (\S+)", re.M)
 INTERPRETER = re.compile(r"\b(?:python3?|node)\b")
 # A file a Python, Node or Ruby script opens for writing: `open('a.md', 'w')`, `Path('a.md').write_text(…)`,
@@ -26,46 +38,112 @@ INTERPRETER = re.compile(r"\b(?:python3?|node)\b")
 SCRIPT_WRITE = re.compile(
     r"""open\(\s*['"]([^'"]+)['"]\s*,\s*['"][wax]|Path\(\s*['"]([^'"]+)['"]\s*\)\.write_|"""
     r"""(?:writeFileSync|appendFileSync|writeFile|File\.write)\(\s*['"]([^'"]+)['"]""")
-INTERPRETER_HEREDOC = re.compile(
-    r"\b(?:python3?|node)\b[^\n]*<<-?\s*(['\"]?)(?P<tag>\w+)\1[^\n]*\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
 # Options whose next argument is a script, not a file.
 SCRIPT_OPTIONS = {"-e", "-f", "--expression", "--file"}
 
 
+class Step(NamedTuple):
+    """A simple command as the shell runs it, with the values of its variables."""
+
+    program: str
+    arguments: list[str]
+    targets: list[str]  # The files its redirects write.
+    inputs: list[str]  # The files its redirects read, and its script, inline (`python3 -c`) or in a heredoc.
+    folder: str  # Where it runs.
+
+
+def is_script(heredoc: re.Match) -> bool:
+    """Whether a heredoc feeds a script to Python or Node. The script runs, any other body is data."""
+    line_start = heredoc.string.rfind("\n", 0, heredoc.start()) + 1
+    return bool(INTERPRETER.search(heredoc.string, line_start, heredoc.start()))
+
+
+def first_line(heredoc: re.Match) -> str:
+    return heredoc[0].split("\n", 1)[0]
+
+
 def without_text_bodies(command: str) -> str:
-    """The command without the bodies of the heredocs that feed text, keeping those that feed a script to Python or
-    Node: a text body is data, a script body runs."""
-    def strip(match: re.Match) -> str:
-        line_start = command.rfind("\n", 0, match.start()) + 1
-        if INTERPRETER.search(command[line_start:match.start()]):
-            return match.group(0)
-        return match.group(0).split("\n", 1)[0]
-    return HEREDOC.sub(strip, command)
+    """The command without the bodies of the heredocs that feed text."""
+    return HEREDOC.sub(lambda heredoc: heredoc[0] if is_script(heredoc) else first_line(heredoc), command)
 
 
+@lru_cache(maxsize=None)
 def steps(command: str) -> list[list[str]]:
-    """The command's simple commands, each as its words and redirects."""
-    without_bodies = HEREDOC.sub(lambda match: match.group(0).split("\n", 1)[0], command)
-    lexer = shlex.shlex(without_bodies.replace("\n", " ; "), posix=True, punctuation_chars=True)
+    """The command's simple commands, each as its words and redirects, with `(` and `)` around the ones of a subshell. A
+    script in a heredoc replaces the tag."""
+    without_bodies = HEREDOC.sub(lambda heredoc: f"<< {shlex.quote(heredoc['body'])}{heredoc['rest']}"
+                                 if is_script(heredoc) else first_line(heredoc), command)
+    one_line = UNQUOTED_SIGN.sub(lambda part: part["quoted"] or (" ; " if part["end"] else " "), without_bodies)
+    lexer = shlex.shlex(one_line, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    found = [[]]
     try:
-        tokens = list(lexer)
+        for token in lexer:
+            for part in OPERATOR.findall(token) if token and set(token) <= set("();<>|&") else [token]:
+                if part not in STEP_OPERATORS:
+                    found[-1].append(part)
+                else:
+                    found += [[part], []] if part in "()" else [[]]
     except ValueError:
         return []
-    found, current = [], []
-    for token in tokens:
-        if token in STEP_OPERATORS:
-            found.append(current)
-            current = []
-        else:
-            current.append(token)
-    found.append(current)
     return [step for step in found if step]
 
 
-def split_redirects(step: list[str]) -> tuple[list[str], list[str]]:
-    """The step's words, without its leading variable assignments, and the files its redirects write."""
-    words, targets, index = [], [], 0
+def steps_from(command: str, cwd: str, inherited: Mapping[str, str] = os.environ) -> Iterator[Step]:
+    """The simple commands the command runs from `cwd`, the ones of a `bash -c` script included, each in the folder an earlier
+    `cd` entered and with the values of its variables, set by the command or inherited. A variable only the run can tell,
+    such as `$(mktemp -d)`, stays as written."""
+    environments = [{**inherited, "PWD": cwd, "OLDPWD": "$OLDPWD"}]  # The command's, then one for each open subshell.
+    for step in steps(command):
+        if step == ["("]:
+            environments.append({**environments[-1]})
+            continue
+        if step == [")"]:
+            environments = environments[:-1] or environments
+            continue
+        environment = environments[-1]
+        step = [VARIABLE.sub(lambda name: environment.get(name[1] or name[2]) or name[3] or name[0], token) for token in step]
+        environment.update(assignments(step))
+        words, targets, inputs = split_redirects(step)
+        program, arguments = (PurePath(words[0]).name, words[1:]) if words else ("", [])
+        if program in {"cd", "pushd", "popd"}:
+            environment.update(PWD=entered_folder(program, arguments, environment), OLDPWD=environment["PWD"])
+        nested, script = nested_script(words), inline_script(program, arguments)
+        yield Step(program, arguments, targets, inputs + [script] if script and not nested else inputs, environment["PWD"])
+        if nested:
+            yield from steps_from(nested, environment["PWD"], environment)
+
+
+def assignments(step: list[str]) -> dict[str, str]:
+    """The variables a step sets before its program, or with `export` and the like."""
+    value_by_variable = {}
+    for token in step:
+        variable, equals_sign, assigned = token.partition("=")
+        if equals_sign and variable.isidentifier():
+            value_by_variable[variable] = assigned
+        elif token not in WRAPPERS:
+            break
+    return value_by_variable
+
+
+def entered_folder(program: str, arguments: list[str], environment: dict[str, str]) -> str:
+    """The folder a `cd`, a `pushd` or a `popd` enters."""
+    names = [argument for argument in arguments if argument == "-" or not argument.startswith("-")]
+    if program == "popd" or names[:1] == ["-"]:
+        return environment["OLDPWD"]
+    return placed(names[0] if names else "~", environment["PWD"])
+
+
+def placed(name: str, folder: str) -> str:
+    """The path a name reaches from `folder`. A name that starts with an unknown variable can be anywhere: it goes to the
+    root, outside every folder a hook guards."""
+    return os.path.join("/" if name.startswith(("$", "`")) else folder, os.path.expanduser(name))
+
+
+def split_redirects(step: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """The step's words, without its leading variable assignments, the files its redirects write, and the files and scripts
+    they read."""
+    words, targets, inputs, index = [], [], [], 0
     while index < len(step):
         token = step[index]
         if token in REDIRECTS and index + 1 < len(step):
@@ -73,11 +151,13 @@ def split_redirects(step: list[str]) -> tuple[list[str], list[str]]:
             index += 2
             continue
         if re.fullmatch(r"[<>&]+", token) and token != "&":
+            if token in {"<", "<<"}:
+                inputs += step[index + 1:index + 2]
             index += 2
             continue
         words.append(token)
         index += 1
-    return unwrapped(words), targets
+    return unwrapped(words), targets, inputs
 
 
 def unwrapped(words: list[str]) -> list[str]:
@@ -138,33 +218,31 @@ def patched_paths(text: str) -> list[str]:
             if target != "/dev/null"]
 
 
-def applied_patch_paths(step: list[str], words: list[str], cwd: str) -> list[str]:
+def applied_patch_paths(step: Step) -> list[str]:
     """The files a `git apply` or `patch` changes, read from the patch file or from the command's own heredoc."""
-    program = PurePath(words[0]).name
-    if program == "git" and "apply" in words:
-        arguments = words[words.index("apply") + 1:]
+    if step.program == "git" and "apply" in step.arguments:
+        arguments = step.arguments[step.arguments.index("apply") + 1:]
         if any(argument in {"--check", "--stat", "--numstat", "--summary"} for argument in arguments):
             return []
         patches = [argument for argument in arguments if not argument.startswith("-")]
-    elif program == "patch":
-        if "--dry-run" in words:
+    elif step.program == "patch":
+        if "--dry-run" in step.arguments:
             return []
-        patches = option_value(words[1:], "-i", "--input")
-        targets = [argument for argument in words[1:] if not argument.startswith("-") and argument not in patches]
+        patches = option_value(step.arguments, "-i", "--input")
+        targets = [argument for argument in step.arguments if not argument.startswith("-") and argument not in patches]
         if targets:
-            return targets[:1] + patched_paths_of(targets[1:2], cwd)
+            return targets[:1] + patched_paths_of(targets[1:2], step.folder)
     else:
         return []
-    patches += [step[index + 1] for index, token in enumerate(step[:-1]) if token == "<"]
-    return patched_paths_of(patches, cwd)
+    return patched_paths_of(patches + step.inputs, step.folder)
 
 
-def patched_paths_of(patches: list[str], cwd: str) -> list[str]:
-    """The files the patch files change, read relative to `cwd`; a patch that cannot be read adds none."""
+def patched_paths_of(patches: list[str], folder: str) -> list[str]:
+    """The files the patch files change, read from `folder`; a patch that cannot be read adds none."""
     paths = []
     for patch in patches:
         try:
-            paths.extend(patched_paths((Path(cwd) / Path(patch).expanduser()).read_text(errors="replace")))
+            paths.extend(patched_paths(Path(placed(patch, folder)).read_text(errors="replace")))
         except OSError:
             continue
     return paths
@@ -175,33 +253,34 @@ def invocations(command: str) -> list[list[str]]:
     with a `bash -c` script replaced by the commands it runs."""
     found = []
     for words in (split_redirects(step)[0] for step in steps(command)):
-        script = inline_script(PurePath(words[0]).name, words[1:]) if words else None
-        if script is not None and PurePath(words[0]).name in SHELLS | {"eval"}:
+        script = nested_script(words)
+        if script is not None:
             found.extend(invocations(script))
         elif words:
             found.append(words)
     return found
 
 
+def nested_script(words: list[str]) -> str | None:
+    """The commands a step runs through `bash -c`, `eval` and the like."""
+    program = PurePath(words[0]).name if words else ""
+    return inline_script(program, words[1:]) if program in SHELLS | {"eval"} else None
+
+
 def nested_scripts(command: str) -> list[str]:
     """The scripts the command runs through `bash -c` and the like."""
-    found = []
-    for words in (split_redirects(step)[0] for step in steps(command)):
-        if words and PurePath(words[0]).name in SHELLS | {"eval"}:
-            script = inline_script(PurePath(words[0]).name, words[1:])
-            if script is not None:
-                found.append(script)
-    return found
+    scripts = (nested_script(split_redirects(step)[0]) for step in steps(command))
+    return [script for script in scripts if script is not None]
 
 
-def copies(command: str) -> list[tuple[list[str], str]]:
-    """The sources and the destination of each `cp`, `mv`, `install`, `rsync`, `ditto` or `ln`."""
+def copies(command: str, cwd: str = ".") -> list[tuple[list[str], str]]:
+    """The paths of the sources and of the destination of each `cp`, `mv`, `install`, `rsync`, `ditto` or `ln`."""
     found = []
-    for words in invocations(command):
-        if PurePath(words[0]).name in {"cp", "mv", "install", "rsync", "ditto", "ln"}:
-            names = [word for word in words[1:] if not word.startswith("-")]
-            if len(names) >= 2:
-                found.append((names[:-1], names[-1]))
+    for step in steps_from(command, cwd):
+        if step.program in {"cp", "mv", "install", "rsync", "ditto", "ln"}:
+            paths = [placed(argument, step.folder) for argument in step.arguments if not argument.startswith("-")]
+            if len(paths) >= 2:
+                found.append((paths[:-1], paths[-1]))
     return found
 
 
@@ -219,54 +298,44 @@ def inline_script(program: str, arguments: list[str]) -> str | None:
 
 def written_paths(command: str, cwd: str = ".") -> list[str]:
     """The files the command writes: redirect targets, `tee`, `dd of=`, `curl -o` and `wget -O` targets, files edited in
-    place, the files a `git apply` or `patch` changes, and the same inside a `bash -c` script, plus the files a Python or
-    Node script opens for writing by a literal path, inline (`-c`, `-e`) or fed by a heredoc."""
-    paths = [next(filter(None, groups)) for match in INTERPRETER_HEREDOC.finditer(command)
-             for groups in SCRIPT_WRITE.findall(match["body"])]
-    for step in steps(command):
-        words, targets = split_redirects(step)
-        paths.extend(targets)
-        if not words:
-            continue
-        program, arguments = PurePath(words[0]).name, words[1:]
-        script = inline_script(program, arguments)
-        if script is not None:
-            paths.extend(written_paths(script, cwd) if program in SHELLS | {"eval"}
-                         else [next(filter(None, groups)) for groups in SCRIPT_WRITE.findall(script)])
-            continue
-        if program in {"tee", "sponge"}:
-            paths.extend(argument for argument in arguments if not argument.startswith("-"))
-        elif program == "dd":
-            paths.extend(argument[3:] for argument in arguments if argument.startswith("of="))
-        elif program in {"ed", "ex"}:
-            paths.extend(argument for argument in arguments if not argument.startswith("-"))
-        elif program == "curl":
-            paths.extend(option_value(arguments, "-o", "--output"))
-            if "-O" in arguments or "--remote-name" in arguments:
-                paths.extend(PurePath(argument.split("?")[0]).name for argument in arguments
-                             if argument.startswith(("http://", "https://")))
-        elif program == "wget":
-            paths.extend(option_value(arguments, "-O", "--output-document"))
-        elif program in {"git", "patch"}:
-            paths.extend(applied_patch_paths(step, words, cwd))
-            if HEREDOC.search(command) and (program == "patch" or "apply" in words):
-                paths.extend(patched_paths(command))
-        elif is_in_place(program, arguments):
-            paths.extend(file_arguments(arguments))
-    return [path for path in paths if path and not path.startswith("/dev/")]
-
-
-def read_paths(command: str) -> list[str]:
-    """The files the command prints whole or in part: the arguments of `cat`, `head`, `tail` and the like, and of a
-    `sed` that does not edit in place."""
+    place, the files a `git apply` or `patch` changes, and the files a Python or Node script opens for writing by a literal
+    path, inline (`-c`, `-e`) or fed by a heredoc."""
     paths = []
-    for step in steps(command):
-        words, _ = split_redirects(step)
-        if not words:
-            continue
-        program, arguments = PurePath(words[0]).name, words[1:]
-        if program in READERS:
-            paths.extend(argument for argument in arguments if not argument.startswith("-"))
-        elif program == "sed" and not is_in_place(program, arguments):
-            paths.extend(file_arguments(arguments))
+    for step in steps_from(command, cwd):
+        program, arguments = step.program, step.arguments
+        written_names = step.targets + [next(filter(None, groups)) for script in step.inputs
+                                        for groups in SCRIPT_WRITE.findall(script)]
+        if program in {"tee", "sponge", "ed", "ex"}:
+            written_names += [argument for argument in arguments if not argument.startswith("-")]
+        elif program == "dd":
+            written_names += [argument[3:] for argument in arguments if argument.startswith("of=")]
+        elif program == "curl":
+            written_names += option_value(arguments, "-o", "--output")
+            if "-O" in arguments or "--remote-name" in arguments:
+                written_names += [PurePath(argument.split("?")[0]).name for argument in arguments
+                                  if argument.startswith(("http://", "https://"))]
+        elif program == "wget":
+            written_names += option_value(arguments, "-O", "--output-document")
+        elif program in {"git", "patch"}:
+            written_names += applied_patch_paths(step)
+            if HEREDOC.search(command) and (program == "patch" or "apply" in arguments):
+                written_names += patched_paths(command)
+        elif is_in_place(program, arguments):
+            written_names += file_arguments(arguments)
+        paths += [placed(name, step.folder) for name in written_names if name]
+    return [path for path in paths if not path.startswith("/dev/")]
+
+
+def read_paths(command: str, cwd: str) -> list[str]:
+    """The files the command prints whole or in part: the arguments of `cat`, `head`, `tail` and the like, and of a
+    `sed` that does not edit in place, with the files a pattern such as `*.md` matches."""
+    paths = []
+    for step in steps_from(command, cwd):
+        read_names = []
+        if step.program in READERS:
+            read_names = [argument for argument in step.arguments if not argument.startswith("-")]
+        elif step.program == "sed" and not is_in_place(step.program, step.arguments):
+            read_names = file_arguments(step.arguments)
+        for path in (placed(name, step.folder) for name in read_names):
+            paths += sorted(glob.glob(path)) or [path]
     return paths

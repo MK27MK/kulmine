@@ -91,8 +91,11 @@ def main() -> None:
         if event["tool_name"] == "Read":
             file_paths = [str(tool_input.get("file_path") or "")]
         else:
-            cwd = Path(event.get("cwd") or os.getcwd())
-            file_paths = [str(cwd / name) for name in shell.read_paths(str(tool_input.get("command") or ""))]
+            command, cwd = str(tool_input.get("command") or ""), Path(event.get("cwd") or os.getcwd())
+            # The main session stays in the folder a command entered, so the command may have started in one above it.
+            paths_by_start = ([path for path in shell.read_paths(command, str(folder)) if os.path.isfile(path)]
+                              for folder in (cwd, *cwd.parents))
+            file_paths = next(filter(None, paths_by_start), [])
         relative_paths = dict.fromkeys(approvals.relative(root, file_path) for file_path in file_paths)
         marks = [after_read(store, path) for path in relative_paths
                  if path and (approvals.is_context(path) or path == approvals.GLOSSARY)]

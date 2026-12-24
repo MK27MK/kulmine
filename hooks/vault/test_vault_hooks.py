@@ -120,6 +120,7 @@ class VaultHooks(unittest.TestCase):
         self.connect()
         agent_vault = self.base / "Notes-ai"
         denied_commands = [f"git -C '{self.vault}' commit -am 'Fix links'", f"cd '{self.vault}' && git reset --hard",
+                           f"NOTES='{self.vault}'; cd \"$NOTES\" && git commit -am 'Fix links'",
                            "bin/kulmine vault ai merge ai abc123", "kulmine vault ai revert abc123",
                            f"git -C '{agent_vault}' update-ref refs/heads/main ai",
                            f"git -C '{agent_vault}' push . ai:main", f"git -C '{agent_vault}' branch -f main ai"]
@@ -129,6 +130,7 @@ class VaultHooks(unittest.TestCase):
             self.assertEqual(decision["permissionDecision"], "deny", command)
         allowed_commands = [f"git -C '{self.vault}' log --oneline", f"git -C '{agent_vault}' commit -am 'Fix links'",
                             f"cd '{self.vault}' && git status", "kulmine vault ai path",
+                            f"(cd '{self.vault}' && git status) && git commit -am 'Fix the page'",
                             f"git -C '{agent_vault}' branch --list", f"git -C '{agent_vault}' mv a.md b.md"]
         for command in allowed_commands:
             payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
@@ -137,7 +139,8 @@ class VaultHooks(unittest.TestCase):
     def test_writes_into_the_vault_are_denied(self):
         note = self.vault / "Svelte" / "Bindings.md"
         calls = [("Write", {"file_path": str(note)}), ("Edit", {"file_path": str(note)}),
-                 ("Bash", {"command": f"echo hi > '{note}'"}), ("Bash", {"command": f"mv '{note}' /tmp/x.md"})]
+                 ("Bash", {"command": f"echo hi > '{note}'"}), ("Bash", {"command": f"mv '{note}' /tmp/x.md"}),
+                 ("Bash", {"command": f"cd '{note.parent}' && echo hi > Runes.md"})]
         for tool_name, tool_input in calls:
             payload = {"tool_name": tool_name, "tool_input": tool_input, "cwd": str(self.base)}
             self.assertEqual(self.run_hook("deny_vault_writes.py", payload), "")
