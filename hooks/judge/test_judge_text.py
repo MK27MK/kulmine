@@ -128,6 +128,33 @@ class JudgeText(unittest.TestCase):
         hook_outputs = [self.publish("Bash", {"command": "cd repo && git commit -m 'in order to'"}) for _ in range(5)]
         self.assertEqual(sum(1 for hook_output in hook_outputs if hook_output), MAX_BLOCKS_PER_TARGET)
 
+    def test_every_text_of_a_turn_is_judged_by_itself(self):
+        description_by_title = {
+            "Checkout: accept a coupon": "The customer types a code in order to pay less.",
+            "Search: index product reviews": "In every review we look for words in order to find its product.",
+            "Refunds: show the amount": "The screen names the sum given back, in order to avoid calls.",
+            "Stock: warn before it runs out": "An email goes to the owner in order to reorder early.",
+        }
+        denials = [self.publish("mcp__linear-acme__CreateIssue", {"title": title, "description": description})
+                   for title, description in description_by_title.items()]
+        denials += [self.publish("Bash", {"command": f'git commit -m "{title}" -m "{description}"'})
+                    for title, description in description_by_title.items()]
+        self.assertTrue(all(denials))
+        self.assertEqual(self.n_of_judge_calls(), len(denials))
+        for title, description in reversed(description_by_title.items()):
+            rewritten = {"title": title, "description": description.replace("in order to", "to")}
+            self.assertIsNone(self.publish("mcp__linear-acme__CreateIssue", rewritten))
+        self.assertEqual(self.n_of_judge_calls(), len(denials))
+
+    def test_a_fix_raises_nothing_new_after_another_text_went_out(self):
+        coupon = {"title": "Checkout: accept a coupon", "description": "A customer types a code in order to pay less."}
+        stock = {"title": "Stock: warn before it runs out", "description": "An email goes to the owner on Monday."}
+        self.assertIsNotNone(self.publish("mcp__linear-acme__CreateIssue", coupon))
+        self.assertIsNone(self.publish("mcp__linear-acme__CreateIssue", stock))
+        coupon["description"] = "A customer types a code to pay less at this point in time."
+        self.assertIsNone(self.publish("mcp__linear-acme__CreateIssue", coupon))
+        self.assertEqual(self.n_of_judge_calls(), 2)
+
     def test_text_written_to_linear_is_judged_before_it_goes_out(self):
         issue = {"id": "cae7586c-c76c-4523-8450-54210496fe54"}
         prose = "We cache in order to win"
