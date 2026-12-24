@@ -53,6 +53,16 @@ class Sources(unittest.TestCase):
         links, _ = sources(f"Look <pasted_content id='1'>{LINK}</pasted_content>", Path("/"))
         self.assertEqual(links, [])
 
+    def test_text_the_app_adds_is_not_the_users_words(self) -> None:
+        for added in (f"<bash-input>npm start</bash-input><bash-stdout>Open {LINK}</bash-stdout><bash-stderr></bash-stderr>",
+                      f"<launch-selected-element><html><a href={LINK}>Docs</a></html></launch-selected-element>"):
+            links, _ = sources(f"{added}\n\nMake it blue", Path("/"))
+            self.assertEqual(links, [], added)
+
+    def test_the_arguments_of_a_slash_command_are_the_users_words(self) -> None:
+        links, _ = sources(f"<command-name>/plan</command-name><command-args>Follow {LINK}</command-args>", Path("/"))
+        self.assertEqual(links, [LINK])
+
 
 class Stop(unittest.TestCase):
     def test_an_opened_link_passes(self) -> None:
@@ -104,6 +114,10 @@ class Stop(unittest.TestCase):
     def test_a_compaction_summary_is_no_prompt(self) -> None:
         summary = {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": f"Summary of {LINK}"}}
         self.assertIsNone(stop([user("Carry on"), summary]))
+
+    def test_the_report_of_another_session_opens_no_turn(self) -> None:
+        report = user("<side-sessions-event>The branch is ready.</side-sessions-event>")
+        self.assertIn("never opened", stop([user(f"Follow {LINK}"), report])["reason"])
 
 
 class Edit(unittest.TestCase):

@@ -11,8 +11,10 @@ import json
 import re
 
 FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
-# Text that reached the prompt without being the user's own words: pasted blocks, reminders, attachments.
-NOT_TYPED = re.compile(r"<(pasted_content|system-reminder|attachment)\b[^>]*>.*?</\1\b[^>]*>", re.S)
+# Text that reached the prompt without being the user's own words: a pasted block, a reminder, a command they ran and its
+# output, an element picked on a page, a message of the app. Each sits in a tag whose name has a hyphen or an underscore,
+# which no HTML element has. `command-args` holds the words typed after a slash command.
+NOT_TYPED = re.compile(r"<(attachment|(?!command-args\b)[a-z]+(?:[-_][a-z]+)+)\b[^>]*>.*?</\1\b[^>]*>", re.S)
 
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 WRITE_MCP = re.compile(r"^mcp__.*__(bulk_?)?(save|create|update|upsert|delete|edit|write|post|publish|submit|upload|send|merge)", re.I)
@@ -58,16 +60,16 @@ def is_writing_tool(tool_use: dict) -> bool:
 def is_typed_entry(entry: dict) -> bool:
     """Whether a transcript entry is a message the user typed. Claude Code also writes as user entries the meta notes,
     the compaction summary, the notification of a finished background task or scheduled task, and a plugin command;
-    an entry with an `origin` is typed only when its kind is `human`, and an older entry without one only when it is
-    no task notification."""
+    an entry with an `origin` is typed only when its kind is `human`, and an entry without one only when it has words
+    outside the blocks of `NOT_TYPED`."""
     if (entry.get("type") != "user" or entry.get("isMeta") or entry.get("isCompactSummary")
             or entry.get("isVisibleInTranscriptOnly")):
         return False
     origin = entry.get("origin")
     if isinstance(origin, dict) and origin.get("kind"):
         return origin["kind"] == "human"
-    content = (entry.get("message") or {}).get("content")
-    return not (isinstance(content, str) and content.lstrip().startswith("<task-notification>"))
+    typed = typed_text((entry.get("message") or {}).get("content"))
+    return typed is not None and bool(NOT_TYPED.sub("", typed).strip())
 
 
 def turn_id(path: str | None) -> str | None:
