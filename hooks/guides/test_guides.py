@@ -97,8 +97,8 @@ class GuidesTest(Project):
             choose(self.root, "commits", option)
             self.assertIn(words, context("inject_guides.py", "UserPromptSubmit", self.root))
             self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
-        (self.root / ".git").rmdir()
         choose(self.root, "commits", "off")
+        (self.root / ".git").rmdir()
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
     def test_cloud_sessions_also_carry_the_judged_rules(self) -> None:
@@ -114,10 +114,14 @@ class GuidesTest(Project):
         self.assertEqual({str(rule.relative_to(inject_guides.ROOT)) for rule in inject_guides.JUDGED}, sources)
 
     def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_vault(self) -> None:
-        vault_guide = inject_guides.text(inject_guides.RULES / "vault.md")
+        vault_guide = inject_guides.text(inject_guides.VAULT)
         self.assertIn(vault_guide, inject_guides.rules(self.root))
         choose(self.root, "kb_notes", "off")
-        self.assertNotIn(vault_guide, inject_guides.rules(self.root))
+        self.assertNotIn(vault_guide, context("inject_guides.py", "SessionStart", self.root))
+        choose(self.root, "kb_notes", "on")
+        self.assertIn(vault_guide, context("inject_guides.py", "UserPromptSubmit", self.root))
+        choose(self.root, "kb_notes", "off")
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
 
 class SolutionsTest(Project):

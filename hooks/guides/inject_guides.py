@@ -32,14 +32,15 @@ import settings  # noqa: E402
 from repository import checkout  # noqa: E402
 
 RULES = ROOT / "rules"
+VAULT = RULES / "vault.md"
 CHAT = ROOT / "hooks" / "chat" / "rules.md"
 COMMITS = ROOT / "hooks" / "git" / "rules.md"
 JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
 # The settings whose switch reaches an open session with the user's next message.
-SWITCHED_KEYS = ("solutions", "commits")
+SWITCHED_KEYS = ("solutions", "commits", "kb_notes")
 NEW_SOLUTIONS = ("The user changed the kind of solution this project wants. From this message on, the rules below replace "
                  "the ones on solutions you received before.\n\n{guide}")
-COMMITS_ON = "The user turned commits on for this project. From this message on, follow the rules below.\n\n{guide}"
+TURNED_ON = "The user turned {part} on for this project. From this message on, follow the rules below.\n\n{guide}"
 COMMITS_OFF = "The user turned commits off for this project. From this message on, commit only when the user asks."
 
 
@@ -63,12 +64,15 @@ def rules(folder: Path, is_cloud: bool = False, is_main_session: bool = False) -
 
 
 def new_guide(key: str, option: str, folder: Path) -> str:
-    """The words that bring the user's new choice for the setting `key` to an open session."""
+    """The words that bring the user's new choice for the setting `key` to an open session, or "" when it needs none."""
     if key == "solutions":
         return NEW_SOLUTIONS.format(guide=text(solutions_guide(option)))
+    if key == "kb_notes":
+        # Turned off, the notes stop reaching the session, and their guide has nothing left to act on.
+        return TURNED_ON.format(part="their notes", guide=text(VAULT)) if option == settings.ON else ""
     if not checkout(str(folder)):
         return ""
-    return COMMITS_ON.format(guide=text(COMMITS)) if option == settings.ON else COMMITS_OFF
+    return TURNED_ON.format(part="commits", guide=text(COMMITS)) if option == settings.ON else COMMITS_OFF
 
 
 def heard_file(session: str, key: str) -> Path:
