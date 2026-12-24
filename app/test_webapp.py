@@ -12,6 +12,7 @@ _os.environ["KULMINE_CACHE"] = _tempfile.mkdtemp()
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -97,9 +98,28 @@ class WebApp(AppCase):
                          [("plan/checkout.html", "plan", "Ship the new checkout")])
         served_page = self.get("/pages/plan/checkout.html")[1]
         self.assertIn("Ship the new checkout", served_page)
-        self.assertEqual(served_page.count('<script src="/comments.js" defer></script>'), 1)
-        self.assertEqual(self.get("/comments.js")[0], 200)
+        self.assertEqual(served_page.count('import("/page_tools.js")'), 1)
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
+
+    def test_the_tools_load_at_the_start_of_the_body_or_at_the_end_of_a_page_without_one(self) -> None:
+        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
+        head = '<head><script>const example = "<body>";</script></head>'
+        for before, after in [(f'{head}<BODY class="wide">', "<main>Pay later</main></body>"), ("<main>Pay later</main>", "")]:
+            page.write_text(before + after)
+            self.assertEqual(self.get("/pages/plan/checkout.html")[1], before + webapp.TOOLS_TAG.decode() + after)
+
+    def test_every_script_a_page_loads_is_served_with_the_scripts_it_imports(self) -> None:
+        def scripts_from(script: str) -> set[str]:
+            status, source = self.get(script)
+            self.assertEqual(status, 200, script)
+            return set(re.findall(r'(?:from |import\()"(/[a-z_]+\.js)"', source))
+
+        loaded, waiting = set(), {"/page_tools.js", "/terms.js"}
+        while waiting:
+            script = waiting.pop()
+            loaded.add(script)
+            waiting |= scripts_from(script) - loaded
+        self.assertTrue({"/comments.js", "/later.js", "/note_editor.js", "/folder_picker.js"} <= loaded, loaded)
 
     def test_a_page_in_the_folder_of_a_renamed_type_shows_among_those_of_the_new_type(self) -> None:
         old_folder = self.root / ".kulmine" / "pages" / "domain-expansion"
@@ -179,6 +199,31 @@ class WebApp(AppCase):
         with self.assertRaises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(forged)
         self.assertEqual(refused.exception.code, 403)
+
+    def test_the_app_lists_the_passages_marked_for_later_on_every_page(self) -> None:
+        def marked() -> dict:
+            return {page["path"]: page["marks"] for page in json.loads(self.get("/api/marks")[1])["pages"]}
+
+        def change(page: str, operation: str, mark: dict | None) -> None:
+            status, _ = self.post("/api/page-data", {"page": page, "collection": "later", "id": "m1", "operation": operation,
+                                                     "doc": mark})
+            self.assertEqual(status, 200)
+
+        (self.root / ".kulmine" / "pages" / "refunds.html").write_text("<!doctype html><title>How refunds work</title>")
+        (self.root / ".kulmine" / "pages" / "unmarked.html").write_text("<!doctype html><title>Prices</title>")
+        self.assertEqual(marked(), {})
+        fee, deadline = {"kind": "paragraph", "quote": "The fee is 2%."}, {"kind": "entry", "quote": "Thirty days"}
+        change("plan/checkout.html", "set", fee)
+        change("refunds.html", "set", deadline)
+        self.assertEqual(marked(), {"plan/checkout.html": {"m1": fee}, "refunds.html": {"m1": deadline}})
+        titles = {page["title"] for page in json.loads(self.get("/api/marks")[1])["pages"]}
+        self.assertEqual(titles, {"Ship the new checkout", "How refunds work"})
+        # A page in the trash takes its marks along, and an undo brings them back.
+        self.post("/api/pages/delete", {"path": "refunds.html"})
+        self.assertEqual(list(marked()), ["plan/checkout.html"])
+        self.post("/api/pages/restore", {"path": "refunds.html"})
+        change("plan/checkout.html", "delete", None)
+        self.assertEqual(list(marked()), ["refunds.html"])
 
     def test_the_agent_reads_and_answers_a_page_from_the_command_line(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"

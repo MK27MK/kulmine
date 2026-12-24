@@ -4,6 +4,8 @@
 // the one before it, where the user left it.
 // A note the vault lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the vault as it happens.
+import {closeOnEscape, icon, post} from "/shared.js";
+
 const style = document.createElement("style");
 style.textContent = `
 .k-note { --k-enter: 140ms; --k-exit: 100ms; --k-ease-out: cubic-bezier(0.32, 0.72, 0, 1); }
@@ -21,10 +23,10 @@ style.textContent = `
 .k-note-path { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-height: 40px;
   padding: 4px 8px; margin-left: -8px; border: 0; border-radius: 6px; background: none; color: var(--muted, #6b6b6b);
   font: inherit; font-size: 12px; line-height: 1.2; text-align: left; cursor: pointer; }
-.k-note-back, .k-note-save { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
+.k-note-head .k-note-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
   border-radius: 8px; background: none; color: var(--ink, var(--fg, #141414)); cursor: pointer; }
+.k-note-head .k-note-icon[hidden] { display: none; }
 .k-note-back { margin-left: -8px; }
-.k-note-back[hidden] { display: none; }
 @media (hover: hover) and (pointer: fine) {
   .k-note-head button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); transition: background-color 120ms; }
 }
@@ -37,12 +39,14 @@ style.textContent = `
 .k-note-new { flex: none; padding: 0 4px; border: 1px solid var(--line, #ddd); border-radius: 4px; color: var(--muted, #6b6b6b);
   font-size: 12px; line-height: 18px; }
 .k-note-new[hidden] { display: none; }
-.k-note-save { margin-left: auto; }
-.k-note-back:active, .k-note-save:active:not(:disabled) { transform: scale(.96); }
+.k-note-later, .k-note-later[hidden] + .k-note-save { margin-left: auto; }
+.k-note-later:not([hidden]) + .k-note-save { margin-left: -8px; }
+.k-note-icon:active:not(:disabled) { transform: scale(.96); }
 .k-note-save:disabled:not([aria-pressed="true"]) { opacity: .4; }
-.k-note-back svg, .k-note-save svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
+.k-note-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
   stroke-linejoin: round; }
 .k-note-save[aria-pressed="true"] svg { fill: currentColor; }
+.k-note-later[aria-pressed="true"] svg { fill: currentColor; stroke: none; }
 .k-note-editor { min-height: 0; max-height: 50vh; display: grid; grid-template-rows: minmax(0, 1fr); cursor: text; }
 .k-note-editor .cm-editor { min-height: 0; max-height: inherit; }
 .k-note textarea { width: 100%; box-sizing: border-box; height: 100%; min-height: 0; resize: none; padding: 8px;
@@ -50,7 +54,7 @@ style.textContent = `
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .k-note-status { margin: 0; font-size: 12px; color: var(--muted, #6b6b6b); }
 .k-note-status:empty { display: none; }
-@media (pointer: coarse) { .k-note-path { min-height: 44px; } .k-note-back, .k-note-save { width: 44px; height: 44px; } }
+@media (pointer: coarse) { .k-note-path { min-height: 44px; } .k-note-head .k-note-icon { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .k-note, .k-note.k-open { transition: none; } }`;
 document.head.append(style);
 
@@ -61,18 +65,19 @@ preview.tabIndex = -1;
 preview.setAttribute("role", "dialog");
 preview.innerHTML = `
 <div class="k-note-head">
-  <button type="button" class="k-note-back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
-  <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" title="Change folder"></button>
+  <button type="button" class="k-note-icon k-note-back" data-key="⌘[" hidden>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
+  <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" data-tip="Change folder"></button>
   <span class="k-note-new" hidden>new note</span>
-  <button type="button" class="k-note-save" title="Save to vault (⌘S)" aria-pressed="false">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.6-6 4.6z"/></svg>
-  </button>
+  <button type="button" class="k-note-icon k-note-later" aria-label="Mark for later" hidden></button>
+  <button type="button" class="k-note-icon k-note-save" data-tip="Save to vault" data-key="⌘S">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.6-6 4.6z"/></svg></button>
 </div>
 <div class="k-note-editor"></div>
 <p class="k-note-status" role="status"></p>`;
 document.body.append(preview);
-const [backButton, pathButton, newLabel, saveButton, editorBox, status] =
-  ["back", "path", "new", "save", "editor", "status"].map(name => preview.querySelector(`.k-note-${name}`));
+const [backButton, pathButton, newLabel, laterButton, saveButton, editorBox, status] =
+  ["back", "path", "new", "later", "save", "editor", "status"].map(name => preview.querySelector(`.k-note-${name}`));
 
 // The connected vault. While there is none, `reason` tells the user why.
 const vault = {name: "", folders: [], reason: "Loading the vault…"};
@@ -90,8 +95,11 @@ let trail = [];
 let lastRequest = 0;
 // A message about something other than the shown note: a link that cannot open, another note that failed to save.
 let notice = "";
+// The page's marks for later, {isMarked, toggle} by a term's link, once offerMarks gives them.
+let marks = null;
 let hideTimer = 0;
 let picker = null;
+let forgetEscape = null;
 
 const AUTOSAVE_DELAY_MS = 600;
 const SLOW_ANSWER_MS = 300;
@@ -100,14 +108,6 @@ const fileOf = path => path.slice(path.lastIndexOf("/") + 1);
 const nameOf = note => note.breadcrumb.at(-1);
 const hasEdits = note => note.draft !== note.loaded;
 const isWritten = note => note.exists && !hasEdits(note) && !note.movedFrom;
-
-async function post(path, body, options = {}) {
-  const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"},
-    body: JSON.stringify(body), ...options}).catch(() => { throw new Error("kulmine's web app is not running"); });
-  const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error || `the web app answered ${response.status}`);
-  return answer;
-}
 
 // ---- The notes.
 /** A note not yet looked up in the vault, with the text proposed for it. `loaded` is its text when it was last read or
@@ -227,8 +227,16 @@ function render() {
   newLabel.hidden = !current.path || current.exists;
   backButton.hidden = !trail.length;
   if (trail.length) {
-    backButton.title = `Back to ${nameOf(trail.at(-1).note)} (⌘[)`;
-    backButton.setAttribute("aria-label", `Back to ${nameOf(trail.at(-1).note)}`);
+    backButton.dataset.tip = `Back to ${nameOf(trail.at(-1).note)}`;
+    backButton.setAttribute("aria-label", backButton.dataset.tip);
+  }
+  // The mark is the term's: a note reached through a link has none.
+  laterButton.hidden = !marks || trail.length > 0 || !anchor.matches("a.k-term");
+  if (!laterButton.hidden) {
+    const isMarked = marks.isMarked(anchor);
+    laterButton.innerHTML = icon(isMarked ? "marked" : "later");
+    laterButton.setAttribute("aria-pressed", String(isMarked));
+    laterButton.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
   }
   // A note in the vault stays saved: its edits are written as they happen, so the button never asks for a save again.
   saveButton.setAttribute("aria-pressed", String(current.exists));
@@ -265,6 +273,7 @@ export function showNote(note, element) {
   clearTimeout(hideTimer);
   if (anchor && anchor !== element) anchor.setAttribute("aria-expanded", "false");
   if (picker && current !== note) picker.close();
+  if (preview.hidden) forgetEscape = closeOnEscape(hideAndReturn);
   anchor = element;
   current = note;
   trail = [];
@@ -280,10 +289,24 @@ export function showNote(note, element) {
 export function hideNote() {
   clearTimeout(hideTimer);
   if (preview.hidden) return;
+  forgetEscape();
   if (picker) picker.close();
   preview.classList.remove("k-open");
   preview.hidden = true;
   anchor.setAttribute("aria-expanded", "false");
+}
+
+function hideAndReturn() {
+  const wasInUse = isInUse();
+  hideNote();
+  if (wasInUse) anchor.focus({preventScroll: true});
+}
+
+/** Lets the user mark a term for later from its note, and shows the marks as they are now: `offered` is
+ * `{isMarked(link), toggle(link)}`. */
+export function offerMarks(offered) {
+  marks = offered;
+  render();
 }
 
 export const isShownBeside = element => !preview.hidden && anchor === element;
@@ -439,16 +462,14 @@ document.addEventListener("pointerout", event => {
   if (event.pointerType !== "mouse" || preview.hidden || !isNear(event.target) || isNear(event.relatedTarget)) return;
   if (!isInUse()) hideTimer = setTimeout(hideNote, 300);
 });
+// The keyboard leaves the preview by going to another element of the page.
+document.addEventListener("focusout", event => {
+  if (isNear(event.target) && event.relatedTarget && !isNear(event.relatedTarget)) hideNote();
+});
 // Closing on pointerdown sees the target before the editor redraws it: a click on a formula swaps it for its source. A
 // press on another element that opens the preview moves it there instead.
 document.addEventListener("pointerdown", event => {
   if (!isNear(event.target) && !event.target.closest('[aria-haspopup="dialog"]')) hideNote();
-});
-document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || preview.hidden) return;
-  const wasInUse = isInUse();
-  hideNote();
-  if (wasInUse) anchor.focus({preventScroll: true});
 });
 // ⌘[ goes back, by the key's place too, for the keyboards that have no `[` there. It never leaves the page: with no note
 // to go back to it is the editor's own key, which takes one indent away.
@@ -465,6 +486,7 @@ backButton.addEventListener("click", event => {
   back(byKey);
   if (byKey && trail.length) backButton.focus();
 });
+laterButton.addEventListener("click", () => marks.toggle(anchor));
 saveButton.addEventListener("click", save);
 // The tree a key opens shows at once, unanimated.
 pathButton.addEventListener("click", event => picker ? picker.close() : openPicker(event.detail > 0));

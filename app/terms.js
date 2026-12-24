@@ -52,6 +52,7 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
       link.className = "k-term";
       link.textContent = match[0];
       link.href = "#";
+      link.dataset.term = term.name;
       link.dataset.exists = "false";
       link.setAttribute("aria-haspopup", "dialog");
       link.setAttribute("aria-expanded", "false");

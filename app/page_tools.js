@@ -1,0 +1,312 @@
+// kulmine's tools on a page of the web app: comments for the agent and marks for later. The web app adds them to every page
+// it serves under /pages/, so a page has them with any version of the shared component, or none.
+// The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with both tools, and the
+// pointer over a passage shows the second one beside it, where it covers nothing of the page.
+import {addStyle, closeOnEscape, hideTip, icon, iconButton, post, uiElement} from "/shared.js";
+import {allPassages, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage, wordsOf} from "/passages.js";
+import {startComments} from "/comments.js";
+import {startMarks} from "/later.js";
+
+addStyle(`
+  &.k-bar { display: flex; justify-content: flex-end; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
+  &.k-bar button { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--k-line);
+    border-radius: 999px; background: var(--k-surface); font-weight: 600; cursor: pointer; }
+  &.k-bar button:active { transform: scale(.96); }
+  /* The line, taller than the badge, puts the digits on the baseline of the label. */
+  .k-count { min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--k-ink); color: var(--k-bg);
+    font-size: 12px; line-height: 21.5px; text-align: center; font-variant-numeric: tabular-nums; }
+  .k-count:empty { display: none; }
+
+  &.k-toolbar { position: absolute; z-index: 70; display: flex; padding: 4px; border-radius: 12px; background: var(--k-ink);
+    color: var(--k-bg); box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
+  &.k-toolbar :focus-visible { outline-color: var(--k-bg); outline-offset: -4px; }
+
+  /* Out of use the control keeps its place in the order of the Tab key, unseen in a corner of the window. In use it lies
+     over the clock of a marked passage. */
+  &.k-beside { position: fixed; left: 0; top: 0; z-index: 5; display: flex; opacity: 0; pointer-events: none; }
+  &.k-beside.k-on { position: absolute; opacity: 1; pointer-events: auto; }
+  &.k-beside.k-pinned { z-index: 46; }
+  &.k-beside.k-column, &.k-beside.k-slim { flex-direction: column; }
+  &.k-beside .k-ui-icon { width: 28px; height: 28px; opacity: .6; }
+  &.k-beside.k-slim .k-ui-icon { width: 16px; height: 24px; border-radius: 4px; }
+  &.k-beside .k-ui-icon:focus-visible { opacity: 1; outline-color: currentColor; outline-offset: 0; }
+  &.k-beside svg { width: 16px; height: 16px; }
+  @media (hover: hover) and (pointer: fine) {
+    &.k-bar button:hover { background: color-mix(in srgb, var(--k-ink) 6%, var(--k-surface)); transition: background-color 120ms; }
+    &.k-beside .k-ui-icon:hover { opacity: 1; }
+  }
+  @media (pointer: coarse) { &.k-bar button { height: 44px; } }
+  @media (max-width: 359px) { &.k-bar button span:not(.k-count) { display: none; } }`);
+
+// ---- The bar.
+const bar = uiElement("div", "k-bar");
+bar.innerHTML = [["comment", "Comments"], ["later", "For later"]].map(([name, label]) =>
+  `<button type="button" aria-expanded="false">${icon(name)}<span>${label}</span><span class="k-count"></span></button>`).join("");
+// The web app keeps this room at the top of the page.
+document.getElementById("k-room")?.remove();
+document.body.prepend(bar);
+const [commentsButton, laterButton] = bar.children;
+
+// ---- The page's store: the collections of page_data.py, read again every few seconds while the page shows, so the
+// agent's answers appear without a reload.
+const POLL_MS = 4000;
+const page = decodeURIComponent(location.pathname.slice("/pages/".length));
+const listeners = [];
+let lastJson = "";
+let lastSave = Promise.resolve();
+let n_of_saves = 0;
+let n_of_saves_under_way = 0;
+let tellReady;
+
+const store = {
+  path: page,
+  collections: {},
+  ready: new Promise(resolve => { tellReady = resolve; }),
+  onChange: listener => listeners.push(listener),
+  /** Applies one operation to a document of the page, after the writes before it. */
+  save(collection, operation, id, doc) {
+    n_of_saves += 1;
+    n_of_saves_under_way += 1;
+    const saved = lastSave.then(() => post("/api/page-data", {page, collection, operation, id, doc}))
+      .finally(() => { n_of_saves_under_way -= 1; }).then(answer => receive(answer.collections));
+    lastSave = saved.catch(() => {});
+    return saved;
+  },
+};
+
+function receive(collections) {
+  const json = JSON.stringify(collections);
+  if (json === lastJson) return;
+  lastJson = json;
+  store.collections = collections;
+  listeners.forEach(listener => listener(collections));
+}
+
+async function poll() {
+  if (n_of_saves_under_way) return;
+  const n_of_saves_before = n_of_saves;
+  const response = await fetch(`/api/page-data?page=${encodeURIComponent(page)}`, {cache: "no-store"}).catch(() => null);
+  if (!response?.ok) return;
+  const {collections} = await response.json();
+  // A write that went out meanwhile makes this answer an old one.
+  if (n_of_saves === n_of_saves_before) receive(collections);
+  tellReady();
+}
+
+const comments = startComments({store, button: commentsButton});
+const marks = startMarks({store, button: laterButton});
+poll();
+setInterval(() => { if (document.visibilityState === "visible") poll(); }, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(); });
+
+// ---- The tools of a passage, the same in the toolbar and beside the passage.
+function showMark(tools, passage) {
+  const button = tools.querySelector('[data-act="later"]');
+  const isMarked = marks.isMarked(passage);
+  button.innerHTML = icon(isMarked ? "marked" : "later");
+  button.setAttribute("aria-pressed", String(isMarked));
+  button.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
+}
+
+function use(tool, passage) {
+  if (tool === "comment") comments.write(passage);
+  if (tool === "later") marks.toggle(passage).then(showMarks);
+  showMarks();
+}
+
+let showMarkOfTerm = () => {};
+function showMarks() {
+  if (selected) showMark(toolbar, selected);
+  if (pointed) showMark(control, pointed);
+  showMarkOfTerm();
+}
+store.onChange(showMarks);
+
+// A term waits for its definition: the clock is in the preview of its note.
+if (document.querySelector("a.k-term")) {
+  import("/note_preview.js").then(({offerMarks}) => {
+    showMarkOfTerm = () => offerMarks({
+      isMarked: link => marks.isMarked(passageOfTerm(link)),
+      toggle: link => use("later", passageOfTerm(link)),
+    });
+    showMarkOfTerm();
+  });
+}
+
+// ---- The toolbar of a selection, below its last line.
+const toolbar = uiElement("div", "k-toolbar", {role: "toolbar", "aria-label": "Selected text"});
+toolbar.innerHTML = iconButton("comment", "Comment") + iconButton("later", "Mark for later");
+let selected = null;
+let forgetEscape = null;
+
+function showToolbar(passage) {
+  if (!passage) return hideToolbar();
+  hideControl();
+  selected = passage;
+  showMark(toolbar, passage);
+  if (!toolbar.isConnected) {
+    document.body.append(toolbar);
+    forgetEscape = closeOnEscape(hideToolbar);
+  }
+  const {top, bottom} = passage.range.getBoundingClientRect();
+  const {right} = [...passage.range.getClientRects()].at(-1);
+  const {offsetWidth: width, offsetHeight: height} = toolbar;
+  const below = bottom + 8;
+  const above = top - height - 8;
+  pin(toolbar, {
+    left: Math.max(8, Math.min(right - width / 2, document.documentElement.clientWidth - width - 8)),
+    top: below + height < innerHeight ? below : above > 0 ? above : innerHeight - height - 8,
+  });
+}
+
+function hideToolbar() {
+  if (!selected) return;
+  selected = null;
+  toolbar.remove();
+  forgetEscape();
+}
+
+toolbar.addEventListener("mousedown", event => event.preventDefault());
+toolbar.addEventListener("click", event => {
+  const tool = event.target.closest("button")?.dataset.act;
+  if (!tool) return;
+  use(tool, selected);
+  // A second click on the mark takes it away; a comment goes on in the panel.
+  if (tool === "later") return;
+  getSelection().removeAllRanges();
+  hideToolbar();
+});
+document.addEventListener("mouseup", event => {
+  if (event.target.closest?.(".k-ui, .k-note")) return;
+  setTimeout(() => {
+    // A click on a text marked for later selects it again, so that the toolbar can take the mark away.
+    const text = getSelection().isCollapsed && !event.target.closest?.("a") && marks.textAt(event.clientX, event.clientY);
+    if (text) getSelection().setBaseAndExtent(text.startContainer, text.startOffset, text.endContainer, text.endOffset);
+    showToolbar(selectedPassage());
+  });
+});
+document.addEventListener("touchend", () => setTimeout(() => showToolbar(selectedPassage()), 300));
+document.addEventListener("keyup", event => { if (event.shiftKey || event.key.startsWith("Arrow")) showToolbar(selectedPassage()); });
+document.addEventListener("selectionchange", () => { if (selected && getSelection().isCollapsed) hideToolbar(); });
+document.addEventListener("keydown", event => {
+  if (event.key !== "Tab" || event.shiftKey || !selected || toolbar.contains(document.activeElement)) return;
+  event.preventDefault();
+  toolbar.querySelector("button").focus();
+});
+
+// ---- The control beside the passage under the pointer. The keyboard reaches it after the bar: ↑ and ↓ take it from
+// passage to passage.
+const SHOW_MS = 120;
+const HIDE_MS = 800;
+// Its buttons are smaller than a finger or a hand wants, because the page's text around them comes first.
+const control = uiElement("div", "k-beside", {role: "toolbar", "data-ui-ignore": "type hit"});
+control.innerHTML = iconButton("later", "Mark for later");
+bar.after(control);
+const outline = createOutline();
+const pointer = {x: 0, y: 0};
+let pointed = null;
+let timer = 0;
+
+const boxesOfClocks = () => marks.clocks().map(({element}) => element.getBoundingClientRect());
+
+/** Puts the control beside the passage, on its clock when it is marked, and answers whether it has a place there. */
+function showControl(passage) {
+  clearTimeout(timer);
+  const clock = marks.clocks().find(({passage: marked}) => isSamePassage(marked, passage));
+  const place = clock ? {...clock.place, left: clock.element.getBoundingClientRect().left, top: clock.element.getBoundingClientRect().top}
+    : placeBeside(passage, boxesOfClocks());
+  if (!place) {
+    hideControl();
+    return false;
+  }
+  pointed = passage;
+  control.className = `k-ui k-beside k-on k-${place.shape}${place.isPinned ? " k-pinned" : ""}`;
+  control.style.color = place.ink;
+  control.setAttribute("aria-label", wordsOf(passage).slice(0, 80) || "Passage");
+  pin(control, place);
+  showMark(control, passage);
+  return true;
+}
+
+function hideControl() {
+  clearTimeout(timer);
+  pointed = null;
+  control.className = "k-ui k-beside";
+  control.removeAttribute("style");
+  outline.hide();
+}
+
+function distanceToControl() {
+  if (!pointed) return Infinity;
+  const {left, top, right, bottom} = control.getBoundingClientRect();
+  return Math.hypot(Math.max(left - pointer.x, 0, pointer.x - right), Math.max(top - pointer.y, 0, pointer.y - bottom));
+}
+
+// The control stays while the pointer is on its way to it, over other passages and over blank space.
+function unlessApproached(change, delay) {
+  clearTimeout(timer);
+  const distance = distanceToControl();
+  timer = setTimeout(() => distanceToControl() < distance - 1 ? unlessApproached(change, delay) : change(), delay);
+}
+
+document.addEventListener("pointermove", ({clientX, clientY}) => Object.assign(pointer, {x: clientX, y: clientY}), {passive: true});
+document.addEventListener("pointerover", event => {
+  if (event.pointerType === "touch" || event.buttons || selected || control.contains(document.activeElement)) return;
+  if (control.contains(event.target)) return clearTimeout(timer);
+  const clock = marks.clocks().find(({element}) => element.contains(event.target));
+  if (clock) return showControl(clock.passage);
+  const passage = passageAt(event.target);
+  if (!passage) unlessApproached(hideControl, HIDE_MS);
+  else if (pointed && isSamePassage(passage, pointed)) clearTimeout(timer);
+  else unlessApproached(() => showControl(passage), SHOW_MS);
+});
+document.addEventListener("pointerdown", event => { if (!control.contains(event.target)) hideControl(); });
+// A tap has no pointer over the page: it shows the control of the passage it lands on.
+document.addEventListener("click", event => {
+  if (selected || event.target.closest("a, .k-ui, .k-note")) return;
+  const passage = passageAt(event.target);
+  if (passage) showControl(passage);
+});
+document.addEventListener("keydown", event => { if (!control.contains(event.target)) hideControl(); });
+addEventListener("resize", hideControl);
+document.addEventListener("scroll", event => { if (event.target !== document && pointed) hideControl(); }, {passive: true, capture: true});
+
+// The control takes the focus from the keyboard only, so that it follows the pointer after a click too.
+control.addEventListener("mousedown", event => event.preventDefault());
+control.addEventListener("click", event => {
+  const tool = event.target.closest("button")?.dataset.act;
+  if (!tool) return;
+  use(tool, pointed);
+  showControl(pointed);
+});
+control.addEventListener("pointerenter", () => outline.show(pointed));
+control.addEventListener("pointerleave", () => { if (!control.matches(":focus-within")) outline.hide(); });
+control.addEventListener("focusin", () => {
+  if (!pointed) stepFrom(-1, 1);
+});
+control.addEventListener("focusout", event => { if (!control.contains(event.relatedTarget)) hideControl(); });
+control.addEventListener("keydown", event => {
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const passages = allPassages();
+    stepFrom(passages.findIndex(passage => isSamePassage(passage, pointed)), event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Escape") laterButton.focus();
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+});
+
+// Takes the control to the next passage with a place for it; the first one is the first in the window.
+function stepFrom(index, step) {
+  const passages = allPassages();
+  const isAhead = passage => index >= 0 || passage.anchor.getBoundingClientRect().bottom > 0;
+  for (let next = index + step; passages[next]; next += step) {
+    const passage = passages[next];
+    if (!isAhead(passage) || !passage.anchor.checkVisibility() || !placeBeside(passage, [])) continue;
+    const {top, bottom} = passage.anchor.getBoundingClientRect();
+    if (top < 0 || bottom > innerHeight) passage.anchor.scrollIntoView({block: "center", behavior: "instant"});
+    if (!showControl(passage)) continue;
+    // The tooltip has said its words at the first passage.
+    if (index >= 0) hideTip();
+    return outline.show(passage);
+  }
+}
