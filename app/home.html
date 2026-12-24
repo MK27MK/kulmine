@@ -28,8 +28,8 @@ h2 { font: 600 20px/1.3 var(--sans); margin: 0; }
 
 .summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .tile { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
-  color: inherit; text-decoration: none; }
-.tile h3 { font: 600 15px/1.3 var(--sans); margin: 0; }
+  color: inherit; text-decoration: none; text-align: left; align-content: start; cursor: pointer; }
+.tile h3, .tile strong { font: 600 15px/1.3 var(--sans); margin: 0; }
 .tile .big { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .tile .what, .tile .extra { margin: 0; color: var(--muted); font-size: 13px; }
 @media (hover: hover) and (pointer: fine) { .tile { transition: border-color var(--fast); } .tile:hover { border-color: var(--faint); } }
@@ -77,14 +77,6 @@ h2 { font: 600 20px/1.3 var(--sans); margin: 0; }
   .card:hover .tools, .card:focus-within .tools { opacity: 1; } .ibtn:hover { color: var(--fg); background: var(--soft); } }
 .card .rename { position: relative; z-index: 2; width: 100%; font: 600 15px/1.35 var(--sans); padding: 2px 6px; margin: -3px -7px;
   border: 1px solid var(--faint); border-radius: 6px; background: var(--bg); color: inherit; }
-.tip { position: fixed; z-index: 20; padding: 5px 9px; border-radius: 6px; background: var(--fg); color: var(--bg); font-size: 12.5px;
-  pointer-events: none; opacity: 0; transition: opacity var(--fast); }
-.tip.on { opacity: 1; }
-kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .7; margin-left: 4px; }
-.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px;
-  padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
-.toast button { height: 32px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 8px;
-  background: transparent; color: inherit; cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .card { transition: border-color var(--fast); } .card:hover { border-color: var(--faint); } }
 /* The preview is the page itself, inert: its scripts run, but it takes no pointer or keyboard. It has no sandbox: a
    page draws itself with scripts that read this app's API, and a sandbox that allows both gives no protection. */
@@ -96,7 +88,7 @@ kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColo
   overflow-wrap: anywhere; min-height: calc(2 * 1.35em); }
 .card time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--muted); margin: 48px 0 0; }
-@media (prefers-reduced-motion: reduce) { .tile, .card, .arrow, .types button, .tools, .tip { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .tile, .card, .arrow, .types button, .tools { transition: none !important; } }
 </style>
 </head>
 <body>
@@ -106,17 +98,17 @@ kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColo
     <a class="tile" href="/context"><h3>Context</h3><span class="big" id="review-n">–</span><p class="what">sections to review</p>
       <p class="extra" id="vault-state">&nbsp;</p></a>
     <a class="tile" href="/glossary"><h3>Glossary</h3><span class="big" id="glossary-n">–</span><p class="what">terms to review</p></a>
+    <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong><span class="big" id="later-n"></span>
+      <span class="what" id="later-what"></span></button>
   </div>
   <div class="types" id="types" role="group" aria-label="Page type" hidden></div>
   <div class="pages" id="pages"></div>
   <p class="empty" id="no-pages" hidden>No kulmine page in <code>.kulmine/pages/</code> yet.</p>
 </main>
-<div class="tip" id="tip" role="tooltip"></div>
-<div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-undo">Undo<kbd>⌘Z</kbd></button></div>
-<script>
-{
+<script type="module">
+import { escapeHtml as esc, post, toast } from "/shared.js";
+import { openFinder, saveMark } from "/later.js";
 const $ = selector => document.querySelector(selector);
-const esc = text => String(text ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 const get = path => fetch(path, { cache: "no-store" }).then(response => response.json());
 const arrows = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
@@ -194,21 +186,28 @@ $("#pages").addEventListener("click", event => {
   const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   row.scrollBy({ left: Number(arrow.dataset.step) * (row.clientWidth - 32), behavior: smooth ? "smooth" : "auto" });
 });
-// ---- Renaming and deleting a page. Each one goes on the undo history: a deleted page waits in the trash of the
-// app, out of the project, until an undo puts it back.
+// ---- The passages the user marked for later on the pages: the tile shows only while there are any.
+async function showLater() {
+  const answer = await get("/api/marks").catch(() => null);
+  if (!answer) return;
+  const n_of_marks = answer.pages.reduce((total, page) => total + Object.keys(page.marks).length, 0);
+  $("#later").hidden = !n_of_marks;
+  $("#later-n").textContent = n_of_marks;
+  $("#later-what").textContent = n_of_marks === 1 ? "passage to read" : "passages to read";
+}
+$("#later").addEventListener("click", () => openFinder({
+  opener: $("#later"),
+  read: ({ path, id, saved }) => record({ kind: "read", path, id, saved }, "Marked as read"),
+}));
+// ---- Renaming and deleting a page, and marking a passage as read. Each one goes on the undo history: a deleted page waits
+// in the trash of the app, out of the project, until an undo puts it back.
 const done = [], undone = [];
-async function post(path, body) {
-  const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(body) });
-  const answer = await response.json();
-  if (!response.ok) throw new Error(answer.error || response.statusText);
-  return answer;
-}
-function toast(text) {
-  $("#toast-text").textContent = text; $("#toast").hidden = false;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
-}
-// Runs one rename or delete forwards (`ahead`) or backwards, and shows the pages that follow from it.
+// Runs one change forwards (`ahead`) or backwards, and shows the pages and the marks that follow from it.
 async function apply(change, ahead) {
+  if (change.kind === "read") {
+    await saveMark(change.path, change.id, ahead ? null : change.saved);
+    return showLater();
+  }
   const answer = change.kind === "delete"
     ? await post(ahead ? "/api/pages/delete" : "/api/pages/restore", { path: change.path })
     : await post("/api/pages/rename", { path: change.path, title: ahead ? change.title : change.oldTitle });
@@ -217,9 +216,10 @@ async function apply(change, ahead) {
     const title = document.querySelector(`.card[data-path="${CSS.escape(change.path)}"] .title`);
     if (title) title.textContent = ahead ? change.title : change.oldTitle; else showPages();
   } else showPages();
+  showLater();
 }
 async function record(change, message) {
-  try { await apply(change, true); done.push(change); undone.length = 0; toast(message); }
+  try { await apply(change, true); done.push(change); undone.length = 0; toast(message, undo); }
   catch (error) { toast(error.message); }
 }
 async function undo() {
@@ -228,7 +228,7 @@ async function undo() {
 }
 async function redo() {
   const change = undone.pop(); if (!change) return;
-  try { await apply(change, true); done.push(change); toast("Redone"); } catch (error) { toast(error.message); }
+  try { await apply(change, true); done.push(change); toast("Redone", undo); } catch (error) { toast(error.message); }
 }
 function startRename(cardEl) {
   const page = pages.find(entry => entry.path === cardEl.dataset.path), title = cardEl.querySelector(".title");
@@ -253,13 +253,11 @@ $("#pages").addEventListener("click", event => {
   const button = event.target.closest("button[data-act]");
   if (!button) return;
   const cardEl = button.closest(".card"), page = pages.find(entry => entry.path === cardEl.dataset.path);
-  $("#tip").classList.remove("on");
   if (button.dataset.act === "rename") startRename(cardEl);
   if (button.dataset.act === "delete") record({ kind: "delete", path: page.path }, `Deleted ${page.title}`);
 });
-$("#toast-undo").addEventListener("click", undo);
 document.addEventListener("keydown", event => {
-  if (event.target.closest?.("input, textarea")) return;
+  if (event.defaultPrevented || event.target.closest?.("input, textarea")) return;
   const mod = event.metaKey || event.ctrlKey;
   if (mod && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); }
   else if (mod && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); }
@@ -267,13 +265,6 @@ document.addEventListener("keydown", event => {
     const cardEl = document.activeElement.closest(".card"), page = pages.find(entry => entry.path === cardEl.dataset.path);
     record({ kind: "delete", path: page.path }, `Deleted ${page.title}`);
   }
-});
-document.addEventListener("pointerover", event => {
-  const button = event.target.closest("[data-tip]"), tip = $("#tip");
-  if (!button) { tip.classList.remove("on"); return; }
-  tip.innerHTML = esc(button.dataset.tip) + (button.dataset.key ? `<kbd>${esc(button.dataset.key)}</kbd>` : "");
-  const box = button.getBoundingClientRect();
-  tip.style.left = Math.max(8, Math.min(innerWidth - 160, box.left)) + "px"; tip.style.top = (box.bottom + 6) + "px"; tip.classList.add("on");
 });
 
 $("#types").addEventListener("click", event => {
@@ -294,7 +285,10 @@ get("/api/review/files").then(({ project, files }) => {
   $("#review-n").textContent = files.reduce((total, file) => total + toReview(file), 0);
   $("#glossary-n").textContent = glossary ? toReview(glossary) : 0;
 });
-get("/api/pages").then(answer => { pages = answer.pages; showPages(); });
+// The tile of the marks takes its place first, so the pages under it never move.
+Promise.all([get("/api/pages"), showLater()]).then(([answer]) => { pages = answer.pages; showPages(); });
+// The marks open in a tab of their own, and may be read there.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") showLater(); });
 // The AI changes exist only with a vault connected: without one, the page skips the request.
 get("/api/vault").then(async vault => [vault, vault.vault ? await get("/api/vault/ai").catch(() => null) : null]).then(([vault, aiState]) => {
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -303,7 +297,6 @@ get("/api/vault").then(async vault => [vault, vault.vault ? await get("/api/vaul
     ? `Vault ${vault.name}, ${plural(vault.n_of_notes, "note")}` + (nOfChanges ? ` · ${plural(nOfChanges, "AI change")} to review` : "")
     : "No Obsidian vault connected";
 });
-}
 </script>
 <script src="/nav.js"></script>
 </body>

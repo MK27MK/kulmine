@@ -1,0 +1,399 @@
+// Marks for later: the passages the user leaves to read another time, on any page of the project.
+// A mark is a document of its page's store, in the collection `later`: the description passages.js makes of the passage
+// ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
+// The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
+// passage, with a bar at the bottom of the window that steps through all of them.
+import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, toast, uiElement} from "/shared.js";
+import {byPlaceOnPage, createOutline, describe, findPassages, goTo, isInScripts, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
+
+const COLLECTION = "later";
+const REASON_BY_STATE = {gone: "No longer on the page", away: "Not shown at the moment"};
+const NAME_BY_KIND = {figure: "Figure", table: "Table", card: "Card"};
+
+addStyle(`
+  .k-find { padding: 12px 16px; border-bottom: 1px solid var(--k-line); }
+  .k-find input { width: 100%; height: 40px; padding: 0 12px 1px; border: 1px solid var(--k-line); border-radius: 8px; background: var(--k-surface); }
+  .k-find input::placeholder { color: var(--k-muted); opacity: 1; }
+  .k-ui-list h3 { padding: 0 8px 4px; font-size: 12px; color: var(--k-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .k-ui-list section { margin: 0 -8px; }
+  .k-mark { display: flex; align-items: flex-start; border-radius: 8px; }
+  .k-mark:focus-within { background: color-mix(in srgb, var(--k-ink) 6%, transparent); }
+  .k-mark a { flex: 1; min-width: 0; min-height: 40px; display: flex; flex-direction: column; justify-content: center; padding: 8px;
+    border-radius: 8px; text-decoration: none; }
+  .k-mark a span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .k-mark a small { font-size: 12px; color: var(--k-muted); }
+  .k-mark .k-ui-icon { color: var(--k-muted); }
+  .k-mark :focus-visible { outline-offset: -2px; }
+  @media (hover: hover) and (pointer: fine) {
+    .k-mark:hover { background: color-mix(in srgb, var(--k-ink) 6%, transparent); }
+    .k-mark .k-ui-icon:hover { color: var(--k-ink); }
+  }
+
+  &.k-clock { position: absolute; z-index: 4; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
+  &.k-clock svg { width: 16px; height: 16px; }
+  &.k-clock.k-slim { width: 16px; height: 24px; }
+  &.k-clock.k-slim svg { width: 14px; height: 14px; }
+  &.k-clock.k-pinned { z-index: 45; }
+
+  /* The bar takes a strip off the bottom of the window, and the page ends above it. */
+  &.k-step { position: fixed; left: 0; right: 0; bottom: 0; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line);
+    background: var(--k-bg); }
+  &.k-step p { max-width: 640px; margin: 0 auto; padding: 8px 8px 0; font-size: 12px; color: var(--k-muted); text-align: center; }
+  &.k-step p:empty { display: none; }
+  &.k-step div { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  &.k-step div div { gap: 0; }
+  .k-step-place { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+  &.k-step-space { height: var(--k-dock, 0px); }`, `
+  /* The page's own box in the corner, which leads to its news, rises above the strip. */
+  .k-news { margin-bottom: var(--k-dock, 0px); }
+  ::highlight(k-later) { background-color: color-mix(in srgb, currentColor 14%, transparent); }`);
+
+// ---- The marks of the project.
+// The pages with marks, in the order of the home page: {path, title, marks}. A mark is {id, path, saved, state} with the
+// fields of its document `saved`; `state` is "gone" or "away" for a mark whose passage does not show.
+let pages = [];
+// The page the user is on, with its marks as they stand on it; null on the home page.
+let here = null;
+const htmlByPage = new Map();
+
+const urlOf = path => `/pages/${path.split("/").map(encodeURIComponent).join("/")}`;
+const marksFrom = (path, documents) => Object.entries(documents).map(([id, saved]) => ({...saved, saved, id, path, state: ""}));
+const marksIn = page => page.path === here?.path ? here.marks : page.marks;
+const allMarks = () => pages.flatMap(marksIn);
+
+async function readPage({path, modified, marks}) {
+  const key = `${path} ${modified}`;
+  if (!htmlByPage.has(key)) htmlByPage.set(key, await (await fetch(urlOf(path), {cache: "no-store"})).text());
+  const found = marksFrom(path, marks);
+  const places = lookUp(new DOMParser().parseFromString(htmlByPage.get(key), "text/html"), found);
+  return found.map((mark, index) => ({...mark, order: places[index].order, state: places[index].isGone ? "gone" : ""}))
+    .sort((first, second) => first.order - second.order || first.at.localeCompare(second.at));
+}
+
+/** Reads the marks of every page of the project again and shows them; answers how many there are. */
+export async function loadMarks() {
+  const answer = await (await fetch("/api/marks", {cache: "no-store"})).json();
+  pages = await Promise.all(answer.pages.map(async page => ({...page, marks: page.path === here?.path ? [] : await readPage(page)})));
+  showMarks();
+  return allMarks().length;
+}
+
+function showMarks() {
+  finder?.show();
+  stepper?.show();
+}
+const isListShown = () => Boolean(finder || stepper);
+// The user may have read a mark in another tab.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && isListShown()) loadMarks().catch(() => {});
+});
+
+/** Writes a mark of the page at `path`, or takes it away when `saved` is null. */
+export async function saveMark(path, id, saved) {
+  if (path === here?.path) await here.save(id, saved);
+  else await post("/api/page-data", {page: path, collection: COLLECTION, operation: saved ? "set" : "delete", id, doc: saved});
+  if (isListShown()) await loadMarks();
+}
+
+const tellFailure = error => toast(`Not saved: ${error.message}`);
+
+async function markAsRead({path, id, saved}) {
+  try {
+    await saveMark(path, id, null);
+    toast(allMarks().length ? "Marked as read" : "Marked as read, nothing is left for later",
+      () => saveMark(path, id, saved).catch(tellFailure));
+  } catch (error) {
+    tellFailure(error);
+  }
+}
+
+// ---- The finder.
+let finder = null;
+
+/** Opens the finder from the button `opener`; `read` takes a mark the user has read off the list. */
+export function openFinder({opener, read = markAsRead}) {
+  const panel = openPanel({title: "For later", opener, onClose: () => { finder = null; }});
+  panel.insertAdjacentHTML("beforeend", `<div class="k-find"><input type="search" placeholder="Search the marks" aria-label="Search the marks"
+    autocomplete="off" spellcheck="false"></div><div class="k-ui-list"></div>`);
+  const search = panel.querySelector("input");
+  const list = panel.querySelector(".k-ui-list");
+  const links = () => [...list.querySelectorAll("a")];
+  const markOf = element => allMarks().find(({id}) => id === element.closest(".k-mark").dataset.id);
+  let isLoaded = false;
+  let shownHtml = "";
+
+  const entryHtml = mark => `<li class="k-mark" data-id="${mark.id}">
+    <a href="${urlOf(mark.path)}?later=${mark.id}"${here ? "" : ' target="_blank" rel="noopener"'}><span>${escapeHtml(mark.quote || NAME_BY_KIND[mark.kind] || "Passage")}</span>
+      ${mark.state && `<small>${REASON_BY_STATE[mark.state]}</small>`}</a>${iconButton("read", "Mark as read", {shortcut: "⌫"})}</li>`;
+
+  function show() {
+    const words = search.value.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    const isFound = (page, mark) => words.every(word => `${page.title} ${mark.quote}`.toLocaleLowerCase().includes(word));
+    // The page the user is on comes first, and the next ones follow in the order the bar steps through them.
+    const start = Math.max(0, pages.findIndex(page => page.path === here?.path));
+    const groups = [...pages.slice(start), ...pages.slice(0, start)]
+      .map(page => ({page, marks: marksIn(page).filter(mark => isFound(page, mark))})).filter(({marks}) => marks.length);
+    const nothing = allMarks().length ? "No mark has these words."
+      : "Nothing is marked for later. Point at a passage of a page, or select some text, and press the clock.";
+    const html = groups.map(({page, marks}) => `<section><h3>${page.path === here?.path ? "This page" : escapeHtml(page.title)}</h3>
+      <ul>${marks.map(entryHtml).join("")}</ul></section>`).join("") || (isLoaded ? `<p class="k-ui-empty">${nothing}</p>` : "");
+    if (html === shownHtml) return;
+    // The entry in use keeps the focus; once it is read, the entry that takes its place gets it.
+    const inUse = list.contains(document.activeElement) ? document.activeElement.closest(".k-mark") : null;
+    const index = inUse && links().findIndex(link => link.closest(".k-mark") === inUse);
+    list.innerHTML = shownHtml = html;
+    if (inUse) (list.querySelector(`[data-id="${inUse.dataset.id}"] a`) || links()[index] || links().at(-1) || search).focus({preventScroll: true});
+  }
+
+  function readFrom(element) {
+    const mark = markOf(element);
+    const pressed = element.closest(".k-mark").querySelector("button");
+    pressed.disabled = true;
+    element.closest(".k-mark").querySelector("a").focus({preventScroll: true});
+    read(mark).then(() => { pressed.disabled = false; });
+  }
+
+  search.addEventListener("input", show);
+  list.addEventListener("click", event => {
+    if (event.target.closest("button")) return readFrom(event.target);
+    const link = event.target.closest("a");
+    const isPlain = !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+    // A mark of another page, or one opened in a new tab, goes through its address.
+    if (!link || !here || !isPlain || markOf(link).path !== here.path) return;
+    event.preventDefault();
+    closePanel();
+    follow(markOf(link));
+  });
+  panel.addEventListener("keydown", event => {
+    const link = document.activeElement.closest(".k-mark")?.querySelector("a");
+    const stops = [search, ...links()];
+    const at = stops.indexOf(link || search);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") stops[at + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+    else if (link && (event.key === "Backspace" || event.key === "Delete")) readFrom(link);
+    else if (event.target === search && event.key === "Enter" && !event.isComposing) links()[0]?.click();
+    else return;
+    event.preventDefault();
+  });
+  finder = {show};
+  show();
+  search.focus();
+  loadMarks().catch(() => []).then(() => { isLoaded = true; show(); });
+}
+
+// ---- The bar that steps through the marks, from page to page.
+let stepper = null;
+const outline = createOutline();
+
+/** Goes to a mark of this page and shows the bar that leads on from it. */
+async function follow(mark) {
+  closeNote();
+  stepper ||= createStepper();
+  stepper.turnTo(mark);
+  const isShown = mark.passage && await goTo(mark.passage);
+  here.refresh();
+  if (!stepper) return;
+  if (isShown && mark.kind === "term") openNote(mark.passage.anchor);
+  stepper.focus();
+}
+
+// A term is marked for its definition: its note opens beside it, once the page's terms are ready.
+let closeNote = () => {};
+async function openNote(link) {
+  const {hideNote} = await import("/note_preview.js");
+  await new Promise(resolve => setTimeout(resolve));
+  if (link.getAttribute("aria-expanded") === "false") link.click();
+  closeNote = hideNote;
+}
+
+function createStepper() {
+  const element = uiElement("div", "k-step", {role: "group"});
+  element.innerHTML = `<p></p><div><div>${iconButton("previous", "Previous", {shortcut: "←"})}<span class="k-step-place" role="status"></span>
+    ${iconButton("next", "Next", {shortcut: "→"})}</div><div>${iconButton("read", "Mark as read", {shortcut: "⌫"})}
+    ${iconButton("list", "All marks")}${iconButton("close", "Close", {shortcut: "Esc"})}</div></div>`;
+  // The last lines of the page scroll clear of the bar.
+  const space = uiElement("div", "k-step-space");
+  attach(space, element);
+  const button = action => element.querySelector(`[data-act="${action}"]`);
+  let current = null;
+  // The place of the current mark in the list, which the next one takes once the current is read.
+  let index = 0;
+
+  const isRead = () => !allMarks().some(({id}) => id === current.id);
+  // Each page knows the order of its own marks: from another page the way on leads to its first one, the way back to its last.
+  function go(step) {
+    const marks = allMarks();
+    const mark = marks[(index + (isRead() && step > 0 ? 0 : step) + marks.length) % marks.length];
+    if (mark.path === here.path) follow(mark);
+    else location.assign(`${urlOf(mark.path)}?later=${step > 0 ? "first" : "last"}`);
+  }
+
+  function show() {
+    const marks = allMarks();
+    if (!marks.length) return close();
+    const at = marks.findIndex(({id}) => id === current.id);
+    if (at >= 0) {
+      index = at;
+      current = marks[at];
+    }
+    element.querySelector(".k-step-place").textContent = at < 0 ? `${marks.length} left` : `${at + 1} of ${marks.length}`;
+    element.querySelector("p").textContent = at >= 0 && current.state ? `${REASON_BY_STATE[current.state]}: “${current.quote.slice(0, 120)}”` : "";
+    element.setAttribute("aria-label", `Marked for later: ${current.quote.slice(0, 80)}`);
+    button("previous").disabled = button("next").disabled = marks.length === 1 && at === 0;
+    button("read").disabled = at < 0;
+    if (at >= 0 && current.passage?.anchor.checkVisibility()) outline.show(current.passage);
+    else outline.hide();
+    document.documentElement.style.setProperty("--k-dock", `${element.offsetHeight}px`);
+  }
+
+  function close() {
+    forgetEscape();
+    closeNote();
+    outline.hide();
+    element.remove();
+    space.remove();
+    document.documentElement.style.removeProperty("--k-dock");
+    stepper = null;
+  }
+  const forgetEscape = closeOnEscape(close);
+
+  function act(action) {
+    if (action === "previous") go(-1);
+    if (action === "next") go(1);
+    if (action === "read") markAsRead(current).then(() => stepper?.focus());
+    if (action === "list") openFinder({opener: button("list")});
+    if (action === "close") close();
+  }
+  element.addEventListener("click", event => {
+    const pressed = event.target.closest("button");
+    if (pressed) act(pressed.dataset.act);
+  });
+  element.addEventListener("keydown", event => {
+    const action = {ArrowLeft: "previous", ArrowRight: "next", Backspace: "read", Delete: "read"}[event.key];
+    if (!action || button(action).disabled) return;
+    event.preventDefault();
+    act(action);
+  });
+  return {
+    show,
+    turnTo(mark) { current = mark; show(); },
+    focus() { (button("next").disabled ? button("read") : button("next")).focus({preventScroll: true}); },
+  };
+}
+
+// ---- The marks of the page the user is on.
+const REFRESH_MS = 250;
+
+/** Starts the marks of the page: `button` opens the finder, `store` is the page's store. */
+export function startMarks({store, button}) {
+  let documents = {};
+  let clocks = [];
+
+  /** Finds the marked passages again and draws their clocks, or their tint when the user marked some text. */
+  function refresh() {
+    const marks = marksFrom(store.path, documents);
+    const passages = findPassages(marks);
+    marks.forEach((mark, index) => {
+      mark.passage = passages[index];
+      if (!mark.passage) mark.state = isInScripts(document, mark.quote) ? "away" : "gone";
+    });
+    const isMissing = ({passage}) => !passage;
+    here.marks = [...marks.filter(({passage}) => passage).sort((first, second) => byPlaceOnPage(first.passage, second.passage)),
+      ...marks.filter(isMissing)];
+    button.querySelector(".k-count").textContent = marks.length || "";
+    button.setAttribute("aria-label", marks.length ? `For later, ${marks.length} on this page` : "For later");
+    if (window.Highlight) CSS.highlights.set("k-later", new Highlight(...marks.flatMap(({passage}) => passage?.range || [])));
+    drawClocks();
+    showMarks();
+  }
+
+  function drawClocks() {
+    clocks.forEach(({element}) => element.remove());
+    clocks = [];
+    for (const {passage} of here.marks) {
+      const place = passage && !passage.range && placeBeside(passage, clocks.map(({element}) => element.getBoundingClientRect()));
+      if (!place) continue;
+      const element = uiElement("span", `k-clock${place.shape === "slim" ? " k-slim" : ""}${place.isPinned ? " k-pinned" : ""}`,
+        {role: "img", "aria-label": "Marked for later"});
+      element.innerHTML = icon("marked");
+      element.style.color = place.ink;
+      pin(element, place);
+      attach(element);
+      clocks.push({element, passage, place});
+    }
+  }
+
+  const markOf = passage => here.marks.find(mark => mark.passage && isSamePassage(mark.passage, passage));
+
+  here = {
+    path: store.path, marks: [], refresh,
+    // A change shows at once, and goes back when the web app refuses it.
+    async save(id, saved) {
+      const {[id]: _, ...others} = documents;
+      documents = saved ? {...others, [id]: saved} : others;
+      refresh();
+      try {
+        await store.save(COLLECTION, saved ? "set" : "delete", id, saved);
+      } catch (error) {
+        documents = store.collections[COLLECTION] || {};
+        refresh();
+        throw error;
+      }
+    },
+  };
+
+  store.onChange(collections => {
+    documents = collections[COLLECTION] || {};
+    refresh();
+  });
+  button.addEventListener("click", () => finder ? closePanel({isFocusReturned: true}) : openFinder({opener: button}));
+
+  // The clocks keep their place, and the colour of the text around them, while the page changes.
+  let timer = 0;
+  const refreshSoon = () => {
+    if (here.marks.length) timer ||= setTimeout(() => { timer = 0; refresh(); }, REFRESH_MS);
+  };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSoon);
+  new ResizeObserver(refreshSoon).observe(document.body);
+  new MutationObserver(refreshSoon).observe(document.body,
+    {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"]});
+  document.addEventListener("scroll", event => {
+    if (event.target !== document) refreshSoon();
+    else if (clocks.some(({place}) => place.isPinned)) drawClocks();
+  }, {passive: true, capture: true});
+
+  // The address of a mark opened from another page, or from the home page, ends with its id, or with "first" or "last".
+  const address = new URL(location.href);
+  const wanted = address.searchParams.get("later");
+  if (wanted) {
+    address.searchParams.delete("later");
+    history.replaceState(history.state, "", address);
+    store.ready.then(loadMarks).then(async () => {
+      const markWanted = () => wanted === "first" ? here.marks[0] : wanted === "last" ? here.marks.at(-1)
+        : here.marks.find(({id}) => id === wanted);
+      if (!markWanted()) return toast("This passage was already marked as read");
+      // The page may still be drawing the passage.
+      for (let waits = 0; waits < 4 && !markWanted().passage; waits++) {
+        await new Promise(resolve => setTimeout(resolve, REFRESH_MS));
+        refresh();
+      }
+      follow(markWanted());
+    });
+  }
+
+  return {
+    clocks: () => clocks,
+    isMarked: passage => Boolean(markOf(passage)),
+    /** Marks the passage for later, or takes its mark away. */
+    toggle(passage) {
+      const known = markOf(passage);
+      const id = known?.id || crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+      return saveMark(store.path, id, known ? null : {...describe(passage), at: new Date().toISOString()}).catch(tellFailure);
+    },
+    /** The range of a marked text at a point of the window. */
+    textAt(x, y) {
+      const isAt = ({left, top, right, bottom}) => left <= x && x <= right && top <= y && y <= bottom;
+      return here.marks.map(({passage}) => passage?.kind === "selection" && passage.range)
+        .find(range => range && [...range.getClientRects()].some(isAt));
+    },
+  };
+}

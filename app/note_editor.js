@@ -1,10 +1,10 @@
 // A markdown editor that works like Obsidian's Live Preview: every line shows formatted, and only the lines the
 // cursor is on show their markdown. Math goes between `$…$` (inline) and `$$…$$` (display) and renders with KaTeX.
-// Built on CodeMirror 6 and the Lezer markdown parser, loaded from esm.sh; terms.js falls back to a plain textarea
+// Built on CodeMirror 6 and the Lezer markdown parser, loaded from esm.sh; note_preview.js falls back to a plain textarea
 // when they cannot load.
 const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
-const [{EditorState, StateField, StateEffect, EditorSelection, Facet}, {EditorView, Decoration, WidgetType, keymap},
+const [{EditorState, StateField, StateEffect, EditorSelection, Facet}, {EditorView, Decoration, WidgetType, keymap, placeholder},
   {history, historyKeymap, defaultKeymap, indentWithTab}, {parser: markdownParser, GFM}] = await Promise.all([
   import(`${ESM}@codemirror/state@6.7.6`),
   import(`${ESM}@codemirror/view@6.44.3${PINS}`),
@@ -15,10 +15,12 @@ const [{EditorState, StateField, StateEffect, EditorSelection, Facet}, {EditorVi
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/";
 const parser = markdownParser.configure(GFM);
 
-// ---- KaTeX: the page's own copy when it has one, else one loaded here.
+// ---- KaTeX: the page's own copy when it has one, else one loaded here. On a page without a doctype KaTeX throws at every
+// formula, so there the math shows as written.
+const canRenderMath = document.compatMode === "CSS1Compat";
 let katexReady = null;
 function loadKatex() {
-  if (window.katex) return Promise.resolve();
+  if (window.katex || !canRenderMath) return Promise.resolve();
   if (katexReady) return katexReady;
   katexReady = new Promise((resolve, reject) => {
     const pageScript = [...document.scripts].find(script => /katex(\.min)?\.js/.test(script.src));
@@ -47,7 +49,7 @@ function loadKatex() {
 function renderMath(element, tex, display) {
   // KaTeX sets its own sizes and spacing for typesetting, off the interface's scales on purpose.
   element.dataset.uiIgnore = "grid same-class gap type baseline edge";
-  if (window.katex) {
+  if (canRenderMath && window.katex) {
     window.katex.render(tex, element, {displayMode: display, throwOnError: false, output: "htmlAndMathml"});
   } else {
     element.textContent = display ? `$$${tex}$$` : `$${tex}$`;
@@ -59,7 +61,8 @@ function renderMath(element, tex, display) {
 // right inside either `$`, and no digit right after the closing one, so "$5 and $10" stays text.
 const DISPLAY_MATH = /\$\$([\s\S]+?)\$\$/g;
 const INLINE_MATH = /(?<![\\$])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?![\d$])/g;
-const WIKILINK = /!?\[\[([^\]|#^\n]+)(?:[#^][^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g;
+// A link's note, its part (`#Heading`, `#Heading#Subheading`, `#^block`) and its alias; `[[#Heading]]` stays in its note.
+const WIKILINK = /!?\[\[(?!\]\]|\|)([^\]|#^\n]*)(#[^\]|\n]*|\^[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g;
 const HIGHLIGHT = /==(?![\s=])([^=\n]+?)(?<!\s)==/g;
 
 function codeRanges(tree) {
@@ -100,15 +103,83 @@ function analyze(text) {
     masked = masked.slice(0, from + 1) + masked.slice(from + 1, to - 1).replace(/[^\n]/g, "x") + masked.slice(to - 1);
   }
   const blocked = [...code, ...math.map(formula => [formula.from, formula.to])];
-  const wikilinks = findAll(WIKILINK, masked, blocked,
-    (match, from, to) => ({from, to, target: match[1].trim(), label: (match[2] || match[1]).trim(),
-      alias: (match[2] || "").trim(), embed: match[0].startsWith("!")}));
+  const wikilinks = findAll(WIKILINK, masked, blocked, (match, from, to) => ({from, to, ...wikilinkOf(match)}));
   const highlights = findAll(HIGHLIGHT, masked, [...blocked, ...wikilinks.map(link => [link.from, link.to])],
     (match, from, to) => ({from, to}));
   return {tree: parser.parse(masked), math, wikilinks, highlights};
 }
 
+// ---- Links to other notes.
+// A wikilink with no alias shows its note and parts as Obsidian does, `Note > Heading`.
+function wikilinkOf([whole, note, part = "", alias = ""]) {
+  const target = note.trim(), names = part.split("#").map(name => name.trim()).filter(Boolean);
+  return {target, part: names.join("#"), alias: alias.trim(), embed: whole.startsWith("!"),
+    label: alias.trim() || [target, ...names].filter(Boolean).join(" > ")};
+}
+
+// The note a markdown link leads to, `[text](Folder/Note.md#Heading)`; null for an address of the web.
+function noteLinkOf(url) {
+  if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(url)) return null;
+  const [note, ...names] = url.replace(/^<|>$/g, "").replace(/%[\da-f]{2}/gi, code => {
+    try { return decodeURIComponent(code); } catch { return code; }
+  }).split("#");
+  return {target: note.replace(/\.md$/i, ""), part: names.join("#")};
+}
+
+// The attributes that let the click handler open a link, and name its note when the text says something else.
+const linkAttributes = ({target, part}) =>
+  ({"data-target": target, "data-part": part, title: `Open ${[target, part.replaceAll("#", " > ")].filter(Boolean).join(" > ")}`});
+
+function wikilinkElement(link) {
+  const element = document.createElement("span");
+  element.className = "k-md-link k-md-wikilink";
+  element.textContent = link.label;
+  // A link has the size of the text around it, smaller inside a table.
+  element.dataset.uiIgnore = "same-class";
+  for (const [name, text] of Object.entries(linkAttributes(link))) element.setAttribute(name, text);
+  return element;
+}
+
+// The characters Obsidian reads as spaces when it compares a link's heading with the note's.
+const comparable = heading => heading.replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\\r\n]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+
+/* Where the part a link names starts in the note, as Obsidian finds it: the block `^id` closes, or the heading, each
+   further heading under the one before it; null when the note has no such part. */
+function partPosition(text, part) {
+  if (part.startsWith("^")) return blockPosition(text, part);
+  const names = part.split("#").map(comparable);
+  let position = null, level = 0;
+  parser.parse(text).iterate({enter: node => {
+    const heading = /^(?:ATX|Setext)Heading(\d)$/.exec(node.name);
+    if (!heading || !names.length || Number(heading[1]) <= level) return;
+    // A heading may be a line underlined with `===` or `---`.
+    if (comparable(text.slice(node.from, node.to).replace(/\n[=-]+\s*$/, "")) !== names[0]) return;
+    names.shift();
+    position = node.from;
+    level = Number(heading[1]);
+  }});
+  return names.length ? null : position;
+}
+
+function blockPosition(text, id) {
+  const lines = text.split("\n");
+  let number = lines.findIndex(line => line.trimEnd().toLowerCase().split(/\s+/).at(-1) === id.toLowerCase());
+  if (number < 0) return null;
+  // An id alone on its line names the block above it.
+  if (lines[number].trim().toLowerCase() === id.toLowerCase()) do number--; while (number > 0 && !lines[number].trim());
+  // A list entry starts on its own line, any other block after a blank one.
+  while (number > 0 && lines[number - 1].trim() && !/^\s*([-*+]|\d+[.)])\s/.test(lines[number])) number--;
+  return lines.slice(0, Math.max(number, 0)).reduce((position, line) => position + line.length + 1, 0);
+}
+
 // ---- Widgets: the text a line shows in place of its markdown when the cursor is elsewhere.
+class WikilinkWidget extends WidgetType {
+  constructor(link) { super(); this.link = link; }
+  eq({link}) { return link.target === this.link.target && link.part === this.link.part && link.label === this.link.label; }
+  toDOM() { return wikilinkElement(this.link); }
+  ignoreEvent() { return false; }
+}
+
 class MathWidget extends WidgetType {
   constructor(tex, display, block) { super(); Object.assign(this, {tex, display, block}); }
   eq(other) { return other.tex === this.tex && other.display === this.display && other.block === this.block; }
@@ -121,16 +192,14 @@ class MathWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-class TextWidget extends WidgetType {
-  constructor(text, className, tag = "span", href = "") { super(); Object.assign(this, {text, className, tag, href}); }
-  eq(other) { return other.text === this.text && other.className === this.className && other.href === this.href; }
+class BulletWidget extends WidgetType {
+  eq() { return true; }
   toDOM() {
-    const element = document.createElement(this.tag);
-    element.className = this.className;
-    element.textContent = this.text;
-    if (this.href) element.dataset.href = this.href;
+    const element = document.createElement("span");
+    element.className = "k-md-bullet";
+    element.textContent = "•";
     // A list's bullet marks an item; it joins no facts on one line.
-    if (this.className === "k-md-bullet") element.dataset.uiIgnore = "separator";
+    element.dataset.uiIgnore = "separator";
     return element;
   }
   ignoreEvent() { return false; }
@@ -240,9 +309,9 @@ class BlockWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-// A table cell's markdown, as text with its math, code, bold and italic rendered.
+// A table cell's markdown, as text with its math, code, bold, italic and links to notes rendered.
 function renderInline(parent, text) {
-  const token = /(\$[^$\n]+?\$)|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*|_[^_]+_)/g;
+  const token = /(\$[^$\n]+?\$)|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*|_[^_]+_)|(?<!!)(\[\[[^\]\n]+\]\])/g;
   let last = 0;
   for (const match of text.matchAll(token)) {
     parent.append(text.slice(last, match.index));
@@ -251,6 +320,8 @@ function renderInline(parent, text) {
     if (match[1]) {
       element = document.createElement("span");
       renderMath(element, whole.slice(1, -1), false);
+    } else if (match[5]) {
+      element = wikilinkElement(wikilinkOf([...whole.matchAll(WIKILINK)][0]));
     } else {
       element = document.createElement(match[2] ? "code" : match[3] ? "strong" : "em");
       element.textContent = whole.slice(match[3] ? 2 : 1, match[3] ? -2 : -1);
@@ -262,7 +333,7 @@ function renderInline(parent, text) {
 }
 
 function tableData(text) {
-  const split = line => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim());
+  const split = line => line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll("\\|", "|"));
   const lines = text.split("\n").filter(line => line.trim());
   const align = (lines[1] ? split(lines[1]) : []).map(cell =>
     cell.startsWith(":") && cell.endsWith(":") ? "center" : cell.endsWith(":") ? "right" : cell.startsWith(":") ? "left" : "");
@@ -368,7 +439,7 @@ function buildDecorations(state) {
       if (editing(from, to)) { mark(from, to, "k-md-syntax"); return; }
       if (task) hide(from, after(to, " "));
       else if (/^[-*+]$/.test(state.doc.sliceString(from, to))) {
-        replace(from, to, {widget: new TextWidget("•", "k-md-bullet")});
+        replace(from, to, {widget: new BulletWidget()});
       }
       return;
     }
@@ -407,9 +478,17 @@ function buildDecorations(state) {
         mark(from, labelFrom, "k-md-syntax");
         return false;
       }
+      if (!url && state.doc.sliceString(labelFrom, labelFrom + 1) === "^") {
+        hide(from, labelFrom + 1);
+        mark(labelFrom + 1, labelTo, "k-md-footnote");
+        hide(labelTo, to);
+        return false;
+      }
       hide(from, labelFrom);
-      ranges.push(Decoration.mark({class: "k-md-link", attributes: url ? {"data-href": state.doc.sliceString(url.from, url.to)} : {}})
-        .range(labelFrom, labelTo));
+      const address = url ? state.doc.sliceString(url.from, url.to) : "";
+      const note = address && noteLinkOf(address);
+      ranges.push(Decoration.mark({class: note ? "k-md-link k-md-wikilink" : "k-md-link",
+        attributes: note ? linkAttributes(note) : address ? {"data-href": address} : {}}).range(labelFrom, labelTo));
       hide(labelTo, to);
       return false;
     }
@@ -450,7 +529,7 @@ function buildDecorations(state) {
       mark(link.from, link.to, "k-md-link");
       continue;
     }
-    replace(link.from, link.to, {widget: new TextWidget(link.label, "k-md-link k-md-wikilink", "span", link.target)});
+    replace(link.from, link.to, {widget: new WikilinkWidget(link)});
   }
   for (const {from, to} of highlights) {
     mark(from, to, "k-md-hl");
@@ -490,7 +569,8 @@ const livePreview = StateField.define({
 const theme = EditorView.theme({
   "&": {fontSize: "14px", color: "inherit", backgroundColor: "transparent"},
   "&.cm-focused": {outline: "none"},
-  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.55", overflow: "auto"},
+  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.55", overflow: "auto", overscrollBehavior: "contain"},
+  ".cm-placeholder": {color: "var(--muted, #6b6b6b)"},
   ".cm-content": {padding: "0", caretColor: "currentColor"},
   ".cm-line": {padding: "0"},
   ".cm-cursor": {borderLeftColor: "currentColor"},
@@ -505,7 +585,8 @@ const theme = EditorView.theme({
   ".k-md-code": {fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px",
     backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)", borderRadius: "4px", padding: "1px 4px"},
   ".k-md-link": {color: "var(--accent, #2563eb)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
-  ".k-md-wikilink": {textDecoration: "none"},
+  ".k-md-wikilink": {textDecoration: "none", cursor: "pointer"},
+  ".k-md-footnote": {fontSize: "12px", lineHeight: "1", verticalAlign: "super", color: "var(--muted, #6b6b6b)"},
   ".k-md-bullet": {display: "inline-block", width: "1ch", color: "var(--muted, #6b6b6b)"},
   ".k-md-task": {position: "relative", display: "inline-grid", placeItems: "center", marginRight: "8px",
     verticalAlign: "-3px", cursor: "pointer"},
@@ -552,40 +633,89 @@ function enterBlock(forward) {
   };
 }
 
-/** Open an editor in `parent`. `onChange(text)` follows every edit, `onSave()` answers ⌘S, and
- * `resolveImage(target)` gives the address of an image the shown note embeds. */
-export function createNoteEditor({parent, label, onChange, onSave, resolveImage = () => ""}) {
+// The link to a note whose markdown holds `position`, or null.
+function noteLinkAt(state, position) {
+  const holds = ({from, to}) => from <= position && position <= to;
+  const {tree, wikilinks} = analyze(state.doc.toString());
+  const wikilink = wikilinks.find(holds);
+  if (wikilink) return wikilink;
+  for (let node = tree.resolveInner(position, -1); node; node = node.parent) {
+    const url = node.name === "Link" && node.getChild("URL");
+    if (url) return noteLinkOf(state.doc.sliceString(url.from, url.to));
+  }
+  return null;
+}
+
+/** Open an editor in `parent`. `onChange(text)` follows every edit, `onLink({target, part}, byKey)` opens the note a link
+ * leads to, `onAddress(address)` a web page or a file, and `resolveImage(target)` gives the address of an image the shown
+ * note embeds. */
+export function createNoteEditor({parent, label, onChange, onLink, onAddress, resolveImage = () => ""}) {
+  const isFollowing = event => event.metaKey || event.ctrlKey;
+  const followAt = (view, position, byKey) => {
+    const link = position === null ? null : noteLinkAt(view.state, position);
+    if (link) onLink(link, byKey);
+    return Boolean(link);
+  };
   const extensions = [
     imageResolver.of(target => resolveImage(target)),
-    focused, livePreview, theme, history(), EditorView.lineWrapping,
+    focused, livePreview, theme, history(), EditorView.lineWrapping, placeholder("Write the note…"),
     EditorView.contentAttributes.of({"aria-label": label, spellcheck: "true", autocorrect: "on", autocapitalize: "sentences"}),
     EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
-    keymap.of([{key: "Mod-s", preventDefault: true, run: () => { onSave(); return true; }},
+    // Obsidian's key for the link at the cursor.
+    keymap.of([{key: "Alt-Enter", run: view => followAt(view, view.state.selection.main.head, true)},
       {key: "ArrowDown", run: enterBlock(true)}, {key: "ArrowUp", run: enterBlock(false)},
       ...defaultKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of(update => { if (update.docChanged) onChange(update.state.doc.toString()); }),
-    // ⌘-click opens a link, as in Obsidian; a plain click puts the cursor there to edit it.
-    EditorView.domEventHandlers({mousedown: (event) => {
-      const link = event.target.closest && event.target.closest("[data-href]");
-      if (!link || !(event.metaKey || event.ctrlKey) || link.classList.contains("k-md-wikilink")) return false;
-      event.preventDefault();
-      open(link.dataset.href, "_blank", "noopener");
-      return true;
-    }}),
+    // As in Obsidian, a click opens a link to a note and ⌘-click a web address, or a link whose line shows its
+    // markdown; any other click puts the cursor there.
+    EditorView.domEventHandlers({
+      mousedown: (event, view) => {
+        if (event.target.closest(".k-md-wikilink")) return true;
+        if (!isFollowing(event)) return false;
+        const link = event.target.closest("[data-href]");
+        if (link) onAddress(link.dataset.href);
+        return Boolean(link) || followAt(view, view.posAtCoords({x: event.clientX, y: event.clientY}), false);
+      },
+      click: event => {
+        const link = event.target.closest(".k-md-wikilink");
+        if (link) onLink({target: link.dataset.target, part: link.dataset.part}, false);
+        return Boolean(link);
+      },
+    }),
   ];
   const view = new EditorView({parent, state: EditorState.create({doc: "", extensions})});
   const states = new Map();
   let key = null;
+  // Brings the line at `position` to the top of the note. CodeMirror's own scrolling would move the page as well, and
+  // the lines above are measured only once drawn, so the place is read again until it holds.
+  const scrollTo = (position, n_of_tries = 4) => view.requestMeasure({
+    read: () => view.lineBlockAt(position).top,
+    write: top => {
+      if (!n_of_tries || Math.abs(view.scrollDOM.scrollTop - top) < 1) return;
+      view.scrollDOM.scrollTop = top;
+      scrollTo(position, n_of_tries - 1);
+    },
+  });
   loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
   return {
-    view,
-    /** Show the note of `id`, keeping each note's own undo history and cursor. */
-    show(id, text) {
+    /** Show the note of `id`, keeping each note's own undo history and cursor: at the `place` it was left, at the `part`
+     * a link names, or at the position `at`, its start when it has none. Returns whether the note has that part. */
+    show(id, text, {part = "", place = null, at = 0} = {}) {
       if (key !== null) states.set(key, view.state);
       key = id;
       const saved = states.get(id);
       view.setState(saved && saved.doc.toString() === text ? saved : EditorState.create({doc: text, extensions}));
+      view.scrollDOM.scrollTop = 0;
+      const position = part ? partPosition(text, part) : !place && Math.min(at, text.length) || null;
+      // The state was kept with the focus the editor had then.
+      const effects = [setFocus.of(view.hasFocus)];
+      if (place) effects.push(place);
+      view.dispatch({effects, selection: position === null ? undefined : EditorSelection.cursor(position)});
+      if (position !== null) scrollTo(position);
+      return !part || position !== null;
     },
+    /** Where the shown note is scrolled to, for a later `show`. */
+    place: () => view.scrollSnapshot(),
     /** Replace the text of the shown note, as when the vault's copy arrives. */
     replace(text) {
       if (view.state.doc.toString() !== text) view.setState(EditorState.create({doc: text, extensions}));
@@ -594,6 +724,7 @@ export function createNoteEditor({parent, label, onChange, onSave, resolveImage 
     refresh() {
       view.dispatch({effects: refreshImages.of(null)});
     },
+    /** Take the keyboard at the end of the note, or with `at` "cursor" where the note's cursor is. */
     focus(at = "end") {
       view.focus();
       if (at === "end") view.dispatch({selection: EditorSelection.cursor(view.state.doc.length)});
