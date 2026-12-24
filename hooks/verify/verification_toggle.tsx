@@ -1,3 +1,4 @@
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 // A row above the prompt for the project's verification: the changes it covers, a switch that turns it off for this
@@ -7,6 +8,9 @@ import type { EngineInterface, Register } from 'claude-code'
 // monochrome, the muted text beside the label, the switch filled with the text color while it is on.
 
 type Verification = { choice: 'auto' | 'always'; hasSkill: boolean; isSwitchedOff: boolean }
+
+// The row reads it while drawing, so a press of the switch, which counts here, draws the row again and nothing else.
+const nOfSwitchPresses = atom({ plugin: 'kulmine', key: 'nOfSwitchPresses' } as const, 0)
 
 const DETAIL_BY_CHOICE = {
   auto: 'a separate agent uses the changes that need it before the turn ends',
@@ -46,7 +50,8 @@ const requestSkill = async ($: EngineInterface) => {
   const request = (await $.fs.read(`${$.plugin.root}/hooks/verify/skill_request.md`)).trim()
   const { text: draft } = await $.prompt.read()
   if (draft.includes(request)) return
-  await $.prompt.fill({ text: draft.trim() ? `\n\n${request}` : request, mode: 'append' })
+  const { isFilled } = await $.prompt.fill({ text: draft.trim() ? `\n\n${request}` : request, mode: 'append' })
+  if (!isFilled) $.ui.toast('The prompt box took no text. Close any open dialog, then press again')
 }
 
 export const register: Register = on => {
@@ -57,6 +62,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, renderEvent, next) => {
     const { hasSurvey, isWorking } = renderEvent.props
     if (hasSurvey) return next(renderEvent)
+    await read($, nOfSwitchPresses)
     if (!verification || isWorking !== wasWorking) verification = readVerification($)
     wasWorking = isWorking
     const current = await verification
@@ -67,7 +73,7 @@ export const register: Register = on => {
     const toggle = async () => {
       await setOff($, isOn)
       verification = Promise.resolve({ ...current, isSwitchedOff: isOn })
-      $.ui.invalidate('ui.render')
+      await update($, nOfSwitchPresses, presses => presses + 1)
     }
     const detail = isOn ? DETAIL_BY_CHOICE[current.choice] : 'off for this session: code changes end the turn unchecked'
     const skillButton = isOn && !current.hasSkill && (
