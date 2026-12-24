@@ -55,6 +55,7 @@ addStyle(`
 
   @media (pointer: coarse) { .k-ui-icon { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { &.k-ui-tip.k-ui-first, &.k-ui-toast { animation: none; } }
+  [hidden] { display: none !important; }
   @media print { & { display: none !important; } }`, `
   :root { --k-bg: var(--bg, light-dark(#f7f7f7, #17181b)); --k-surface: var(--surface, light-dark(#fff, #222327));
     --k-ink: var(--ink, var(--fg, light-dark(#161a22, #ecebe6))); --k-muted: var(--muted, light-dark(#5b6372, #a4a6ab));
@@ -96,6 +97,8 @@ const PATHS = {
   marked: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 5h2v4.5l3 2-1.1 1.7-3.9-2.6z",
   note: "M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8zM14 3v5h5M12 11.5v6M9 14.5h6",
   read: "m5 12.5 4.5 4.5L19 7.5",
+  save: "M6 3.5h12v17l-6-4.6-6 4.6z",
+  back: "M19 12H5m6-6-6 6 6 6",
   previous: "m15 18-6-6 6-6",
   next: "m9 18 6-6-6-6",
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",

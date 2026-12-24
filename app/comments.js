@@ -19,8 +19,8 @@ addStyle(`
   .k-cm-message.k-cm-agent { align-self: flex-start; background: var(--k-bg); border: 1px solid var(--k-line); border-top-left-radius: 4px; }
   .k-cm-state { font-size: 12px; color: var(--k-muted); }
   .k-cm-row { display: flex; gap: 8px; align-items: flex-end; justify-content: flex-end; }
-  textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--k-line); border-radius: 8px; background: var(--k-bg);
-    resize: vertical; }
+  .k-cm-thread textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--k-line); border-radius: 8px;
+    background: var(--k-bg); resize: vertical; }
   .k-cm-button { flex: none; height: 40px; padding: 0 16px; border: 1px solid var(--k-line); border-radius: 8px;
     background: var(--k-surface); font-weight: 600; cursor: pointer; }
   .k-cm-button.k-cm-primary { background: var(--k-ink); border-color: var(--k-ink); color: var(--k-bg); }
