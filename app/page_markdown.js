@@ -74,11 +74,12 @@ function rangeOf({kind, anchor, range = null}) {
   return row;
 }
 
-// The nodes around a selected text. A list, a table or a code block keeps its form, however little of it is selected.
+// The nodes around a selected text. A list, a table, a code block or a centred formula keeps its form, however little of it
+// is selected.
 function nodesIn(range) {
   const container = range.commonAncestorContainer;
   const around = container.nodeType === Node.ELEMENT_NODE ? container : container.parentElement;
-  const whole = around.closest("pre") || around.closest("code, kbd, samp, .katex, a")
+  const whole = around.closest("pre, .katex-display") || around.closest("code, kbd, samp, .katex, a")
     || around.matches("table, thead, tbody, tfoot, tr") && around.closest("table");
   if (whole) return [whole];
   return around.matches("ul, ol, dl, blockquote") ? [around] : [...around.childNodes];
