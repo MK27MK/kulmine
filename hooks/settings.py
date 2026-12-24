@@ -70,6 +70,10 @@ SETTINGS = (
             "The agent commits every change it makes before the turn ends, on a new branch when you are on the default one. "
             "Tell it not to commit, and it leaves the files as they are.",
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
+    Setting("commit_notes", GIT, "Session of each commit",
+            "Each commit carries the id of the session and agent that made it, in a git note on this computer. Run "
+            "kulmine blame FILE:LINE to go from a line of code to the request behind it.",
+            hooks=("git/note_commits.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 
