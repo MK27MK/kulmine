@@ -54,6 +54,19 @@ class PathTest(unittest.TestCase):
             pages.page_path(Path(d), "plan", "x")
             self.assertEqual((Path(d) / ".kulmine/pages/.gitignore").read_text(), "*\n")
 
+    def test_git_ignores_the_local_pages_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shop = Path(folder)
+            subprocess.run(["git", "init", "-q", folder], check=True)
+            for day in ("friday", "sunday", "sunday"):
+                pages.page_path(shop, "report", f"maintenance {day}", is_local=True).write_text("<p>Three fixes</p>")
+            pages.page_path(shop, "report", "sales").write_text("<p>Five teapots</p>")
+            status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=shop, check=True,
+                                    capture_output=True, text=True).stdout
+            self.assertEqual(status, "?? .kulmine/pages/report/sales.html\n")
+            self.assertEqual((shop / ".kulmine/pages/report/.gitignore").read_text(),
+                             "/.gitignore\n/maintenance-friday.html\n/maintenance-sunday.html\n")
+
 
 class ConfigTest(unittest.TestCase):
     def test_defaults_without_file(self):

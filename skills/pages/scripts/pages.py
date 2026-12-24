@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Prepare a kulmine page: create the file in its place and copy the shared component into it.
 
-    pages.py path <type> <name> [--root DIR]   print .kulmine/pages/<type>/<name>.html and create the folder
+    pages.py path <type> <name> [--root DIR]   print .kulmine/pages/<type>/<name>.html and create the folder;
+                  [--local]                    with --local, git ignores the page
     pages.py config [--root DIR]               print the project configuration (.kulmine/config.json) as JSON,
                                                with defaults: {"language": {"tracker": "en", "work": "en",
                                                "chat": "adaptive"}, "tracker": null}
@@ -77,14 +78,24 @@ def languages(setting, file: Path) -> dict:
     return {**LANGUAGES, **setting}
 
 
-def page_path(root: Path, kind: str, name: str) -> Path:
+def page_path(root: Path, kind: str, name: str, is_local: bool = False) -> Path:
     pages = root / ".kulmine" / "pages"
     path = pages / slug(kind) / f"{slug(name)}.html"
     path.parent.mkdir(parents=True, exist_ok=True)
     if config(root)["tracker"]:
         # With a tracker the page lives in the issue: this is only the working copy, kept out of git.
         (pages / ".gitignore").write_text("*\n", encoding="utf-8")
+    elif is_local:
+        hide_from_git(path)
     return path
+
+
+def hide_from_git(page: Path) -> None:
+    """List the page in the `.gitignore` of its folder, which hides itself too."""
+    ignore_file = page.with_name(".gitignore")
+    patterns = ignore_file.read_text(encoding="utf-8").splitlines() if ignore_file.is_file() else ["/.gitignore"]
+    if f"/{page.name}" not in patterns:
+        ignore_file.write_text("\n".join([*patterns, f"/{page.name}"]) + "\n", encoding="utf-8")
 
 
 def inline(html: str, component: str) -> str:
@@ -318,6 +329,7 @@ def main(argv: list[str]) -> int:
     path_command.add_argument("kind")
     path_command.add_argument("name")
     path_command.add_argument("--root", default=".")
+    path_command.add_argument("--local", action="store_true", help="have git ignore the page")
     commands.add_parser("config").add_argument("--root", default=".")
     commands.add_parser("inline").add_argument("file")
     commands.add_parser("stamp").add_argument("file")
@@ -325,7 +337,7 @@ def main(argv: list[str]) -> int:
 
     try:
         if args.command == "path":
-            print(page_path(Path(args.root), args.kind, args.name))
+            print(page_path(Path(args.root), args.kind, args.name, args.local))
             return 0
         if args.command == "config":
             print(json.dumps(config(Path(args.root)), ensure_ascii=False))

@@ -478,6 +478,11 @@
               "file": "skills/maintenance/scripts/leftovers.py",
               "name": "Branch cleanup",
               "says": "Deletes merged branches and their worktrees after a week without use, here and on GitHub, and prints a restore command for each one."
+            },
+            {
+              "file": "skills/maintenance/scripts/user_messages.py",
+              "name": "Your corrections",
+              "says": "Lists the messages you typed in the project's sessions since the last run, each after the reply it answers."
             }
           ]
         }
@@ -507,7 +512,7 @@
       {
         "file": "hooks/repository.py",
         "name": "Repository reader",
-        "says": "Reads the project's repository: its checkout, branches and changed files."
+        "says": "Finds the checkout around a folder, its main checkout, and the folders a command works in."
       },
       {
         "file": "hooks/shell.py",

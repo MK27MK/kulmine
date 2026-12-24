@@ -1,0 +1,123 @@
+"""user_messages.py on a throwaway shop, with transcripts as Claude Code writes them. Run with
+`python3 -I -m unittest discover -p 'test_*.py'` in this folder."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "user_messages.py"
+DAY = 24 * 3600
+
+
+class UserMessages(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.root = self.base / "shop"
+        self.env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.base / "claude"), "GIT_CONFIG_GLOBAL": os.devnull,
+                    "GIT_CONFIG_NOSYSTEM": "1"}
+        self.git("init", "-q", "-b", "main", str(self.root), folder=self.base)
+
+    def git(self, *arguments: str, folder: Path | None = None) -> None:
+        subprocess.run(["git", "-c", "user.name=Ada", "-c", "user.email=ada@example.com", *arguments],
+                       cwd=folder or self.root, env=self.env, check=True, capture_output=True)
+
+    def record(self, entry: dict, folder: Path | None = None, session: str = "s1", days_ago: float = 0,
+               started_in: Path | None = None) -> None:
+        """Add an entry to a session at work in `folder`, which started there or in `started_in`."""
+        cwd = folder or self.root
+        project = re.sub("[^A-Za-z0-9]", "-", str(started_in or cwd))
+        transcript = self.base / "claude" / "projects" / project / f"{session}.jsonl"
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        moment = datetime.fromtimestamp(time.time() - days_ago * DAY, timezone.utc).isoformat()
+        with transcript.open("a", encoding="utf-8") as transcript_file:
+            transcript_file.write(json.dumps({"timestamp": moment, "cwd": str(cwd), **entry}, ensure_ascii=False) + "\n")
+
+    def ask(self, words: str, **place: object) -> None:
+        self.record({"type": "user", "message": {"role": "user", "content": words}}, **place)
+
+    def reply(self, words: str, **place: object) -> None:
+        self.record({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": words}]}},
+                    **place)
+
+    def printed(self, *arguments: str, folder: Path | None = None) -> str:
+        completed = subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=folder or self.root, env=self.env,
+                                   capture_output=True, text=True)
+        self.assertEqual((completed.returncode, completed.stderr), (0, ""))
+        return completed.stdout
+
+    def user_words(self, *arguments: str) -> list[str]:
+        return re.findall(r"^  user: (.*)$", self.printed(*arguments), re.M)
+
+    def test_each_message_follows_the_reply_it_answers(self) -> None:
+        self.ask("Write the email about the holidays")
+        self.reply("The email says that `is_open` turns false.")
+        self.ask("Write it for a customer,\nwithout names from the code")
+        first, second, total = self.printed().strip().split("\n\n")
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.assertRegex(first, rf"^{today} \d\d:\d\d, session s1\n  user: Write the email about the holidays$")
+        self.assertEqual(second.split("\n")[1:], ["  agent: The email says that `is_open` turns false.",
+                                                  "  user: Write it for a customer, without names from the code"])
+        self.assertTrue(total.startswith("2 messages since "), total)
+
+    def test_only_the_users_own_requests_count(self) -> None:
+        self.record({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1", "content": "a price"}]}})
+        self.ask("<command-name>/model</command-name><command-args>opus</command-args>")
+        self.ask("The task is over", session="s2")
+        self.record({"type": "user", "isMeta": True, "message": {"content": "A note of a hook"}})
+        self.record({"type": "user", "origin": {"kind": "task-notification"}, "message": {"content": "A scheduled run"}})
+        self.record({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "Stop at the footer"}})
+        self.assertEqual(self.user_words(), ["The task is over", "Stop at the footer"])
+
+    def test_only_the_sessions_of_the_whole_project_count(self) -> None:
+        self.git("commit", "-q", "--allow-empty", "-m", "Open the shop")
+        worktree, sibling = self.base / "shop-prices", self.base / "shop-old"
+        self.git("worktree", "add", "-q", str(worktree))
+        for words, place in (("in the shop", {}), ("in a subfolder", {"folder": self.root / "emails"}),
+                             ("in a worktree", {"folder": worktree}),
+                             ("in a deleted worktree", {"folder": self.root / ".claude" / "worktrees" / "footer"}),
+                             ("in the old shop", {"folder": sibling}),
+                             ("in the old shop, from here", {"folder": sibling, "started_in": self.root})):
+            self.ask(words, **place)
+        expected = ["in the shop", "in a subfolder", "in a worktree", "in a deleted worktree"]
+        self.assertEqual(self.user_words(), expected)
+        self.assertEqual(self.user_words("--root", str(worktree)), expected)
+
+    def test_a_forked_session_counts_each_message_once(self) -> None:
+        message = {"type": "user", "timestamp": datetime.now(timezone.utc).isoformat(), "message": {"content": "Price it"}}
+        self.record(message)
+        self.record(message, session="s2")
+        self.assertEqual(self.user_words(), ["Price it"])
+
+    def test_it_starts_at_the_last_checked_commit_or_a_month_ago(self) -> None:
+        for days_ago in (40, 20, 5, 0):
+            self.ask(f"{days_ago} days ago", days_ago=days_ago)
+        self.assertEqual(self.user_words(), ["20 days ago", "5 days ago", "0 days ago"])
+        for days_ago, expected in ((10, ["5 days ago", "0 days ago"]), (90, ["20 days ago", "5 days ago", "0 days ago"])):
+            self.env["GIT_COMMITTER_DATE"] = f"{int(time.time() - days_ago * DAY)} +0000"
+            self.git("commit", "-q", "--allow-empty", "-m", "Open the shop")
+            self.git("update-ref", "refs/kulmine/maintenance", "HEAD")
+            self.assertEqual(self.user_words(), expected)
+        start = datetime.fromtimestamp(time.time() - 45 * DAY).strftime("%Y-%m-%d")
+        self.assertEqual(len(self.user_words("--since", start)), 4)
+
+    def test_an_unreadable_entry_leaves_the_others_visible(self) -> None:
+        self.record({"type": "user", "message": None})
+        self.record({"type": "assistant", "message": {"content": [{"type": "text"}]}})
+        self.ask("Price the teapot in cents")
+        self.assertEqual(self.user_words(), ["Price the teapot in cents"])
+
+
+if __name__ == "__main__":
+    unittest.main()

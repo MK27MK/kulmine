@@ -14,10 +14,11 @@ After a run the project's context, harness files and issues match today's code, 
 - Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
 - Fix at once every fault the code or git proves, one commit per cause.
 - Work on the last run's branch, brought up to date, or after its merge on a new `maintenance-<date>`, cut from the latest default branch.
-- Keep the branch in a worktree under `.claude/worktrees/` until the run ends: a session may be at work in the user's checkout.
+- Keep the branch in a worktree under `.claude/worktrees/`: a session may be at work in the user's checkout.
+- Remove that worktree at the end of the run.
 - Open a draft pull request if the project works with pull requests.
 - Run the `kulmine` commands and write the page in the project's folder, where the user's comments are.
-- Leave that folder's changes uncommitted, even when a check asks for a commit: it would land on the branch the user has open.
+- Leave that folder's changes uncommitted: a commit would land on the branch the user has open.
 - Leave alone the files and issues of a session at work.
 - End every run, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
 
@@ -41,17 +42,21 @@ After a run the project's context, harness files and issues match today's code, 
 - Delete them by name, with `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
 - Ask the user about an unfamiliar branch name, and about the files or commits that alone keep a finished worktree.
+- Ask the user whether to merge, keep or delete each branch with commits the default one lacks, once it has stood still for two weeks.
 
 ## Recurring mistakes
 
-- In this project's sessions, for each new correction by the user (`~/.claude/projects/`, read with `${CLAUDE_SKILL_DIR}/../../hooks/transcript.py`), unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
+- Read the user's messages in the project's sessions with `python3 "${CLAUDE_SKILL_DIR}/scripts/user_messages.py" --root <the project's folder>`: they start at the last run, or at `--since <date>`.
+- For each new correction among them, unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
 - Propose a rule only for a mistake several sessions repeat, with the corrections it would have prevented and its file: one of kulmine's when any project would meet the mistake.
+- Write an accepted rule of kulmine's on a branch of its own in kulmine's git checkout (where `~/.claude/skills/kulmine` points), by that checkout's `AGENTS.md`, for the user to review and merge.
 
 ## The page
 
-- Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
+- Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`, and `--local` to keep it out of git.
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
+- Name each button after the action it starts (`Close SHOP-6`), so the choice alone tells the next run its task.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
 - Leave out the private content of the sessions.
 - Without a new fix, deletion or question, end with one line in the chat and no page.
