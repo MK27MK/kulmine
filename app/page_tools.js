@@ -3,7 +3,7 @@
 // of the shared component, or none.
 // The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
 // the pointer over a passage shows the last two beside it, where they cover nothing of the page.
-import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, showMark, toast, uiElement} from "/shared.js";
 import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage,
   wordsOf} from "/passages.js";
 import {startComments} from "/comments.js";
@@ -114,13 +114,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // ---- The tools of a passage, the same in the toolbar and beside the passage.
 const PASSAGE_BUTTONS = iconButton("later", "Mark for later") + iconButton("note", "Save as note", {popup: "dialog"});
 
-function showMark(tools, passage) {
-  const button = tools.querySelector('[data-act="later"]');
-  const isMarked = marks.isMarked(passage);
-  button.innerHTML = icon(isMarked ? "marked" : "later");
-  button.setAttribute("aria-pressed", String(isMarked));
-  button.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
-}
+const showMarkIn = (tools, passage) => showMark(tools.querySelector('[data-act="later"]'), marks.isMarked(passage));
 
 function use(tool, passage, isByKey = false) {
   if (tool === "comment") comments.write(passage);
@@ -187,8 +181,8 @@ const anchorOf = proposal => ({
 
 let showMarkOfTerm = () => {};
 function showMarks() {
-  if (selected) showMark(toolbar, selected);
-  if (pointed) showMark(control, pointed);
+  if (selected) showMarkIn(toolbar, selected);
+  if (pointed) showMarkIn(control, pointed);
   showMarkOfTerm();
 }
 store.onChange(showMarks);
@@ -215,7 +209,7 @@ function showToolbar(passage) {
   if (!passage) return hideToolbar();
   hideControl();
   selected = passage;
-  showMark(toolbar, passage);
+  showMarkIn(toolbar, passage);
   loadNotes();
   if (!toolbar.isConnected) {
     attach(toolbar);
@@ -299,7 +293,7 @@ function showControl(passage) {
   control.style.color = place.ink;
   control.setAttribute("aria-label", wordsOf(passage).slice(0, 80) || "Passage");
   pin(control, place);
-  showMark(control, passage);
+  showMarkIn(control, passage);
   return true;
 }
 

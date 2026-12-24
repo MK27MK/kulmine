@@ -109,6 +109,13 @@ export const iconButton = (name, label, {action = name, shortcut = "", popup = "
   `<button type="button" class="k-ui-icon" data-act="${action}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"`
   + `${shortcut && ` data-key="${escapeHtml(shortcut)}"`}${popup && ` aria-haspopup="${popup}"`}>${icon(name)}</button>`;
 
+/** Shows on the clock button of a passage whether the passage is marked for later. */
+export function showMark(button, isMarked) {
+  button.innerHTML = icon(isMarked ? "marked" : "later");
+  button.setAttribute("aria-pressed", String(isMarked));
+  button.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
+}
+
 // ---- Esc closes the surface opened last.
 const closers = [];
 

@@ -5,7 +5,7 @@
 // A note the vault lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the vault as it happens. A passage of the page opens under a title the user can change. When the
 // vault has a note with that title, the passage goes at its end, and there too the user's save writes it.
-import {attach, closeOnEscape, icon, post, toast} from "/shared.js";
+import {attach, closeOnEscape, post, showMark, toast} from "/shared.js";
 
 const style = document.createElement("style");
 style.textContent = `
@@ -369,12 +369,7 @@ function render() {
   }
   // The mark is the term's: a note reached through a link has none.
   laterButton.hidden = !marks || trail.length > 0 || !anchor.matches("a.k-term");
-  if (!laterButton.hidden) {
-    const isMarked = marks.isMarked(anchor);
-    laterButton.innerHTML = icon(isMarked ? "marked" : "later");
-    laterButton.setAttribute("aria-pressed", String(isMarked));
-    laterButton.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
-  }
+  if (!laterButton.hidden) showMark(laterButton, marks.isMarked(anchor));
   // A note in the vault stays saved: its edits are written as they happen, so the button never asks for a save again.
   saveButton.setAttribute("aria-pressed", String(!isHeld));
   enable(saveButton, path && isHeld && !current.isWriting && !isNameless(current) && !isWritten(current));
