@@ -347,11 +347,12 @@ export function startMarks({store, button}) {
   });
   button.addEventListener("click", () => finder ? closePanel({isFocusReturned: true}) : openFinder({opener: button}));
 
-  // The clocks keep their place while the page changes around them.
+  // The clocks keep their place, and the colour of the text around them, while the page changes.
   let timer = 0;
   const refreshSoon = () => {
     if (here.marks.length) timer ||= setTimeout(() => { timer = 0; refresh(); }, REFRESH_MS);
   };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSoon);
   new ResizeObserver(refreshSoon).observe(document.body);
   new MutationObserver(refreshSoon).observe(document.body,
     {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"]});
