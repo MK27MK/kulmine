@@ -172,6 +172,11 @@ def connect(root: Path, workspace: str) -> list[str]:
     return replaced
 
 
+# An agent told the tools' names calls them straight away, without the skill's rules on issues.
+SKILL_FIRST = (" Load the `kulmine:issue-tracking` skill before the first Linear call, and before you advise the user on "
+               "their next task.")
+
+
 def status(root: Path) -> str | None:
     """One line for the agent about the project's Linear connection, or None without a Linear tracker."""
     try:
@@ -187,12 +192,12 @@ def status(root: Path) -> str | None:
         return (f"Linear is not connected for this project: ask the user to run `kulmine linear` in a terminal in "
                 f"`{root}`, then to restart the session. Until then the session's Linear tools may reach another "
                 f"workspace: use them for team {tracker['team']} only after `GetCurrentUser` "
-                "with its `organization` selected shows the team's workspace.")
+                f"with its `organization` selected shows the team's workspace.{SKILL_FIRST}")
     identity = (" There you act as your own Linear user, so Linear tells the issues you write from the user's."
                 if isinstance(keys[workspace], dict) else "")
     return (f"This project's Linear workspace is `{workspace}`: for its tracker use only the "
             f"`mcp__{server_name(workspace)}__*` tools. The claude.ai Linear connector and every other `linear-*` "
-            f"server reach other workspaces.{identity}")
+            f"server reach other workspaces.{identity}{SKILL_FIRST}")
 
 
 def written_by_agent(issue: dict) -> bool:

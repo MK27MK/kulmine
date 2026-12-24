@@ -79,10 +79,11 @@ def brings_text(origin: Path, path: Path, cwd: Path) -> bool:
     return path.suffix.lower() in SHELL_CHECKED
 
 
-def is_built(word: str) -> bool:
+def is_built(word: str, command: str) -> bool:
     """Whether a word's text comes from a command the judges cannot run. A heredoc (`$(cat <<'EOF' … EOF)`) keeps the
-    text inline, where the judges read it."""
-    return ("$(" in word or "`" in word) and "<<" not in word
+    text inline, where the judges read it, and so does a sign the shell leaves as written, in single quotes or escaped."""
+    live_command = shell.without_literals(command)
+    return "<<" not in word and any(sign in word and sign in live_command for sign in ("$(", "`"))
 
 
 def is_publishing(words: list[str]) -> bool:
@@ -122,7 +123,7 @@ def unjudged_publishing(command: str) -> str | None:
         elif any(word in FILE_OPTIONS[program] or word.startswith(tuple(f"{option}=" for option in FILE_OPTIONS[program]))
                  for word in words[2:]):
             return "a text read from a file"
-        elif any(is_built(word) for word in words[2:]):
+        elif any(is_built(word, command) for word in words[2:]):
             return "a text built by a command"
         if program == "curl" and any("api.github.com" in word for word in words) and any(
                 word in {"-d", "--data", "--data-raw", "--data-binary", "-F", "--form", "-T"} or word.startswith(

@@ -588,6 +588,19 @@ class WebApp(AppCase):
         self.assertEqual(kb.search(self.kb, "rapporto di sortino")[0]["path"], "Finance/Sortino ratio.md")
         self.assertEqual(kb.search(self.kb, "how much to bet: bet sizing")[0]["path"], "Finance/Kelly.md")
 
+    def test_a_note_the_query_names_comes_first_whatever_its_similarity(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        (self.kb / "Finance" / "Drawdown.md").write_text("---\naliases: [perdita massima]\n---\nThe fall from a peak.")
+        (self.kb / "Finance" / "Risk.md").write_text("A drawdown limit caps the risk. Size a trade by its drawdown.")
+        similarities = [{"path": "Finance/Risk.md", "similarity": 0.86}, {"path": "Finance/Drawdown.md", "similarity": 0.7},
+                        {"path": "Finance/Quant/Sharpe ratio.md", "similarity": 0.7}]
+        with mock.patch.object(semantic, "query", return_value=similarities):
+            for query in ("drawdown", "Perdita massima"):
+                self.assertEqual(kb.search(self.kb, query)[0]["path"], "Finance/Drawdown.md", query)
+            found_notes = [match["path"] for match in kb.search(self.kb, "which ratio suits a drawdown plan")]
+        self.assertEqual(found_notes, ["Finance/Risk.md"])
+
     def test_summary_and_aliases_go_into_the_frontmatter_and_keep_the_rest(self) -> None:
         text = "---\ntags: [risk]\naliases:\n  - Sortino\nsummary: old\ncreated: 2026-01-01\n---\n# Sortino\nBody."
         updated = kb.with_fields(text, 'Rapporto "downside" di rendimento.', ["sortino", "downside ratio"])

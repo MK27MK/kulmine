@@ -496,7 +496,15 @@ async function follow({target, part}, byKey) {
   clearTimeout(slow);
   if (request !== lastRequest || current !== from || preview.hidden) return;
   if (answer.refused) return say(answer.refused);
-  moveTo(settle(newNote(target), answer), byKey, {part});
+  moveTo(!answer.exists && proposedFor(target) || settle(newNote(target), answer), byKey, {part});
+}
+
+// The note this page proposes under the name of a link the KB has no note for, in the folder the page chose for it.
+function proposedFor(target) {
+  const linkedName = target.split("/").at(-1).toLowerCase();
+  const term = terms.find(({name, aliases, note}) => !note.exists
+    && [name, ...(aliases || [])].some(termName => termName.toLowerCase() === linkedName));
+  return term && term.note;
 }
 
 function moveTo(note, byKey, view) {

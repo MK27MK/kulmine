@@ -4,7 +4,7 @@ Answers KMN-31 (Vault: user vault, project vault or both?).
 
 ## Decision
 
-Each user connects one KB, their own, and kulmine reads it in every project. The knowledge of a team stays in the project context: docs, decisions, glossary, harness files and issues. A project has no KB.
+Each user connects one KB, their own, and kulmine reads it in every project. The main session, its subagents and the verifier all read that same KB. The knowledge of a team stays in the project context: docs, decisions, glossary, harness files and issues. A project has no KB.
 
 ## Options
 

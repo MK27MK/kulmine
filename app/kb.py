@@ -589,7 +589,8 @@ EVERY_NOTE = 1_000_000
 def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, agents: bool = False) -> list[dict]:
     """The notes of the KB that best match `query`, best first: the word ranking (`word_search`) fused with the
     ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
-    gated by its similarity threshold. With `agents`, the notes the agent added or changed on its own branch
+    gated by its similarity threshold. The notes the query names (`is_named`) come first, whatever their similarity: a
+    query of one word scores low against a whole note. With `agents`, the notes the agent added or changed on its own branch
     (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI
     copy."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -618,14 +619,26 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
     min_similarity = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY
     min_similarity_of_word_match = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY_OF_WORD_MATCH
     close_notes = [match for match in by_similarity if match["similarity"] >= min_similarity][:n_of_notes * 4]
-    word_matches = [match for match in by_words
-                    if similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
+    named_notes = {match["path"] for match in by_words if is_named(searched_folder, match["path"], query)}
+    word_matches = [match for match in by_words if match["path"] in named_notes
+                    or similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
     fused_score_by_note: dict[str, float] = {}
     for ranking in (word_matches, close_notes):
         for rank, match in enumerate(ranking, 1):
             fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
-    ranked_notes = sorted(fused_score_by_note, key=lambda note: -fused_score_by_note[note])[:n_of_notes]
+    ranked_notes = sorted(fused_score_by_note,
+                          key=lambda note: (note not in named_notes, -fused_score_by_note[note]))[:n_of_notes]
     return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
+
+
+def is_named(kb: Path, note: str, query: str) -> bool:
+    """Whether the query names the note: each of its words is in the file's name, or in one alias."""
+    query_words = set(words(query))
+    try:
+        aliases = frontmatter((kb / note).read_text(encoding="utf-8", errors="replace")).get("aliases") or []
+    except OSError:
+        return False
+    return any(query_words <= set(words(note_name)) for note_name in [Path(note).stem, *aliases])
 
 
 def word_search(kb: Path, query: str, n_of_notes: int = 5, among: set[str] | None = None) -> list[dict]:
