@@ -286,7 +286,7 @@
         {
           "id": "verifier",
           "name": "Verifier",
-          "summary": "After a code change, a separate agent uses the app as you would.",
+          "summary": "After a code change that needs it, a separate agent uses the app as you would.",
           "setting": "verification",
           "pieces": [
             {
@@ -295,19 +295,21 @@
             },
             {
               "file": "hooks/verify/require_verification.py",
-              "says": "Keeps a turn that changed code open until the verifier passes it.",
+              "says": "Keeps a turn that changed code open until the verifier passes it. A model lets small changes and rough work go without it.",
+              "has_model": true,
               "at": {
-                "SessionStart": "Notes the code already changed before the session.",
-                "UserPromptSubmit": "Takes a snapshot of the changed code as the turn starts.",
+                "SessionStart": "Notes the code as the session finds it.",
+                "UserPromptSubmit": "Notes the code as the turn starts.",
                 "SubagentStart": "Gives the verifier your latest requests, word for word.",
-                "SubagentStop": "Ties the verdict to the code it saw.",
-                "Stop": "Asks for the verifier when the turn changed code, and lets go after three failed verdicts."
+                "SubagentStop": "Ties the verdict to the code the verifier found.",
+                "Stop": "Asks for the verifier when the change needs it, and lets go after three failed verdicts."
               }
             },
             {
               "file": "hooks/verify/verification_toggle.tsx",
-              "says": "A switch above the prompt turns the verifier off for one session.",
-              "at": { "Render": "Draws the switch above the prompt." }
+              "says": "A row above the prompt says which changes are verified, turns the verifier off for one session and asks for a missing verify skill.",
+              "files": ["hooks/verify/skill_request.md"],
+              "at": { "Render": "Draws the row above the prompt." }
             }
           ]
         },
