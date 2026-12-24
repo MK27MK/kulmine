@@ -25,6 +25,7 @@ import math
 import os
 import re
 import sys
+import unicodedata
 import urllib.parse
 from pathlib import Path
 
@@ -109,7 +110,8 @@ def excluded(kb: Path, listing: Path = EXCLUDED) -> list[str]:
     """The folders kulmine skips (or, with `listing` set to `LINT_SKIPPED`, the lint skips), the ones missing from the
     disk included: a cloud session's clone never has them, and a folder that comes back stays private."""
     try:
-        listed = json.loads((kb / listing).read_text(encoding="utf-8")).get("folders") or []
+        listed = [own_spelling(kb, str(folder)) for folder in
+                  json.loads((kb / listing).read_text(encoding="utf-8")).get("folders") or []]
     except (OSError, ValueError, AttributeError):
         return []
     return sorted({str(folder).strip("/") for folder in listed} - {""})
@@ -166,8 +168,28 @@ def safe_name(name: str) -> str:
     return " ".join(UNSAFE_IN_NAMES.sub(" ", name).split()).lstrip(".")
 
 
+def comparable(text: str) -> str:
+    """`text` normalized for comparison, casefolded and in Unicode's normalization form C (NFC): like Obsidian, kulmine
+    ignores the case of a name and the encoding of its accents."""
+    return unicodedata.normalize("NFC", text).casefold()
+
+
+def own_spelling(kb: Path, path: str) -> str:
+    """`path` spelled as on the disk, so that a user who types `diary` reaches `Diary`; a name the disk lacks stays as
+    typed."""
+    spelled_names: list[str] = []
+    for typed_name in path.strip("/").split("/"):
+        try:
+            names = os.listdir(kb.joinpath(*spelled_names))
+        except OSError:
+            names = []
+        namesakes = [name for name in names if comparable(name) == comparable(typed_name)]
+        spelled_names.append(typed_name if typed_name in namesakes or not namesakes else namesakes[0])
+    return "/".join(spelled_names)
+
+
 def note_index(kb: Path, every_folder: bool = False) -> dict[str, list[str]]:
-    """The notes kulmine reads, by their lowercased name without `.md`; with `every_folder`, also those in the folders
+    """The notes kulmine reads, by their `comparable` name without `.md`; with `every_folder`, also those in the folders
     it skips, as Obsidian sees them to resolve a link."""
     notes_by_name: dict[str, list[str]] = {}
     skipped = set() if every_folder else {Path(f).parts for f in excluded(kb)}
@@ -177,14 +199,14 @@ def note_index(kb: Path, every_folder: bool = False) -> dict[str, list[str]]:
                        if not child.startswith(".") and (relative / child).parts not in skipped]
         for file in files:
             if file.endswith(".md") and (relative / file).parts not in skipped:
-                notes_by_name.setdefault(file[:-3].casefold(), []).append(str(relative / file))
+                notes_by_name.setdefault(comparable(file[:-3]), []).append(str(relative / file))
     return notes_by_name
 
 
 def breadcrumb(kb: Path, note: str) -> list[str]:
-    """The note's folders and name inside the KB, as Obsidian shows them: the KB's own name stays out, since a
-    top folder can share it."""
-    return list(Path(note).with_suffix("").parts)
+    """The note's folders and name inside the KB, as Obsidian shows them, in Unicode's normalization form C (NFC):
+    the KB's own name stays out, since a top folder can share it."""
+    return list(Path(unicodedata.normalize("NFC", note)).with_suffix("").parts)
 
 
 def shown_note(kb: Path, note: str, exists: bool) -> dict:
@@ -209,15 +231,15 @@ def from_folder(folder: str, target: str) -> str:
 
 def link_destination(target: str, linking_note: str, notes_by_name: dict[str, list[str]]) -> str | None:
     """The note a link reaches, as Obsidian finds it: the note at that path, else the note whose path ends with it, the
-    linking note's folder first and then the shortest path. Case never matters."""
-    folder = linking_note.rpartition("/")[0].casefold()
-    path = from_folder(folder, target.strip().casefold().removesuffix(".md")) + ".md"
+    linking note's folder first and then the shortest path."""
+    folder = comparable(linking_note.rpartition("/")[0])
+    path = from_folder(folder, comparable(target.strip()).removesuffix(".md")) + ".md"
     namesakes = notes_by_name.get(path.rpartition("/")[2].removesuffix(".md"), [])
     for note in namesakes:
-        if note.casefold() == path.removeprefix("/"):
+        if comparable(note) == path.removeprefix("/"):
             return note
-    ending_notes = [note for note in namesakes if note.casefold().endswith(path) and not path.startswith("/")]
-    return min(ending_notes, key=lambda note: (not note.casefold().startswith(folder), len(note), note), default=None)
+    ending_notes = [note for note in namesakes if comparable(note).endswith(path) and not path.startswith("/")]
+    return min(ending_notes, key=lambda note: (not comparable(note).startswith(folder), len(note), note), default=None)
 
 
 def new_note_path(kb: Path, target: str, linking_note: str) -> str:
@@ -242,7 +264,7 @@ def follow_link(kb: Path, target: str, linking_note: str) -> dict:
     name = target.strip().rpartition("/")[2]
     if note is None and Path(name).suffix and files_named(kb, name):
         return {"refused": f"{name} is a file, not a note: open it in Obsidian."}
-    path = note or new_note_path(kb, target, linking_note)
+    path = note or own_spelling(kb, new_note_path(kb, target, linking_note))
     for skipped in excluded(kb):
         if path == skipped:
             return {"refused": f"You excluded the note {Path(path).stem} from kulmine."}
@@ -258,7 +280,7 @@ def term_notes(kb: Path, terms: list[dict]) -> list[dict]:
     kb_folders = readable_folders(kb)
 
     def notes_named(names: list[str]) -> list[str]:
-        return [note for name in names for note in notes_by_name.get(name.casefold(), [])]
+        return [note for name in names for note in notes_by_name.get(comparable(name), [])]
 
     found = []
     for term in terms:
@@ -279,18 +301,17 @@ def existing_folder(kb: Path, folder: str, kb_folders: list[str]) -> str:
     which drops a leading KB name or a repeated path; else the one KB folder ending with its path. A folder the
     KB lacks stays as given, for a new topic; one outside the KB or in a folder kulmine skips becomes the KB's
     root."""
-    folder = folder.strip().strip("/")
+    folder = own_spelling(kb, folder.strip())
     if not folder or not inside(kb, kb / folder) or any(
             folder == skipped or folder.startswith(skipped + "/") for skipped in excluded(kb)):
         return ""
-    if folder in kb_folders:
-        return folder
-    parts = Path(folder).parts
-    for start in range(1, len(parts)):
-        path_end = str(Path(*parts[start:]))
-        if path_end in kb_folders:
-            return path_end
-    ending_folders = [kb_folder for kb_folder in kb_folders if kb_folder.endswith("/" + folder)]
+    folder_by_path = {comparable(kb_folder): kb_folder for kb_folder in kb_folders}
+    names = comparable(folder).split("/")
+    for start in range(len(names)):
+        path_end = "/".join(names[start:])
+        if path_end in folder_by_path:
+            return folder_by_path[path_end]
+    ending_folders = [kb_folder for path, kb_folder in folder_by_path.items() if path.endswith("/" + comparable(folder))]
     return ending_folders[0] if len(ending_folders) == 1 else folder
 
 
@@ -314,11 +335,11 @@ def attachment_folder(kb: Path) -> str:
 
 
 def files_named(kb: Path, name: str) -> list[Path]:
-    """The KB's files called `name`, whatever the case, outside the hidden folders."""
+    """The KB's files called `name`, outside the hidden folders."""
     found = []
     for parent, children, files in os.walk(kb):
         children[:] = [child for child in children if not child.startswith(".")]
-        found.extend(Path(parent) / file for file in files if file.casefold() == name.casefold())
+        found.extend(Path(parent) / file for file in files if comparable(file) == comparable(name))
     return found
 
 
@@ -427,7 +448,7 @@ MIN_SHARE_OF_BEST = 0.5
 def words(text: str) -> list[str]:
     """The text's words for search: lowercased, at least three letters long or two with a digit ("3d", "s3"), stopwords
     out."""
-    return [word for word in WORD.findall(text.casefold())
+    return [word for word in WORD.findall(comparable(text))
             if (len(word) >= 3 or len(word) == 2 and any(character.isdigit() for character in word))
             and word not in STOPWORDS]
 
@@ -479,7 +500,7 @@ def with_fields(text: str, note_summary: str, aliases: list[str]) -> str:
     aliases join the old ones, and every other field and line stays as it was. A note with no frontmatter gets one."""
     old_aliases = list(frontmatter(text).get("aliases") or [])  # type: ignore[arg-type]
     merged_aliases = old_aliases + [alias for alias in aliases
-                                    if alias.casefold() not in {old.casefold() for old in old_aliases}]
+                                    if comparable(alias) not in {comparable(old) for old in old_aliases}]
     match = FRONTMATTER.match(text)
     kept_lines, skipping = [], False
     for line in (match.group(1).splitlines() if match else []):
@@ -691,10 +712,10 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
         text = CODE.sub("", text)
         # An archived note is no place to link an orphan from: the user asked the lint to leave it alone.
         if not is_lint_skipped(note):
-            plain_texts[note] = WIKILINK.sub(" ", FRONTMATTER.sub("", text)).casefold()
+            plain_texts[note] = comparable(WIKILINK.sub(" ", FRONTMATTER.sub("", text)))
         for target in WIKILINK.findall(text):
             if "/" not in target:
-                bare_targets.add(target.strip().removesuffix(".md").casefold())
+                bare_targets.add(comparable(target.strip().removesuffix(".md")))
             reached = link_destination(target, note, notes_by_name)
             if reached and reached != note:
                 linked_notes.add(reached)
@@ -703,10 +724,10 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
         """The other notes whose text names the orphan by its name or one of its aliases, as a whole phrase."""
         names = list(aliases_by_note.get(orphan, []))
         # A file name several notes share (README, intro) is a folder's convention, not the name of one note.
-        if len(notes_by_name.get(Path(orphan).stem.casefold(), [])) == 1:
+        if len(notes_by_name.get(comparable(Path(orphan).stem), [])) == 1:
             names.append(Path(orphan).stem)
         naming: set[str] = set()
-        for name in {name.strip().casefold() for name in names if len(name.strip()) >= 3}:
+        for name in {comparable(name.strip()) for name in names if len(name.strip()) >= 3}:
             name_pattern = re.compile(r"(?<!\w)" + re.escape(name) + r"(?!\w)")
             matching_notes = [note for note, text in plain_texts.items()
                               if note != orphan and name in text and name_pattern.search(text)]
@@ -714,7 +735,7 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
                 naming.update(matching_notes)
         return sorted(naming)
     unresolved: dict[str, list[str]] = {}
-    # Obsidian resolves a link whatever its case, so one missing note keeps the first spelling met.
+    # One missing note keeps the first spelling met.
     spellings: dict[str, str] = {}
     stubs, without_summary = [], []
     for note in linted_notes:
@@ -722,7 +743,7 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
         for target in WIKILINK.findall(CODE.sub("", text)):
             if Path(target).suffix not in ("", ".md") or link_destination(target, note, notes_by_name) is not None:
                 continue
-            spelling = spellings.setdefault(target.strip().casefold(), target.strip())
+            spelling = spellings.setdefault(comparable(target.strip()), target.strip())
             naming_notes = unresolved.setdefault(spelling, [])
             if note not in naming_notes:
                 naming_notes.append(note)
@@ -733,14 +754,14 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
     # An alias claimed by two notes, as an alias or as a file name, points the reader and the lint at both.
     notes_by_claimed_name: dict[str, set[str]] = {}
     for note, aliases in aliases_by_note.items():
-        for name in {Path(note).stem.casefold(), *(alias.casefold() for alias in aliases)}:
+        for name in {comparable(name) for name in (Path(note).stem, *aliases)}:
             notes_by_claimed_name.setdefault(name, set()).add(note)
-    shared_aliases = {alias: sorted(notes_by_claimed_name[alias.casefold()])
+    shared_aliases = {alias: sorted(notes_by_claimed_name[comparable(alias)])
                       for alias in sorted({alias for note in linted_notes for alias in aliases_by_note.get(note, [])},
-                                          key=str.casefold)
-                      if len(notes_by_claimed_name[alias.casefold()]) > 1}
+                                          key=comparable)
+                      if len(notes_by_claimed_name[comparable(alias)]) > 1}
     return {"folder": folder, "n_of_notes": len(linted_notes),
-            "unresolved": dict(sorted(unresolved.items(), key=lambda pair: (-len(pair[1]), pair[0].casefold()))),
+            "unresolved": dict(sorted(unresolved.items(), key=lambda pair: (-len(pair[1]), comparable(pair[0])))),
             "stubs": sorted(stubs),
             "orphans": {note: naming for note in linted_notes
                         if note not in linked_notes and (naming := notes_naming(note))},
@@ -921,22 +942,22 @@ def main(argv: list[str]) -> int:
                 linted_kb = ai_copy.copy_path(kb)
                 if not (linted_kb / ".git").exists():
                     raise Invalid("the agent's branch has no AI copy yet: run `kulmine kb ai path` first")
-            print(json.dumps(lint(linted_kb, options.folder.strip("/"), summaries=not options.ai), ensure_ascii=False,
-                             indent=2))
+            print(json.dumps(lint(linted_kb, own_spelling(linted_kb, options.folder), summaries=not options.ai),
+                             ensure_ascii=False, indent=2))
             return 0
         if options.command == "notes":
-            folder = options.folder.strip("/")
+            folder = own_spelling(kb, options.folder)
             if folder and not (kb / folder).is_dir():
                 raise Invalid(f"{folder} is not a folder of the KB")
             for note in notes(kb, folder):
                 print(kb / note)
             return 0
         if options.command in ("exclude", "include"):
-            asked = {folder.strip("/") for folder in options.folder}
+            asked = {own_spelling(kb, folder) for folder in options.folder}
             current = set(excluded(kb))
             save_excluded(kb, sorted(current | asked if options.command == "exclude" else current - asked))
         if options.command in ("lint-skip", "lint-include"):
-            asked = {folder.strip("/") for folder in options.folder}
+            asked = {own_spelling(kb, folder) for folder in options.folder}
             current = set(excluded(kb, LINT_SKIPPED))
             save_excluded(kb, sorted(current | asked if options.command == "lint-skip" else current - asked),
                           LINT_SKIPPED)

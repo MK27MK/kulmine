@@ -21,12 +21,14 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import ModuleType
 
 import disabled
 
@@ -128,6 +130,27 @@ def context_files(root: Path) -> list[str]:
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return []
     return sorted({path for path in listed.splitlines() if is_context(path) and (root / path).is_file()})
+
+
+def glossary_parser() -> ModuleType:
+    """The glossary page's module, imported late because it imports this one."""
+    folder = str(Path(__file__).resolve().parents[2] / "domain-modeling" / "scripts")
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import glossary
+    return glossary
+
+
+def text_by_key(root: Path, path: str) -> dict[str, str]:
+    """The text of each section of `path`, by its key; for the root GLOSSARY.md, the definition of each term."""
+    try:
+        source = (root / path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    if path != GLOSSARY:
+        return {section.key: section.text for section in sections(source)}
+    glossary = glossary_parser()
+    return {term.name: term.definition for term in glossary.terms(glossary.parse(source))}
 
 
 def relative(root: Path, file_path: str) -> str | None:
@@ -262,9 +285,7 @@ class Store:
     def glossary_counts(self, state: dict) -> dict | None:
         if not (self.root / GLOSSARY).is_file():
             return None
-        import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "domain-modeling" / "scripts"))
-        import glossary  # the glossary page's parser; imported late because it imports this module
+        glossary = glossary_parser()
         counts = {"approved": 0, "changed": 0, "new": 0}
         for term in glossary.terms(glossary.parse((self.root / GLOSSARY).read_text(encoding="utf-8"))):
             before = state["glossary"]["approved"].get(term.name)
@@ -283,7 +304,7 @@ class Store:
         state = self.read()
         if self.glossary_counts(state) is None:
             return []
-        import glossary
+        glossary = glossary_parser()
         found = []
         for term in glossary.terms(glossary.parse((self.root / GLOSSARY).read_text(encoding="utf-8"))):
             before = state["glossary"]["approved"].get(term.name)

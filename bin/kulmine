@@ -11,7 +11,7 @@
                                         page: SCREEN can be a page's file in .kulmine/pages
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
-                                        comments) as JSON
+                                        comments, your marks for later) as JSON
   kulmine page put FILE COLLECTION ID JSON
                                         writes a document into the page's store as the agent; ID - makes a new one,
                                         JSON null deletes it

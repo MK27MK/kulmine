@@ -1,9 +1,10 @@
 // The user's comments on a page, for the agent: each one stands on a selected passage, tinted on the page, and has a thread
 // in the side panel with the agent's answers.
-// Comments live in the page's store as `comments` (quote: the selected passage, section: the id of its section or "",
-// text: the comment, at: the ISO time it was saved) and `replies` (comment: the id it answers, role: "user" or "agent",
-// text, at). The agent reads them with `kulmine page comments` and answers with `kulmine page reply`.
-import {addStyle, closePanel, escapeHtml, hideToast, openPanel, toast} from "/shared.js";
+// Comments live in the page's store as `comments` (kind: "selection", quote: the selected passage, section: the id of its
+// section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
+// at: the ISO time it was saved) and `replies` (comment: the id it answers, role: "user" or "agent", text, at). The agent
+// reads them with `kulmine page comments` and answers with `kulmine page reply`.
+import {addStyle, closePanel, escapeHtml, hideToast, openPanel, tellFailure, toast} from "/shared.js";
 import {describe, findPassages, goTo, rangeOf} from "/passages.js";
 
 addStyle(`
@@ -18,8 +19,8 @@ addStyle(`
   .k-cm-message.k-cm-agent { align-self: flex-start; background: var(--k-bg); border: 1px solid var(--k-line); border-top-left-radius: 4px; }
   .k-cm-state { font-size: 12px; color: var(--k-muted); }
   .k-cm-row { display: flex; gap: 8px; align-items: flex-end; justify-content: flex-end; }
-  textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--k-line); border-radius: 8px; background: var(--k-bg);
-    resize: vertical; }
+  .k-cm-thread textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--k-line); border-radius: 8px;
+    background: var(--k-bg); resize: vertical; }
   .k-cm-button { flex: none; height: 40px; padding: 0 16px; border: 1px solid var(--k-line); border-radius: 8px;
     background: var(--k-surface); font-weight: 600; cursor: pointer; }
   .k-cm-button.k-cm-primary { background: var(--k-ink); border-color: var(--k-ink); color: var(--k-bg); }
@@ -54,7 +55,7 @@ export function startComments({store, button}) {
     button.querySelector(".k-count").textContent = n_of_waiting || "";
     button.setAttribute("aria-label", n_of_waiting ? `Comments, ${n_of_waiting} waiting for the agent` : "Comments");
     if (window.Highlight) {
-      const ranges = [...comments, ...(passage ? [passage] : [])].map(({quote, section}) => rangeOf(quote, section)).filter(Boolean);
+      const ranges = [...comments, ...(passage ? [passage] : [])].map(({quote, section, nth}) => rangeOf(quote, section, nth)).filter(Boolean);
       CSS.highlights.set("k-comment", new Highlight(...ranges));
     }
     if (!list) return;
@@ -114,8 +115,11 @@ export function startComments({store, button}) {
     try {
       const at = new Date().toISOString();
       if (action === "delete") {
-        for (const reply of replies.filter(reply => reply.comment === id)) await store.save("replies", "delete", reply.id);
-        await store.save("comments", "delete", id);
+        const documentsOfThread = [...replies.filter(reply => reply.comment === id).map(reply => ["replies", reply]), ["comments", comment]];
+        const saveThread = operation =>
+          Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
+        await saveThread("delete");
+        toast("Comment deleted", () => saveThread("set").catch(tellFailure));
       } else if (id) {
         await store.save("replies", "add", null, {comment: id, role: "user", text, at});
         delete textByComment[id];
@@ -126,7 +130,7 @@ export function startComments({store, button}) {
       render();
     } catch (error) {
       pressed.disabled = false;
-      toast(`Not saved: ${error.message}`);
+      tellFailure(error);
     }
   }
 
@@ -145,8 +149,7 @@ export function startComments({store, button}) {
     write(selected) {
       if (textByComment[""]?.trim()) toast("Save or cancel this comment first");
       else {
-        const {quote, section} = describe(selected);
-        passage = {quote, section};
+        passage = describe(selected);
         textByComment[""] = "";
       }
       if (list) render();
