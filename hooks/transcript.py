@@ -52,6 +52,8 @@ CALL_ID = re.compile(rb'"(?:tool_use_id|toolUseId)":\s*"([^"]+)"')
 TIMESTAMP = re.compile(rb'"timestamp":\s*"([^"]+)"')
 IS_ERROR = re.compile(rb'"is_error":\s*true')
 IS_DENIED = re.compile(rb'"permissionDecision":\s*\{"decision":\s*"reject"')
+# The number the Read tool puts before each line of a file.
+LINE_NUMBER = re.compile(r"^[ \t]*\d+\t", re.M)
 # The background tasks that always end, and wake the session with their report. A shell command, a monitor or a scheduled
 # prompt may go on for ever, like a development server.
 AGENT_TASKS = {"subagent", "workflow"}
@@ -305,12 +307,42 @@ def entries_with(transcript: Path, needles: set[str]) -> Iterator[dict]:
             yield parsed(text[start:position])
 
 
+def texts_in(content: object) -> Iterator[str]:
+    """The texts in the content of a message or of an attached file: a string, a block or a list of blocks."""
+    if isinstance(content, str):
+        yield content
+    elif isinstance(content, list):
+        for block in content:
+            yield from texts_in(block)
+    elif isinstance(content, dict):
+        for field in ("text", "content", "file"):
+            yield from texts_in(content.get(field))
+
+
+def read_texts(entry: dict) -> Iterator[str]:
+    """The texts an entry gave the agent to read: a message of the user, a file they attached, the result of a call. The
+    agent's own words stay out: a result's entry repeats the call's input in `toolUseResult`, and the notes of a hook or
+    a compaction may repeat a reply."""
+    attachment = entry.get("attachment")
+    if typed_prompt := queued_prompt(entry):
+        yield typed_prompt
+    elif entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "file":
+        yield from texts_in(attachment)
+    elif entry.get("type") == "user" and not (entry.get("isMeta") or entry.get("isCompactSummary")):
+        yield from texts_in((entry.get("message") or {}).get("content"))
+
+
+def on_one_line(text: str) -> str:
+    """The text without the marks of the place it was read in: line breaks, columns, line numbers, the escapes of JSON."""
+    return " ".join(LINE_NUMBER.sub("", text).replace("\\n", " ").replace('\\"', '"').split())
+
+
 def was_read(path: str | None, words: str) -> bool:
-    """Whether the agent read `words` in the session: typed by the user, or in the result of a call. The notes of a hook
-    or a compaction may repeat the agent's own."""
-    return bool(path) and any(
-        queued_prompt(entry) or entry.get("type") == "user" and not (entry.get("isMeta") or entry.get("isCompactSummary"))
-        for entry in entries_with(Path(path), {words}))
+    """Whether the agent read `words` in the session (`read_texts`), on one line or on several."""
+    line = on_one_line(words)
+    return bool(path and line) and any(
+        line in on_one_line(text)
+        for entry in entries_with(Path(path), {max(line.split(), key=len)}) for text in read_texts(entry))
 
 
 def change_times(file: Path) -> tuple[float, float]:

@@ -295,16 +295,28 @@ class Hook(unittest.TestCase):
         self.assertIsNotNone(run_hook({"transcript_path": path, "last_assistant_message": PAGE}))
 
     def test_a_quote_may_repeat_any_words_the_agent_read(self) -> None:
+        def call_result(content, **details):
+            return user([{"type": "tool_result", "tool_use_id": "t", "content": content}], **details)
+
+        issue = json.dumps({"description": 'Add a "Gift card" field.\nShow it before the total.'})
         entries = [
-            user("Add a gift card field to the checkout"),
+            user("Add a gift card field\nto the checkout"),
+            {"type": "attachment", "attachment": {"type": "file", "content": {
+                "type": "text", "file": {"content": "Gift cards expire after a year."}}}},
             assistant(text("Every page now shows the gift card field.")),
             user("Which requests led to the field?"),
-            assistant(tool("Bash", command="kulmine blame checkout.py:12")),
-            user([{"type": "tool_result", "tool_use_id": "t", "content": "request  Sell gift cards in the shop"}]),
+            call_result("request  Sell gift cards in the shop"),
+            call_result("     1\tThe checkout keeps the cart\n     2\tfor one hour."),
+            call_result([{"type": "text", "text": issue}]),
+            call_result("File created", toolUseResult={"content": "Show the gift card field last"}),
             user("Stop hook feedback: words nobody wrote: 'Show the field first'", isMeta=True),
         ]
-        for quote, is_read in (("Add a gift card field", True), ("Sell gift cards in the shop", True),
-                               ("Every page now shows the gift card field.", False), ("Show the field first", False),
+        for quote, is_read in (("Add a gift card field to the checkout", True), ("Gift cards expire", True),
+                               ("request Sell gift cards in the shop", True),
+                               ("The checkout keeps the cart for one hour.", True),
+                               ('Add a "Gift card" field. Show it before the total.', True),
+                               ("Every page now shows the gift card field.", False),
+                               ("Show the gift card field last", False), ("Show the field first", False),
                                ("Add a field for gift cards", False)):
             with self.subTest(quote):
                 message = f"> {quote}\nIt led to the field."
