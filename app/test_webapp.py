@@ -135,6 +135,25 @@ class WebApp(AppCase):
         config.write_text("{")
         self.assertEqual(self.get("/api/settings")[0], 400)
 
+    def test_choices_saved_at_the_same_moment_are_all_kept(self) -> None:
+        keys = [setting.key for setting in webapp.settings.SETTINGS if "off" in setting.options]
+        config = self.root / ".kulmine" / "config.json"
+        for _ in range(20):
+            windows = [threading.Thread(target=self.post, args=("/api/settings", {"key": key, "option": "off"})) for key in keys]
+            for window in windows:
+                window.start()
+            for window in windows:
+                window.join()
+            self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {"settings": dict.fromkeys(keys, "off")})
+            config.unlink()
+
+    def test_a_request_without_a_json_object_gets_a_reason(self) -> None:
+        paths = ("/api/settings", "/api/page-data", "/api/pages/rename", "/api/context/delete", "/api/vault/connect")
+        for path in paths:
+            for body in ([], "off", None, 5):
+                status, answer = self.post(path, body)
+                self.assertEqual((status, answer), (400, {"error": "the request must hold a JSON object"}), (path, body))
+
     def test_the_settings_offer_the_request_for_a_verify_skill_until_the_project_has_one(self) -> None:
         def request() -> str | None:
             return json.loads(self.get("/api/settings")[1])["verify_skill_request"]
@@ -492,6 +511,59 @@ class WebApp(AppCase):
         self.assertEqual(json.loads(run("exclude", "Journal/"))["excluded"], ["Journal"])
         self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
         self.assertEqual(json.loads(run("include", "Journal"))["n_of_notes"], 2)
+
+
+class Servers(unittest.TestCase):
+    """The background servers of `kulmine open`, started as a person starts them."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "shop"
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        switches = {setting.switch for setting in webapp.settings.SETTINGS}
+        self.environment = {name: value for name, value in os.environ.items() if name not in switches}
+        self.environment["KULMINE_APP_HOME"] = str(Path(folder.name) / "state")
+        self.addCleanup(lambda: [webapp.stop(server) for server in [self.ping()] if server])
+
+    def ping(self) -> dict | None:
+        with mock.patch.object(webapp, "SERVERS", Path(self.environment["KULMINE_APP_HOME"]) / "servers"):
+            return webapp.running(self.root)
+
+    def open(self, script: Path = HERE / "webapp.py", **switches: str) -> dict:
+        """The server `kulmine open` finds or starts."""
+        opened = subprocess.run([sys.executable, str(script), "open", "--no-open", "--root", str(self.root)],
+                                env={**self.environment, **switches}, capture_output=True, text=True, check=True).stdout
+        server = self.ping()
+        self.assertTrue(server, opened)
+        self.assertIn(server["url"], opened)
+        return server
+
+    def test_the_same_app_serves_every_open(self) -> None:
+        self.assertEqual(self.open()["pid"], self.open()["pid"])
+
+    def test_an_app_with_other_switches_gives_its_address_to_a_new_one(self) -> None:
+        first = self.open()
+        second = self.open(KULMINE_VERIFY="off")
+        self.assertNotEqual(first["pid"], second["pid"])
+        self.assertEqual(first["url"], second["url"])
+
+    def test_an_app_with_older_code_gives_its_address_to_a_new_one(self) -> None:
+        copy = Path(self.environment["KULMINE_APP_HOME"]).parent / "older"
+        for folder in ("app", "hooks", "skills"):
+            shutil.copytree(HERE.parent / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+        # An app from before `/api/stop` answers its ping without a version.
+        code = (copy / "app" / "webapp.py").read_text(encoding="utf-8")
+        for sentence in (', "version": VERSION', '''        if self.path == "/api/stop":
+            return self.stop()
+'''):
+            self.assertIn(sentence, code)
+            code = code.replace(sentence, "")
+        (copy / "app" / "webapp.py").write_text(code, encoding="utf-8")
+        first = self.open(copy / "app" / "webapp.py")
+        second = self.open()
+        self.assertNotEqual(first["pid"], second["pid"])
+        self.assertEqual(first["url"], second["url"])
 
 
 if __name__ == "__main__":

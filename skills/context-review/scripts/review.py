@@ -65,12 +65,10 @@ class Handler(glossary.Handler):
     def do_POST(self) -> None:
         if not self.path.startswith("/api/review/"):
             return super().do_POST()
-        self.last_seen[0] = time.time()
-        # A page on another site can post here too; only this page's own requests carry this header.
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             action = {"/api/review/approve": self.store.approve, "/api/review/approve-file": self.store.approve_file,
                       "/api/review/comment": self.store.comment, "/api/review/resolve": self.store.resolve,
                       "/api/review/disable": self.store.disable, "/api/review/enable": self.store.enable,

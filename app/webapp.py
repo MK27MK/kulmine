@@ -6,7 +6,8 @@ moments of a session in which each part acts at `/architecture` and the parts th
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
 under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`, and stop after 30 minutes
-unused. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
+unused. One that loaded other code, as before an update of kulmine, or other environment switches gives its place to a new
+one. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
 The user's saves on a page (its reply, its comments) go through `/api/page-data` into `page_data.py`'s store. Standard
 library only, Python 3.9 or later.
 """
@@ -21,11 +22,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -50,6 +53,7 @@ IDLE_SECONDS = 30 * 60
 HEADER = "X-Kulmine-App"
 PAGES = page_data.PAGES
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
+CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
 SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE,
@@ -61,6 +65,17 @@ SCRIPTS = ("/nav.js", "/terms.js", "/note_editor.js", "/folder_picker.js", "/vau
 COMMENTS_TAG = b'<script src="/comments.js" defer></script>'
 # The page types that changed name: a page in the old folder keeps its address and shows among those of the new type.
 TYPE_BY_OLD_TYPE = {"domain-expansion": "self-improvement"}
+
+
+def loaded_version() -> str:
+    """What a running server must have in common with the command that finds it: kulmine's code and the switches of the
+    environment, which a server reads once."""
+    code = sorted((str(file), file.stat().st_mtime_ns) for folder in CODE_FOLDERS for file in (PLUGIN / folder).rglob("*.py"))
+    switches = [(setting.key, settings.is_switched_off(setting)) for setting in settings.SETTINGS]
+    return hashlib.sha256(json.dumps([code, switches]).encode()).hexdigest()[:16]
+
+
+VERSION = loaded_version()
 
 
 def with_comments(html: bytes) -> bytes:
@@ -151,11 +166,16 @@ def restore_page(root: Path, relative: str) -> None:
 class Handler(review.Handler):
     """The review page's handler, with the app's screens and the pages, page data and vault API on top."""
 
+    # One choice is read, changed and written at a time: two windows may save at once.
+    settings_lock = threading.Lock()
+
     def do_GET(self) -> None:
         path, _, query = self.path.partition("?")
         if not self.local():
             return self.send(403, b"forbidden", "text/plain")
         self.last_seen[0] = time.time()
+        if path == "/api/ping":
+            return self.json(200, {"root": str(self.store.root), "pid": os.getpid(), "version": VERSION})
         if path in SCREENS:
             return self.send(200, SCREENS[path].read_bytes(), "text/html")
         if path in NEW_PATH_BY_OLD_PATH:
@@ -238,14 +258,14 @@ class Handler(review.Handler):
             return self.change_context_file()
         if self.path == "/api/settings":
             return self.change_setting()
+        if self.path == "/api/stop":
+            return self.stop()
         if not self.path.startswith("/api/vault/"):
             return super().do_POST()
-        self.last_seen[0] = time.time()
-        # A page on another site can post here too; only this app's own requests carry this header.
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             if self.path == "/api/vault/terms" and vault.connected() is None:
                 # No vault is a normal state: the page keeps the agent's proposals and says how to save them.
                 return self.json(200, {"vault": None, "terms": []})
@@ -282,12 +302,11 @@ class Handler(review.Handler):
 
     def change_page(self) -> None:
         """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         root = self.store.root
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             relative = str(body.get("path") or "")
             if self.path == "/api/pages/restore":
                 restore_page(root, relative)
@@ -307,12 +326,11 @@ class Handler(review.Handler):
 
     def change_context_file(self) -> None:
         """Deletes or restores a markdown file of the Context screen: `{path}`, answered with the files to review."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         root = self.store.root
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             relative = str(body.get("path") or "")
             if self.path == "/api/context/delete":
                 delete_context_file(root, relative)
@@ -334,23 +352,28 @@ class Handler(review.Handler):
 
     def change_setting(self) -> None:
         """Writes one choice of the project: `{key, option}`, answered with every setting."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-            settings.choose(self.store.root, str(body.get("key") or ""), str(body.get("option") or ""))
+            with self.settings_lock:
+                settings.choose(self.store.root, str(body.get("key") or ""), str(body.get("option") or ""))
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.send_settings()
 
+    def stop(self) -> None:
+        """Ends the server, for the next `open` to start one with the code and the environment of now."""
+        if self.posted(HEADER) is not None:
+            self.json(200, {})
+            threading.Thread(target=self.server.shutdown).start()
+
     def save_page_data(self) -> None:
         """One write to a page's store: `{page, collection, operation, id, doc}`, answered with the whole store."""
-        self.last_seen[0] = time.time()
-        if not self.local() or self.headers.get(HEADER) != "1":
-            return self.send(403, b"forbidden", "text/plain")
+        body = self.posted(HEADER)
+        if body is None:
+            return
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             page = page_data.page_file(self.store.root, str(body.get("page") or ""))
             if page is None:
                 return self.json(404, {"error": "no such page"})
@@ -368,15 +391,30 @@ def record(root: Path) -> Path:
     return SERVERS / (hashlib.sha256(str(root).encode()).hexdigest()[:16] + ".json")
 
 
-def running(root: Path) -> str | None:
+def running(root: Path) -> dict | None:
+    """The server running for `root`, as its ping describes it and with its `url`, or None."""
     try:
         url = json.loads(record(root).read_text())["url"]
         with urllib.request.urlopen(url + "api/ping", timeout=2) as response:
-            if json.load(response)["root"] == str(root):
-                return url
+            server = json.load(response)
+        return {**server, "url": url} if server["root"] == str(root) else None
     except Exception:
+        return None
+
+
+def stop(server: dict) -> None:
+    """Stop a running server and wait until its address is free for the next one."""
+    request = urllib.request.Request(server["url"] + "api/stop", b"{}", {HEADER: "1"})
+    try:
+        try:
+            urllib.request.urlopen(request, timeout=2).close()
+        except urllib.error.HTTPError:
+            os.kill(server["pid"], signal.SIGTERM)  # A server from before `/api/stop`.
+        for _ in range(40):
+            socket.create_connection(("127.0.0.1", urllib.parse.urlsplit(server["url"]).port), timeout=1).close()
+            time.sleep(0.05)
+    except OSError:
         pass
-    return None
 
 
 def preferred_port(root: Path) -> int:
@@ -410,7 +448,9 @@ def serve(root: Path, port: int | None) -> None:
     try:
         server.serve_forever()
     finally:
-        record(root).unlink(missing_ok=True)
+        # A newer server may have written its own record since.
+        if json.loads(record(root).read_text())["pid"] == os.getpid():
+            record(root).unlink()
 
 
 def again(root: Path) -> str:
@@ -435,8 +475,13 @@ def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
     """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, an old one, or a
     page's path."""
     screen = SCREEN_BY_OLD_NAME.get(screen, screen)
-    url = running(root)
-    if url is None:
+    server = running(root)
+    if server and server.get("version") != VERSION:
+        stop(server)
+        server = None
+    if server:
+        url = server["url"]
+    else:
         try:
             probe = socket.socket()
             probe.bind(("127.0.0.1", 0))
