@@ -240,6 +240,8 @@ function hideToolbar() {
 }
 
 toolbar.addEventListener("mousedown", event => event.preventDefault());
+// Safari drops the selection when the focus moves.
+toolbar.addEventListener("focusin", () => select(selected.range));
 toolbar.addEventListener("click", event => {
   const tool = event.target.closest("button")?.dataset.act;
   if (!tool) return;
