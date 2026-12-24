@@ -17,6 +17,8 @@ from functools import lru_cache
 from pathlib import Path, PurePath
 from typing import Iterator, Mapping, NamedTuple
 
+from repository import checkout
+
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1(?P<rest>[^\n]*)\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
 # Quoted text, or the signs `shlex` reads otherwise than a shell: a line break, which ends a command, a line break after a
 # backslash, a comment, and the number of a redirect, as in `2>`.
@@ -27,6 +29,8 @@ STEP_OPERATORS = {";", "&&", "||", "|", "&", "(", ")", "|&"}
 OPERATOR = re.compile(r"&>>|&>|&&|\|\||\|&|>>|>\||>&|<<<|<<|<&|<>|[();<>|&]")
 # `$NAME`, `${NAME}` or `${NAME:-default}`.
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}]*))?\})")
+# The git call that prints the root of the checkout.
+GIT_ROOT = re.compile(r"\$\(git rev-parse --show-toplevel[^()]*\)")
 REDIRECTS = {">", ">>", "&>", ">|", "&>>"}
 READERS = {"cat", "head", "tail", "less", "more", "bat", "nl"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
@@ -96,7 +100,7 @@ def steps_from(command: str, cwd: str, inherited: Mapping[str, str] = os.environ
     `cd` entered and with the values of its variables, set by the command or inherited. A variable only the run can tell,
     such as `$(mktemp -d)`, stays as written."""
     environments = [{**inherited, "PWD": cwd, "OLDPWD": "$OLDPWD"}]  # The command's, then one for each open subshell.
-    for step in steps(command):
+    for step in steps(GIT_ROOT.sub("$KULMINE_GIT_ROOT", command)):
         if step == ["("]:
             environments.append({**environments[-1]})
             continue
@@ -104,6 +108,7 @@ def steps_from(command: str, cwd: str, inherited: Mapping[str, str] = os.environ
             environments = environments[:-1] or environments
             continue
         environment = environments[-1]
+        environment["KULMINE_GIT_ROOT"] = str(checkout(environment["PWD"]) or environment["PWD"])
         step = [VARIABLE.sub(lambda name: environment.get(name[1] or name[2]) or name[3] or name[0], token) for token in step]
         environment.update(assignments(step))
         if step[0] == "for" and len(step) > 3:

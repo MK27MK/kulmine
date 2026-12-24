@@ -245,12 +245,16 @@ class ShellBesideThrowawayCode(unittest.TestCase):
         self.assert_denied(False, (
             "cd SCRATCH && cat > probe.py <<'EOF'\nn_of_figs = 1\nEOF", 'cd "$TMPDIR" && cp measure.py probe.py',
             "pushd SCRATCH; sed -i '' 's/3/4/' measure.py", "cp -r SCRATCH/tool SCRATCH/copy 2>/dev/null",
-            "cd SCRATCH && python3 - <<'EOF'\nopen(\n    'notes.md', 'w').write('Pears')\nEOF"))
+            "cd SCRATCH && python3 - <<'EOF'\nopen(\n    'notes.md', 'w').write('Pears')\nEOF",
+            "git init -q SCRATCH/blog && cd SCRATCH/blog && cd $(git rev-parse --show-toplevel) && echo Pears > notes.md"))
 
     def test_a_write_in_the_project_is_denied_wherever_the_command_goes_first(self) -> None:
         self.assert_denied(True, (
             "cd src && echo Pears > notes.md", '(cd "$TMPDIR" && ls) && echo Pears > notes.md',
             'cd "$TMPDIR" && python3 measure.py; cd - && echo Pears > notes.md'))
+        self.assert_denied(True, (
+            'cd "$(git rev-parse --show-toplevel)" && echo Pears > notes.md',
+            'ROOT=$(git rev-parse --show-toplevel 2>/dev/null); cp "$TMPDIR/measure.py" "$ROOT/scripts/"'), "src")
         self.assertIn("`../notes.md`", str(run_shell("echo Pears > ../notes.md", str(self.shop / "src"))))
 
     def test_a_place_only_the_run_can_tell_is_never_denied(self) -> None:
