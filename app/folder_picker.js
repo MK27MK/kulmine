@@ -54,7 +54,8 @@ const UNSAFE_IN_NAMES = /[\\/:*?"<>|#^[\]]/;
 let counter = 0;
 
 const parentOf = folder => folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "";
-const nameOf = folder => folder.slice(folder.lastIndexOf("/") + 1);
+// The keyboard types precomposed accents, Unicode's normalization form C (NFC); a name on the disk may have decomposed ones.
+const nameOf = folder => folder.slice(folder.lastIndexOf("/") + 1).normalize("NFC");
 const ancestorsOf = folder => folder.split("/").map((_, index, parts) => parts.slice(0, index).join("/"));
 
 /**

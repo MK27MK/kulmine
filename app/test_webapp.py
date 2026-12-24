@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import unittest
 import urllib.error
 import urllib.parse
@@ -414,6 +415,28 @@ class WebApp(AppCase):
         self.assertEqual(opened("../Overfitting"), "Finance/Overfitting.md")
         self.assertEqual(opened("./Volatility"), "Finance/Quant/Volatility.md")
         self.assertEqual(opened("v1.2"), "Finance/v1.2.md")
+
+    def test_an_accent_matches_in_both_its_unicode_forms(self) -> None:
+        # NFC writes "à" as one character, NFD as the letter followed by its accent, like the file names of an older Mac.
+        composed, decomposed = (unicodedata.normalize(form, "Città") for form in ("NFC", "NFD"))
+        self.add_notes(f"{decomposed}/{decomposed} ideale.md", f"{composed} alta.md")
+        (self.vault / "Mappe.md").write_text(f"[[{composed} ideale]], [[{composed}/{composed} ideale]], [[{decomposed} alta]]")
+        for target, note in ((f"{composed} ideale", f"{decomposed}/{decomposed} ideale.md"),
+                             (f"{composed}/{composed} ideale", f"{decomposed}/{decomposed} ideale.md"),
+                             (f"{decomposed} alta", f"{composed} alta.md")):
+            self.assertEqual(self.post("/api/vault/link", {"target": target, "note": "Mappe.md"})[1]["content"], note)
+        self.assertEqual(vault.lint(self.vault)["unresolved"], {})
+
+        terms = {"terms": [{"name": f"{composed} ideale"}, {"name": "Utopia", "folder": composed}]}
+        ideal_city, utopia = self.post("/api/vault/terms", terms)[1]["terms"]
+        self.assertEqual(ideal_city["content"], f"{decomposed}/{decomposed} ideale.md")
+        self.assertEqual(ideal_city["breadcrumb"], [composed, f"{composed} ideale"])
+        self.assertEqual(utopia["path"], f"{decomposed}/Utopia.md")
+        self.assertEqual(vault.search(self.vault, f"{composed} ideale")[0]["path"], f"{decomposed}/{decomposed} ideale.md")
+
+        (self.vault / "Carte").mkdir()
+        (self.vault / "Carte" / f"{decomposed}.png").write_bytes(b"\x89PNG")
+        self.assertIsNotNone(vault.embed_file(self.vault, "Mappe.md", f"{composed}.png"))
 
     def test_a_link_to_a_missing_note_proposes_the_path_obsidian_creates(self) -> None:
         self.add_notes("Finance/Volatility.md")

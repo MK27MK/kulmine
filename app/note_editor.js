@@ -141,7 +141,8 @@ function wikilinkElement(link) {
 }
 
 // The characters Obsidian reads as spaces when it compares a link's heading with the note's.
-const comparable = heading => heading.replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\\r\n]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const comparable = heading => heading.normalize("NFC").replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\\r\n]/g, " ").replace(/\s+/g, " ")
+  .trim().toLowerCase();
 
 /* Where the part a link names starts in the note, as Obsidian finds it: the block `^id` closes, or the heading, each
    further heading under the one before it; null when the note has no such part. */
