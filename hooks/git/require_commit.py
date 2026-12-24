@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -113,12 +114,15 @@ def main() -> None:
     commit_calls = [call for call in recent_calls if COMMIT.search(call.command)]
     if asked_at and not commit_calls:
         return
-    places = []
-    for root in checkouts(recent_calls, cwd):
+
+    def to_commit(root: Path) -> str:
+        """The `place` of the files left to commit in the checkout, or an empty string."""
         has_failed = any(root in call.checkouts for call in commit_calls) and not commit_times(root, asked_at)
         paths = left_uncommitted(root, calls if has_failed else recent_calls)
-        if paths:
-            places.append(place(root, paths, cwd))
+        return place(root, paths, cwd) if paths else ""
+
+    with ThreadPoolExecutor() as pool:  # Git takes most of the time, and a session may work in tens of checkouts.
+        places = [*filter(None, pool.map(to_commit, checkouts(recent_calls, cwd)))]
     if places:
         rules = RULES.read_text(encoding="utf-8").partition("\n\n")[2].strip()
         print(json.dumps({"decision": "block", "reason": REASON.format(places="\n".join(places), rules=rules)},

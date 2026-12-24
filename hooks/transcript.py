@@ -243,15 +243,19 @@ def seconds(timestamp: object) -> float:
         return 0.0
 
 
+def lines_of(transcript: Path) -> Iterator[bytes]:
+    """The lines of a transcript, none when it cannot be read. A session's transcripts can fill gigabytes, so memory holds
+    one line at a time."""
+    # A line can hold megabytes, but the default buffer reads only a few kilobytes at a time.
+    with suppress(OSError), transcript.open("rb", buffering=1 << 20) as lines:
+        yield from lines
+
+
 def writing_calls(transcript_path: str | None) -> list[Call] | None:
     """The calls of the session and its subagents that can write files, or None without a readable transcript."""
     call_by_id, allowed_at_by_id, is_readable = {}, {}, False
     for transcript in session_transcripts(transcript_path):
-        try:
-            lines = transcript.read_bytes().split(b"\n")
-        except OSError:
-            continue
-        for line in filter(None, lines):
+        for line in lines_of(transcript):
             is_readable, is_result = True, b'"tool_result"' in line
             if is_result or b'"call-started"' in line:
                 found = CALL_ID.search(line)
@@ -380,7 +384,7 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
     With `counts_doubts` the name alone is enough for every file, a git command wrote the changes it put back, and a
     command without a result wrote each file that changed since it began. Without a readable transcript every path
     counts."""
-    if calls is None:
+    if calls is None or not paths:  # A long session has thousands of calls and tens of checkouts.
         return dict.fromkeys(paths, 0.0) if counts_doubts else {}
     times_by_path = {path: change_times(root / path) for path in paths}
     names_by_path = {path: [Path(path).name, *(folder.name for folder in deleted_folders(root / path))] for path in paths}
