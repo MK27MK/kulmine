@@ -84,6 +84,21 @@ class ConnectTest(unittest.TestCase):
             self.assertEqual(missing.stdout, "")
 
 
+class ProjectRootTest(unittest.TestCase):
+    def test_a_folder_or_a_worktree_without_the_file_finds_the_project(self):
+        with tempfile.TemporaryDirectory() as parent_folder:
+            shop, worktree = (Path(parent_folder).resolve() / folder_name for folder_name in ("shop", "shop-cart"))
+            (shop / "src").mkdir(parents=True)
+            for arguments in (["init", "-q"], ["-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q",
+                                               "--allow-empty", "-m", "Start"], ["worktree", "add", "-q", str(worktree)]):
+                subprocess.run(["git", "-C", str(shop), *arguments], check=True, capture_output=True)
+            project(str(shop), {"kind": "linear", "team": "ENG"})
+            for start in (shop, shop / "src", worktree):
+                self.assertEqual(linear.project_root(start), shop)
+            project(str(worktree), {"kind": "linear", "team": "ENG"})
+            self.assertEqual(linear.project_root(worktree), worktree)
+
+
 class HeadersTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

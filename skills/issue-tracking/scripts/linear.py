@@ -34,8 +34,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pages" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks"))
 import linear_headers  # noqa: E402
 import pages  # noqa: E402
+import settings  # noqa: E402
 
 MCP_URL = "https://mcp.linear.app/mcp"
 API_URL = "https://api.linear.app/graphql"
@@ -48,6 +50,15 @@ AUTHORSHIP = """query($id: String!) { issue(id: $id) { identifier creator { app 
 PROGRESS = """query($id: String!) { viewer { id } issue(id: $id) { identifier startedAt state { type }
   team { states(first: 250) { nodes { id name type } } }
   comments(last: 100) { nodes { createdAt user { id } botActor { type } } } } }"""
+
+
+def project_root(start: Path) -> Path:
+    """The folder with the project's configuration, from a folder inside the project or from a worktree. A repository that
+    keeps the file out of git has it only in the main checkout."""
+    root = settings.project(start)
+    if (root / settings.CONFIG).is_file():
+        return root
+    return settings.main_checkout(str(start)) or start
 
 
 def server_name(workspace: str) -> str:
@@ -169,10 +180,10 @@ def connect(root: Path, workspace: str) -> list[str]:
     write_json(mcp_file, mcp)
 
     settings_file = root / ".claude" / "settings.json"
-    settings = read_json(settings_file)
-    approved = [n for n in settings.get("enabledMcpjsonServers", []) if n not in replaced]
-    settings["enabledMcpjsonServers"] = approved if name in approved else [*approved, name]
-    write_json(settings_file, settings)
+    claude_settings = read_json(settings_file)
+    approved = [server for server in claude_settings.get("enabledMcpjsonServers", []) if server not in replaced]
+    claude_settings["enabledMcpjsonServers"] = approved if name in approved else [*approved, name]
+    write_json(settings_file, claude_settings)
     return replaced
 
 
@@ -322,7 +333,7 @@ def main(argv: list[str]) -> int:
     identity.add_argument("--me", action="store_true", help="the agent acts in Linear as you, with your API key")
     identity.add_argument("--agent", action="store_true", help="the agent acts as its own Linear user, an OAuth app")
     options = parser.parse_args(argv)
-    root = Path(options.root).resolve()
+    root = project_root(Path(options.root).resolve())
     try:
         tracker = pages.config(root)["tracker"]
         if not tracker or tracker["kind"] != "linear":
@@ -341,7 +352,8 @@ def main(argv: list[str]) -> int:
         return 1
     print(f"{root.name}: Linear workspace {workspace}, MCP server {server_name(workspace)}"
           + (f", replacing {', '.join(replaced)}" if replaced else "")
-          + ". Commit .mcp.json, .claude/settings.json and .kulmine/config.json, then restart the project's sessions.")
+          + ". Commit .mcp.json, .claude/settings.json and .kulmine/config.json (unless git ignores them), then restart "
+          "the project's sessions.")
     return 0
 
 

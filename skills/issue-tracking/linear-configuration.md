@@ -34,7 +34,7 @@ The command checks that the credential reaches the team in `.kulmine/config.json
 
 ## Your steps
 
-- Commit `.mcp.json`, `.claude/settings.json` and `.kulmine/config.json`.
+- Commit `.mcp.json`, `.claude/settings.json` and `.kulmine/config.json`, unless git ignores them.
 - After a switch of identity, ask the user to run `kulmine linear` in the workspace's other projects too.
 - Merge the new `.mcp.json` into the open branches: the helper in an older one reads only a personal key.
 - Ask the user to restart the session: the `mcp__linear-<workspace>__*` tools load when a session starts.
