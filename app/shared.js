@@ -12,9 +12,6 @@ export function addStyle(rules, others = "") {
 // The colours are the page's own tokens, else neutral ones that follow its light or dark scheme.
 addStyle(`
   all: revert; box-sizing: border-box; letter-spacing: normal; text-align: left;
-  --k-bg: var(--bg, light-dark(#f7f7f7, #17181b)); --k-surface: var(--surface, light-dark(#fff, #222327));
-  --k-ink: var(--ink, var(--fg, light-dark(#161a22, #ecebe6))); --k-muted: var(--muted, light-dark(#5b6372, #a4a6ab));
-  --k-line: var(--line, light-dark(#d9dde4, #35373c)); --k-enter: cubic-bezier(0.32, 0.72, 0, 1);
   color: var(--k-ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   :where(h2, h3, p, ul, li, a, button, input, textarea, section, header, div, span, kbd) {
     all: revert; box-sizing: border-box; margin: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; }
@@ -59,6 +56,10 @@ addStyle(`
   @media (pointer: coarse) { .k-ui-icon { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { &.k-ui-tip.k-ui-first, &.k-ui-toast { animation: none; } }
   @media print { & { display: none !important; } }`, `
+  :root { --k-bg: var(--bg, light-dark(#f7f7f7, #17181b)); --k-surface: var(--surface, light-dark(#fff, #222327));
+    --k-ink: var(--ink, var(--fg, light-dark(#161a22, #ecebe6))); --k-muted: var(--muted, light-dark(#5b6372, #a4a6ab));
+    --k-line: var(--line, light-dark(#d9dde4, #35373c)); --k-accent: var(--accent, light-dark(#2563eb, #8ab4f8));
+    --k-enter: cubic-bezier(0.32, 0.72, 0, 1); }
   @keyframes k-ui-appear { from { opacity: 0; } }
   @keyframes k-ui-rise { from { opacity: 0; transform: translateY(8px); } }`);
 

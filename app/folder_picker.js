@@ -4,13 +4,13 @@
 // The tree's rows differ in indent by depth on purpose, hence `data-ui-ignore="same-class"` on the list.
 const STYLE = `
 .k-tree { position: absolute; z-index: 2; left: 8px; right: 8px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
-  max-height: min(320px, 60vh); background: var(--surface, #fff); border: 1px solid var(--line, #ddd); border-radius: 8px;
+  max-height: min(320px, 60vh); background: var(--k-surface); border: 1px solid var(--k-line); border-radius: 8px;
   box-shadow: 0 8px 24px rgb(0 0 0 / .14); overflow: hidden; opacity: 0; transform: scale(.97); transform-origin: top left;
   transition: opacity var(--k-enter) var(--k-ease-out), transform var(--k-enter) var(--k-ease-out); }
 .k-tree.k-open { opacity: 1; transform: none; }
-.k-tree-filter { margin: 4px 4px 0; padding: 0 8px; height: 32px; box-sizing: border-box; border: 1px solid var(--line, #ddd);
+.k-tree-filter { margin: 4px 4px 0; padding: 0 8px; height: 32px; box-sizing: border-box; border: 1px solid var(--k-line);
   border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 1; }
-.k-tree-filter:focus-visible { outline: 2px solid var(--muted, #8a8a8a); outline-offset: -1px; }
+.k-tree-filter:focus-visible { outline: 2px solid var(--k-muted); outline-offset: -1px; }
 .k-tree-list { margin: 0; padding: 4px; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
 .k-tree-row { display: flex; align-items: center; gap: 4px; height: 28px; padding-right: 8px; border-radius: 4px;
   font-size: 13px; line-height: 1; cursor: pointer; white-space: nowrap; }
@@ -20,27 +20,27 @@ const STYLE = `
   .k-tree-row[data-active="true"]:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 }
 .k-tree-row[aria-selected="true"], .k-tree-row[aria-selected="true"][data-active="true"] {
-  background: color-mix(in srgb, var(--accent, #2563eb) 16%, transparent); }
-.k-tree-check { flex: none; width: 16px; height: 16px; margin-left: auto; fill: none; stroke: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--k-accent) 16%, transparent); }
+.k-tree-check { flex: none; width: 16px; height: 16px; margin-left: auto; fill: none; stroke: var(--k-accent);
   stroke-width: 2; }
 .k-tree-name { overflow: hidden; text-overflow: ellipsis; }
 .k-tree-name mark { background: color-mix(in srgb, #facc15 40%, transparent); color: inherit; border-radius: 2px; }
-.k-tree-toggle { position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--muted, #6b6b6b); }
+.k-tree-toggle { position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--k-muted); }
 .k-tree-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; transition: transform 120ms; }
 .k-tree-row[aria-expanded="true"] .k-tree-toggle svg { transform: rotate(90deg); }
 .k-tree-icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; opacity: .7; }
-.k-tree-new { margin-left: auto; padding-left: 8px; color: var(--muted, #6b6b6b); font-size: 12px; font-weight: 400; }
-.k-tree-input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; box-sizing: border-box; border: 1px solid var(--line, #ddd);
+.k-tree-new { margin-left: auto; padding-left: 8px; color: var(--k-muted); font-size: 12px; font-weight: 400; }
+.k-tree-input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; box-sizing: border-box; border: 1px solid var(--k-line);
   border-radius: 4px; background: transparent; color: inherit; font: inherit; font-size: 13px; }
-.k-tree-input:focus-visible { outline: 2px solid var(--muted, #8a8a8a); outline-offset: -1px; }
-.k-tree-empty { padding: 8px; font-size: 13px; color: var(--muted, #6b6b6b); }
-.k-tree-foot { display: flex; align-items: center; gap: 8px; padding: 4px; border-top: 1px solid var(--line, #ddd); }
+.k-tree-input:focus-visible { outline: 2px solid var(--k-muted); outline-offset: -1px; }
+.k-tree-empty { padding: 8px; font-size: 13px; color: var(--k-muted); }
+.k-tree-foot { display: flex; align-items: center; gap: 8px; padding: 4px; border-top: 1px solid var(--k-line); }
 .k-tree-add { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 8px; border: 0; border-radius: 4px;
   background: none; color: inherit; font: inherit; font-size: 13px; line-height: 1; cursor: pointer; }
 .k-tree-add svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 @media (hover: hover) and (pointer: fine) { .k-tree-add:hover { background: color-mix(in srgb, currentColor 6%, transparent); } }
 .k-tree-add:active { transform: scale(.96); }
-.k-tree-add:focus-visible { outline: 2px solid var(--muted, #8a8a8a); outline-offset: -2px; }
+.k-tree-add:focus-visible { outline: 2px solid var(--k-muted); outline-offset: -2px; }
 @media (pointer: coarse) { .k-tree-row, .k-tree-add { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .k-tree, .k-tree-toggle svg { transition: none; } }`;
 
