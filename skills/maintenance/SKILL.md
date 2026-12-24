@@ -19,7 +19,7 @@ After a run the project's context, harness files and issues match today's code, 
 - **Project context**: the user's open comments (`kulmine review comments`, `kulmine glossary comments`; `reply` answers one), then each claim in docs, decisions, glossary and other markdown, against the code or its source.
 - **Harness files**: the review of `kulmine:instructing-agents`, with its fixes on this run's branch and its report on this run's page.
 - **Issue tracker**: issues that are done, stale, duplicated or blocked by finished work, or lack a project, label, relation or title as `kulmine:issue-tracking` asks.
-- **Finished branches and worktrees**: `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py"`, in this file's folder, lists them with the proof.
+- **Finished branches and worktrees**: `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox, lists them with the proof (`CLAUDE_SKILL_DIR` is this file's folder).
 - **Recurring mistakes**: in this project's sessions, for each new correction by the user (`~/.claude/projects/`, read with `${CLAUDE_SKILL_DIR}/../../hooks/transcript.py`), unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
 
 ## Fixes
@@ -28,10 +28,11 @@ After a run the project's context, harness files and issues match today's code, 
 - Work on a branch `maintenance-<date>`, cut from the latest default branch, in a worktree under `.claude/worktrees/` that you remove at the end: a session may be at work in the user's checkout.
 - Until the user merges the last run's branch, bring it up to date and add to it: two branches would fix the same text twice.
 - Open a draft pull request if the project works with pull requests.
-- Run the `kulmine` commands in the project's folder, where the user's comments and pages are.
+- Run the `kulmine` commands and write the page in the project's folder, where the user's comments are.
+- Leave that folder's changes uncommitted: a commit would land on the branch the user has open.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - In the tracker, make the changes a fact proves (merged work closes its issue) and fill in a missing label, relation or project, one the team already has.
-- Delete the finished branches and worktrees by name, with the script's `--delete`, outside the sandbox.
+- Delete the finished branches and worktrees by name, with the script's `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
 - Ask the user about an unfamiliar branch name.
 - Run without an issue of your own: one every two days would bury the user's.
