@@ -34,12 +34,19 @@ def listed(folder: Path, matches: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def notes_on(connected_vault: Path, prompt: str, agents: bool) -> list[dict]:
+    """The notes on the message. One word is a command ("continua") unless it is a whole name of a note."""
+    matches = vault.search(connected_vault, prompt, agents=agents)
+    is_one_word = len(vault.name_words(prompt)) <= 1
+    return [match for match in matches if not is_one_word or match["name_match"] == 1]
+
+
 def context(connected_vault: Path, prompt: str) -> str:
     blocks = []
-    matches = vault.search(connected_vault, prompt)
+    matches = notes_on(connected_vault, prompt, agents=False)
     if matches:
         blocks.append(CONTEXT.format(paths=listed(connected_vault, matches)))
-    agent_matches = vault.search(connected_vault, prompt, agents=True)
+    agent_matches = notes_on(connected_vault, prompt, agents=True)
     if agent_matches:
         blocks.append(AGENT_CONTEXT.format(paths=listed(ai_copy.copy_path(connected_vault), agent_matches)))
     return "\n\n".join(blocks)

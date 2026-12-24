@@ -421,6 +421,7 @@ def log_entries(vault: Path, n_of_entries: int) -> list[str]:
 # A frontmatter opens with a `key:` line: a note that opens with `---` and then text starts with a horizontal rule.
 FRONTMATTER = re.compile(r"\A---\n([\w-]+:.*?)\n---\n?", re.S)
 WORD = re.compile(r"[^\W_]+")
+ACRONYM = re.compile(r"\b[A-Z]{2}\b")
 # Words too common to tell one note from another, in the two languages the notes are written in.
 STOPWORDS = frozenset("""
 a an and are as at be but by can do does for from has have how i if in into is it its me my no not of on or our so
@@ -582,8 +583,8 @@ EVERY_NOTE = 1_000_000
 def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, agents: bool = False) -> list[dict]:
     """The notes of the vault that best match `query`, best first: the word ranking (`word_search`) fused with the
     ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
-    gated by its similarity threshold. The notes the query names (`is_named`) come first, whatever their similarity: a
-    query of one word scores low against a whole note. With `agents`, the notes the agent added or changed on its own branch
+    gated by its similarity threshold. The notes the query names (`name_match`) come first, whatever their similarity: a
+    word or a short question scores low against a whole note. With `agents`, the notes the agent added or changed on its own branch
     (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI
     copy."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -612,37 +613,56 @@ def search(vault: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True
     min_similarity = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY
     min_similarity_of_word_match = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY_OF_WORD_MATCH
     close_notes = [match for match in by_similarity if match["similarity"] >= min_similarity][:n_of_notes * 4]
-    named_notes = {match["path"] for match in by_words if is_named(searched_folder, match["path"], query)}
-    word_matches = [match for match in by_words if match["path"] in named_notes
+    name_match_by_note = {match["path"]: match["name_match"] for match in by_words}
+    word_matches = [match for match in by_words if match["name_match"]
                     or similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
     fused_score_by_note: dict[str, float] = {}
     for ranking in (word_matches, close_notes):
         for rank, match in enumerate(ranking, 1):
             fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
     ranked_notes = sorted(fused_score_by_note,
-                          key=lambda note: (note not in named_notes, -fused_score_by_note[note]))[:n_of_notes]
-    return [{"path": note, "score": round(fused_score_by_note[note], 4)} for note in ranked_notes]
+                          key=lambda note: (-name_match_by_note.get(note, 0.0), -fused_score_by_note[note]))[:n_of_notes]
+    return [{"path": note, "score": round(fused_score_by_note[note], 4), "name_match": name_match_by_note.get(note, 0.0)}
+            for note in ranked_notes]
 
 
-def is_named(vault: Path, note: str, query: str) -> bool:
-    """Whether the query names the note: each of its words is in the file's name, or in one alias."""
-    query_words = set(words(query))
+def name_words(text: str) -> set[str]:
+    """The words that name a note: the text's search words and its two-letter acronyms ("DD")."""
+    return {*words(text), *(acronym.lower() for acronym in ACRONYM.findall(text))}
+
+
+def name_match(vault: Path, note: str, query: str) -> float:
+    """How closely the query names the note, by its file's name or an alias: 1 for a whole name ("PCA"), the share of
+    words in common for a short question on it ("spiegami la PCA") or a part of it ("sharpe" for "Sharpe ratio"), and 0
+    when the name makes up less than half the query."""
     try:
         aliases = frontmatter((vault / note).read_text(encoding="utf-8", errors="replace")).get("aliases") or []
     except OSError:
-        return False
-    return any(query_words <= set(words(note_name)) for note_name in [Path(note).stem, *aliases])
+        return 0.0
+    query_words, spelled_query = name_words(query), WORD.findall(comparable(query))
+    closest_match = 0.0
+    for name in [Path(note).stem, *aliases]:  # type: ignore[misc]
+        # A name too short for `name_words` ("k-NN") matches as a whole.
+        if spelled_query and WORD.findall(comparable(name)) == spelled_query:
+            return 1.0
+        own_words = name_words(name)
+        n_of_shared = len(own_words & query_words)
+        if n_of_shared == min(len(own_words), len(query_words)) and 2 * n_of_shared >= len(query_words) > 0:
+            closest_match = max(closest_match, n_of_shared / max(len(own_words), len(query_words)))
+    return closest_match
 
 
 def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | None = None) -> list[dict]:
     """The notes of the vault that best match `query`, best first, ranked by BM25 (the standard full-text
     ranking): a query word counts more the rarer it is across the notes and the more often the note uses it, less in a
-    long note. A note qualifies when its title holds a query word or its text holds two, and comes back when it scores
-    at least half the best: a query that shares one stray word with a note's text finds nothing. With `among`, only
-    those notes come back, against the best of them, while the rarity of each word still counts every note."""
+    long note. The notes the query names (`name_match`) come first. Any other note qualifies when its title holds a query
+    word or its text holds two, and comes back when it scores at least half the best: a query that shares one stray word
+    with a note's text finds nothing. With `among`, only those notes come back, against the best of them, while the
+    rarity of each word still counts every note."""
     query_words = set(words(query))
+    acronyms = name_words(query) - query_words
     vault_notes = notes(vault)
-    if not query_words or not vault_notes:
+    if not query.strip() or not vault_notes:
         return []
     counts_by_note = {}
     for note in vault_notes:
@@ -655,6 +675,8 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | 
     n_of_notes_by_word = {word: sum(1 for counts in counts_by_note.values() if word in counts) for word in query_words}
     scored_notes = []
     for note, counts in counts_by_note.items():
+        if among is not None and note not in among:
+            continue
         length = sum(counts.values())
         score = 0.0
         matched_words = []
@@ -667,11 +689,15 @@ def word_search(vault: Path, query: str, n_of_notes: int = 5, among: set[str] | 
             score += inverse_frequency * frequency * (BM25_K1 + 1) / (
                 frequency + BM25_K1 * (1 - BM25_B + BM25_B * length / average_length))
             matched_words.append(word)
-        if (among is None or note in among) and (len(matched_words) >= 2 or query_words & set(title_words(note))):
-            scored_notes.append({"path": note, "score": round(score, 2), "words": sorted(matched_words)})
-    scored_notes.sort(key=lambda match: -match["score"])
-    best_score = scored_notes[0]["score"] if scored_notes else 0
-    return [match for match in scored_notes if match["score"] >= best_score * MIN_SHARE_OF_BEST][:n_of_notes]
+        # A note the query names holds at least half the query's words, so only a note with that many is read again.
+        may_be_named = 2 * (len(matched_words) + len(acronyms)) >= len(query_words | acronyms)
+        closeness = name_match(vault, note, query) if may_be_named else 0.0
+        if closeness or len(matched_words) >= 2 or query_words & set(title_words(note)):
+            scored_notes.append({"path": note, "score": round(score, 2), "words": sorted(matched_words), "name_match": closeness})
+    scored_notes.sort(key=lambda match: (-match["name_match"], -match["score"]))
+    best_score = max((match["score"] for match in scored_notes), default=0)
+    return [match for match in scored_notes if match["name_match"]
+            or match["score"] >= best_score * MIN_SHARE_OF_BEST][:n_of_notes]
 
 
 CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
