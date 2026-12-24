@@ -72,7 +72,9 @@ class Architecture(unittest.TestCase):
                          {"PreToolUse": ["Bash", "Linear"], "PostToolUse": ["Edit", "Write"]})
         self.assertEqual(list(self.moments("hooks/verify/require_verification.py")),
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
+        self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
         self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
+        self.assertEqual(self.moments("hooks/vault/inject_profile.py")["PostToolUse"], ["add_repo"])
         self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})

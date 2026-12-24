@@ -40,14 +40,25 @@
               "name": "Profile of you",
               "says": "Gives the agent its profile of you: your writing style and the edge of your knowledge in each field.",
               "at": {
-                "SessionStart": "The agent gets its profile of you, or a reminder to start one.",
+                "SessionStart": "The agent gets its profile of you, or a reminder to start one. In the cloud it opens your notes first.",
+                "PostToolUse": "In the cloud, opens your notes as soon as the agent has attached their repository.",
                 "SubagentStart": "Every subagent gets the profile too."
               }
+            },
+            {
+              "file": "app/cloud_vault.py",
+              "name": "Notes in the cloud",
+              "says": "In a cloud session, clones your notes from GitHub beside the project, without the attachments and the folders you exclude."
             },
             {
               "file": "app/ai_copy.py",
               "name": "The agent's branch",
               "says": "Keeps the agent's branch in a folder beside your notes and copies the changes you pick into yours."
+            },
+            {
+              "file": "hooks/vault/sync_ai_branch.py",
+              "name": "Branch on GitHub",
+              "says": "Sends the agent's commits in its branch to GitHub, and brings in the ones it made in the cloud or on another computer."
             },
             {
               "file": "hooks/vault/deny_vault_writes.py",

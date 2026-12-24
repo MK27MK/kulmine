@@ -2,10 +2,12 @@
 """Tell the user once that connecting an Obsidian vault keeps what they learn across sessions.
 
 `SessionStart`: with no vault connected and no earlier suggestion recorded (`vault_suggested` in kulmine's config),
-shows the user a `systemMessage` on `kulmine vault connect` and records it, so it never shows again.
+shows the user a `systemMessage` on `kulmine vault connect` and records it, so it never shows again. Silent in a
+cloud session, whose vault the project's config names (`app/cloud_vault.py`).
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +19,8 @@ MESSAGE = ("kulmine: connect your Obsidian vault with `kulmine vault connect`, a
 
 
 def main() -> None:
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        return
     try:
         payload = json.load(sys.stdin)
     except (OSError, ValueError):

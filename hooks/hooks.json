@@ -15,7 +15,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/inject_profile.py\"",
-            "timeout": 5
+            "timeout": 180
           }
         ]
       },
@@ -300,6 +300,26 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"git/note_commits.py\"",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/sync_ai_branch.py\"",
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__.*__add_repo$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"vault/inject_profile.py\"",
+            "timeout": 180
           }
         ]
       }

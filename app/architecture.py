@@ -24,15 +24,18 @@ import settings  # noqa: E402
 WORDS = HERE / "architecture.json"
 HOOK_SCRIPT = re.compile(r'run_hook\.py" "([^"]+)"')
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---", re.S)
+# A matcher for one tool, whichever server gives it.
+ONE_TOOL = re.compile(r"\^mcp__\.\*__(\w+)\$")
 # Claude Code fires `PostToolUseFailure` after a failed command and `PostToolUse` after the others: the map shows one moment.
 MOMENT_BY_EVENT = {"PostToolUseFailure": "PostToolUse"}
 
 
 def tool_names(matcher: str) -> list[str]:
     """The names in a hook's matcher, for a person to read: a pattern over the tools of Linear's server is "Linear"."""
-    if "mcp__" in matcher:
+    one_tool = ONE_TOOL.fullmatch(matcher)
+    if "mcp__" in matcher and not one_tool:
         return ["Linear"]
-    return [name for name in matcher.strip("^$").split("|") if name]
+    return [one_tool[1]] if one_tool else [name for name in matcher.strip("^$").split("|") if name]
 
 
 def hook_moments() -> dict[str, dict[str, list[str]]]:

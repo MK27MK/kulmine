@@ -99,17 +99,23 @@ def folders(vault: Path) -> list[str]:
 
 
 def excluded(vault: Path, listing: Path = EXCLUDED) -> list[str]:
-    """The folders kulmine skips (or, with `listing` set to `LINT_SKIPPED`, the lint skips), the ones still in the
-    vault."""
+    """The folders kulmine skips (or, with `listing` set to `LINT_SKIPPED`, the lint skips), the ones missing from the
+    disk included: a cloud session's clone never has them, and a folder that comes back stays private."""
     try:
         listed = json.loads((vault / listing).read_text(encoding="utf-8")).get("folders") or []
     except (OSError, ValueError, AttributeError):
         return []
-    return sorted({str(folder).strip("/") for folder in listed if (vault / str(folder)).exists()})
+    return sorted({str(folder).strip("/") for folder in listed} - {""})
 
 
 def save_excluded(vault: Path, excluded_folders: list[str], listing: Path = EXCLUDED) -> None:
-    for folder in excluded_folders:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ai_copy  # noqa: PLC0415
+
+    if ai_copy.is_notes_only(vault):
+        raise Invalid("a cloud session only reads the vault's settings: change them on your computer and push the vault")
+    # A folder already listed can be missing from the disk: only the new ones have to exist.
+    for folder in set(excluded_folders) - set(excluded(vault, listing)):
         target = (vault / folder).resolve()
         if (not folder or not (target.is_dir() or target.suffix == ".md" and target.is_file())
                 or not target.is_relative_to(vault.resolve()) or is_hidden(Path(folder))):
@@ -779,6 +785,11 @@ def ai_command(vault: Path, options: argparse.Namespace) -> int:
         if options.ai_command == "path":
             print(ai_copy.open_copy(vault)["copy"])
             return 0
+        if options.ai_command == "sync":
+            ai_copy.ensure_copy(vault)
+            ai_copy.sync(vault, first_push=True)
+            print(f"The agent's branch `{ai_copy.AI_BRANCH}` is the same here and on GitHub.")
+            return 0
         if options.ai_command == "diff" and options.file:
             print(ai_copy.patch(vault, options.branch, options.file, options.commit), end="")
             return 0
@@ -833,11 +844,13 @@ def main(argv: list[str]) -> int:
                                                   "(default: .kulmine/search-eval.json in the vault)")
     evaluating.add_argument("cases", nargs="?", default="")
     ai_parser = commands.add_parser("ai", help="the agent's own branch of the vault, in the AI copy (`ai -h`)")
-    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,path,diff,merge,revert}")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,path,sync,diff,merge,revert}")
     ai_commands.add_parser("status", help="print the AI copy, the agent's branch with the commits your vault lacks and "
                                           "the latest copied into it as JSON (default)")
     ai_commands.add_parser("path", help="bring your latest notes into the agent's branch and print the AI copy's "
                                         "folder, where the agent writes")
+    ai_commands.add_parser("sync", help="send the agent's commits to the vault's GitHub repository and bring in the "
+                                        "ones made on another computer or in a cloud session")
     ai_diff_parser = ai_commands.add_parser("diff", help="print the notes BRANCH changes, or one note's diff with --file")
     ai_diff_parser.add_argument("branch")
     ai_diff_parser.add_argument("--commit", default="", help="only this commit of the branch")
@@ -853,7 +866,19 @@ def main(argv: list[str]) -> int:
             path = options.path or pick(obsidian_vaults())
             if not path:
                 return 1
-            print(f"Connected the vault {connect(path)}")
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import ai_copy  # noqa: PLC0415
+            import cloud_vault  # noqa: PLC0415
+
+            if not cloud_vault.is_cloud_session():
+                print(f"Connected the vault {connect(path)}")
+                return 0
+            try:
+                folder = cloud_vault.connect(Path(path).expanduser().resolve())
+                print(f"Connected the vault {folder}")
+                ai_copy.sync(folder)
+            except (ai_copy.Invalid, cloud_vault.vault.Invalid) as error:
+                raise Invalid(str(error)) from error
             return 0
         vault = connected()
         if vault is None:
