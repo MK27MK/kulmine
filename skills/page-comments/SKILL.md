@@ -15,7 +15,7 @@ Threads waiting for you, on every page of every project, one JSON line each (`pa
 - Give comments with the same cause one fix.
 - Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points).
 - Put that fix on a branch of its own, following the `AGENTS.md` of kulmine's checkout, for the user to review and merge.
-- Write a preference of this user as a note in your branch of the vault (`kulmine vault ai path`).
+- Write a preference of this user as a note in your branch of the KB (`kulmine kb ai path`).
 - Answer a question without changing anything.
 - Answer each thread in one or two sentences, with the change or the reason for none: `kulmine page reply <page> <comment> "<answer>"`.
 - Leave the page itself as it is: a page records its session's work.

@@ -1,4 +1,4 @@
-"""What kulmine's web app serves: its screens, the project's pages and the Obsidian vault. Run with
+"""What kulmine's web app serves: its screens, the project's pages and the KB. Run with
 `python3 -m unittest`."""
 
 from __future__ import annotations
@@ -31,11 +31,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import page_data  # noqa: E402
 import webapp  # noqa: E402
-import vault  # noqa: E402
+import kb  # noqa: E402
 
 
 class AppCase(unittest.TestCase):
-    """A running web app on a project and a vault in a temporary folder, for its test cases."""
+    """A running web app on a project and a KB in a temporary folder, for its test cases."""
 
     def setUp(self) -> None:
         self.folder = tempfile.TemporaryDirectory()
@@ -46,15 +46,15 @@ class AppCase(unittest.TestCase):
         (self.root / ".kulmine" / "pages" / "plan" / "checkout.html").write_text(
             '<!doctype html><title>Ship the new checkout</title>')
         webapp.page_data.HOME = base / "state"
-        self.vault = base / "Notes"
-        (self.vault / "Finance" / "Quant").mkdir(parents=True)
-        (self.vault / "Finance" / "Quant" / "Sharpe ratio.md").write_text("Return over volatility.")
-        (self.vault / ".obsidian").mkdir()
-        vault.CONFIG = base / "config" / "config.json"
-        vault.OBSIDIAN_CONFIGS = [base / "obsidian" / "obsidian.json"]
-        vault.OBSIDIAN_CONFIGS[0].parent.mkdir()
-        vault.OBSIDIAN_CONFIGS[0].write_text(json.dumps({"vaults": {
-            "a1": {"path": str(base / "Gone"), "ts": 3}, "b2": {"path": str(self.vault), "ts": 2, "open": True}}}))
+        self.kb = base / "Notes"
+        (self.kb / "Finance" / "Quant").mkdir(parents=True)
+        (self.kb / "Finance" / "Quant" / "Sharpe ratio.md").write_text("Return over volatility.")
+        (self.kb / ".obsidian").mkdir()
+        kb.CONFIG = base / "config" / "config.json"
+        kb.OBSIDIAN_CONFIGS = [base / "obsidian" / "obsidian.json"]
+        kb.OBSIDIAN_CONFIGS[0].parent.mkdir()
+        kb.OBSIDIAN_CONFIGS[0].write_text(json.dumps({"vaults": {
+            "a1": {"path": str(base / "Gone"), "ts": 3}, "b2": {"path": str(self.kb), "ts": 2, "open": True}}}))
         webapp.Handler.project = webapp.glossary.Project(self.root)
         webapp.Handler.store = webapp.approvals.Store(self.root)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), webapp.Handler)
@@ -88,12 +88,12 @@ class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
         for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"),
                               ("/architecture", "Architecture"), ("/settings", "Settings"), ("/review", "Context"),
-                              ("/vault", "Context"), ("/flow", "Architecture")]:
+                              ("/kb", "Context"), ("/flow", "Architecture")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
             self.assertIn('<script src="/nav.js">', page)
-        self.assertIn("kulmineVault", self.get("/vault_panel.js")[1])
+        self.assertIn("kulmineKb", self.get("/kb_panel.js")[1])
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
@@ -176,7 +176,7 @@ class WebApp(AppCase):
             config.unlink()
 
     def test_a_request_without_a_json_object_gets_a_reason(self) -> None:
-        paths = ("/api/settings", "/api/page-data", "/api/pages/rename", "/api/context/delete", "/api/vault/connect")
+        paths = ("/api/settings", "/api/page-data", "/api/pages/rename", "/api/context/delete", "/api/kb/connect")
         for path in paths:
             for body in ([], "off", None, 5):
                 status, answer = self.post(path, body)
@@ -316,43 +316,43 @@ class WebApp(AppCase):
                                      "doc": {"quote": "fee", "text": "Which fee?", "at": "2026-12-01T10:00:00Z"}})
         self.assertEqual([comment["occurrence"] for comment in waiting()], [1, 3])
 
-    def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
-        unconnected = json.loads(self.get("/api/vault")[1])
-        self.assertIsNone(unconnected["vault"])
-        self.assertEqual(unconnected["obsidian_vaults"], [str(self.vault)])
-        (self.vault / "Health").mkdir()
-        (self.vault / "Health" / "Blood test.md").write_text("Private.")
-        status, snapshot = self.post("/api/vault/connect", {"path": str(self.vault)})
+    def test_a_connected_kb_reads_every_note_but_the_excluded_folders(self) -> None:
+        unconnected = json.loads(self.get("/api/kb")[1])
+        self.assertIsNone(unconnected["kb"])
+        self.assertEqual(unconnected["obsidian_folders"], [str(self.kb)])
+        (self.kb / "Health").mkdir()
+        (self.kb / "Health" / "Blood test.md").write_text("Private.")
+        status, snapshot = self.post("/api/kb/connect", {"path": str(self.kb)})
         self.assertEqual(status, 200)
         self.assertEqual((snapshot["folders"], snapshot["excluded"], snapshot["n_of_notes"]),
                          (["Finance", "Finance/Quant", "Health"], [], 2))
-        status, snapshot = self.post("/api/vault/excluded", {"folders": ["Health"]})
+        status, snapshot = self.post("/api/kb/excluded", {"folders": ["Health"]})
         self.assertEqual((status, snapshot["excluded"], snapshot["n_of_notes"]), (200, ["Health"], 1))
-        self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
-        self.assertEqual(vault.search(self.vault, "blood test"), [])
-        (self.vault / "recovery-codes.md").write_text("1234-5678")
-        self.assertEqual(self.post("/api/vault/excluded", {"folders": ["Health", "recovery-codes.md"]})[1]["n_of_notes"], 1)
-        self.assertEqual(vault.search(self.vault, "recovery codes"), [])
-        self.post("/api/vault/excluded", {"folders": ["Health"]})
-        (self.vault / "recovery-codes.md").unlink()
+        self.assertEqual(kb.notes(self.kb), ["Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(kb.search(self.kb, "blood test"), [])
+        (self.kb / "recovery-codes.md").write_text("1234-5678")
+        self.assertEqual(self.post("/api/kb/excluded", {"folders": ["Health", "recovery-codes.md"]})[1]["n_of_notes"], 1)
+        self.assertEqual(kb.search(self.kb, "recovery codes"), [])
+        self.post("/api/kb/excluded", {"folders": ["Health"]})
+        (self.kb / "recovery-codes.md").unlink()
         for refused in (["../etc"], [".obsidian"], ["Missing"]):
-            self.assertEqual(self.post("/api/vault/excluded", {"folders": refused})[0], 400, refused)
-        self.assertEqual(vault.notes(self.vault, "Health"), [])
-        self.assertEqual(vault.lint(self.vault, "Health")["n_of_notes"], 0)
-        answer = self.post("/api/vault/terms", {"terms": [{"name": "Blood test", "folder": "Health"}]})[1]
+            self.assertEqual(self.post("/api/kb/excluded", {"folders": refused})[0], 400, refused)
+        self.assertEqual(kb.notes(self.kb, "Health"), [])
+        self.assertEqual(kb.lint(self.kb, "Health")["n_of_notes"], 0)
+        answer = self.post("/api/kb/terms", {"terms": [{"name": "Blood test", "folder": "Health"}]})[1]
         self.assertEqual(answer["folders"], ["Finance", "Finance/Quant"])
         self.assertEqual((answer["terms"][0]["exists"], answer["terms"][0]["path"]), (False, "Blood test.md"))
-        self.assertEqual(self.post("/api/vault/excluded", {"folders": []})[1]["n_of_notes"], 2)
+        self.assertEqual(self.post("/api/kb/excluded", {"folders": []})[1]["n_of_notes"], 2)
 
     def test_an_excluded_folder_stays_private_however_the_list_spells_it(self) -> None:
         self.add_notes("Diary/Monday.md")
-        (self.vault / vault.EXCLUDED).write_text(json.dumps({"folders": ["diary"]}))
-        self.assertEqual(vault.excluded(self.vault), ["Diary"])
-        self.assertEqual(vault.notes(self.vault), ["Finance/Quant/Sharpe ratio.md"])
+        (self.kb / kb.EXCLUDED).write_text(json.dumps({"folders": ["diary"]}))
+        self.assertEqual(kb.excluded(self.kb), ["Diary"])
+        self.assertEqual(kb.notes(self.kb), ["Finance/Quant/Sharpe ratio.md"])
         link = {"target": "diary/Tuesday", "note": "Finance/Quant/Sharpe ratio.md"}
-        self.assertEqual(self.post("/api/vault/link", link)[1],
+        self.assertEqual(self.post("/api/kb/link", link)[1],
                          {"refused": "Tuesday is in Diary, a folder you excluded from kulmine."})
-        kelly, = self.post("/api/vault/terms", {"terms": [{"name": "Kelly", "folder": "diary"}]})[1]["terms"]
+        kelly, = self.post("/api/kb/terms", {"terms": [{"name": "Kelly", "folder": "diary"}]})[1]["terms"]
         self.assertEqual(kelly["path"], "Kelly.md")
 
     def test_a_term_links_to_its_note_or_proposes_one(self) -> None:
@@ -363,56 +363,56 @@ class WebApp(AppCase):
         terms = {"terms": [{"name": "Sharpe Ratio", "folder": "Finance"},
                            {"name": "Sortino ratio", "aliases": ["Sortino"], "folder": "Finance/Quant"},
                            {"name": "Drawdown", "folder": "../outside"}]}
-        self.assertEqual(self.post("/api/vault/terms", terms), (200, {"vault": None, "terms": []}))
-        vault.connect(str(self.vault))
-        sharpe, sortino, drawdown = self.post("/api/vault/terms", terms)[1]["terms"]
+        self.assertEqual(self.post("/api/kb/terms", terms), (200, {"kb": None, "terms": []}))
+        kb.connect(str(self.kb))
+        sharpe, sortino, drawdown = self.post("/api/kb/terms", terms)[1]["terms"]
         self.assertEqual((sharpe["exists"], sharpe["path"], sharpe["content"]),
                          (True, "Finance/Quant/Sharpe ratio.md", "Return over volatility."))
         self.assertEqual(sharpe["breadcrumb"], ["Finance", "Quant", "Sharpe ratio"])
         self.assertEqual((sortino["exists"], sortino["path"], sortino["url"]), (False, "Finance/Quant/Sortino ratio.md", None))
         self.assertEqual(drawdown["path"], "Drawdown.md")
 
-        status, saved = self.post("/api/vault/note", {"path": sortino["path"], "content": "Downside only.", "base": None})
+        status, saved = self.post("/api/kb/note", {"path": sortino["path"], "content": "Downside only.", "base": None})
         self.assertEqual((status, saved["exists"]), (200, True))
-        self.assertEqual((self.vault / "Finance" / "Quant" / "Sortino ratio.md").read_text(), "Downside only.")
-        self.assertEqual(self.post("/api/vault/note", {"path": sortino["path"], "content": "x", "base": None})[0], 409)
-        status, _ = self.post("/api/vault/note", {"path": sharpe["path"], "content": "Excess return over volatility.",
+        self.assertEqual((self.kb / "Finance" / "Quant" / "Sortino ratio.md").read_text(), "Downside only.")
+        self.assertEqual(self.post("/api/kb/note", {"path": sortino["path"], "content": "x", "base": None})[0], 409)
+        status, _ = self.post("/api/kb/note", {"path": sharpe["path"], "content": "Excess return over volatility.",
                                                    "base": "Return over volatility."})
         self.assertEqual(status, 200)
-        self.assertEqual((self.vault / sharpe["path"]).read_text(), "Excess return over volatility.")
+        self.assertEqual((self.kb / sharpe["path"]).read_text(), "Excess return over volatility.")
         for path in ["../escape.md", ".obsidian/app.md", "Finance/notes.txt", ""]:
-            self.assertEqual(self.post("/api/vault/note", {"path": path, "content": "x", "base": None})[0], 400, path)
+            self.assertEqual(self.post("/api/kb/note", {"path": path, "content": "x", "base": None})[0], 400, path)
 
     def test_a_title_finds_the_note_saved_without_the_characters_obsidian_refuses(self) -> None:
-        vault.connect(str(self.vault))
+        kb.connect(str(self.kb))
 
         def look_up() -> dict:
-            return self.post("/api/vault/terms", {"terms": [{"name": "Is a ratio of 2 good?", "folder": "Finance"}]})[1]["terms"][0]
+            return self.post("/api/kb/terms", {"terms": [{"name": "Is a ratio of 2 good?", "folder": "Finance"}]})[1]["terms"][0]
 
         proposed = look_up()
         self.assertEqual((proposed["exists"], proposed["path"]), (False, "Finance/Is a ratio of 2 good.md"))
-        self.post("/api/vault/note", {"path": proposed["path"], "content": "After few attempts.", "base": None})
+        self.post("/api/kb/note", {"path": proposed["path"], "content": "After few attempts.", "base": None})
         found = look_up()
         self.assertEqual((found["exists"], found["path"], found["content"]), (True, proposed["path"], "After few attempts."))
         # A note that carries the exact title wins over the one with the same letters.
         for file_name in ("Issue #12.md", "Issue 12.md"):
-            (self.vault / file_name).write_text(file_name)
-        issue, = self.post("/api/vault/terms", {"terms": [{"name": "Issue #12"}]})[1]["terms"]
+            (self.kb / file_name).write_text(file_name)
+        issue, = self.post("/api/kb/terms", {"terms": [{"name": "Issue #12"}]})[1]["terms"]
         self.assertEqual(issue["path"], "Issue #12.md")
 
     def add_notes(self, *notes: str) -> None:
-        """Notes whose content is their own path, in a connected vault."""
-        vault.connect(str(self.vault))
+        """Notes whose content is their own path, in a connected KB."""
+        kb.connect(str(self.kb))
         for note in notes:
-            (self.vault / note).parent.mkdir(parents=True, exist_ok=True)
-            (self.vault / note).write_text(note)
+            (self.kb / note).parent.mkdir(parents=True, exist_ok=True)
+            (self.kb / note).write_text(note)
 
     def test_a_link_opens_the_note_obsidian_opens(self) -> None:
         self.add_notes("Finance/Overfitting.md", "Finance/Quant/Overfitting.md", "Learning/Models/Overfitting.md",
                        "Learning/Models/Folds.md", "Volatility.md", "Finance/Quant/Volatility.md", "Finance/v1.2.md")
 
         def opened(target: str, linking_note: str = "Finance/Quant/Sharpe ratio.md") -> str:
-            status, note = self.post("/api/vault/link", {"target": target, "note": linking_note})
+            status, note = self.post("/api/kb/link", {"target": target, "note": linking_note})
             self.assertEqual((status, note["exists"], note["content"]), (200, True, note["path"]), target)
             return note["path"]
 
@@ -420,7 +420,7 @@ class WebApp(AppCase):
         self.assertEqual(opened("overfitting"), "Finance/Quant/Overfitting.md")
         self.assertEqual(opened("Overfitting", "Learning/Models/Folds.md"), "Learning/Models/Overfitting.md")
         self.assertEqual(opened("Overfitting", "Volatility.md"), "Finance/Overfitting.md")
-        # A note at the vault's root wins over a namesake beside the linking note.
+        # A note at the KB's root wins over a namesake beside the linking note.
         self.assertEqual(opened("Volatility"), "Volatility.md")
         self.assertEqual(opened("Models/Overfitting.md"), "Learning/Models/Overfitting.md")
         self.assertEqual(opened("/Finance/Overfitting"), "Finance/Overfitting.md")
@@ -432,30 +432,30 @@ class WebApp(AppCase):
         # NFC writes "à" as one character, NFD as the letter followed by its accent, like the file names of an older Mac.
         composed, decomposed = (unicodedata.normalize(form, "Città") for form in ("NFC", "NFD"))
         self.add_notes(f"{decomposed}/{decomposed} ideale.md", f"{composed} alta.md")
-        (self.vault / "Mappe.md").write_text(f"[[{composed} ideale]], [[{composed}/{composed} ideale]], [[{decomposed} alta]]")
+        (self.kb / "Mappe.md").write_text(f"[[{composed} ideale]], [[{composed}/{composed} ideale]], [[{decomposed} alta]]")
         for target, note in ((f"{composed} ideale", f"{decomposed}/{decomposed} ideale.md"),
                              (f"{composed}/{composed} ideale", f"{decomposed}/{decomposed} ideale.md"),
                              (f"{decomposed} alta", f"{composed} alta.md")):
-            self.assertEqual(self.post("/api/vault/link", {"target": target, "note": "Mappe.md"})[1]["content"], note)
-        self.assertEqual(vault.lint(self.vault)["unresolved"], {})
+            self.assertEqual(self.post("/api/kb/link", {"target": target, "note": "Mappe.md"})[1]["content"], note)
+        self.assertEqual(kb.lint(self.kb)["unresolved"], {})
 
         terms = {"terms": [{"name": f"{composed} ideale"}, {"name": "Utopia", "folder": composed}]}
-        ideal_city, utopia = self.post("/api/vault/terms", terms)[1]["terms"]
+        ideal_city, utopia = self.post("/api/kb/terms", terms)[1]["terms"]
         self.assertEqual(ideal_city["content"], f"{decomposed}/{decomposed} ideale.md")
         self.assertEqual(ideal_city["breadcrumb"], [composed, f"{composed} ideale"])
         self.assertEqual(utopia["path"], f"{decomposed}/Utopia.md")
-        self.assertEqual(vault.search(self.vault, f"{composed} ideale")[0]["path"], f"{decomposed}/{decomposed} ideale.md")
+        self.assertEqual(kb.search(self.kb, f"{composed} ideale")[0]["path"], f"{decomposed}/{decomposed} ideale.md")
 
-        (self.vault / "Carte").mkdir()
-        (self.vault / "Carte" / f"{decomposed}.png").write_bytes(b"\x89PNG")
-        self.assertIsNotNone(vault.embed_file(self.vault, "Mappe.md", f"{composed}.png"))
+        (self.kb / "Carte").mkdir()
+        (self.kb / "Carte" / f"{decomposed}.png").write_bytes(b"\x89PNG")
+        self.assertIsNotNone(kb.embed_file(self.kb, "Mappe.md", f"{composed}.png"))
 
     def test_a_link_to_a_missing_note_proposes_the_path_obsidian_creates(self) -> None:
         self.add_notes("Finance/Volatility.md")
-        settings = self.vault / ".obsidian" / "app.json"
+        settings = self.kb / ".obsidian" / "app.json"
 
         def proposed(target: str) -> str:
-            status, note = self.post("/api/vault/link", {"target": target, "note": "Finance/Volatility.md"})
+            status, note = self.post("/api/kb/link", {"target": target, "note": "Finance/Volatility.md"})
             self.assertEqual((status, note["exists"], note["content"]), (200, False, None), target)
             return note["path"]
 
@@ -471,52 +471,52 @@ class WebApp(AppCase):
 
     def test_a_link_to_an_excluded_folder_or_to_a_file_says_so(self) -> None:
         self.add_notes("Health/Blood test.md", "recovery-codes.md")
-        (self.vault / "Finance" / "slides.pdf").write_bytes(b"%PDF")
-        vault.save_excluded(self.vault, ["Health", "recovery-codes.md"])
+        (self.kb / "Finance" / "slides.pdf").write_bytes(b"%PDF")
+        kb.save_excluded(self.kb, ["Health", "recovery-codes.md"])
 
         def refused(target: str) -> dict:
-            return self.post("/api/vault/link", {"target": target, "note": "Finance/Quant/Sharpe ratio.md"})[1]
+            return self.post("/api/kb/link", {"target": target, "note": "Finance/Quant/Sharpe ratio.md"})[1]
 
         self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a folder you excluded from kulmine."})
         self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a folder you excluded from kulmine."})
         self.assertEqual(refused("recovery-codes"), {"refused": "You excluded the note recovery-codes from kulmine."})
         self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it in Obsidian."})
 
-    def test_the_vault_answer_lists_its_folders_for_the_folder_picker(self) -> None:
-        vault.connect(str(self.vault))
-        answer = self.post("/api/vault/terms", {"terms": [{"name": "Kelly", "folder": "Finance"}]})[1]
+    def test_the_kb_answer_lists_its_folders_for_the_folder_picker(self) -> None:
+        kb.connect(str(self.kb))
+        answer = self.post("/api/kb/terms", {"terms": [{"name": "Kelly", "folder": "Finance"}]})[1]
         self.assertEqual((answer["name"], answer["folders"]), ("Notes", ["Finance", "Finance/Quant"]))
 
     def test_a_note_moves_to_another_folder_only_when_saved(self) -> None:
-        vault.connect(str(self.vault))
+        kb.connect(str(self.kb))
         old = "Finance/Quant/Sharpe ratio.md"
         moved = {"path": "Finance/Risk/Sharpe ratio.md", "content": "Return over volatility.",
                  "base": "Return over volatility.", "from": old}
-        status, saved = self.post("/api/vault/note", moved)
+        status, saved = self.post("/api/kb/note", moved)
         self.assertEqual((status, saved["path"]), (200, "Finance/Risk/Sharpe ratio.md"))
-        self.assertFalse((self.vault / old).exists())
-        self.assertEqual((self.vault / "Finance" / "Risk" / "Sharpe ratio.md").read_text(), "Return over volatility.")
-        self.assertRegex(vault.log_entries(self.vault, 1)[0], r"\] move \| Finance/Risk/Sharpe ratio$")
-        # The old path is gone now, and a new note never overwrites one already in the vault.
-        self.assertEqual(self.post("/api/vault/note", moved)[0], 409)
-        self.assertEqual(self.post("/api/vault/note", {"path": "Finance/Risk/Sharpe ratio.md", "content": "x",
+        self.assertFalse((self.kb / old).exists())
+        self.assertEqual((self.kb / "Finance" / "Risk" / "Sharpe ratio.md").read_text(), "Return over volatility.")
+        self.assertRegex(kb.log_entries(self.kb, 1)[0], r"\] move \| Finance/Risk/Sharpe ratio$")
+        # The old path is gone now, and a new note never overwrites one already in the KB.
+        self.assertEqual(self.post("/api/kb/note", moved)[0], 409)
+        self.assertEqual(self.post("/api/kb/note", {"path": "Finance/Risk/Sharpe ratio.md", "content": "x",
                                                        "base": None})[0], 409)
-        self.assertEqual(self.post("/api/vault/note", {**moved, "from": "../escape.md"})[0], 400)
+        self.assertEqual(self.post("/api/kb/note", {**moved, "from": "../escape.md"})[0], 400)
 
     def test_the_app_serves_an_image_a_note_embeds_as_obsidian_finds_it(self) -> None:
-        vault.connect(str(self.vault))
-        (self.vault / ".obsidian" / "app.json").write_text(json.dumps({"attachmentFolderPath": "0-resources"}))
-        (self.vault / "0-resources").mkdir()
-        (self.vault / "0-resources" / "Screenshot 1.png").write_bytes(b"\x89PNG attached")
-        (self.vault / "Finance" / "Quant" / "curve.svg").write_bytes(b"<svg/>")
-        (self.vault / "Finance" / "chart.png").write_bytes(b"\x89PNG named")
-        (self.vault / ".obsidian" / "hidden.png").write_bytes(b"\x89PNG hidden")
-        (self.vault / "Finance" / "notes.txt").write_text("not an image")
+        kb.connect(str(self.kb))
+        (self.kb / ".obsidian" / "app.json").write_text(json.dumps({"attachmentFolderPath": "0-resources"}))
+        (self.kb / "0-resources").mkdir()
+        (self.kb / "0-resources" / "Screenshot 1.png").write_bytes(b"\x89PNG attached")
+        (self.kb / "Finance" / "Quant" / "curve.svg").write_bytes(b"<svg/>")
+        (self.kb / "Finance" / "chart.png").write_bytes(b"\x89PNG named")
+        (self.kb / ".obsidian" / "hidden.png").write_bytes(b"\x89PNG hidden")
+        (self.kb / "Finance" / "notes.txt").write_text("not an image")
         note = urllib.parse.quote("Finance/Quant/Sharpe ratio.md")
 
         def image(target: str) -> tuple[int, str, bytes]:
             try:
-                with urllib.request.urlopen(f"{self.url}/api/vault/file?note={note}&target={urllib.parse.quote(target)}") as response:
+                with urllib.request.urlopen(f"{self.url}/api/kb/file?note={note}&target={urllib.parse.quote(target)}") as response:
                     return response.status, response.headers["Content-Type"], response.read()
             except urllib.error.HTTPError as error:
                 return error.code, "", b""
@@ -530,34 +530,34 @@ class WebApp(AppCase):
             self.assertEqual(image(refused), (204, "text/plain; charset=utf-8", b""), refused)
 
     def test_saving_a_note_logs_it(self) -> None:
-        vault.connect(str(self.vault))
-        self.post("/api/vault/note", {"path": "Finance/Quant/Sortino ratio.md", "content": "Downside only.", "base": None})
-        self.post("/api/vault/note", {"path": "Finance/Quant/Sharpe ratio.md", "content": "Excess return.",
+        kb.connect(str(self.kb))
+        self.post("/api/kb/note", {"path": "Finance/Quant/Sortino ratio.md", "content": "Downside only.", "base": None})
+        self.post("/api/kb/note", {"path": "Finance/Quant/Sharpe ratio.md", "content": "Excess return.",
                                       "base": "Return over volatility."})
-        entries = vault.log_entries(self.vault, 5)
+        entries = kb.log_entries(self.kb, 5)
         self.assertRegex(entries[0], r"^## \[\d{4}-\d{2}-\d{2}\] learn \| Finance/Quant/Sortino ratio$")
         self.assertRegex(entries[1], r"\] revise \| Finance/Quant/Sharpe ratio$")
 
     def test_writes_of_a_note_edited_as_it_is_typed_log_one_revision(self) -> None:
-        vault.connect(str(self.vault))
+        kb.connect(str(self.kb))
         base = "Return over volatility."
         for content in ("Excess return.", "Excess return over volatility.", "Excess return over the risk-free rate."):
-            self.assertEqual(self.post("/api/vault/note", {"path": "Finance/Quant/Sharpe ratio.md", "content": content,
+            self.assertEqual(self.post("/api/kb/note", {"path": "Finance/Quant/Sharpe ratio.md", "content": content,
                                                            "base": base})[0], 200)
             base = content
-        self.assertEqual(len(vault.log_entries(self.vault, 5)), 1)
-        self.assertEqual((self.vault / "Finance/Quant/Sharpe ratio.md").read_text(), base)
+        self.assertEqual(len(kb.log_entries(self.kb, 5)), 1)
+        self.assertEqual((self.kb / "Finance/Quant/Sharpe ratio.md").read_text(), base)
 
     def test_search_ranks_the_notes_on_the_query_and_skips_stray_matches(self) -> None:
-        (self.vault / "Finance" / "Sortino ratio.md").write_text("Return over downside volatility, unlike the Sharpe ratio.")
-        (self.vault / "Finance" / "Risk.md").write_text("Never risk over 2% of the account on a trade.")
-        (self.vault / "Finance" / "Journal.md").write_text("Wrote about volatility today.")
-        found_notes = [match["path"] for match in vault.search(self.vault, "what is the sortino ratio?")]
+        (self.kb / "Finance" / "Sortino ratio.md").write_text("Return over downside volatility, unlike the Sharpe ratio.")
+        (self.kb / "Finance" / "Risk.md").write_text("Never risk over 2% of the account on a trade.")
+        (self.kb / "Finance" / "Journal.md").write_text("Wrote about volatility today.")
+        found_notes = [match["path"] for match in kb.search(self.kb, "what is the sortino ratio?")]
         self.assertEqual(found_notes, ["Finance/Sortino ratio.md"])
-        self.assertEqual([match["path"] for match in vault.search(self.vault, "sharpe or sortino ratio")],
+        self.assertEqual([match["path"] for match in kb.search(self.kb, "sharpe or sortino ratio")],
                          ["Finance/Sortino ratio.md", "Finance/Quant/Sharpe ratio.md"])
-        self.assertEqual(vault.search(self.vault, "volatility"), [])
-        self.assertEqual(vault.search(self.vault, "the and of"), [])
+        self.assertEqual(kb.search(self.kb, "volatility"), [])
+        self.assertEqual(kb.search(self.kb, "the and of"), [])
 
     def test_search_ranks_by_words_when_the_cache_is_read_only(self) -> None:
         import semantic  # noqa: PLC0415
@@ -570,137 +570,147 @@ class WebApp(AppCase):
         try:
             with mock.patch.multiple(semantic, CACHE=cache, VENV_PYTHON=python), \
                     mock.patch.object(semantic.subprocess, "Popen") as popen:
-                found_notes = [match["path"] for match in vault.search(self.vault, "sharpe ratio")]
+                found_notes = [match["path"] for match in kb.search(self.kb, "sharpe ratio")]
         finally:
             cache.chmod(0o700)
         self.assertEqual(found_notes, ["Finance/Quant/Sharpe ratio.md"])
         popen.assert_not_called()
 
     def test_search_finds_a_note_by_its_aliases_and_summary(self) -> None:
-        (self.vault / "Finance" / "Sortino ratio.md").write_text(
+        (self.kb / "Finance" / "Sortino ratio.md").write_text(
             "---\naliases: [downside deviation ratio, rapporto di Sortino]\nsummary: Return over the volatility of losses only.\n"
             "tags: [risk]\n---\nDefinizione con la formula.")
-        (self.vault / "Finance" / "Kelly.md").write_text("---\naliases:\n  - criterio di Kelly\n  - 'bet sizing'\n---\nf* = p - q/b")
-        self.assertEqual(vault.frontmatter((self.vault / "Finance" / "Kelly.md").read_text()),
+        (self.kb / "Finance" / "Kelly.md").write_text("---\naliases:\n  - criterio di Kelly\n  - 'bet sizing'\n---\nf* = p - q/b")
+        self.assertEqual(kb.frontmatter((self.kb / "Finance" / "Kelly.md").read_text()),
                          {"aliases": ["criterio di Kelly", "bet sizing"]})
-        self.assertEqual(vault.summary(self.vault, "Finance/Sortino ratio.md"), "Return over the volatility of losses only.")
-        self.assertEqual(vault.summary(self.vault, "Finance/Kelly.md"), "")
-        self.assertEqual(vault.search(self.vault, "rapporto di sortino")[0]["path"], "Finance/Sortino ratio.md")
-        self.assertEqual(vault.search(self.vault, "how much to bet: bet sizing")[0]["path"], "Finance/Kelly.md")
+        self.assertEqual(kb.summary(self.kb, "Finance/Sortino ratio.md"), "Return over the volatility of losses only.")
+        self.assertEqual(kb.summary(self.kb, "Finance/Kelly.md"), "")
+        self.assertEqual(kb.search(self.kb, "rapporto di sortino")[0]["path"], "Finance/Sortino ratio.md")
+        self.assertEqual(kb.search(self.kb, "how much to bet: bet sizing")[0]["path"], "Finance/Kelly.md")
 
     def test_a_note_the_query_names_comes_first_whatever_its_similarity(self) -> None:
         import semantic  # noqa: PLC0415
 
-        (self.vault / "Finance" / "Drawdown.md").write_text("---\naliases: [perdita massima]\n---\nThe fall from a peak.")
-        (self.vault / "Finance" / "Risk.md").write_text("A drawdown limit caps the risk. Size a trade by its drawdown.")
+        (self.kb / "Finance" / "Drawdown.md").write_text(
+            "---\naliases: [perdita massima, MDD, DD]\n---\nThe fall from a peak.")
+        (self.kb / "Finance" / "Risk.md").write_text("A drawdown limit caps the risk. Size a trade by its drawdown.")
         similarities = [{"path": "Finance/Risk.md", "similarity": 0.86}, {"path": "Finance/Drawdown.md", "similarity": 0.7},
                         {"path": "Finance/Quant/Sharpe ratio.md", "similarity": 0.7}]
         with mock.patch.object(semantic, "query", return_value=similarities):
-            for query in ("drawdown", "Perdita massima"):
-                self.assertEqual(vault.search(self.vault, query)[0]["path"], "Finance/Drawdown.md", query)
-            found_notes = [match["path"] for match in vault.search(self.vault, "which ratio suits a drawdown plan")]
+            for query in ("drawdown", "Perdita massima", "mdd", " dd? ", "cos'è il drawdown?", "spiegami la MDD",
+                          "come si calcola il DD?"):
+                self.assertEqual(kb.search(self.kb, query)[0]["path"], "Finance/Drawdown.md", query)
+            found_notes = [match["path"] for match in kb.search(self.kb, "which ratio suits a drawdown plan")]
         self.assertEqual(found_notes, ["Finance/Risk.md"])
+
+    def test_a_search_by_words_puts_the_note_with_that_alias_first(self) -> None:
+        (self.kb / "Finance" / "Standard deviation.md").write_text("---\naliases: [sigma, SD]\n---\nThe spread of returns.")
+        (self.kb / "Finance" / "Sigma algebra.md").write_text("A sigma algebra holds the events. Sigma, sigma, sigma.")
+        for query in ("sigma", "SD", "spiegami sigma"):
+            found_notes = kb.search(self.kb, query, by_meaning=False)
+            self.assertEqual(found_notes[0]["path"], "Finance/Standard deviation.md", query)
+        self.assertEqual(kb.search(self.kb, "spread", by_meaning=False), [])
 
     def test_summary_and_aliases_go_into_the_frontmatter_and_keep_the_rest(self) -> None:
         text = "---\ntags: [risk]\naliases:\n  - Sortino\nsummary: old\ncreated: 2026-01-01\n---\n# Sortino\nBody."
-        updated = vault.with_fields(text, 'Rapporto "downside" di rendimento.', ["sortino", "downside ratio"])
-        self.assertEqual(vault.frontmatter(updated), {"summary": 'Rapporto "downside" di rendimento.',
+        updated = kb.with_fields(text, 'Rapporto "downside" di rendimento.', ["sortino", "downside ratio"])
+        self.assertEqual(kb.frontmatter(updated), {"summary": 'Rapporto "downside" di rendimento.',
                                                       "aliases": ["Sortino", "downside ratio"]})
         self.assertIn("tags: [risk]\ncreated: 2026-01-01\n---\n# Sortino\nBody.", updated)
-        self.assertEqual(vault.with_fields("Body.", "Sums it up.", []), '---\nsummary: "Sums it up."\n---\nBody.')
-        self.assertEqual(vault.with_fields("Body.", "", []), "Body.")
+        self.assertEqual(kb.with_fields("Body.", "Sums it up.", []), '---\nsummary: "Sums it up."\n---\nBody.')
+        self.assertEqual(kb.with_fields("Body.", "", []), "Body.")
         ruled = "---\n\n- a rule\n\n---\nMore."
-        self.assertEqual(vault.with_fields(ruled, "Rules.", []), '---\nsummary: "Rules."\n---\n' + ruled)
+        self.assertEqual(kb.with_fields(ruled, "Rules.", []), '---\nsummary: "Rules."\n---\n' + ruled)
 
     def test_eval_measures_the_search_on_a_test_set(self) -> None:
         cases = [{"query": "sharpe ratio", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "title"},
                  {"query": "reward per unit of risk", "expected": ["Finance/Quant/Sharpe ratio.md"], "kind": "paraphrase"},
                  {"query": "fix the failing test", "expected": [], "kind": "negative"}]
-        report = vault.evaluate(self.vault, cases)
+        report = kb.evaluate(self.kb, cases)
         self.assertEqual((report["n_of_cases"], report["recall"]), (3, 0.667))
         self.assertEqual(report["recall_by_kind"], {"negative": 1.0, "paraphrase": 0.0, "title": 1.0})
         self.assertEqual([miss["query"] for miss in report["misses"]], ["reward per unit of risk"])
 
-    def test_a_proposed_note_goes_into_the_vault_folder_its_term_names(self) -> None:
-        vault.connect(str(self.vault))
+    def test_a_proposed_note_goes_into_the_kb_folder_its_term_names(self) -> None:
+        kb.connect(str(self.kb))
         terms = {"terms": [{"name": "Kelly", "folder": "Notes/Finance/Quant"}, {"name": "Beta", "folder": "Quant"},
                            {"name": "Kappa", "folder": "Finance/Quant/Finance/Quant"},
                            {"name": "Greeks", "folder": "Finance/Options"}]}
-        kelly, beta, kappa, greeks = self.post("/api/vault/terms", terms)[1]["terms"]
+        kelly, beta, kappa, greeks = self.post("/api/kb/terms", terms)[1]["terms"]
         self.assertEqual([kelly["path"], beta["path"], kappa["path"], greeks["path"]],
                          ["Finance/Quant/Kelly.md", "Finance/Quant/Beta.md", "Finance/Quant/Kappa.md",
                           "Finance/Options/Greeks.md"])
 
     def test_lint_finds_links_to_missing_notes_and_stubs(self) -> None:
-        vault.connect(str(self.vault))
-        (self.vault / "Finance" / "Volatility.md").write_text(
+        kb.connect(str(self.kb))
+        (self.kb / "Finance" / "Volatility.md").write_text(
             "Standard deviation of returns, annualised with the square root of time. See [[Sharpe ratio]], "
             "[[Sortino ratio|Sortino]], [[sortino ratio]], [[GARCH#fit]] and ![[chart.png]]. Also [[Quant/Sharpe ratio]], "
             "[[./Quant/sharpe ratio]], [[../Finance/Quant/Sharpe ratio]] and `[[Code]]`. " * 2)
-        self.assertEqual(vault.lint(self.vault)["n_of_notes"], 2)
-        report = vault.lint(self.vault, "Finance")
+        self.assertEqual(kb.lint(self.kb)["n_of_notes"], 2)
+        report = kb.lint(self.kb, "Finance")
         self.assertEqual(report["unresolved"], {"GARCH": ["Finance/Volatility.md"],
                                                 "Sortino ratio": ["Finance/Volatility.md"]})
         self.assertEqual(report["stubs"], ["Finance/Quant/Sharpe ratio.md"])
         # The Sharpe ratio note names volatility in its text: the place for a link to the orphan.
         self.assertEqual(report["orphans"], {"Finance/Volatility.md": ["Finance/Quant/Sharpe ratio.md"]})
         self.assertEqual(report["without_summary"], ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
-        (self.vault / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nVolatility is one measure of risk. "
+        (self.kb / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nVolatility is one measure of risk. "
                                                         "See [[Volatility]].")
-        (self.vault / "Finance" / "Options.md").write_text("---\naliases: [Greeks]\n---\nPriced with implied volatility.")
-        (self.vault / "Finance" / "Hedging.md").write_text("Delta from the greeks. `Options` in code is no mention.")
-        report = vault.lint(self.vault, "Finance")
+        (self.kb / "Finance" / "Options.md").write_text("---\naliases: [Greeks]\n---\nPriced with implied volatility.")
+        (self.kb / "Finance" / "Hedging.md").write_text("Delta from the greeks. `Options` in code is no mention.")
+        report = kb.lint(self.kb, "Finance")
         # Hedging names Options by its alias; Risk links Volatility; nothing names Risk or Hedging.
         self.assertEqual(report["orphans"], {"Finance/Options.md": ["Finance/Hedging.md"]})
-        (self.vault / "Finance" / "Volatility copy").mkdir()
-        (self.vault / "Finance" / "Volatility copy" / "Volatility.md").write_text("Same name.")
-        (self.vault / "Finance" / "0-TODO.md").write_text("Read Hull.")
-        (self.vault / "Finance" / "Quant" / "0-TODO.md").write_text("Read Kelly.")
+        (self.kb / "Finance" / "Volatility copy").mkdir()
+        (self.kb / "Finance" / "Volatility copy" / "Volatility.md").write_text("Same name.")
+        (self.kb / "Finance" / "0-TODO.md").write_text("Read Hull.")
+        (self.kb / "Finance" / "Quant" / "0-TODO.md").write_text("Read Kelly.")
         # Only the name a link uses alone is ambiguous; 0-TODO in every folder is a convention that stays unlinked.
-        self.assertEqual(vault.lint(self.vault)["duplicate_names"],
+        self.assertEqual(kb.lint(self.kb)["duplicate_names"],
                          {"Volatility": ["Finance/Volatility copy/Volatility.md", "Finance/Volatility.md"]})
-        (self.vault / "Finance" / "Bonds.md").write_text("---\naliases: [Greeks, Fixed income]\n---\nYield.")
-        names_report = vault.lint(self.vault)
+        (self.kb / "Finance" / "Bonds.md").write_text("---\naliases: [Greeks, Fixed income]\n---\nYield.")
+        names_report = kb.lint(self.kb)
         # Two notes claim the alias Greeks, so a text that says greeks points at both.
         self.assertEqual(names_report["shared_aliases"], {"Greeks": ["Finance/Bonds.md", "Finance/Options.md"]})
         # The unlinked copy shares its file name with the linked note: "volatility" in a text names neither.
         self.assertNotIn("Finance/Volatility copy/Volatility.md", names_report["orphans"])
-        shutil.rmtree(self.vault / "Finance" / "Volatility copy")
-        (self.vault / "Finance" / "Bonds.md").unlink()
-        vault.save_excluded(self.vault, ["Finance/Quant"], vault.LINT_SKIPPED)
-        (self.vault / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nMeasured on returns.")
-        report = vault.lint(self.vault)
+        shutil.rmtree(self.kb / "Finance" / "Volatility copy")
+        (self.kb / "Finance" / "Bonds.md").unlink()
+        kb.save_excluded(self.kb, ["Finance/Quant"], kb.LINT_SKIPPED)
+        (self.kb / "Finance" / "Risk.md").write_text("---\nsummary: Risk.\n---\nMeasured on returns.")
+        report = kb.lint(self.kb)
         self.assertNotIn("Finance/Quant/Sharpe ratio.md", report["stubs"] + report["without_summary"])
         # Volatility is an orphan again, and the archived Sharpe ratio note that names it is no place for its link.
         self.assertEqual(report["orphans"]["Finance/Volatility.md"], ["Finance/Options.md"])
-        self.assertEqual(vault.snapshot()["lint_skipped"], ["Finance/Quant"])
-        with self.assertRaises(vault.Invalid):
-            vault.lint(self.vault, "Finance/Quant")
-        self.assertIn("Finance/Quant/Sharpe ratio.md", vault.notes(self.vault))
+        self.assertEqual(kb.snapshot()["lint_skipped"], ["Finance/Quant"])
+        with self.assertRaises(kb.Invalid):
+            kb.lint(self.kb, "Finance/Quant")
+        self.assertIn("Finance/Quant/Sharpe ratio.md", kb.notes(self.kb))
 
     def test_lint_reads_an_aliased_link_inside_a_table(self) -> None:
         self.add_notes("Finance/Volatility.md")
-        (self.vault / "Finance" / "Ratios.md").write_text(
+        (self.kb / "Finance" / "Ratios.md").write_text(
             "| Ratio | Uses |\n| --- | --- |\n| [[Sharpe ratio\\|Sharpe]] | [[Volatility#Yearly\\|volatility]] |\n"
             "| [[Omega ratio\\|Omega]] | losses |\n")
-        report = vault.lint(self.vault)
+        report = kb.lint(self.kb)
         self.assertEqual(report["unresolved"], {"Omega ratio": ["Finance/Ratios.md"]})
         self.assertEqual(report["orphans"], {})
 
     def test_the_agent_reads_and_excludes_folders_from_the_command_line(self) -> None:
-        vault.connect(str(self.vault))
-        (self.vault / "Journal").mkdir()
-        (self.vault / "Journal" / "Monday.md").write_text("Dear diary.")
-        env = {**os.environ, "KULMINE_CONFIG_HOME": str(vault.CONFIG.parent)}
+        kb.connect(str(self.kb))
+        (self.kb / "Journal").mkdir()
+        (self.kb / "Journal" / "Monday.md").write_text("Dear diary.")
+        env = {**os.environ, "KULMINE_CONFIG_HOME": str(kb.CONFIG.parent)}
 
         def run(*args: str) -> str:
-            return subprocess.run([sys.executable, "-I", str(HERE / "vault.py"), *args], env=env, capture_output=True,
+            return subprocess.run([sys.executable, "-I", str(HERE / "kb.py"), *args], env=env, capture_output=True,
                                   text=True, check=True).stdout
 
         notes = run("notes", "Finance")
-        self.assertEqual(notes.strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
+        self.assertEqual(notes.strip(), str(self.kb / "Finance" / "Quant" / "Sharpe ratio.md"))
         self.assertEqual(json.loads(run("exclude", "journal/"))["excluded"], ["Journal"])
-        self.assertEqual(run("notes").strip(), str(self.vault / "Finance" / "Quant" / "Sharpe ratio.md"))
+        self.assertEqual(run("notes").strip(), str(self.kb / "Finance" / "Quant" / "Sharpe ratio.md"))
         self.assertEqual(run("notes", "JOURNAL"), "")
         self.assertEqual(json.loads(run("include", "journal"))["n_of_notes"], 2)
 

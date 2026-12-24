@@ -1,12 +1,12 @@
-# The user's vault
+# The user's KB
 
-When the user has an Obsidian vault connected, it is the ground you share with them and the memory you keep across sessions: a session starts with only the knowledge the vault and the harness hand it.
+When the user has a knowledge base (KB) connected, the folder of notes they keep in Obsidian, it is the ground you share with them and the memory you keep across sessions: a session starts with only the knowledge the KB and the harness hand it.
 
 - Build on the user's notes the hook lists for each message.
-- Start from the user's knowledge as the notes show it.
+- Start from the user's knowledge as the KB shows it.
 - Call each thing by the user's word for it.
 - Link a note instead of re-explaining it (`kulmine:self-improvement` for explanations).
-- Keep your own branch of the vault as your knowledge of the user's work: the methods a session showed you work better than your default, the user's preferences, their writing style and the edge of their knowledge. `kulmine vault ai path` brings in the user's latest notes and prints its folder.
+- Keep your own branch of the KB as your knowledge of the user's work: the methods a session showed you work better than your default, the user's preferences, their writing style and the edge of their knowledge. `kulmine kb ai path` brings in the user's latest notes and prints its folder.
 - Read the user's knowledge only from the user's branch: your version of a note may hold ideas new to the user.
 - Write, link, rename, split and delete notes in your branch as you see fit.
 - Make one commit per change in your branch.

@@ -103,13 +103,13 @@ class GuidesTest(Project):
                    for source in judge["sources"]}
         self.assertEqual({str(rule.relative_to(inject_guides.ROOT)) for rule in inject_guides.JUDGED}, sources)
 
-    def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_vault(self) -> None:
-        vault_guide = inject_guides.text(inject_guides.VAULT)
-        self.assertIn(vault_guide, inject_guides.rules(self.root))
+    def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_kb(self) -> None:
+        kb_guide = inject_guides.text(inject_guides.KB)
+        self.assertIn(kb_guide, inject_guides.rules(self.root))
         choose(self.root, "kb_notes", "off")
-        self.assertNotIn(vault_guide, context("inject_guides.py", "SessionStart", self.root))
+        self.assertNotIn(kb_guide, context("inject_guides.py", "SessionStart", self.root))
         choose(self.root, "kb_notes", "on")
-        self.assertIn(vault_guide, context("inject_guides.py", "UserPromptSubmit", self.root))
+        self.assertIn(kb_guide, context("inject_guides.py", "UserPromptSubmit", self.root))
         choose(self.root, "kb_notes", "off")
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
@@ -129,7 +129,7 @@ class StartTextsTest(Project):
         git_in_notes = ["git", "-C", str(notes), "-c", "user.name=Test", "-c", "user.email=test@example.com"]
         for arguments in (["add", "."], ["commit", "-qm", "Notes"]):
             subprocess.run([*git_in_notes, *arguments], check=True)
-        (self.root / "config.json").write_text(json.dumps({"vault": str(notes)}))
+        (self.root / "config.json").write_text(json.dumps({"kb": str(notes)}))
         (self.root / "transcript.jsonl").write_text(json.dumps({"type": "user", "origin": {"kind": "human"}, "message": {
             "role": "user", "content": "Add a coupon field to the checkout. " * 1000}}))
 

@@ -1,4 +1,4 @@
-// Links each term of a self-improvement page to its note in the user's Obsidian vault, at the term's first mention on
+// Links each term of a self-improvement page to its note in the user's KB, at the term's first mention on
 // the page: later mentions stay plain text, so the page doesn't fill up with links.
 // The page lists its terms in <script type="application/json" id="kulmine-terms">, each
 // {"name", "aliases", "folder", "note"}: `folder` is where a new note goes, `note` the markdown the agent proposes.
@@ -66,7 +66,7 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
     text.replaceWith(fragment);
   }
 
-  // ---- Show a term's note in the preview, and ask the vault which terms already have one.
+  // ---- Show a term's note in the preview, and ask the KB which terms already have one.
   import("/note_preview.js").then(({newNote, placeNotes, showNote, isShownBeside, isInUse, focusEditor}) => {
     // With a click this soon after the note opened the user aimed at the term.
     const AIM_MS = 500;

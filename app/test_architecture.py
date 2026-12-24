@@ -17,6 +17,10 @@ import architecture  # noqa: E402
 import settings  # noqa: E402
 
 PLUGIN = architecture.PLUGIN
+# The verbs a hook's name starts with. A new hook may add its own, in the imperative.
+IMPERATIVE_VERBS = frozenset("""
+block check deny end hand hide inject judge limit mark name note pass protect require search show suggest sync toggle
+""".split())
 FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
 
 
@@ -67,6 +71,21 @@ class Architecture(unittest.TestCase):
                 if "at" in words or (len(acts_in) > 1 and words["file"].startswith("hooks/")):
                     self.assertEqual(set(words.get("at", {})), set(acts_in))
 
+    def test_the_name_of_a_hook_is_an_imperative(self) -> None:
+        """Both the name of its file and the name on the map."""
+        hooks = [piece for piece in self.pieces if piece["kind"] in ("hook", "module")]
+        self.assertTrue(hooks)
+        for hook in hooks:
+            for name in (Path(hook["file"]).stem.replace("_", " "), hook["name"]):
+                with self.subTest(hook["file"], name=name):
+                    self.assertIn(name.split()[0].lower(), IMPERATIVE_VERBS,
+                                  "start the hook's name with the verb of its action, in the imperative")
+
+    def test_every_registered_hook_is_a_hook_on_the_map(self) -> None:
+        hooks_on_the_map = {piece["file"] for piece in self.pieces if piece["kind"] == "hook"}
+        self.assertEqual(set(architecture.hook_moments()) - hooks_on_the_map, set(),
+                         "give each of these hooks a piece of its own in app/architecture.json")
+
     def test_the_moments_of_a_hook_come_from_the_registered_hooks(self) -> None:
         self.assertEqual(self.moments("hooks/judge/judge_text.py"),
                          {"PreToolUse": ["Bash", "Linear"], "PostToolUse": ["Edit", "Write"]})
@@ -74,7 +93,7 @@ class Architecture(unittest.TestCase):
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
         self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
         self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
-        self.assertEqual(self.moments("hooks/vault/inject_profile.py")["PostToolUse"], ["add_repo"])
+        self.assertEqual(self.moments("hooks/kb/inject_profile.py")["PostToolUse"], ["add_repo"])
         self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})
@@ -117,8 +136,8 @@ class Architecture(unittest.TestCase):
     def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
         settings.choose(self.root, "kb_notes", "off")
         self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},
-                         {"hooks/vault/find_vault_notes.py": True, "rules/vault.md": True,
-                          "hooks/vault/suggest_vault_connect.py": True, "app/vault.py": False})
+                         {"hooks/kb/search_kb.py": True, "rules/kb.md": True,
+                          "hooks/kb/suggest_kb.py": True, "app/kb.py": False})
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")

@@ -1,4 +1,4 @@
-// A passage of a page as a note of the user's Obsidian vault: `noteFrom` proposes its title and its text in Markdown.
+// A passage of a page as a note of the user's KB: `noteFrom` proposes its title and its text in Markdown.
 // Headings, lists, links, code, tables, emphasis and math stay; a citation becomes a footnote with its source, and a term
 // that has a note becomes a link to it. Controls stay out, and a picture drawn in the page leaves its description.
 import {BLOCKS, HEADINGS, PICTURES, SMALLEST_FIGURE, UNREAD, WORKED, headingOver, isApart, partIn, passageAt, textOf, wordsOf} from "/passages.js";

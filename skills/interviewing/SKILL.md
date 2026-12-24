@@ -7,7 +7,7 @@ description: Interviews the user until nothing ambiguous is left; the finished i
 
 An interview ends when nothing about the work is ambiguous: its page is then the spec the implementer works from.
 
-- Read the code, the git history and the user's notes and docs on the area before you ask.
+- Read the code, the git history and the user's KB and docs on the area before you ask.
 - Look there for the pitfalls the user doesn't know they have: unwritten conventions, reverted attempts, half-done migrations, behavior the interface hides.
 - Ask only the questions this reading leaves open and people would really answer differently; decide the rest yourself.
 - Ask on a page made with `kulmine:pages`, type `interview`, with its `kulmine.interview` component.

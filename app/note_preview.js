@@ -1,10 +1,10 @@
-// The preview of a note of the user's Obsidian vault, one for the whole page: `showNote` opens a note beside an element
+// The preview of a note of the user's KB, one for the whole page: `showNote` opens a note beside an element
 // of the page, in a live-preview editor (note_editor.js). A click on the path opens a folder tree (folder_picker.js) to
 // change the note's folder. A click on a link to another note opens that note in the same preview, and Back returns to
 // the one before it, where the user left it.
-// A note the vault lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
-// of the note reaches the vault as it happens. A passage of the page opens under a title the user can change. When the
-// vault has a note with that title, the passage goes at its end, and there too the user's save writes it.
+// A note the KB lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
+// of the note reaches the KB as it happens. A passage of the page opens under a title the user can change. When the
+// KB has a note with that title, the passage goes at its end, and there too the user's save writes it.
 import {addStyle, attach, closeOnEscape, iconButton, post, showMark, toast} from "/shared.js";
 
 // The editor stays out of `.k-ui`: the reset there would undo the editor's own styles.
@@ -64,7 +64,7 @@ preview.innerHTML = `
     ${iconButton("back", "Back", {shortcut: "⌘["})}
     <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" data-tip></button>
     <span class="k-note-new">new note</span>
-    <div class="k-note-tools">${iconButton("later", "Mark for later")}${iconButton("save", "Save to vault")}</div>
+    <div class="k-note-tools">${iconButton("later", "Mark for later")}${iconButton("save", "Save to KB")}</div>
   </div>
   <textarea class="k-note-title" rows="1" maxlength="120" aria-label="Title" placeholder="Title" spellcheck="false"></textarea>
 </div>
@@ -76,8 +76,8 @@ const [pathButton, newLabel, titleField, editorBox, status] =
 const [backButton, laterButton, saveButton] =
   ["back", "later", "save"].map(name => preview.querySelector(`[data-act="${name}"]`));
 
-// The connected vault. While there is none, `reason` tells the user why.
-const vault = {name: "", folders: [], reason: ""};
+// The connected KB. While there is none, `reason` tells the user why.
+const kb = {name: "", folders: [], reason: ""};
 const addedFolders = [];
 // One note per path, so that a term and a link leading to the same note share its text.
 const noteByPath = new Map();
@@ -124,7 +124,7 @@ const isUnsavedPassage = note => note.title !== null && note.isHeld;
 const isNameless = note => note.title !== null && !/[\p{L}\p{N}]/u.test(note.title);
 
 // ---- The notes.
-/** A note not yet looked up in the vault, with the text proposed for it. `loaded` is its text when it was last read or
+/** A note not yet looked up in the KB, with the text proposed for it. `loaded` is its text when it was last read or
  * written, `draft` the one in the editor; `links` are the page's links that lead to it. While it `isHeld`, it waits for
  * the save button. Only a passage of the page has a `title`. */
 export function newNote(name, text = "", links = []) {
@@ -132,30 +132,30 @@ export function newNote(name, text = "", links = []) {
     draft: text, links, movedFrom: null, message: "", timer: 0, isWriting: false, isWriteQueued: false};
 }
 
-/** Look each term `{name, aliases, folder, note}` of the page up in the vault and give its note the path it has there, or
+/** Look each term `{name, aliases, folder, note}` of the page up in the KB and give its note the path it has there, or
  * would get. */
 export async function placeNotes(entries) {
   terms = entries;
   try {
-    const places = await findInVault(entries.map(({name, aliases, folder}) => ({name, aliases, folder})));
+    const places = await findInKb(entries.map(({name, aliases, folder}) => ({name, aliases, folder})));
     places.forEach((found, index) => { entries[index].note = settle(entries[index].note, found); });
   } catch {
-    vault.reason = "Open this page with `kulmine open` to save notes to your Obsidian vault.";
+    kb.reason = "Open this page with `kulmine open` to save notes to your KB.";
   }
   render();
 }
 
-// The note of each `{name, aliases, folder}` in the vault, or the path it would get there; nothing without a vault.
-async function findInVault(names) {
-  const slow = setTimeout(() => { vault.reason = "Loading the vault…"; render(); }, SLOW_ANSWER_MS);
-  const answer = await post("/api/vault/terms", {terms: names}).finally(() => { clearTimeout(slow); vault.reason = ""; });
-  if (answer.vault === null) vault.reason = "No Obsidian vault connected: connect one in kulmine's web app to save notes.";
-  else Object.assign(vault, {name: answer.name || "Vault", folders: answer.folders || []});
+// The note of each `{name, aliases, folder}` in the KB, or the path it would get there; nothing without a KB.
+async function findInKb(names) {
+  const slow = setTimeout(() => { kb.reason = "Loading the KB…"; render(); }, SLOW_ANSWER_MS);
+  const answer = await post("/api/kb/terms", {terms: names}).finally(() => { clearTimeout(slow); kb.reason = ""; });
+  if (answer.kb === null) kb.reason = "No KB connected: connect one in kulmine's web app to save notes.";
+  else Object.assign(kb, {name: answer.name || "KB", folders: answer.folders || []});
   return answer.terms;
 }
 
-// Gives `note` the vault's answer `{path, exists, content, url, breadcrumb}`, and returns the page's one note at that
-// path. Text still on its way to the vault stays, and so does a note with edits of its own.
+// Gives `note` the KB's answer `{path, exists, content, url, breadcrumb}`, and returns the page's one note at that
+// path. Text still on its way to the KB stays, and so does a note with edits of its own.
 function settle(note, found) {
   const known = noteByPath.get(found.path);
   if (known && known !== note && hasEdits(note)) return note;
@@ -182,7 +182,7 @@ async function reread(note) {
   if (!note.path || note.title !== null || hasEdits(note)) return;
   const {path, loaded, exists} = note;
   const target = exists ? `/${path.replace(/\.md$/, "")}` : nameOf(note);
-  const found = await post("/api/vault/link", {target, note: path}).catch(() => ({}));
+  const found = await post("/api/kb/link", {target, note: path}).catch(() => ({}));
   if (!found.exists && found.path !== path || note.path !== path || note.loaded !== loaded) return;
   settle(note, found);
   render();
@@ -201,7 +201,7 @@ function showLinks(note) {
 export const passageNote = proposed =>
   Object.assign(newNote(proposed.title, proposed.text), {title: proposed.title, proposed, folder: null, loaded: ""});
 
-// The text the draft adds to the one in the vault.
+// The text the draft adds to the one in the KB.
 const addedText = ({draft, loaded}) => draft.startsWith(loaded) ? draft.slice(loaded.length).replace(/^\n+/, "") : draft;
 const isAsProposed = note => [note.proposed.text, note.proposed.whole].includes(addedText(note));
 
@@ -220,11 +220,11 @@ function folderFor(title) {
   return chosenFolder ?? folderOfTerms ?? localStorage.getItem(FOLDER_KEY) ?? "";
 }
 
-// Finds the place of a passage in the vault: the end of the note with its title, or a new note.
+// Finds the place of a passage in the KB: the end of the note with its title, or a new note.
 async function findPlace(note) {
   const {title, proposed} = note;
   note.folder ??= folderFor(title);
-  const [[found]] = await Promise.all([findInVault([{name: title, folder: note.folder}]), editorReady]);
+  const [[found]] = await Promise.all([findInKb([{name: title, folder: note.folder}]), editorReady]);
   // The user may have typed on meanwhile.
   if (!found || note.title !== title || !note.isHeld) return;
   // The title takes the name of the file, once the user is out of the field.
@@ -237,14 +237,14 @@ async function findPlace(note) {
   // In a note of another name the passage keeps its heading.
   const isElsewhere = found.exists && name.toLowerCase() !== proposed.title.toLowerCase();
   const added = !isAsProposed(note) ? addedText(note) : isElsewhere ? proposed.whole : proposed.text;
-  const isInVault = found.exists && loaded.includes(added);
-  const draft = isInVault ? loaded : loaded + (loaded && "\n\n".slice(/\n*$/.exec(loaded)[0].length)) + added;
+  const isInKb = found.exists && loaded.includes(added);
+  const draft = isInKb ? loaded : loaded + (loaded && "\n\n".slice(/\n*$/.exec(loaded)[0].length)) + added;
   const isShown = draft === note.draft;
   Object.assign(note, {path: found.path, exists: found.exists, url: found.url, breadcrumb: found.breadcrumb, loaded, draft});
   if (!isShown && note === current) editor.show(note.id, draft, {at: draft.lastIndexOf(added)});
-  if (!isInVault) return;
+  if (!isInKb) return;
   note.message = "This passage is in the note already.";
-  enterVault(note, found);
+  enterKb(note, found);
 }
 
 // Finds the place again after a change of the title.
@@ -256,7 +256,7 @@ function refreshPlace(note) {
 }
 
 // From its first save on a note is live, and a term of the page with that note shares it.
-function enterVault(note, found) {
+function enterKb(note, found) {
   note.isHeld = false;
   noteByPath.set(found.path, note);
   for (const term of terms) {
@@ -270,9 +270,9 @@ function enterVault(note, found) {
 let editor = null;
 const editorReady = import("/note_editor.js").then(({createNoteEditor}) => createNoteEditor({
   parent: editorBox, label: "Note", onChange: typed, onLink: follow, onAddress: visit,
-  // The vault serves the images a note embeds, found from the note's path as Obsidian finds them.
+  // The KB serves the images a note embeds, found from the note's path as Obsidian finds them.
   resolveImage: target => current
-    ? `/api/vault/file?note=${encodeURIComponent(current.path)}&target=${encodeURIComponent(target)}` : "",
+    ? `/api/kb/file?note=${encodeURIComponent(current.path)}&target=${encodeURIComponent(target)}` : "",
 })).catch(plainEditor).then(created => {
   editor = created;
   if (!current) return;
@@ -306,7 +306,7 @@ function typed(text) {
   note.draft = text;
   note.message = notice = "";
   anchorByNote.set(note, anchor);
-  // An edit of a note in the vault is written after a short pause in the typing; a new note waits for the save button, and
+  // An edit of a note in the KB is written after a short pause in the typing; a new note waits for the save button, and
   // an edit made during that save follows it.
   if (!note.isHeld || note.isWriting) {
     clearTimeout(note.timer);
@@ -321,7 +321,7 @@ function render() {
   const {title, path, exists, isHeld} = current;
   preview.setAttribute("aria-label", `Note: ${nameOf(current)}`);
   // Above a title the path is the folder alone.
-  const folder = path && (folderOf(path) || vault.name);
+  const folder = path && (folderOf(path) || kb.name);
   const parts = title === null ? current.breadcrumb : folder ? partsOf(folder) : [];
   pathButton.replaceChildren(...parts.flatMap((part, index) => {
     const span = document.createElement("span");
@@ -353,10 +353,10 @@ function render() {
   // The mark is the term's: a note reached through a link has none.
   laterButton.hidden = !marks || trail.length > 0 || !anchor.matches("a.k-term");
   if (!laterButton.hidden) showMark(laterButton, marks.isMarked(anchor));
-  // A note in the vault stays saved: its edits are written as they happen, so the button never asks for a save again.
+  // A note in the KB stays saved: its edits are written as they happen, so the button never asks for a save again.
   saveButton.setAttribute("aria-pressed", String(!isHeld));
   enable(saveButton, path && isHeld && !current.isWriting && !isNameless(current) && !isWritten(current));
-  Object.assign(saveButton.dataset, isHeld ? {tip: "Save to vault", key: "⌘S"} : {tip: "Saved in the vault", key: ""});
+  Object.assign(saveButton.dataset, isHeld ? {tip: "Save to KB", key: "⌘S"} : {tip: "Saved in the KB", key: ""});
   saveButton.setAttribute("aria-label", saveButton.dataset.tip);
   status.textContent = notice || stateOf(current);
 }
@@ -369,9 +369,9 @@ function enable(button, isEnabled) {
 
 function stateOf(note) {
   if (note.isHeld && note.isWriting) return "Saving…";
-  if (note.message || !note.path && vault.reason) return note.message || vault.reason;
+  if (note.message || !note.path && kb.reason) return note.message || kb.reason;
   if (isNameless(note)) return "The note needs a title.";
-  return note.isHeld && note.exists ? "Your vault already has this note. The passage goes at its end." : "";
+  return note.isHeld && note.exists ? "Your KB already has this note. The passage goes at its end." : "";
 }
 
 const GAP = 6;
@@ -489,9 +489,9 @@ async function follow({target, part}, byKey) {
   if (!byKey) preview.focus({preventScroll: true});
   // `[[#Heading]]` leads to a part of the note it is in.
   if (!target) return moveTo(from, byKey, {part});
-  if (vault.reason) return say(vault.reason);
+  if (kb.reason) return say(kb.reason);
   const slow = setTimeout(() => say(`Opening ${target}…`), SLOW_ANSWER_MS);
-  const answer = await post("/api/vault/link", {target, note: from.path})
+  const answer = await post("/api/kb/link", {target, note: from.path})
     .catch(error => ({refused: `Not opened: ${error.message}.`}));
   clearTimeout(slow);
   if (request !== lastRequest || current !== from || preview.hidden) return;
@@ -499,7 +499,7 @@ async function follow({target, part}, byKey) {
   moveTo(!answer.exists && proposedFor(target) || settle(newNote(target), answer), byKey, {part});
 }
 
-// The note this page proposes under the name of a link the vault has no note for, in the folder the page chose for it.
+// The note this page proposes under the name of a link the KB has no note for, in the folder the page chose for it.
 function proposedFor(target) {
   const linkedName = target.split("/").at(-1).toLowerCase();
   const term = terms.find(({name, aliases, note}) => !note.exists
@@ -550,7 +550,7 @@ async function visit(address) {
 }
 
 // ---- Saving.
-// ⌘S on a note in the vault writes the pending edit at once.
+// ⌘S on a note in the KB writes the pending edit at once.
 function save() {
   if (!current || current.isHeld && saveButton.disabled) return;
   write(current);
@@ -561,7 +561,7 @@ const isEditWaiting = note => Boolean(note.timer) && !note.isHeld;
 const writeRequest = note => ({path: note.path, content: note.draft, base: note.exists ? note.loaded : null, from: note.movedFrom || ""});
 
 // One write at a time per note: an edit made while a write is under way goes out when it ends, against the content that
-// write left, so the vault's check for changes made elsewhere never trips on the page's own writes.
+// write left, so the KB's check for changes made elsewhere never trips on the page's own writes.
 async function write(note) {
   clearTimeout(note.timer);
   note.timer = 0;
@@ -570,20 +570,20 @@ async function write(note) {
   const {movedFrom, isHeld, loaded} = note;
   note.isWriting = true;
   try {
-    // The vault may have changed since the user opened the passage: they see its note before the passage goes in.
+    // The KB may have changed since the user opened the passage: they see its note before the passage goes in.
     if (isUnsavedPassage(note)) await findPlace(note);
     if (note.isHeld && note.exists && note.loaded !== loaded) {
-      throw new Error("your vault has this note. Save again to add the passage at its end");
+      throw new Error("your KB has this note. Save again to add the passage at its end");
     }
     if (!isWritten(note)) {
-      const answer = await post("/api/vault/note", writeRequest(note));
+      const answer = await post("/api/kb/note", writeRequest(note));
       if (movedFrom) noteByPath.delete(movedFrom);
       Object.assign(note, {exists: true, url: answer.url, path: answer.path, breadcrumb: answer.breadcrumb,
         loaded: answer.content, movedFrom: null});
-      enterVault(note, answer);
+      enterKb(note, answer);
       if (note === current && movedFrom) editor.refresh();
       // A write that goes through clears the error of an earlier one.
-      note.message = isHeld ? "Saved in the vault." : movedFrom ? "Moved in the vault." : "";
+      note.message = isHeld ? "Saved in the KB." : movedFrom ? "Moved in the KB." : "";
     }
   } catch (error) {
     note.message = `Not saved: ${error.message}.`;
@@ -610,7 +610,7 @@ addEventListener("pagehide", () => {
   for (const note of new Set(noteByPath.values())) {
     if (!isEditWaiting(note) || note.isWriting || isWritten(note)) continue;
     clearTimeout(note.timer);
-    post("/api/vault/note", writeRequest(note), {keepalive: true});
+    post("/api/kb/note", writeRequest(note), {keepalive: true});
   }
 });
 
@@ -623,7 +623,7 @@ async function openPicker(animate) {
   pathButton.setAttribute("aria-expanded", "true");
   picker = openFolderPicker({
     container: preview, top: pathButton.offsetTop + pathButton.offsetHeight + 4, animate,
-    folders: vault.folders, added: addedFolders, current: folderOf(note.path), vaultName: vault.name,
+    folders: kb.folders, added: addedFolders, current: folderOf(note.path), kbName: kb.name,
     onChoose: folder => {
       const path = folder ? `${folder}/${fileOf(note.path)}` : fileOf(note.path);
       if (note.title !== null) {
@@ -640,7 +640,7 @@ async function openPicker(animate) {
       Object.assign(note, {path, breadcrumb: partsOf(path), message: ""});
       // The note's images are found from its folder, the new one now.
       if (note === current) editor.refresh();
-      // A note in the vault moves at once, like its edits.
+      // A note in the KB moves at once, like its edits.
       if (note.exists) write(note);
       render();
     },

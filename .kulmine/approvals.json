@@ -5,7 +5,44 @@
       "The domain-expansion page › Sources": "## Sources\n\n- Follow the source the user studies from (book, course, article, document): its order, its notation, its examples.\n- Read primary sources (official documentation, code, specifications) when the user names none.\n- Cite each primary source you read."
     }
   },
-  "comments": [],
+  "comments": [
+    {
+      "id": "6b38d537",
+      "path": "skills/interviewing/SKILL.md",
+      "key": "Interview",
+      "by": "user",
+      "text": "il punto 3. non mi piace, fa apparire sempre la sezione \"decisions I make unless you stop me\" che non capisco mai a cosa si riferisca. descrive le decisioni che ho preso nel round precedente? no si capisce. se non serve si toglie. inoltre le decisioni prese vanno a fine documento.",
+      "at": "2026-12-19T19:27:17+00:00",
+      "resolved": true
+    },
+    {
+      "id": "de48b10c",
+      "path": "skills/interviewing/SKILL.md",
+      "key": "Interview",
+      "by": "user",
+      "text": "anche lo step 4 non va bene. la pagina diventa spec, quindi non serve un prompt di implementazione.",
+      "at": "2026-12-19T19:29:27+00:00",
+      "resolved": true
+    },
+    {
+      "id": "e7dc2fc5",
+      "path": "skills/interviewing/SKILL.md",
+      "key": "Interview",
+      "by": "agent",
+      "text": "Tolta: durante l'intervista la pagina elenca solo le tue decisioni, in fondo, sotto le domande aperte. Quelle dell'agente compaiono nella spec finale, ciascuna con il suo motivo e segnata come sua.",
+      "at": "2026-12-24T17:32:57+00:00",
+      "resolved": false
+    },
+    {
+      "id": "2dab11c5",
+      "path": "skills/interviewing/SKILL.md",
+      "key": "Interview",
+      "by": "agent",
+      "text": "Tolto: quando le domande finiscono la pagina diventa la spec, senza prompt di implementazione.",
+      "at": "2026-12-24T17:32:57+00:00",
+      "resolved": false
+    }
+  ],
   "glossary": {
     "approved": {
       "Harness files": {
@@ -26,17 +63,23 @@
         "definition": "The part of kulmine that makes the user and the agent better session after session: the KB keeps the knowledge of both, and past mistakes improve kulmine's own harness files.",
         "avoid": ""
       },
-      "KB": {
-        "name": "KB",
-        "aliases": "Knowledge base",
-        "definition": "The notes the user and the agent share across sessions: the user's own, and the agent's branch of them. The KB acts as a second brain for both, allowing agents to be truly stateful.",
-        "avoid": "Vault"
-      },
       "Verification layer": {
         "name": "Verification layer",
         "aliases": "",
         "definition": "The part of kulmine that checks a piece of work after the agent has done it. Two examples: the Stop hook that checks each reply, and the `kulmine:verifier` subagent that uses the app after a code change.",
         "avoid": ""
+      },
+      "Project context": {
+        "name": "Project context",
+        "aliases": "",
+        "definition": "The written knowledge of a project: its docs, briefs, decisions, glossary terms, tracker issues and any other `*.md` file about the project in general, but not its harness files, which instruct the agent.",
+        "avoid": ""
+      },
+      "Knowledge Base": {
+        "name": "Knowledge Base",
+        "aliases": "KB",
+        "definition": "The notes the user and the agent share across sessions: the user's own, and the agent's branch of them. The KB acts as a second brain for both, allowing agents to be truly stateful.",
+        "avoid": "Vault"
       }
     },
     "comments": []

@@ -5,7 +5,7 @@
                                         server that stops after 30 minutes idle; prints its address and, if output
                                         is a terminal, opens it in the browser (--no-open: only print the address).
                                         Its screens: the home page with the project's pages, context (the review of
-                                        the markdown files and the Obsidian vault), glossary, architecture (the
+                                        the markdown files and the KB), glossary, architecture (the
                                         layers of kulmine and the moments of a session in which each part acts),
                                         settings (the parts of kulmine the project turns on and off), and each
                                         page: SCREEN can be a page's file in .kulmine/pages
@@ -30,34 +30,34 @@
                                         each, with the id that reply accepts
   kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
-  kulmine vault                         prints your connected Obsidian vault, the folders kulmine skips, the
+  kulmine kb                            prints your connected KB, the folders kulmine skips, the
                                         folders the lint skips and the number of notes kulmine reads
-  kulmine vault connect [PATH]          connects the Obsidian vault at PATH, for every project; without PATH,
-                                        asks which of the vaults Obsidian knows to connect
-  kulmine vault notes [FOLDER]          prints the path of every note, or of FOLDER's, one per line
-  kulmine vault search WORDS [-n N]     prints the paths of the N notes closest to WORDS, best match first: the
+  kulmine kb connect [PATH]             connects the KB at PATH, for every project; without PATH,
+                                        asks which of the folders Obsidian has opened to connect
+  kulmine kb notes [FOLDER]             prints the path of every note, or of FOLDER's, one per line
+  kulmine kb search WORDS [-n N]        prints the paths of the N notes closest to WORDS, best match first: the
                                         notes the agent reads on each of your messages; --agents searches the
                                         notes the agent wrote in its own branch
-  kulmine vault log [-n N]              prints the latest N notes saved from kulmine's pages, newest last
-  kulmine vault lint [FOLDER]           prints the gaps with a fix (links to missing notes, stubs, orphans another
+  kulmine kb log [-n N]                 prints the latest N notes saved from kulmine's pages, newest last
+  kulmine kb lint [FOLDER]              prints the gaps with a fix (links to missing notes, stubs, orphans another
                                         note names, duplicate names a link uses, aliases two notes claim, notes
                                         without a summary), of FOLDER or of every note outside the folders the
                                         lint skips, as JSON; --ai lints the agent's branch instead
-  kulmine vault exclude FOLDER...       adds FOLDER to the folders kulmine skips, like health records or a diary
-  kulmine vault include FOLDER...       removes FOLDER from the folders kulmine skips
-  kulmine vault lint-skip FOLDER...     adds FOLDER to the folders the lint skips, like an archive; search still
+  kulmine kb exclude FOLDER...          adds FOLDER to the folders kulmine skips, like health records or a diary
+  kulmine kb include FOLDER...          removes FOLDER from the folders kulmine skips
+  kulmine kb lint-skip FOLDER...        adds FOLDER to the folders the lint skips, like an archive; search still
                                         reads them
-  kulmine vault lint-include FOLDER...  removes FOLDER from the folders the lint skips
-  kulmine vault ai                      prints the agent's own branch of the vault, ai, in the AI copy (a git
-                                        worktree beside the vault), with the commits your vault lacks, and the
+  kulmine kb lint-include FOLDER...     removes FOLDER from the folders the lint skips
+  kulmine kb ai                         prints the agent's own branch of the KB, ai, in the AI copy (a git
+                                        worktree beside the KB), with the commits your KB lacks, and the
                                         latest copied into it, as JSON
-  kulmine vault ai path                 brings your latest notes into the agent's branch and prints the AI copy's
+  kulmine kb ai path                    brings your latest notes into the agent's branch and prints the AI copy's
                                         folder, where the agent writes freely
-  kulmine vault ai sync                 sends the agent's commits to the vault's GitHub repository and brings in the
+  kulmine kb ai sync                    sends the agent's commits to the KB's GitHub repository and brings in the
                                         ones made on another computer or in a cloud session
-  kulmine vault ai diff BRANCH          prints the notes BRANCH changes; --file NOTE prints one note's diff
-  kulmine vault ai merge BRANCH C...    copies the commits C of BRANCH into the vault
-  kulmine vault ai revert C             undoes C, an AI change already copied into the vault
+  kulmine kb ai diff BRANCH             prints the notes BRANCH changes; --file NOTE prints one note's diff
+  kulmine kb ai merge BRANCH C...       copies the commits C of BRANCH into the KB
+  kulmine kb ai revert C                undoes C, an AI change already copied into the KB
 
   kulmine harness [list] [--root DIR]   prints the harness files of the repository you are in, the files that
                                         instruct an agent (CLAUDE.md, AGENTS.md, skills, rules, subagents), one per
@@ -83,7 +83,7 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parents[1]
 COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "page": PLUGIN / "app" / "page_data.py",
-            "vault": PLUGIN / "app" / "vault.py",
+            "kb": PLUGIN / "app" / "kb.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "issue-tracking" / "scripts" / "linear.py",
