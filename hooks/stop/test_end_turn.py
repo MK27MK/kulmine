@@ -230,7 +230,7 @@ class EndTurn(unittest.TestCase):
         self.stop(is_active=False)
         notice = self.stop()["systemMessage"]
         self.assertIn("skipped the verifier", notice)
-        self.assertIn("problems still open", notice)
+        self.assertIn("with these problems open", notice)
 
     def test_a_signed_out_claude_is_told_once_a_day(self):
         self.env["FAKE_JUDGE"] = "signed out"

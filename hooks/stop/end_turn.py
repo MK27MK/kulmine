@@ -74,8 +74,8 @@ The rewritten message and the user's request, as JSON: $ARGUMENTS
 Check only whether each finding above still holds for the rewritten message. Raise nothing else: a fault the findings do not name is out of scope, even a real one. Return {{"ok": true}} when every finding is fixed. Otherwise return {{"ok": false, "reason": "kulmine: rewrite your last chat message: ..."}}, naming only the findings still present, each with its quoted words and the rewrite that fixes it, without a mention of this check."""
 
 MERGED_REASON = "kulmine: fix all of these in one rewrite ({n_of_attempt} of {max_attempts}):\n\n{problems}"
-UNRESOLVED_MESSAGE = ("kulmine let the turn end with problems still open after {n_of_blocks} attempts; they are logged "
-                      "in ~/.kulmine/stop-unresolved.jsonl:\n{problems}")
+UNRESOLVED_MESSAGE = ("kulmine let the turn end with these problems open, logged in ~/.kulmine/stop-unresolved.jsonl:\n"
+                      "{problems}")
 
 
 def data_dir() -> Path:
@@ -215,7 +215,7 @@ def decision(event: dict, state: dict) -> dict | None:
     if unresolved:
         log_unresolved(event, unresolved)
         listed = "\n".join("- " + shortened(problem.splitlines()[0]) for problem in unresolved)
-        notices.append(UNRESOLVED_MESSAGE.format(n_of_blocks=state["n_of_blocks"], problems=listed))
+        notices.append(UNRESOLVED_MESSAGE.format(problems=listed))
     return {"systemMessage": "\n".join(filter(None, notices))} if any(notices) else None
 
 
