@@ -100,6 +100,15 @@ class Stop(unittest.TestCase):
         self.assertIsNone(stop([user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a"),
                                 user("Thanks")]))
 
+    def test_a_link_opened_in_an_earlier_turn_passes(self) -> None:
+        def answered(is_error):
+            return [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error),
+                    reply(f"See {LINK}.")]
+
+        typed_again = [user(f"What does {LINK} cost?"), reply("5 euro.")]
+        self.assertIsNone(stop([*answered(is_error=False), *typed_again]))
+        self.assertIn("never opened", stop([*answered(is_error=True), *typed_again])["reason"])
+
     def test_a_blocked_commit_is_no_failed_source(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "app.py").write_text("x")

@@ -107,7 +107,7 @@ def main() -> None:
     if Path(file_path).suffix.lower() in CODE_SUFFIXES and is_scratch(file_path, session_folder):
         return
     new_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
-    user_words = read_turn(event.get("transcript_path"))[0]
+    user_words = read_turn(event.get("transcript_path")).words
     found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words)
     if found:
         reason = REASON.format(name=Path(file_path).name, problems="; ".join(found))

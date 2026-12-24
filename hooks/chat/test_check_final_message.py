@@ -42,6 +42,11 @@ def tool_result():
     return user([{"type": "tool_result", "tool_use_id": "t", "content": "ok"}])
 
 
+def queued(words, **extra):
+    attachment = {"type": "queued_command", "prompt": words, "commandMode": "prompt", "origin": {"kind": "human"}}
+    return {"type": "attachment", "attachment": {**attachment, **extra}}
+
+
 def write_transcript(entries):
     transcript = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
     with transcript:
@@ -175,13 +180,9 @@ class Turn(unittest.TestCase):
             user("<system-reminder>meta</system-reminder>", isMeta=True),
             assistant(text("Done.")),
         ])
-        self.assertEqual(read_turn(path), ("add a width slider", "Done.", True))
+        self.assertEqual(read_turn(path), ("add a width slider", "Done.", True, "add a width slider"))
 
     def test_messages_sent_while_the_turn_runs_join_the_prompt(self):
-        def queued(words, **extra):
-            attachment = {"type": "queued_command", "prompt": words, "commandMode": "prompt", "origin": {"kind": "human"}}
-            return {"type": "attachment", "attachment": {**attachment, **extra}}
-
         path = write_transcript([
             user("add a width slider"),
             assistant(tool("Bash", command="ls")),
@@ -204,7 +205,7 @@ class Turn(unittest.TestCase):
         self.assertEqual(turn_id(write_transcript(entries)), "typed")
         path = write_transcript([*entries, report, assistant(text("The branch is ready to merge."))])
         self.assertEqual(turn_id(path), "report")
-        self.assertEqual(read_turn(path), ("", "The branch is ready to merge.", False))
+        self.assertEqual(read_turn(path), ("", "The branch is ready to merge.", False, ""))
 
     def test_a_skill_typed_without_words_opens_a_turn(self):
         skill = user("<command-message>shop:price</command-message>\n<command-name>/shop:price</command-name>", uuid="skill")
@@ -351,6 +352,19 @@ class Hook(unittest.TestCase):
                 transcript_path = write_transcript([*entries, assistant(text(message))])
                 decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
                 self.assertEqual("neither the user nor a source" not in str(decision), is_read)
+
+    def test_questions_the_agent_answered_before_a_task_ended_need_no_second_quote(self) -> None:
+        answered = "> Does it build?\nYes.\n\n> Is it deployed?\nThe deploy is running."
+        finished_task = user("<task-notification>The deploy ended.</task-notification>",
+                             origin={"kind": "task-notification"})
+        entries = [user("Does it build? Is it deployed?"), assistant(text(answered)), finished_task]
+        later_questions = queued("Which page changed? Who asked for it?")
+        for later_entries, needs_quotes in (([], False), ([later_questions], True), ([queued("Thanks!")], False)):
+            with self.subTest(needs_quotes=needs_quotes):
+                message = "It is deployed."
+                transcript_path = write_transcript([*entries, *later_entries, assistant(text(message))])
+                decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
+                self.assertEqual("without quoting" in str(decision), needs_quotes)
 
     def test_a_second_wrong_attempt_is_blocked_too(self):
         event = {"stop_hook_active": True, "last_assistant_message": "word " * MAX_ANSWER_CHARS}

@@ -20,7 +20,7 @@ from datetime import datetime
 from functools import cached_property
 from itertools import takewhile
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, NamedTuple
 
 from repository import GIT, checkouts_of, folders_of, git_folder
 
@@ -179,15 +179,20 @@ def is_typed_entry(entry: dict) -> bool:
                                   or bool(own_words(typed_text(entry["message"]["content"])).strip()))
 
 
+def entries_of(path: str | None) -> list[dict]:
+    """Every entry of a transcript, none when it cannot be read."""
+    try:
+        with open(path or "", encoding="utf-8") as transcript:
+            return [json.loads(line) for line in transcript if line.strip()]
+    except (OSError, ValueError):
+        return []
+
+
 def turn_id(path: str | None) -> str | None:
     """The id of the message that opened the current turn, or None without a readable transcript. Hooks that keep state
     per turn key it on this id: `stop_hook_active` and Claude Code's own block count reset at every tool call, the id
     only at the next message."""
-    try:
-        with open(path or "", encoding="utf-8") as transcript:
-            entries = [json.loads(line) for line in transcript if line.strip()]
-    except (OSError, ValueError):
-        return None
+    entries = entries_of(path)
     for n_of_entry in range(len(entries) - 1, -1, -1):
         entry = entries[n_of_entry]
         if opens_turn(entry):
@@ -195,17 +200,38 @@ def turn_id(path: str | None) -> str | None:
     return None
 
 
-def read_turn(path: str | None) -> tuple[str, str, bool]:
-    """From the transcript: the user's words this turn, the final text after the last tool call, and whether the turn
-    wrote. The words are the prompt that opened the turn, none when a report opened it, followed by each message the user
-    sent while it ran."""
-    if not path:
-        return "", "", False
-    try:
-        with open(path, encoding="utf-8") as transcript:
-            entries = [json.loads(line) for line in transcript if line.strip()]
-    except (OSError, ValueError):
-        return "", "", False
+def typed_words(entries: list[dict], since_answer: bool = False) -> tuple[str, int]:
+    """The last words the user typed, the messages sent while the agent worked included, and the index of the entry its
+    work on them starts at. With `since_answer` they are the ones the agent has not answered: after its answer, a report
+    of another session or a finished background task starts it again."""
+    start, prompts = len(entries), []
+    for index in range(len(entries) - 1, -1, -1):
+        entry = entries[index]
+        if mid_turn_prompt := queued_prompt(entry):
+            prompts.append(mid_turn_prompt)
+        elif is_typed_entry(entry):
+            prompts.append(typed_text(entry["message"]["content"]))
+            start = index
+            break
+        elif opens_turn(entry) or origin_kind(entry) == "task-notification":
+            start = index
+        elif since_answer and start < len(entries) and entry.get("type") == "assistant":
+            break
+    return "\n\n".join(reversed(prompts)), start
+
+
+class Turn(NamedTuple):
+    """The user's words in a turn (the prompt that opened it, none when a report did, then each message sent while it
+    ran), the text after its last tool call, whether it wrote, and the words the agent has not answered."""
+    words: str
+    final_text: str
+    has_written: bool
+    unanswered_words: str
+
+
+def read_turn(path: str | None) -> Turn:
+    """The last turn of a transcript."""
+    entries = entries_of(path)
     prompt, mid_turn_prompts, final_parts, has_written, is_final_text = "", [], [], False, True
     failed_ids = {block.get("tool_use_id") for entry in entries
                   for block in ((entry.get("message") or {}).get("content") or [])
@@ -229,7 +255,7 @@ def read_turn(path: str | None) -> tuple[str, str, bool]:
         elif is_final_text:
             final_parts.extend(block.get("text", "") for block in reversed(content) if block.get("type") == "text")
     user_words = "\n\n".join([prompt, *reversed(mid_turn_prompts)]).strip()
-    return user_words, "\n\n".join(reversed(final_parts)), has_written
+    return Turn(user_words, "\n\n".join(reversed(final_parts)), has_written, typed_words(entries, since_answer=True)[0])
 
 
 def shortened(line: str, max_chars: int = 200) -> str:

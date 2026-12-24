@@ -9,9 +9,9 @@ whose only job is to open it (a read, a fetch, an MCP tool, a lone `curl` or `wg
 - `PreToolUse` on `Edit|Write|NotebookEdit`: denies the edit while a source failed, so the agent stops before it
   works without the source, unless the edit itself writes the source (a link to insert).
 - `Stop`: sends the agent back when a source failed and the final message does not name it, every attempt; and once,
-  when a link was never opened: whether the user gave it to consult or as text of the task is a question of meaning,
-  so the agent decides it, and sending the same message again ends it. A file merely named and never opened passes: a
-  path in a sentence is often context, not a request to read. Code and `>` quotes hold no sources. After the
+  when the session never opened a link: whether the user gave it to consult or as text of the task is a question of
+  meaning, so the agent decides it, and sending the same message again ends it. A file merely named and never opened
+  passes: a path in a sentence is often context, not a request to read. Code and `>` quotes hold no sources. After the
   agent's answer to the user, a report of another session or a finished background task starts it again: its next
   messages are checked only against the words the user typed meanwhile.
 
@@ -28,8 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import shell  # noqa: E402
-from transcript import (FENCE, is_typed_entry, opens_turn, origin_kind, own_words, queued_prompt,  # noqa: E402
-                        typed_text)
+from transcript import FENCE, entries_of, own_words, typed_words  # noqa: E402
 
 OPENING_TOOLS = {"Read", "WebFetch", "NotebookRead"}
 URL = re.compile(r"https?://[^\s<>\"'`)\]]+")
@@ -42,46 +41,17 @@ EDIT_REASON = ("kulmine: the user gave {sources}, and it failed to open. Stop he
 STOP_REASON = "kulmine: {problems}. Then rewrite your last chat message."
 
 
-def turn(path: str | None, is_end: bool = False) -> tuple[str, list[tuple[dict, bool | None]]]:
-    """The words the user typed this turn, and each tool call since, with whether it returned an error (None while
-    it has no result yet). With `is_end` it skips the words the agent answered before a report or a finished task
-    started it again."""
-    if not path:
-        return "", []
-    try:
-        with open(path, encoding="utf-8") as transcript:
-            entries = [json.loads(line) for line in transcript if line.strip()]
-    except (OSError, ValueError):
-        return "", []
-    start, prompts = len(entries), []
-    for index in range(len(entries) - 1, -1, -1):
-        entry = entries[index]
-        mid_turn_prompt = queued_prompt(entry)
-        if mid_turn_prompt:
-            prompts.append(mid_turn_prompt)
-            continue
-        if is_typed_entry(entry):
-            typed = typed_text((entry.get("message") or {}).get("content"))
-            if typed is not None and typed.strip():
-                prompts.append(typed)
-                start = index
-                break
-        elif opens_turn(entry) or origin_kind(entry) == "task-notification":
-            start = index
-        elif is_end and start < len(entries) and entry.get("type") == "assistant":
-            break
+def calls_of(entries: list[dict]) -> list[tuple[dict, bool | None]]:
+    """Each tool call of the entries, with whether it returned an error (None while it has no result yet)."""
     calls, errors_by_id = [], {}
-    for entry in entries[start + 1:]:
+    for entry in entries:
         content = (entry.get("message") or {}).get("content")
-        if not isinstance(content, list):
-            continue
-        for block in content:
+        for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
                 calls.append(block)
             elif block.get("type") == "tool_result":
                 errors_by_id[block.get("tool_use_id")] = bool(block.get("is_error"))
-    words = "\n\n".join(reversed(prompts))
-    return words, [(call, errors_by_id.get(call.get("id"))) for call in calls]
+    return [(call, errors_by_id.get(call.get("id"))) for call in calls]
 
 
 def sources(words: str, cwd: Path) -> tuple[list[str], list[str]]:
@@ -148,7 +118,9 @@ def listing(names: list[str]) -> str:
 
 def check(event: dict) -> dict | None:
     cwd = Path(event.get("cwd") or os.getcwd())
-    words, calls = turn(event.get("transcript_path"), is_end=event.get("hook_event_name") == "Stop")
+    entries = entries_of(event.get("transcript_path"))
+    words, start = typed_words(entries, since_answer=event.get("hook_event_name") == "Stop")
+    calls = calls_of(entries[start + 1:])
     links, files = sources(words, cwd)
     failed = [source for source in links + files if status(source, calls, cwd) == "failed"]
     if event.get("hook_event_name") == "PreToolUse":
@@ -162,7 +134,8 @@ def check(event: dict) -> dict | None:
     unnamed = [source for source in failed
                if not any(name in message for name in (source, Path(source).name) if name)]
     unopened = [] if event.get("stop_hook_active") else [
-        link for link in links if status(link, calls, cwd) == "untouched"]
+        link for link in links if status(link, calls, cwd) == "untouched"
+        and status(link, calls_of(entries[:start]), cwd) != "opened"]
     problems, faults = [], []
     if unnamed:
         problems.append(f"{listing(unnamed)} failed to open: tell the user which source failed and why")

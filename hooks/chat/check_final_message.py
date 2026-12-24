@@ -137,10 +137,11 @@ def quote_lines(text: str) -> list[str]:
 
 
 def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None,
-                    transcript_path: str | None = None) -> list[str]:
+                    transcript_path: str | None = None, unanswered_words: str | None = None) -> list[str]:
     """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote found neither
-    in the prompt nor in the rest of the transcript. A retry (`stop_hook_active`) skips the check for unquoted questions,
-    whose way out is sending the same message again, and so does an answer in a page, where the questions are answered.
+    in the prompt nor in the rest of the transcript. The check for unquoted questions reads the part of the prompt that
+    waits for an answer (`unanswered_words`). A retry (`stop_hook_active`) skips it, since its way out is sending the
+    same message again, and so does an answer in a page, where the questions are answered.
 
     Each problem completes "the reply" and may end with a colon and its fix, for the agent alone (`request`)."""
     found = []
@@ -158,7 +159,7 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
     if prompt:
         typed = own_words(prompt)
-        n_of_question_marks = prose_of(typed).count("?")
+        n_of_question_marks = prose_of(typed if unanswered_words is None else own_words(unanswered_words)).count("?")
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
                          "its answer: if they are one request, send the same message again")
@@ -223,19 +224,20 @@ def main() -> None:
         return
     if not isinstance(event, dict):
         return
-    prompt, final_text, has_written = read_turn(event.get("transcript_path"))
+    turn = read_turn(event.get("transcript_path"))
     message = event.get("last_assistant_message")
     if not isinstance(message, str):
-        message = final_text
-    style_problems = always_problems(message, prompt, bool(event.get("stop_hook_active")), tracker_team(event.get("cwd")),
-                                     event.get("transcript_path"))
+        message = turn.final_text
+    style_problems = always_problems(message, turn.words, bool(event.get("stop_hook_active")),
+                                     tracker_team(event.get("cwd")), event.get("transcript_path"),
+                                     turn.unanswered_words)
     words = words_beside_page_link(message)
     if words is not None:
         found = page_problems(message, words) + style_problems
         if found:
             print(json.dumps(request(PAGE_REASON, found, MAX_PAGE_CHARS, "the reply links a page and"), ensure_ascii=False))
         return
-    is_report = has_written and not is_question(prompt)
+    is_report = turn.has_written and not is_question(turn.words)
     form_problems = problems(message, is_report)
     found = form_problems + style_problems
     if found:
