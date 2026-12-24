@@ -7,6 +7,9 @@ and adds notes as it sees fit, one commit per change, and nothing waits for the 
 compares the two branches in Obsidian, and can copy single commits of the agent into the vault from the Context screen
 or `kulmine vault ai`, and undo them. kulmine reads the user's knowledge only from the vault, and the agent's own notes
 from the branch.
+
+Once the vault's GitHub repository (`origin`) holds the `ai` branch, `sync` keeps it equal to the local one, so the
+agent's notes reach the user's other computers and the cloud sessions (`cloud_vault`), and come back from there.
 """
 
 from __future__ import annotations
@@ -36,6 +39,13 @@ PICKED_TRAILER = "cherry picked from commit"
 FIELD = "\x1f"
 RECORD = "\x1e"
 N_OF_MERGES = 10
+# The agent's branch as GitHub last showed it.
+REMOTE_AI = f"refs/remotes/origin/{AI_BRANCH}"
+REMOTE_SYNC_SUBJECT = "Bring in the agent's commits from GitHub"
+NETWORK_TIMEOUT = 45
+# The git setting that marks a clone made for a cloud session: only the notes are on its disk, and the user never
+# writes there.
+NOTES_ONLY = "kulmine.notesOnly"
 REDO = "Ask the agent to redo the change on your current notes."
 
 
@@ -51,15 +61,28 @@ class Refused(Invalid):
 GIT = ["git", "-c", "core.quotepath=false"]
 
 
-def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True) -> str | None:
+def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True,
+        stdin: str | None = None) -> str | None:
     """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails, or with
     `check` off returns None."""
-    completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
+    completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True, input=stdin,
                                env={**os.environ, **env} if env else None)
     if not check:
         return completed.stdout if completed.returncode == 0 else None
     if completed.returncode != 0:
         raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
+    return completed.stdout
+
+
+def network_git(repository: Path, *arguments: str) -> str:
+    """`git` for a command that reaches GitHub: it fails instead of asking for a password or waiting without end."""
+    try:
+        completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
+                                   env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=NETWORK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Invalid(f"git {arguments[0]} got no answer in {NETWORK_TIMEOUT} seconds") from None
+    if completed.returncode != 0:
+        raise Invalid(completed.stderr.strip() or f"git {arguments[0]} failed")
     return completed.stdout
 
 
@@ -103,16 +126,29 @@ def copy_path(vault: Path) -> Path:
     return vault.parent / f"{vault.name}{COPY_SUFFIX}"
 
 
+def is_notes_only(vault: Path) -> bool:
+    return (git(vault, "config", "--get", NOTES_ONLY, check=False) or "").strip() == "true"
+
+
+def commit_id(vault: Path, reference: str) -> str:
+    """The commit `reference` points to; "" when there is none."""
+    return (git(vault, "rev-parse", "-q", "--verify", reference, check=False) or "").strip()
+
+
 def ensure_copy(vault: Path) -> Path:
     """The AI copy with the agent's branch checked out, created as a worktree of the vault's repository when it is
-    missing. A copy left on a branch under the old `ai/` prefix keeps its work: the agent's branch starts from it."""
+    missing; when only GitHub has the branch, it starts from there. A copy left on a branch under the old `ai/` prefix keeps its work: the agent's branch starts from it."""
     if not is_repository(vault):
         raise Invalid(f"{vault} is not a git repository: run `git init` in it and commit the notes first")
     copy = copy_path(vault)
     has_branch = bool(git(vault, "branch", "--list", AI_BRANCH).strip())
     if not (copy / ".git").exists():
-        git(vault, "worktree", "add", "-q", *([str(copy), AI_BRANCH] if has_branch else
-                                              ["-b", AI_BRANCH, str(copy), vault_branch(vault)]))
+        start_point = REMOTE_AI if commit_id(vault, REMOTE_AI) else vault_branch(vault)
+        git(vault, "worktree", "add", "-q", "--no-checkout",
+            *([str(copy), AI_BRANCH] if has_branch else ["--no-track", "-b", AI_BRANCH, str(copy), start_point]))
+        # Before the checkout, so the excluded folders never touch the copy's disk.
+        hide_excluded_folders(vault, copy)
+        git(copy, "checkout", "-q", AI_BRANCH)
         return copy
     checked_out = git(copy, "branch", "--show-current").strip()
     if checked_out != AI_BRANCH:
@@ -135,12 +171,65 @@ def retire_old_branches(vault: Path) -> None:
         git(vault, "branch", "-m", old_branch, RETIRED_BRANCH_PREFIX + old_branch.removeprefix(OLD_BRANCH_PREFIX))
 
 
+def is_synced(vault: Path) -> bool:
+    """Whether the agent's branch goes to GitHub: once GitHub has it, and always from a cloud session, whose computer
+    is discarded with the session."""
+    return bool(commit_id(vault, REMOTE_AI)) or is_notes_only(vault)
+
+
+def fetch(vault: Path) -> None:
+    """Fetch the vault's branches from GitHub. In a cloud session the user's branch moves forward too: only the user's
+    computer writes it."""
+    network_git(vault, "fetch", "-q", "origin")
+    if is_notes_only(vault):
+        network_git(vault, "merge", "-q", "--ff-only", f"refs/remotes/origin/{vault_branch(vault)}")
+
+
+def merge_remote(vault: Path) -> None:
+    """Merge into the agent's branch the commits another computer sent to GitHub; on a line both changed, this
+    computer's text stays."""
+    if not commit_id(vault, REMOTE_AI) or git(vault, "merge-base", "--is-ancestor", REMOTE_AI, AI_BRANCH,
+                                              check=False) is not None:
+        return
+    copy = ensure_copy(vault)
+    if git(copy, "status", "--porcelain").strip():
+        raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
+    try:
+        network_git(copy, "merge", "-q", "--no-edit", "-X", "ours", "-m", REMOTE_SYNC_SUBJECT, REMOTE_AI)
+    except Invalid as error:
+        subprocess.run([*GIT, "-C", str(copy), "merge", "--abort"], capture_output=True)
+        raise Invalid(f"the agent's commits on GitHub and the ones here do not merge on their own: run `git -C {copy} "
+                      f"merge {REMOTE_AI}`, settle the notes it names and commit. {error}") from error
+
+
+def sync(vault: Path, first_push: bool = False) -> None:
+    """Make the agent's branch here and on GitHub equal, when it goes there (`is_synced`). `first_push` sends it there
+    the first time, and takes in the branch a cloud session may have sent before."""
+    if not first_push and not is_synced(vault):
+        return
+    # Another session can push between the fetch and the push: the second round takes its commits in.
+    for is_last_round in (False, True):
+        fetch(vault)
+        merge_remote(vault)
+        if commit_id(vault, REMOTE_AI) == commit_id(vault, AI_BRANCH):
+            return
+        try:
+            network_git(vault, "push", "-q", "origin", f"refs/heads/{AI_BRANCH}:refs/heads/{AI_BRANCH}")
+            return
+        except Invalid:
+            if is_last_round:
+                raise
+
+
 def user_snapshot(vault: Path) -> str:
     """The commit that holds the user's notes as they are on disk, unsaved ones included, built in a temporary index
     so the user's index, branch and files stay as they are. Each one has as parents the vault's branch and the
     snapshot the agent's branch last took in: a merge then brings only what the user changed since that sync, and the
     agent's edits to a note the user left uncommitted survive. The vault's branch when nothing was ever unsaved."""
-    previous_snapshot = (git(vault, "rev-parse", "-q", "--verify", SNAPSHOT_REF, check=False) or "").strip()
+    # The user never writes in a clone with only the notes, and its missing attachments would read as deleted.
+    if is_notes_only(vault):
+        return vault_branch(vault)
+    previous_snapshot = commit_id(vault, SNAPSHOT_REF)
     if previous_snapshot and git(vault, "merge-base", "--is-ancestor", previous_snapshot, AI_BRANCH, check=False) is None:
         previous_snapshot = ""
     if not previous_snapshot and not git(vault, "status", "--porcelain").strip():
@@ -149,7 +238,7 @@ def user_snapshot(vault: Path) -> str:
         temporary_index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
         git(vault, "read-tree", "HEAD", env=temporary_index)
         git(vault, "add", "-A", "--", ".", f":(exclude){KULMINE_FOLDER}/",
-            *(f":(exclude){folder}/" for folder in excluded_folders(vault)), env=temporary_index)
+            *(f":(exclude,literal){folder}" for folder in excluded_folders(vault)), env=temporary_index)
         tree = git(vault, "write-tree", env=temporary_index).strip()
     head = git(vault, "rev-parse", "HEAD").strip()
     if previous_snapshot and git(vault, "rev-parse", f"{previous_snapshot}^{{tree}}").strip() == tree \
@@ -162,22 +251,32 @@ def user_snapshot(vault: Path) -> str:
 
 
 def excluded_folders(vault: Path) -> list[str]:
-    """The folders the user excluded from kulmine (health records, a diary): no session may read them."""
+    """The folders and notes the user excluded from kulmine (health records, a diary): no session may read them."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import vault as vault_module  # noqa: PLC0415
 
     return vault_module.excluded(vault)
 
 
+def checkout_patterns(vault: Path) -> list[str]:
+    """The sparse checkout patterns for a worktree of the vault: every file, or the notes and kulmine's settings in a
+    clone with only the notes, always without the excluded folders."""
+    patterns = ["*.md", f"/{KULMINE_FOLDER}/"] if is_notes_only(vault) else ["/*"]
+    for folder in excluded_folders(vault):
+        escaped_folder = re.sub(r"([\\*?\[])", r"\\\1", folder)
+        patterns += [f"!/{escaped_folder}", f"!/{escaped_folder}/**"]
+    return patterns
+
+
 def hide_excluded_folders(vault: Path, copy: Path) -> None:
     """Keep the excluded folders off the AI copy's disk with a sparse checkout of that worktree alone: their notes stay
     in the branch, so the agent neither reads them nor shows their removal as a change of its own."""
-    folders = excluded_folders(vault)
-    if not folders:
+    patterns = checkout_patterns(vault)
+    if patterns == ["/*"]:
         if (git(copy, "config", "--worktree", "--get", "core.sparseCheckout", check=False) or "").strip() == "true":
             git(copy, "sparse-checkout", "disable")
         return
-    git(copy, "sparse-checkout", "set", "--no-cone", "/*", *(f"!/{folder}/" for folder in folders))
+    git(copy, "sparse-checkout", "set", "--no-cone", *patterns)
 
 
 def open_copy(vault: Path) -> dict:
@@ -185,10 +284,17 @@ def open_copy(vault: Path) -> dict:
     (`user_snapshot`): a merge where the user's text wins the lines both changed or changed side by side (git
     merges by blocks of adjacent lines), and the user's version of a note
     wins too where git cannot merge on its own (the user deleted a note the agent edited or moved). A merge that still
-    fails stops, leaves the branch as it was and names the notes."""
+    fails stops, leaves the branch as it was and names the notes. The agent's commits on GitHub come in first; with
+    no network the copy opens with the notes already here."""
     copy = ensure_copy(vault)
     if git(copy, "status", "--porcelain").strip():
         raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
+    if is_synced(vault):
+        try:
+            fetch(vault)
+        except Invalid:
+            pass
+        merge_remote(vault)
     user_branch = vault_branch(vault)
     snapshot = user_snapshot(vault)
     try:
@@ -254,23 +360,20 @@ def commits(vault: Path, revision_range: str) -> list[dict]:
 
 
 def differing_paths(vault: Path, branch: str) -> set[str]:
-    """The notes whose text differs between the user's notes and the branch as they are now."""
+    """The notes whose text differs between the user's folder, unsaved edits included, and the branch: a note the user
+    has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's. It reads
+    the branch's own text, since the AI copy's disk hides the excluded folders. git runs once for all the notes: once
+    per note, the search on each message takes longer than its hook may."""
     hidden_folders = [KULMINE_FOLDER, *excluded_folders(vault)]
     paths_in_diff = [path for path in git(vault, "diff", "--name-only", "--no-renames", vault_branch(vault),
                                           branch).splitlines()
                      if path and not any(path.startswith(folder + "/") for folder in hidden_folders)]
-    return {path for path in paths_in_diff if not same_as_users_file(vault, branch, path)}
-
-
-def same_as_users_file(vault: Path, branch: str, path: str) -> bool:
-    """Whether the note reads the same in the user's folder, unsaved edits included, and on the branch: a note the user
-    has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's. It reads
-    the branch's own text, since the AI copy's disk hides the excluded folders."""
-    branch_text = git(vault, "rev-parse", "-q", "--verify", f"{branch}:{path}", check=False)
-    user_file = vault / path
-    if branch_text is None or not user_file.is_file():
-        return branch_text is None and not user_file.exists()
-    return git(vault, "hash-object", "--", path).strip() == branch_text.strip()
+    branch_texts = {line.split("\t", 1)[1]: line.split()[2]
+                    for line in git(vault, "ls-tree", "-r", branch).splitlines()}
+    user_files = [path for path in paths_in_diff if (vault / path).is_file()]
+    user_texts = dict(zip(user_files, git(vault, "hash-object", "--stdin-paths",
+                                          stdin="".join(f"{path}\n" for path in user_files)).splitlines()))
+    return {path for path in paths_in_diff if user_texts.get(path) != branch_texts.get(path)}
 
 
 def pending_commits(vault: Path, branch: str) -> list[dict]:
@@ -364,9 +467,17 @@ def patch(vault: Path, branch: str, path: str, commit: str = "") -> str:
     return git(vault, "diff", "--no-renames", vault_branch(vault), branch, "--", path)
 
 
+def check_user_branch_is_writable(vault: Path) -> None:
+    """Raise Invalid in a cloud session: a commit on the user's branch there never reaches GitHub."""
+    if is_notes_only(vault):
+        raise Invalid("a cloud session only reads your branch of the vault: copy or undo the agent's changes on your "
+                      "computer")
+
+
 def merge(vault: Path, branch: str, chosen_commits: list[str]) -> dict:
     """Copy `chosen_commits` of the agent's branch into the vault, in their order. A conflict with the user's own
     edits stops the copy and leaves the vault as it was. The agent's branch stays: it is the agent's, whole."""
+    check_user_branch_is_writable(vault)
     checked_branch(vault, branch)
     if not chosen_commits:
         raise Invalid("name the commits to copy into your vault: the agent's branch is its own and never merges whole")
@@ -389,6 +500,7 @@ def merge(vault: Path, branch: str, chosen_commits: list[str]) -> dict:
 
 def revert(vault: Path, commit: str) -> dict:
     """Undo an AI change already merged into the vault with a new commit that reverses it."""
+    check_user_branch_is_writable(vault)
     if commit not in {entry["commit"] for entry in merges(vault) if not entry["reverted"]}:
         raise Invalid(f"{commit[:7]} is not one of the latest AI changes still in the vault")
     parents = git(vault, "rev-list", "--parents", "-n", "1", commit).split()[1:]
