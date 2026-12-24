@@ -33,6 +33,9 @@ OPERATOR = re.compile(r"&>>|&>|&&|\|\||\|&|>>|>\||>&|<<<|<<|<&|<>|[();<>|&]")
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}]*))?\})")
 # The git call that prints the root of the checkout.
 GIT_ROOT = re.compile(r"\$\(git rev-parse --show-toplevel[^()]*\)")
+# Quoted text and escaped characters. A shell runs the `$(…)` and the backticks of a double-quoted text only.
+QUOTED = re.compile(r"""\\.|"(?:\\.|[^"\\])*"|'[^']*'""", re.S)
+ESCAPED = re.compile(r"\\.", re.S)
 REDIRECTS = {">", ">>", "&>", ">|", "&>>"}
 READERS = {"cat", "head", "tail", "less", "more", "bat", "nl"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
@@ -156,6 +159,13 @@ def placed(name: str, folder: str) -> str:
     """The path a name reaches from `folder`. A name that starts with an unknown variable can be anywhere: it goes to the
     root, outside every folder a hook guards."""
     return os.path.join("/" if name.startswith(("$", "`")) else folder, os.path.expanduser(name))
+
+
+def without_literals(command: str) -> str:
+    """The command without the characters a shell leaves as written: the single-quoted texts and the escaped characters. The
+    bodies of the heredocs go first, since an apostrophe in one opens no quote."""
+    without_bodies = HEREDOC.sub(lambda heredoc: heredoc["rest"], command)
+    return QUOTED.sub(lambda part: ESCAPED.sub("", part[0]) if part[0].startswith('"') else "", without_bodies)
 
 
 def split_redirects(step: list[str]) -> tuple[list[str], list[str], list[str]]:

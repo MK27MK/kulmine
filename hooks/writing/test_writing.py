@@ -159,6 +159,15 @@ class Shell(unittest.TestCase):
             self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
         self.assertIsNone(run_shell("gh api repos/o/r/pulls/1"))
 
+    def test_backticks_a_shell_leaves_as_written_pass(self) -> None:
+        for command in ("git commit -m 'Docs: `total` prints the sum'", 'git commit -m "Docs: \\`total\\` prints the sum"',
+                        "git commit -m 'Docs: the shell runs $(date)'", "gh pr create --title t --body 'Run `make`'",
+                        """git commit -m "Don't cut \\`total\\`" """):
+            self.assertIsNone(run_shell(command), command)
+        for command in ('git commit -m "Docs: `date`"', "git commit -m 'Docs: `total`' -m \"$(cat notes.txt)\"",
+                        'git commit -m "It\'s `date` today, it\'s"'):
+            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
+
     def test_a_heredoc_commit_message_passes(self) -> None:
         self.assertIsNone(run_shell('git commit -m "$(cat <<\'EOF\'\nFix the cache\nEOF\n)"'))
 
