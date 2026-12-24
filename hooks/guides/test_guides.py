@@ -136,7 +136,8 @@ class StartTextsTest(Project):
     def hook_texts(self, event: str, is_cloud: bool = False) -> list[str]:
         env = {name: setting for name, setting in os.environ.items() if not name.startswith(("KULMINE_", "CLAUDE"))}
         env.update(CLAUDE_PLUGIN_ROOT=str(inject_guides.ROOT), CLAUDE_PLUGIN_DATA=str(self.root / "data"),
-                   HOME=str(self.root), KULMINE_CONFIG_HOME=str(self.root), CLAUDE_CODE_REMOTE=str(is_cloud).lower())
+                   HOME=str(self.root), KULMINE_CONFIG_HOME=str(self.root), CLAUDE_CODE_REMOTE=str(is_cloud).lower(),
+                   CLAUDE_ENV_FILE=str(self.root / "session-env"))
         payload = json.dumps({"hook_event_name": event, "cwd": str(self.shop), "session_id": "s1", "agent_id": "a1",
                               "agent_type": "kulmine:verifier", "transcript_path": str(self.root / "transcript.jsonl")})
         texts = []
@@ -164,6 +165,18 @@ class StartTextsTest(Project):
                         ["the user's latest requests"] if event == "SubagentStart" else []):
                     self.assertTrue(any(words in text for text in texts), words)
                 self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
+
+    def test_the_shell_of_a_cloud_session_finds_the_command_the_guides_name(self) -> None:
+        self.hook_texts("SessionStart")
+        self.assertFalse((self.root / "session-env").exists())
+        for option in ("on", "off"):
+            with self.subTest(kb_notes=option):
+                (self.root / "session-env").unlink(missing_ok=True)
+                choose(self.shop, "kb_notes", option)
+                self.hook_texts("SessionStart", is_cloud=True)
+                shell = subprocess.run(["sh", "-c", '. "$0"; command -v kulmine', str(self.root / "session-env")],
+                                       env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
+                self.assertEqual(shell.stdout.strip(), str(inject_guides.ROOT / "bin" / "kulmine"))
 
     def test_the_notes_turned_on_in_an_open_session_bring_the_profile_once(self) -> None:
         choose(self.shop, "kb_notes", "off")

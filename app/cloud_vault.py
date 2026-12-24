@@ -26,7 +26,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_copy  # noqa: E402
 import vault  # noqa: E402
 
-BIN = Path(__file__).resolve().parents[1] / "bin"
 REPOSITORY = re.compile(r"[\w.-]+/[\w.-]+")
 # The author of the agent's commits when the session's git has none.
 FALLBACK_IDENTITY = {"user.name": "Claude", "user.email": "noreply@anthropic.com"}
@@ -109,11 +108,3 @@ def open_vault(project: Path) -> Path | None:
     if not folder.exists():
         clone(repository, folder)
     return connect(folder)
-
-
-def put_command_on_path() -> None:
-    """Put the vendored `kulmine` command on the PATH of the session's shell commands."""
-    environment_file = os.environ.get("CLAUDE_ENV_FILE")
-    if environment_file:
-        with open(environment_file, "a", encoding="utf-8") as environment:
-            environment.write(f'export PATH="{BIN}:$PATH"\n')

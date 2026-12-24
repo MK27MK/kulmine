@@ -97,7 +97,6 @@ def open_cloud_vault(project: Path, is_attached: bool) -> tuple[str, str]:
     """Open the vault in a cloud session, and return what to tell the agent and what to tell the user, "" for nothing.
     `is_attached` when the session has just attached the vault's repository."""
     try:
-        cloud_vault.put_command_on_path()
         repository = cloud_vault.configured_repository(project)
         folder = cloud_vault.open_vault(project)
     except cloud_vault.OutOfReach as error:

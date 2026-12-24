@@ -245,7 +245,7 @@
               "name": "Guide delivery",
               "says": "Brings the agent the guides, the rules no hook can check.",
               "at": {
-                "SessionStart": "The guides, the chat rules and the commit rules enter the session. In the cloud the writing rules enter too.",
+                "SessionStart": "The guides, the chat rules and the commit rules enter the session. In the cloud the writing rules and the kulmine command come too.",
                 "SubagentStart": "Every subagent gets the guides too.",
                 "UserPromptSubmit": "A new choice in Settings reaches an open session with your next message."
               }

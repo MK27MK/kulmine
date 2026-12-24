@@ -7,6 +7,7 @@ work and decisions, and the one in `rules/solutions/` for the kind of solution t
 
 - `SessionStart` injects them into the main session, at start and again after a compaction. The rules on commits
   (`COMMITS`) come along in a git repository whose project keeps them on, so the agent commits before the Stop hook asks.
+  In a cloud session it also puts the `kulmine` command, which the guides name, on the PATH of the shell.
 - `SubagentStart` injects the guides into every subagent, which has a system prompt of its own.
 - `UserPromptSubmit` brings the user's switch of a setting (`SWITCHED_KEYS`) to an open session, which holds the guide of
   the earlier choice. The choice a session last heard is in `<setting>/<session>` in the plugin's data folder.
@@ -42,6 +43,7 @@ NEW_SOLUTIONS = ("The user changed the kind of solution this project wants. From
                  "the ones on solutions you received before.\n\n{guide}")
 TURNED_ON = "The user turned {part} on for this project. From this message on, follow the rules below.\n\n{guide}"
 COMMITS_OFF = "The user turned commits off for this project. From this message on, commit only when the user asks."
+IS_CLOUD_SESSION = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
 def text(guide: Path) -> str:
@@ -105,6 +107,14 @@ def remember(session: str, key: str, option: str) -> bool:
     return True
 
 
+def put_command_on_path() -> None:
+    """Put `bin/kulmine` of this copy on the PATH of the session's shell commands."""
+    environment_file = os.environ.get("CLAUDE_ENV_FILE")
+    if environment_file:
+        with open(environment_file, "a", encoding="utf-8") as environment:
+            environment.write(f'export PATH="{ROOT / "bin"}:$PATH"\n')
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
@@ -114,12 +124,13 @@ def main() -> None:
         return
     option_by_key = {key: settings.chosen(key, folder) for key in SWITCHED_KEYS}
     if sys.argv[1:] == ["judged"]:
-        is_cloud = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-        guides = "\n\n".join(map(text, JUDGED if is_cloud else [CHAT] if event == "SessionStart" else []))
+        guides = "\n\n".join(map(text, JUDGED if IS_CLOUD_SESSION else [CHAT] if event == "SessionStart" else []))
     elif event == "SubagentStart":
         guides = rules(folder)
     elif event == "SessionStart":
         guides = rules(folder, is_main_session=True)
+        if IS_CLOUD_SESSION:
+            put_command_on_path()
         for key, option in option_by_key.items():
             remember(session, key, option)
     elif event == "UserPromptSubmit":
