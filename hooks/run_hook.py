@@ -24,7 +24,7 @@ HOOKS = Path(__file__).resolve().parent
 
 
 def main() -> int:
-    if os.environ.get("KULMINE_HOOKS") == "off" or len(sys.argv) < 2 or settings.is_hook_off(sys.argv[1]):
+    if os.environ.get("KULMINE_HOOKS") == "off" or len(sys.argv) < 2 or settings.is_file_off(f"hooks/{sys.argv[1]}"):
         return 0
     script = (HOOKS / sys.argv[1]).resolve()
     if not script.is_file():

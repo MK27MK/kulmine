@@ -94,7 +94,7 @@ class GuidesTest(Project):
         self.assertEqual({str(rule.relative_to(inject_guides.ROOT)) for rule in inject_guides.JUDGED}, sources)
 
     def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_vault(self) -> None:
-        vault_guide = inject_guides.text(inject_guides.KB_GUIDE)
+        vault_guide = inject_guides.text(inject_guides.RULES / "vault.md")
         self.assertIn(vault_guide, inject_guides.rules(self.root))
         choose(self.root, "kb_notes", "off")
         self.assertNotIn(vault_guide, inject_guides.rules(self.root))

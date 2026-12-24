@@ -3,7 +3,7 @@
 
 A rule a hook can check lives in that hook's `rules.md`. The guides are the files in `rules/`, which govern the agent's
 work and decisions, and the one in `rules/solutions/` for the kind of solution the project chose (`solutions` in
-`hooks/settings.py`). The vault's guide (`KB_GUIDE`) stays out of a project that turned the user's notes off.
+`hooks/settings.py`). A guide that only serves a part the project turned off stays out (`guides` in the same file).
 
 - `SessionStart` injects them into the main session, at start and again after a compaction, together with the chat
   rules (`CHAT`): the Stop hook's model check reads every final reply against them, and an agent that writes the reply
@@ -30,7 +30,6 @@ sys.path.insert(0, str(ROOT / "hooks"))
 import settings  # noqa: E402
 
 RULES = ROOT / "rules"
-KB_GUIDE = RULES / "vault.md"
 CHAT = ROOT / "hooks" / "chat" / "rules.md"
 JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
 NEW_SOLUTIONS = ("The user changed the kind of solution this project wants. From this message on, the rules below replace "
@@ -48,7 +47,8 @@ def solutions_guide(solutions: str) -> Path:
 def rules(folder: Path, is_cloud: bool = False, is_main_session: bool = False) -> str:
     """Every guide for the project around `folder`; in the main session the chat rules too, and in a cloud session
     every rule the model checks hold."""
-    guides = [guide for guide in sorted(RULES.glob("*.md")) if guide != KB_GUIDE or settings.is_on("kb_notes", folder)]
+    guides = [guide for guide in sorted(RULES.glob("*.md"))
+              if not settings.is_file_off(f"rules/{guide.name}", folder)]
     guides.append(solutions_guide(settings.chosen("solutions", folder)))
     return "\n\n".join(text(guide) for guide in guides + (JUDGED if is_cloud else [CHAT] if is_main_session else []))
 

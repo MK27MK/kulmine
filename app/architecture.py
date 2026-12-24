@@ -68,7 +68,6 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
     """One file of a part, with its kind, its name, the files that go with it and the moments it acts in, in the order of
     the hooks: `snapshot` puts them in that of the session."""
     file, name, files = words["file"], words.get("name"), [words["file"], *words.get("files", [])]
-    script = file.removeprefix("hooks/")
     tools_by_moment = tools_by_moment_by_file.get(file) or {moment: [] for moment in words.get("at", {})}
     if file.endswith("/SKILL.md"):
         kind, name = "skill", Path(file).parent.name
@@ -86,9 +85,8 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
         kind = "module"
     else:
         kind = "hook" if file in tools_by_moment_by_file else "program"
-    is_off = any(script in setting.hooks and not settings.is_on(setting.key, root) for setting in settings.SETTINGS)
     return {"file": file, "name": name or Path(file).name, "kind": kind, "has_model": words.get("has_model", False),
-            "says": words["says"], "files": files, "is_off": is_off,
+            "says": words["says"], "files": files, "is_off": settings.is_file_off(file, root),
             "moments": [{"moment": moment, "tools": tools, "says": words.get("at", {}).get(moment, words["says"])}
                         for moment, tools in tools_by_moment.items()]}
 

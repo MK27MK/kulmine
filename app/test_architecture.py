@@ -85,6 +85,14 @@ class Architecture(unittest.TestCase):
         self.assertLessEqual({end for way_back in self.map["returns"] for end in (way_back["from"], way_back["to"])},
                              moment_ids)
 
+    def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
+        settings.choose(self.root, "kb_notes", "off")
+        notes = next(part for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]
+                     if part["id"] == "notes")
+        self.assertEqual({piece["file"]: piece["is_off"] for piece in notes["pieces"]},
+                         {"hooks/vault/find_vault_notes.py": True, "rules/vault.md": True,
+                          "hooks/vault/suggest_vault_connect.py": True, "app/vault.py": False})
+
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")
         settings.choose(self.root, "solutions", "mvp")

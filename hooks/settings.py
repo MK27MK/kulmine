@@ -1,8 +1,9 @@
 """The parts of kulmine a project turns on, off or tunes, and what the project chose for each.
 
-`SETTINGS` lists the parts, each with the hook scripts that only serve it: `run_hook.py` skips those scripts while the
-part is off. A hook that serves a part among others asks `chosen(key, folder)` or `is_on(key, folder)`. The web app's
-Settings screen shows the list and writes a choice with `choose`.
+`SETTINGS` lists the parts, each with the hook scripts and the guides that only serve it: while the part is off,
+`run_hook.py` skips those scripts and `guides/inject_guides.py` leaves those guides out. A hook that serves a part among
+others asks `chosen(key, folder)` or `is_on(key, folder)`. The web app's Settings screen shows the list and writes a choice
+with `choose`.
 
 The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"verification": "off"}}`. A
 part the file leaves out takes its default, and so does every part when the file can't be read. An environment switch
@@ -33,8 +34,14 @@ class Setting(NamedTuple):
     options: dict[str, str] = {ON: "On", OFF: "Off"}
     # The environment variable that turns the part off in every project while it is `off`.
     switch: str | None = None
-    # The hook scripts that only serve this part, relative to `hooks/`.
+    # The hook scripts that only serve this part, relative to `hooks/`, and its guides, relative to `rules/`.
     hooks: tuple[str, ...] = ()
+    guides: tuple[str, ...] = ()
+
+    @property
+    def files(self) -> tuple[str, ...]:
+        """The hook scripts and the guides that only serve this part, as paths in the plugin."""
+        return (*(f"hooks/{script}" for script in self.hooks), *(f"rules/{guide}" for guide in self.guides))
 
 
 SETTINGS = (
@@ -66,7 +73,8 @@ SETTINGS = (
             "Each message brings the agent the notes of your KB on its subject.",
             switch="KULMINE_STYLE",
             hooks=("vault/find_vault_notes.py", "vault/inject_profile.py", "vault/suggest_vault_connect.py",
-                   "vault/require_page_terms.py")),
+                   "vault/require_page_terms.py"),
+            guides=("vault.md",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -125,9 +133,10 @@ def is_on(key: str, folder: Path | str | None = None) -> bool:
     return chosen(key, folder) != OFF
 
 
-def is_hook_off(script: str) -> bool:
-    """Whether the hook `script`, a path relative to `hooks/`, only serves a part that is off in the current project."""
-    return any(script in setting.hooks and not is_on(setting.key) for setting in SETTINGS)
+def is_file_off(file: str, folder: Path | str | None = None) -> bool:
+    """Whether the hook script or the guide `file`, a path in the plugin, only serves a part that is off in the project
+    around `folder`, by default the current directory."""
+    return any(file in setting.files and not is_on(setting.key, folder) for setting in SETTINGS)
 
 
 def choose(folder: Path, key: str, option: str) -> None:

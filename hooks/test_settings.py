@@ -105,6 +105,11 @@ class HooksOff(Project):
         self.assertTrue(self.is_denied())
         self.assertFalse(self.is_denied(KULMINE_STYLE="off"))
 
+    def test_every_guide_a_setting_names_exists(self) -> None:
+        for setting in settings.SETTINGS:
+            for guide in setting.guides:
+                self.assertTrue((HOOKS.parent / "rules" / guide).is_file(), guide)
+
     def test_every_hook_a_setting_names_is_registered(self) -> None:
         registered = (HOOKS / "hooks.json").read_text(encoding="utf-8") + (
             HOOKS / "stop" / "end_turn.py").read_text(encoding="utf-8")
