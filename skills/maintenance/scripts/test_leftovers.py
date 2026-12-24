@@ -158,14 +158,17 @@ class FinishedBranchTest(ShopTest):
         self.shop.commit("Price products 3 and 5")
         squash = self.shop.git("rev-parse", "HEAD")[:7]
         self.shop.git("cherry-pick", "main..rebased")
+        last_pick = self.shop.git("rev-parse", "HEAD")[:7]
         self.shop.reprice(5, "sold out")  # a later change to a squashed line
         self.shop.merge("merged")
+        merge = self.shop.git("rev-parse", "HEAD")[:7]
+        self.shop.reprice(20, "5 euro")
+        self.shop.push()
         printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main"})
         self.assertEqual(self.shop.remote_branches(), {"main"})
-        self.assertEqual(self.verdict(printed, "merged"), "merged into origin/main")
-        self.assertEqual(self.verdict(printed, "origin/squashed"), f"all its changes are in origin/main since {squash}")
-        self.assertIn("all its changes are in origin/main since", self.verdict(printed, "rebased"))
+        for name, commit in (("merged", merge), ("origin/squashed", squash), ("rebased", last_pick)):
+            self.assertEqual(self.verdict(printed, name), f"merged into origin/main with {commit}")
 
     def test_the_printed_commands_bring_everything_back(self):
         self.shop.finished("cart", "search")
@@ -200,7 +203,7 @@ class FinishedBranchTest(ShopTest):
         self.shop.branch("open", 2, is_pushed=False)
         self.shop.merge("done")
         self.shop.git("remote", "remove", "origin")
-        self.assertEqual(self.verdict(self.shop.delete_all(), "done"), "merged into main")
+        self.assertIn("merged into main with", self.verdict(self.shop.delete_all(), "done"))
         self.assertEqual(self.shop.branches(), {"main", "open"})
 
 
@@ -224,6 +227,30 @@ class UnfinishedBranchTest(ShopTest):
                          "2 commits are missing from origin/main, last moved 30 days ago")
         self.assertIn("1 commit is missing from origin/main, merged only into the local main",
                       self.verdict(printed, "only-local"))
+
+    def test_a_branch_the_default_one_reverted_stays(self):
+        self.shop.finished("replaced", "restored", "merged")
+        self.shop.git("revert", "--no-edit", "--mainline", "1", "HEAD")
+        self.shop.git("revert", "--no-edit", "--mainline", "1", "HEAD~2")
+        self.shop.git("revert", "--no-edit", "HEAD")  # the branch `restored` is back
+        self.shop.branch("squashed", 13)
+        self.shop.git("merge", "--quiet", "--squash", "squashed")
+        self.shop.commit("Price product 13")
+        self.shop.git("revert", "--no-edit", "HEAD")
+        self.shop.branch("forwarded", 17)
+        self.shop.git("merge", "--quiet", "--ff-only", "forwarded")
+        self.shop.git("revert", "--no-edit", "HEAD")
+        self.shop.reprice(1, "sold out")  # a later change to the line of the branch `replaced`
+        self.shop.git("commit", "--quiet", "--allow-empty", "--message", "Deploy again")
+        self.shop.push()
+        self.shop.branch("idea")  # starts from a commit that changes nothing
+        self.shop.reprice(20, "sold out")
+        self.shop.push()
+        printed = self.shop.delete_all()
+        self.assertEqual(self.shop.branches(), {"main", "merged", "squashed", "forwarded"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "merged", "squashed", "forwarded"})
+        for name in ("merged", "origin/squashed", "forwarded"):
+            self.assertRegex(self.verdict(printed, name), r"merged into origin/main with \w{7} and undone there since")
 
     def test_the_remote_says_which_branch_is_the_default(self):
         self.shop.git("push", "--quiet", "origin", "main:storefront")
@@ -358,7 +385,6 @@ class NamedTest(ShopTest):
 
 
 class RemoteTest(ShopTest):
-
     def test_a_reference_to_a_deleted_remote_branch_goes_unless_it_is_the_only_copy(self):
         for name, number in (("merged", 1), ("squashed", 7), ("copied", 3), ("only-copy", 5), ("twin", 5)):
             self.shop.branch(name, number)
@@ -372,7 +398,7 @@ class RemoteTest(ShopTest):
         printed = self.shop.delete_all()
         references = self.shop.git("for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes").splitlines()
         self.assertEqual(set(references) - {"HEAD"}, {"main", "only-copy", "twin"})
-        self.assertIn("1 commit is missing from origin/main and from every other branch",
+        self.assertIn("no other branch holds its work: 1 commit is missing from origin/main",
                       self.verdict(printed, "origin/only-copy"))
         self.assertIn("copied", self.shop.branches())
 
@@ -383,7 +409,7 @@ class RemoteTest(ShopTest):
         self.shop.git("merge", "--quiet", "--no-ff", "origin/cart", folder=colleague)
         self.shop.git("push", "--quiet", folder=colleague)
         self.assertIn("1 commit is missing from origin/main", self.verdict(self.shop.run(), "cart"))
-        self.assertEqual(self.verdict(self.shop.delete_all(), "cart"), "merged into origin/main")
+        self.assertIn("merged into origin/main with", self.verdict(self.shop.delete_all(), "cart"))
 
     def test_when_the_remote_does_not_answer_nothing_goes(self):
         self.shop.finished("cart")
@@ -577,14 +603,17 @@ class ListingTest(ShopTest):
         self.assertEqual(going, [f"worktree {search}", "branch cart", "branch search", "remote branch origin/cart"])
         self.assertNotIn("undo", printed)
 
-    def test_one_git_process_tries_a_branch_against_every_commit_of_main(self):
-        self.shop.branch("cart", 1, 3)  # here and on the remote
-        for number in range(5, 11):
-            self.shop.reprice(number, "sold out")
-        self.shop.push()
-        with mock.patch.object(leftovers, "attempt", wraps=leftovers.attempt) as attempt:
-            self.assertIn("2 commits are missing", self.verdict(self.shop.run(), "cart"))
-        self.assertEqual(sum("merge-tree" in call.args for call in attempt.call_args_list), 1)
+    def test_a_longer_history_takes_no_more_git_processes(self):
+        self.shop.branch("cart", 1, 3)
+        n_of_processes = []
+        for price in ("sold out", "5 euro"):
+            for number in range(5, 11):
+                self.shop.reprice(number, price)
+            self.shop.push()
+            with mock.patch.object(leftovers, "attempt", wraps=leftovers.attempt) as attempt:
+                self.assertIn("2 commits are missing", self.verdict(self.shop.run(), "cart"))
+            n_of_processes.append(attempt.call_count)
+        self.assertEqual(*n_of_processes)
 
     def test_an_empty_list_says_so(self):
         self.assertEqual(self.shop.run(),

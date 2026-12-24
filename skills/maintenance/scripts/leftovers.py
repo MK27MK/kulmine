@@ -10,8 +10,8 @@ Deleting work is the one mistake this script must never make: it deletes on proo
 judges the names, since a branch that deploys or holds a version looks as finished as a merged one. The undo of a
 squashed or rebased branch works until `git gc` removes its commits.
 
-Work is finished when the default branch holds it, the remote's when there is a remote. The proof is the content, since
-a squash or a rebase rewrites the commits.
+Work is finished when the default branch holds it, the remote's when there is a remote, and has not reverted it since.
+The proof is the content, since a squash or a rebase rewrites the commits.
 
 Nobody uses it when for IDLE_DAYS no commit, file or Claude Code session has touched it and no process works in it. A
 sandbox hides the other processes, so inside one every worktree stays.
@@ -239,15 +239,14 @@ class Repository:
             return None
 
     @functools.cache
-    def proof(self, commit: str) -> str | None:
-        """Where the default branch holds all the work up to a commit, or None.
+    def landing(self, commit: str) -> str | None:
+        """The first commit of the default branch that holds all the work up to a commit, or None.
 
         For a squash or a rebase the proof is a merge that changes nothing: a commit of the default branch that stays as
         it is when the work is merged into it already holds it all. Changes that cancel out prove nothing."""
-        if commit in self.mainline:  # nobody committed to the branch, or a fast-forward merged it
-            return f"it adds no commit to {self.label}"
         if self.contains(self.default, commit):
-            return f"merged into {self.label}"
+            later = self.git("rev-list", "--ancestry-path", "--topo-order", "--reverse", f"{commit}..{self.default}")
+            return next(holder for holder in [commit, *later.splitlines()] if holder in self.mainline)
         base = attempt(self.folder, "merge-base", self.default, commit).stdout.strip()
         paths = self.git("diff-tree", "-r", "-z", "--name-only", "--no-renames", base, commit) if base else ""
         if not paths:
@@ -260,12 +259,34 @@ class Repository:
         merges = attempt(self.folder, *self.trial_merge, "--stdin", "--name-only", "--no-messages",
                          typed="".join(f"{candidate} {commit}\n" for candidate, _ in candidates), **self.trial_objects)
         # Each merge prints 1 when it is clean, then its tree.
-        for (candidate, tree), merge in zip(candidates, re.findall(r"([01])\0([0-9a-f]{40,})\0", merges.stdout)):
-            if merge == ("1", tree):
-                return f"all its changes are in {self.label} since {candidate[:7]}"
-        return None
+        verdicts = re.findall(r"([01])\0([0-9a-f]{40,})\0", merges.stdout)
+        return next((candidate for (candidate, tree), verdict in zip(candidates, verdicts) if verdict == ("1", tree)),
+                    None)
+
+    def is_undone(self, commit: str) -> bool:
+        """Whether the default branch has undone the work it held, as a revert does: undoing it once more changes
+        nothing. Git older than 2.40 cannot tell, and calls the work finished: the history still holds it."""
+        start = attempt(self.folder, "merge-base", f"{self.landing(commit)}^1", commit).stdout.strip() or commit
+        trees = self.git("rev-parse", *(f"{ref}^{{tree}}" for ref in (self.default, start, commit))).splitlines()
+        undoing = attempt(self.folder, *self.trial_merge, f"--merge-base={commit}", self.default, start,
+                          **self.trial_objects)
+        return undoing.stdout.strip() == trees[0] and trees[1] != trees[2]
+
+    @functools.cache
+    def proof(self, commit: str) -> str | None:
+        """Where the default branch holds all the work up to a commit, or None."""
+        landing = self.landing(commit)
+        if not landing or self.is_undone(commit):
+            return None
+        if landing == commit:  # nobody committed to the branch, or a fast-forward merged it
+            return f"it adds no commit to {self.label}"
+        return f"merged into {self.label} with {landing[:7]}"
 
     def missing(self, commit: str) -> str:
+        """Why the default branch does not hold the work up to a commit."""
+        landing = self.landing(commit)
+        if landing:
+            return f"merged into {self.label} with {landing[:7]} and undone there since"
         n_of_commits = int(self.git("rev-list", "--count", f"{self.default}..{commit}"))
         is_local = self.remote and self.contains(f"refs/heads/{self.default_name}", commit)
         return (f"{n_of_commits} commit{'s are' if n_of_commits > 1 else ' is'} missing from {self.label}"
@@ -284,11 +305,11 @@ class Repository:
                    if move.startswith(("reset: ", "checkout: "))]
         return next(filter(self.is_only_copy, dict.fromkeys(commits)), None)
 
-    def reason_to_keep(self, name: str, ref: str, proof: str | None, upstream: str = "") -> str | None:
+    def reason_to_keep(self, name: str, ref: str, commit: str, upstream: str = "") -> str | None:
         """Why a branch stays, wherever it is checked out."""
         moved = last_move(self.folder, ref)
-        if not proof:
-            return f"{self.missing(ref)}, last moved {ago(moved)}"
+        if not self.proof(commit):
+            return f"{self.missing(commit)}, last moved {ago(moved)}"
         if LONG_LIVED.fullmatch(name):
             return "its name marks a branch the project keeps"
         published = {name, upstream} - {self.default_name}  # many branches have the default one as upstream
@@ -304,28 +325,27 @@ class Repository:
         branch = Leftover("branch", name, commit, ["branch", "-D", name], f"git branch {shlex.quote(name)} {commit}",
                           self.proof(commit))
         branch.reason_to_stay = ("it is the default branch" if name == self.default_name
-                                 else self.reason_to_keep(name, f"refs/heads/{name}", branch.proof, upstream))
+                                 else self.reason_to_keep(name, f"refs/heads/{name}", commit, upstream))
         return branch
 
     def worktree(self, entry: dict[str, str], branch: Leftover | None) -> Leftover:
         folder, commit = entry["worktree"], entry["HEAD"]
         checkout = f"-B {shlex.quote(branch.name)} " if branch else ""
         worktree = Leftover("worktree", folder, commit, ["worktree", "remove", folder],
-                            f"git worktree add {checkout}{shlex.quote(folder)} {commit}",
-                            branch.proof if branch else self.proof(commit))
+                            f"git worktree add {checkout}{shlex.quote(folder)} {commit}", self.proof(commit))
         try:
-            worktree.reason_to_stay = self.reason_to_keep_folder(entry, branch, worktree.proof)
+            worktree.reason_to_stay = self.reason_to_keep_folder(entry, branch)
         except (GitError, OSError, subprocess.SubprocessError) as error:
             worktree.reason_to_stay = f"it cannot be checked: {error}"
         return worktree
 
-    def reason_to_keep_folder(self, entry: dict[str, str], branch: Leftover | None, proof: str | None) -> str | None:
+    def reason_to_keep_folder(self, entry: dict[str, str], branch: Leftover | None) -> str | None:
         folder = Path(entry["worktree"])
         if "locked" in entry:
             return f"it is locked ({entry['locked'] or 'without a reason'})"
         if branch and branch.reason_to_stay:
             return f"its branch {branch.name} stays"
-        if not proof:
+        if not self.proof(entry["HEAD"]):
             return self.missing(entry["HEAD"])
         if not folder.exists():
             return ("its folder is missing: after a move `git worktree repair <new folder>` finds it again, "
@@ -352,7 +372,7 @@ class Repository:
         branch = Leftover("remote branch", f"{self.remote}/{name}", commit,
                           ["push", f"--force-with-lease={ref}:{commit}", self.remote, f":{ref}"],
                           f"git push {self.remote} {shlex.quote(f'{commit}:{ref}')}", self.proof(commit))
-        branch.reason_to_stay = self.reason_to_keep(name, f"refs/remotes/{self.remote}/{name}", branch.proof)
+        branch.reason_to_stay = self.reason_to_keep(name, f"refs/remotes/{self.remote}/{name}", commit)
         if not branch.reason_to_stay and any(follower.reason_to_stay for follower in followers):
             branch.reason_to_stay = "a local branch that follows it stays"
         return branch
@@ -360,7 +380,7 @@ class Repository:
     def stale_reference(self, name: str) -> Leftover:
         ref = f"refs/remotes/{name}"
         commit = self.git("rev-parse", ref)
-        reason = f"{self.missing(commit)} and from every other branch" if self.is_only_copy(commit) else None
+        reason = f"no other branch holds its work: {self.missing(commit)}" if self.is_only_copy(commit) else None
         return Leftover("reference", name, commit, ["update-ref", "-d", ref, commit], f"git update-ref {ref} {commit}",
                         f"{self.remote} has deleted its branch", reason)
 
