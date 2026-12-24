@@ -66,9 +66,18 @@ class Sources(unittest.TestCase):
 
     def test_text_the_app_adds_is_not_the_users_words(self) -> None:
         for added in (f"<bash-input>npm start</bash-input><bash-stdout>Open {LINK}</bash-stdout><bash-stderr></bash-stderr>",
-                      f"<launch-selected-element><html><a href={LINK}>Docs</a></html></launch-selected-element>"):
-            links, _ = sources(f"{added}\n\nMake it blue", Path("/"))
-            self.assertEqual(links, [], added)
+                      f"<launch-selected-element><html><a href={LINK}>Docs</a></html></launch-selected-element>",
+                      f"<github_issue>\nURL: {LINK}\n\nAs on {LINK}/cart, in docs/plan.md.\n</github_issue>",
+                      f"<terminal name=\"zsh\">\nLocal: {LINK}\n</terminal>"):
+            self.assertEqual(sources(f"{added}\n\nMake it blue", Path("/")), ([], []), added)
+        comment = f"[Artifact comment sent to Claude]\nArtifact: {LINK}\n\n> Make it blue\n\nCheck {LINK}/connectors."
+        self.assertEqual(sources(f"Read {LINK}/faq\n\n{comment}", Path("/")), ([f"{LINK}/faq"], []))
+
+    def test_a_link_in_the_html_to_insert_is_no_source(self) -> None:
+        for words in (f"Add to the footer:\n<p>\n  See {LINK}\n</p>", f"Put <a href='{LINK}'>Docs</a> in the footer"):
+            self.assertEqual(sources(words, Path("/"))[0], [], words)
+        for words in (f"Put a <p> around the words of {LINK} there", f"Follow <{LINK}>"):
+            self.assertEqual(sources(words, Path("/"))[0], [LINK], words)
 
     def test_a_quoted_line_holds_no_sources(self) -> None:
         links, files = sources(f"> See {LINK} and docs/plan.md\nWhat does it mean? Read {LINK}/faq", Path("/"))
@@ -83,6 +92,25 @@ class Stop(unittest.TestCase):
     def test_an_opened_link_passes(self) -> None:
         self.assertIsNone(stop([user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a")]))
 
+    def test_a_link_opened_by_another_name_passes(self) -> None:
+        issue, shop = "https://linear.app/acme/issue/SHOP-12/total-currency", "https://github.com/acme/shop"
+        page_id = "22fc5125-95ba-403c-8e94-b2fa38e1d51b"
+        for link, tool, tool_input in (
+                (issue, "mcp__linear__get_issue", {"id": "SHOP-12"}),
+                (f"{shop}/pull/7", "Bash", {"command": "gh pr view 7 --repo acme/shop"}),
+                (f"{shop}/issues/7", "mcp__github__get_issue", {"owner": "acme", "repo": "shop", "number": 7}),
+                (shop, "Bash", {"command": "git clone git@github.com:acme/shop.git"}),
+                (f"{shop}/blob/main/docs/plan.md", "Read", {"file_path": "/p/docs/plan.md"}),
+                (f"https://claude.ai/code/artifact/{page_id}", "mcp__claude-artifacts__read_artifact", {"slug": page_id}),
+                (f"{LINK}?utm_source=mail&page=2#prices", "WebFetch", {"url": f"{LINK}?page=2"}),
+                ("https://www.example.com/caffè", "WebFetch", {"url": "https://example.com/caff%C3%A8"})):
+            self.assertIsNone(stop([user(f"Follow {link}"), call("a", tool, **tool_input), answer("a")]), link)
+        for link, tool, tool_input in (
+                (issue, "mcp__linear__get_issue", {"id": "SHOP-120"}),
+                (f"{shop}/pull/7", "Bash", {"command": "gh pr view 71"}),
+                (f"{LINK}?page=2", "WebFetch", {"url": f"{LINK}?page=3"})):
+            self.assertIsNotNone(stop([user(f"Follow {link}"), call("a", tool, **tool_input), answer("a")]), link)
+
     def test_an_unopened_link_is_sent_back(self) -> None:
         decision = stop([user(f"Follow {LINK}")])
         self.assertEqual(decision["decision"], "block")
@@ -92,6 +120,10 @@ class Stop(unittest.TestCase):
         entries = [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error=True)]
         self.assertIn("failed to open", stop(entries)["reason"])
         self.assertIsNone(stop(entries, message=f"{LINK} returns 404, so I stopped."))
+        issue = [user("Do https://linear.app/acme/issue/SHOP-12"), call("a", "mcp__linear__get_issue", id="SHOP-12"),
+                 answer("a", is_error=True)]
+        self.assertIn("failed to open", stop(issue)["reason"])
+        self.assertIsNone(stop(issue, message="Linear refuses to show SHOP-12."))
 
     def test_a_later_success_wins(self) -> None:
         entries = [user(f"Follow {LINK}"), call("a", "WebFetch", url=LINK), answer("a", is_error=True),

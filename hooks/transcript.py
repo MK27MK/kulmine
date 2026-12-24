@@ -116,10 +116,10 @@ def queued_prompt(entry: dict) -> str | None:
     return prompt if prompt.strip() else None
 
 
-def own_words(text: str) -> str:
-    """The words the user typed in `text`, without the blocks added to them (`ADDED_TAG`)."""
+def own_words(text: str, opening_tag: re.Pattern = ADDED_TAG) -> str:
+    """The words the user typed in `text`, without the blocks added to them: the ones an `opening_tag` starts."""
     kept, end, missing = [], 0, set()
-    for tag in ADDED_TAG.finditer(text):
+    for tag in opening_tag.finditer(text):
         name, attributes = tag.groups()
         # Pasted text may hold any tag: its closing tag repeats the id of the opening one, alone.
         paste_id = PASTE_ID.search(attributes) if name == "pasted_content" else None
