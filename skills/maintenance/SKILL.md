@@ -15,7 +15,7 @@ Start from the earlier reports (`.kulmine/pages/report/maintenance-*.html`) and 
 - **Project context**: the user's open comments (`kulmine review comments`, `kulmine glossary comments`; `reply` answers one), then each claim in docs, decisions, glossary and other markdown, against the code or its source.
 - **Harness files**: the review of `kulmine:instructing-agents`, with its fixes on this run's branch and its report on this run's page.
 - **Issue tracker**: issues that are done, stale, duplicated or blocked by finished work, or lack a project, label, relation or title as `kulmine:issue-tracking` asks.
-- **Finished branches and worktrees**: `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py"`, in this file's folder, lists them with the proof. Delete them only with its `--delete`, outside the sandbox, which hides the processes at work in a worktree.
+- **Finished branches and worktrees**: `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py"`, in this file's folder, lists them with the proof.
 - **Recurring mistakes** of the last month: the user's corrections in this project's sessions (`~/.claude/projects/`), the unresolved checks (`~/.kulmine/*-unresolved.jsonl`), the verifier's failed verdicts (`~/.claude/plugins/data/kulmine-*/verify/`).
 
 ## Fixes
@@ -27,6 +27,9 @@ Start from the earlier reports (`.kulmine/pages/report/maintenance-*.html`) and 
 - Run the `kulmine` commands in the project's folder, where the user's comments and pages are.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - In the tracker, make the changes a fact proves (merged work closes its issue) and fill in a missing label, relation or project, one the team already has.
+- Delete the finished branches and worktrees by name, with the script's `--delete`, outside the sandbox.
+- Keep each branch that deploys or holds a version: the script reads it as merged work.
+- Ask the user about an unfamiliar branch name.
 - Run without an issue of your own: one every two days would bury the user's.
 - Leave alone the approvals, the user's notes, and the files and issues of a session at work.
 

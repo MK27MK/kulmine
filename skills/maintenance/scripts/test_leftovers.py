@@ -121,6 +121,12 @@ class Shop:
             leftovers.main([*flags, "--root", str(self.root)])
         return printed.getvalue()
 
+    def delete_all(self, **variables: str) -> str:
+        """Name every branch and worktree there is: work in danger must stay even then."""
+        worktrees = re.findall(r"^worktree (.*)$", self.git("worktree", "list", "--porcelain"), re.M)
+        branches = self.git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", "refs/remotes").splitlines()
+        return self.run("--delete", *worktrees, *branches, **variables)
+
     def branches(self, folder: Path | None = None) -> set[str]:
         return set(self.git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads", folder=folder).splitlines())
 
@@ -154,7 +160,7 @@ class FinishedBranchTest(ShopTest):
         self.shop.git("cherry-pick", "main..rebased")
         self.shop.reprice(5, "sold out")  # a later change to a squashed line
         self.shop.merge("merged")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main"})
         self.assertEqual(self.shop.remote_branches(), {"main"})
         self.assertEqual(self.verdict(printed, "merged"), "merged into origin/main")
@@ -173,7 +179,7 @@ class FinishedBranchTest(ShopTest):
                     self.shop.git("for-each-ref", folder=self.shop.remote)]
 
         before = state()
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertFalse(folder.exists())
         self.assertNotEqual(state(), before)
         for command in re.findall(r"^  undo: (.*)$", printed, re.M):
@@ -185,7 +191,7 @@ class FinishedBranchTest(ShopTest):
         self.shop.branch("idea")
         self.shop.reprice(1, "sold out")
         self.shop.push()
-        self.assertEqual(self.verdict(self.shop.run("--delete"), "idea"), "it adds no commit to origin/main")
+        self.assertEqual(self.verdict(self.shop.delete_all(), "idea"), "it adds no commit to origin/main")
         self.assertEqual(self.shop.branches(), {"main"})
         self.assertEqual(self.shop.remote_branches(), {"main"})
 
@@ -194,7 +200,7 @@ class FinishedBranchTest(ShopTest):
         self.shop.branch("open", 2, is_pushed=False)
         self.shop.merge("done")
         self.shop.git("remote", "remove", "origin")
-        self.assertEqual(self.verdict(self.shop.run("--delete"), "done"), "merged into main")
+        self.assertEqual(self.verdict(self.shop.delete_all(), "done"), "merged into main")
         self.assertEqual(self.shop.branches(), {"main", "open"})
 
 
@@ -211,7 +217,7 @@ class UnfinishedBranchTest(ShopTest):
         self.shop.git("cherry-pick", "half~1")
         self.shop.push()
         self.shop.git("merge", "--quiet", "--no-ff", "--message", "Merge only-local", "only-local")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "half", "unpushed", "only-local", "cancelled"})
         self.assertEqual(self.shop.remote_branches(), {"main", "half", "only-local"})
         self.assertEqual(self.verdict(printed, "half"),
@@ -223,7 +229,7 @@ class UnfinishedBranchTest(ShopTest):
         self.shop.git("push", "--quiet", "origin", "main:storefront")
         self.shop.git("symbolic-ref", "HEAD", "refs/heads/storefront", folder=self.shop.remote)
         self.shop.finished("cart")
-        self.assertIn("missing from origin/storefront", self.verdict(self.shop.run("--delete"), "cart"))
+        self.assertIn("missing from origin/storefront", self.verdict(self.shop.delete_all(), "cart"))
         self.assertEqual(self.shop.branches(), {"main", "cart"})
 
     def test_a_merge_driver_that_hides_a_change_proves_nothing(self):
@@ -241,7 +247,7 @@ class UnfinishedBranchTest(ShopTest):
             self.shop.write(name, "one\nTWO\nthree\n")
         self.shop.commit("Change the same lines")
         self.shop.push()
-        self.shop.run("--delete")
+        self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "locks", "drops"})
 
 
@@ -256,7 +262,7 @@ class KeptBranchTest(ShopTest):
     def test_the_branch_in_use_and_the_long_lived_ones_stay(self):
         self.shop.finished("current", "staging", "release/2")
         self.shop.git("switch", "--quiet", "current")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "current", "staging", "release/2"})
         self.assertEqual(self.shop.remote_branches(), {"main", "current", "staging", "release/2"})
         self.assertIn(f"it is checked out in {self.shop.root}", self.verdict(printed, "current"))
@@ -269,7 +275,7 @@ class KeptBranchTest(ShopTest):
         self.shop.git("branch", "--quiet", "--set-upstream-to", "origin/main", "search")
         pulls = [{"headRefName": "cart", "baseRefName": "checkout"}, {"headRefName": "fix", "baseRefName": "main"}]
         self.use_github(f"echo '{json.dumps(pulls)}'")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "cart", "basket", "checkout"})
         self.assertEqual(self.shop.remote_branches(), {"main", "cart", "checkout"})
         self.assertIn("it has an open pull request", self.verdict(printed, "basket"))
@@ -280,7 +286,7 @@ class KeptBranchTest(ShopTest):
         for name in ("gone", "draft"):
             self.shop.git("update-ref", "-d", f"refs/heads/{name}", folder=self.shop.remote)
         self.use_github("exit 4")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "cart"})
         self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
         self.assertIn("it may have an open pull request", self.verdict(printed, "cart"))
@@ -291,7 +297,7 @@ class KeptBranchTest(ShopTest):
         self.shop.write("catalog.txt", "half an idea\n")
         self.shop.git("stash", "push", "--quiet", "--message", "an idea")
         self.shop.git("switch", "--quiet", "main")
-        self.assertIn("a stash was made on it", self.verdict(self.shop.run("--delete"), "cart"))
+        self.assertIn("a stash was made on it", self.verdict(self.shop.delete_all(), "cart"))
         self.assertEqual(self.shop.branches(), {"main", "cart"})
 
     def test_a_branch_moved_or_committed_to_in_the_last_days_stays(self):
@@ -303,7 +309,7 @@ class KeptBranchTest(ShopTest):
         self.shop.git("switch", "--quiet", "main")
         self.shop.merge("fresh")
         self.shop.git("branch", "--delete", "--force", "fresh")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertEqual(self.shop.branches(), {"main", "just-made"})
         self.assertEqual(self.shop.remote_branches(), {"main", "fresh"})
         self.assertIn("it moved 1 day ago", self.verdict(printed, "origin/fresh"))
@@ -319,20 +325,39 @@ class KeptBranchTest(ShopTest):
             delete(repository, leftover)
 
         with mock.patch.object(leftovers.Repository, "delete", move_and_delete):
-            printed = self.shop.run("--delete")
+            printed = self.shop.delete_all()
         self.assertIn("deleting it failed: it has just moved", self.verdict(printed, "cart"))
         self.assertIn("deleting it failed", self.verdict(printed, "origin/search"))
         self.assertEqual(self.shop.branches(), {"main", "cart"})
         self.assertEqual(self.shop.remote_branches(), {"main", "cart", "search"})
 
 
+class NamedTest(ShopTest):
+    def test_only_the_named_ones_go(self):
+        self.shop.finished("cart", "showroom", "v2")  # merged alike: nothing here tells that showroom deploys
+        search = self.shop.worktree("search")
+        self.assertIn("- remote branch origin/showroom at", self.shop.run().split("Stay:")[0])
+        printed = self.shop.run("--delete", "cart", "origin/cart")
+        self.assertEqual(self.shop.branches(), {"main", "showroom", "v2", "search"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "showroom", "v2"})
+        self.assertTrue(search.exists())
+        self.assertNotIn("showroom", printed)
+
+    def test_what_an_unnamed_one_needs_stays(self):
+        self.shop.finished("cart")
+        search = self.shop.worktree("search")
+        printed = self.shop.run("--delete", "origin/cart", "search")
+        self.assertIn("a local branch that follows it stays", self.verdict(printed, "origin/cart"))
+        self.assertIn(f"it is checked out in {search}", self.verdict(printed, "search"))
+        self.assertEqual(self.shop.branches(), {"main", "cart", "search"})
+        self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
+
+    def test_without_a_name_nothing_can_be_deleted(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.shop.run("--delete")
+
+
 class RemoteTest(ShopTest):
-    def test_a_remote_branch_that_only_follows_main_stays_without_a_local_one(self):
-        self.shop.git("push", "--quiet", "origin", "main:showroom")
-        self.shop.reprice(1, "sold out")
-        self.shop.push()
-        self.assertIn("like a branch that deploys", self.verdict(self.shop.run("--delete"), "origin/showroom"))
-        self.assertEqual(self.shop.remote_branches(), {"main", "showroom"})
 
     def test_a_reference_to_a_deleted_remote_branch_goes_unless_it_is_the_only_copy(self):
         for name, number in (("merged", 1), ("squashed", 7), ("copied", 3), ("only-copy", 5), ("twin", 5)):
@@ -344,7 +369,7 @@ class RemoteTest(ShopTest):
         for name in ("merged", "squashed", "copied", "only-copy", "twin"):
             self.shop.git("update-ref", "-d", f"refs/heads/{name}", folder=self.shop.remote)
         self.shop.git("config", "fetch.prune", "true")
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         references = self.shop.git("for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes").splitlines()
         self.assertEqual(set(references) - {"HEAD"}, {"main", "only-copy", "twin"})
         self.assertIn("1 commit is missing from origin/main and from every other branch",
@@ -358,13 +383,13 @@ class RemoteTest(ShopTest):
         self.shop.git("merge", "--quiet", "--no-ff", "origin/cart", folder=colleague)
         self.shop.git("push", "--quiet", folder=colleague)
         self.assertIn("1 commit is missing from origin/main", self.verdict(self.shop.run(), "cart"))
-        self.assertEqual(self.verdict(self.shop.run("--delete"), "cart"), "merged into origin/main")
+        self.assertEqual(self.verdict(self.shop.delete_all(), "cart"), "merged into origin/main")
 
     def test_when_the_remote_does_not_answer_nothing_goes(self):
         self.shop.finished("cart")
         shutil.move(self.shop.remote, self.shop.remote.with_name("moved.git"))
         with contextlib.redirect_stderr(io.StringIO()) as complaint:
-            self.assertEqual(self.shop.run("--delete"), "")
+            self.assertEqual(self.shop.delete_all(), "")
         self.assertIn("does not appear to be a git repository", complaint.getvalue())
         self.assertEqual(self.shop.branches(), {"main", "cart"})
 
@@ -374,7 +399,7 @@ class WorktreeTest(ShopTest):
         cart, missing = self.shop.worktree("cart"), self.shop.worktree("missing")
         detached = self.shop.worktree("old", "--detach", "main")
         shutil.rmtree(missing)
-        self.shop.run("--delete")
+        self.shop.delete_all()
         self.assertFalse(cart.exists() or detached.exists())
         self.assertEqual(self.shop.git("worktree", "list", "--porcelain").count("worktree "), 1)
         self.assertEqual(self.shop.branches(), {"main"})
@@ -398,7 +423,7 @@ class WorktreeTest(ShopTest):
         lost = self.shop.git("rev-parse", "HEAD", folder=abandoned)[:7]
         self.shop.git("switch", "--quiet", "abandoned", folder=abandoned)
         self.shop.age(*folders)
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         reasons = {changed: "uncommitted changes", untracked: "untracked files",
                    skipped: "overlook the changes in catalog.txt", assumed: "overlook the changes in catalog.txt",
                    ignored: "ignored file plan.local exists nowhere else", edited: "ignored file prices.local",
@@ -419,7 +444,7 @@ class WorktreeTest(ShopTest):
         (cart / "link.local").symlink_to(self.shop.root / "same.local")
         self.shop.age(cart)
         os.utime(copied, (LONG_AGO - 2 * leftovers.DAY + 1,) * 2)
-        self.shop.run("--delete")
+        self.shop.delete_all()
         self.assertFalse(cart.exists())
 
     def test_a_locked_an_unmerged_a_long_lived_and_an_unreachable_worktree_stay(self):
@@ -431,7 +456,7 @@ class WorktreeTest(ShopTest):
         disk = self.shop.root.parent / "disk"
         self.shop.git("worktree", "add", "--quiet", "--detach", str(disk / "shop"), "main")
         shutil.rmtree(disk)
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertIn("it is locked (an agent at work)", self.verdict(printed, locked))
         self.assertIn("1 commit is missing from origin/main", self.verdict(printed, unmerged))
         self.assertIn("its branch staging stays", self.verdict(printed, staging))
@@ -444,7 +469,7 @@ class WorktreeTest(ShopTest):
         self.shop.write("catalog.txt", "half an idea", detached)
         self.shop.git("stash", "push", "--quiet", folder=detached)
         self.shop.age(detached)
-        self.assertIn("a stash was made on a detached commit", self.verdict(self.shop.run("--delete"), detached))
+        self.assertIn("a stash was made on a detached commit", self.verdict(self.shop.delete_all(), detached))
 
     def test_a_worktree_used_in_the_last_days_stays(self):
         written, moved, waiting = (self.shop.worktree(name) for name in ("written", "moved", "waiting"))
@@ -456,7 +481,7 @@ class WorktreeTest(ShopTest):
         transcript.parent.mkdir(parents=True)
         transcript.write_text("{}\n")
         os.utime(transcript, (YESTERDAY, YESTERDAY))
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         for folder in (written, moved, waiting):
             with self.subTest(folder.name):
                 self.assertIn("it was used 1 day ago", self.verdict(printed, folder))
@@ -470,7 +495,7 @@ class WorktreeTest(ShopTest):
         self.shop.age(used)
         server = subprocess.Popen(["sleep", "60"], cwd=used / "node_modules/cart")
         try:
-            printed = self.shop.run("--delete")
+            printed = self.shop.delete_all()
         finally:
             server.terminate()
             server.wait()
@@ -481,20 +506,20 @@ class WorktreeTest(ShopTest):
     def test_worktrees_go_only_when_the_running_processes_are_in_sight(self):
         cart = self.shop.worktree("cart")
         hidden = "a sandbox hides the running processes"
-        self.assertIn(hidden, self.verdict(self.shop.run("--delete", CLAUDE_PID="4242"), cart))
+        self.assertIn(hidden, self.verdict(self.shop.delete_all(CLAUDE_PID="4242"), cart))
         with mock.patch.object(leftovers.os, "access", return_value=False):
-            self.assertIn(hidden, self.verdict(self.shop.run("--delete"), cart))
+            self.assertIn(hidden, self.verdict(self.shop.delete_all(), cart))
         with mock.patch.object(leftovers, "lsof", side_effect=FileNotFoundError("lsof")):
-            self.assertIn("it cannot be checked", self.verdict(self.shop.run("--delete"), cart))
+            self.assertIn("it cannot be checked", self.verdict(self.shop.delete_all(), cart))
         self.assertTrue(cart.exists())
         self.shop.program("lsof", 'case "$*" in *"-p 4242") echo 4242;; esac')
-        self.shop.run("--delete", CLAUDE_PID="4242")
+        self.shop.delete_all(CLAUDE_PID="4242")
         self.assertFalse(cart.exists())
 
     def test_a_branch_stays_when_git_refuses_to_remove_its_worktree(self):
         cart = self.shop.worktree("cart")
         (self.shop.root / ".git/worktrees/shop-cart/modules/payments").mkdir(parents=True)
-        printed = self.shop.run("--delete")
+        printed = self.shop.delete_all()
         self.assertIn("deleting it failed", self.verdict(printed, cart))
         self.assertIn(f"it is checked out in {cart}", self.verdict(printed, "cart"))
         self.assertEqual(self.shop.branches(), {"main", "cart"})
@@ -523,7 +548,7 @@ class ListingTest(ShopTest):
     def test_an_empty_list_says_so(self):
         self.assertEqual(self.shop.run(),
                          "Can go, by origin/main as it is in this clone:\n- nothing\nStay:\n- nothing\n")
-        self.assertEqual(self.shop.run("--delete"), "Deleted:\n- nothing\nStay:\n- nothing\n")
+        self.assertEqual(self.shop.delete_all(), "Deleted:\n- nothing\nStay:\n- nothing\n")
 
 
 if __name__ == "__main__":

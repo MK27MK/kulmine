@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""List the branches and worktrees that finished work left behind, and delete them when asked.
+"""List the branches and worktrees that finished work left behind, and delete them by name.
 
-    leftovers.py [--root DIR]            prints what can go and what stays, each with its reason; changes nothing
-    leftovers.py --delete [--root DIR]   fetches, deletes what can go and prints the command that undoes each deletion
+    leftovers.py [--root DIR]                   lists every branch and worktree that can go, then every other, each with
+                                                its reason; changes nothing
+    leftovers.py --delete NAME... [--root DIR]  fetches, deletes the named branches and worktrees that can still go and
+                                                prints the command that undoes each deletion
 
-Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. The undo of a
+Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. The caller
+judges the names, since a branch that deploys or holds a version looks as finished as a merged one. The undo of a
 squashed or rebased branch works until `git gc` removes its commits.
 
 Work is finished when the default branch holds it, the remote's when there is a remote. The proof is the content, since
@@ -319,8 +322,6 @@ class Repository:
         branch.reason_to_stay = self.reason_to_keep(name, f"refs/remotes/{self.remote}/{name}", branch.proof)
         if not branch.reason_to_stay and any(follower.reason_to_stay for follower in followers):
             branch.reason_to_stay = "a local branch that follows it stays"
-        if not branch.reason_to_stay and not followers and commit in self.mainline:
-            branch.reason_to_stay = "it may be there on purpose, like a branch that deploys"
         return branch
 
     def stale_reference(self, name: str) -> Leftover:
@@ -332,7 +333,7 @@ class Repository:
 
     def leftovers(self) -> Iterator[Leftover]:
         """Every worktree, branch and remote branch with its verdict. Each verdict reads the ones before it, so a caller
-        that deletes along the way writes a failed deletion into its verdict before asking for the next."""
+        that deletes along the way writes into a verdict why the leftover stays after all, before asking for the next."""
         branches = [(self.branch(name, commit, upstream), upstream)
                     for name, commit, upstream in self.references("refs/heads")]
         branch_by_name = {branch.name: branch for branch, _ in branches}
@@ -361,15 +362,18 @@ class Repository:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="leftovers.py", description=(__doc__ or "").split("\n\n")[0])
-    parser.add_argument("--delete", action="store_true", help="delete what can go")
+    parser.add_argument("--delete", nargs="+", metavar="NAME", help="delete these if they can go, named as in the list")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository (default: the current folder)")
     options = parser.parse_args(argv)
     going, staying = [], []
     try:
         with tempfile.TemporaryDirectory() as trial_folder:
-            repository = Repository(options.root, options.delete, trial_folder)
+            repository = Repository(options.root, bool(options.delete), trial_folder)
             print("Deleted:" if options.delete else f"Can go, by {repository.label} as it is in this clone:")
             for leftover in repository.leftovers():
+                if options.delete and leftover.name not in options.delete:
+                    leftover.reason_to_stay = leftover.reason_to_stay or "it was not named"
+                    continue
                 if options.delete and not leftover.reason_to_stay:
                     repository.delete(leftover)
                 if leftover.reason_to_stay:
