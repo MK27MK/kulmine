@@ -259,6 +259,17 @@ class ShellBesideThrowawayCode(unittest.TestCase):
             'cd "$UNKNOWN_FOLDER" && echo Pears > notes.md', 'cp "$UNKNOWN_FOLDER/stock.py" scripts/',
             "echo Pears > \"$UNKNOWN_FOLDER/notes.md\"", 'echo Pears > "scripts/$UNKNOWN_NAME.md"'))
 
+    def test_a_comment_a_continued_line_a_loop_and_a_condition_hide_no_command(self) -> None:
+        self.assert_denied(True, (
+            "# Don't lose the script\ncp SCRATCH/measure.py scripts/", "curl -s https://example.com/#prices > prices.md",
+            "ls SCRATCH && \\\n  cp SCRATCH/measure.py scripts/",
+            'for script in measure.py stock.py; do cp "$TMPDIR/$script" scripts/; done',
+            'if [ -f "$TMPDIR/measure.py" ]; then cp "$TMPDIR/measure.py" scripts/; fi',
+            "if ! ls scripts/measure.py; then { cp SCRATCH/measure.py scripts/; }; fi"))
+        self.assert_denied(False, (
+            "# cp SCRATCH/measure.py scripts/\nls", "ls scripts  # > notes.md",
+            "cd SCRATCH && for fruit in pear fig; do sed -i '' 's/3/4/' $fruit.py; done"))
+
     def test_a_folder_without_text_is_copied_freely(self) -> None:
         self.assert_denied(False, ("cp -r SCRATCH/photos photos", "cp SCRATCH/photos/* ."))
 

@@ -18,9 +18,10 @@ from pathlib import Path, PurePath
 from typing import Iterator, Mapping, NamedTuple
 
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1(?P<rest>[^\n]*)\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
-# Quoted text, or the signs `shlex` reads otherwise than a shell: a line break, which ends a command, and the number of a
-# redirect, as in `2>`.
-UNQUOTED_SIGN = re.compile(r"""(?P<quoted>'[^']*'|"(?:\\.|[^"\\])*"|\\.)|(?P<end>\n)|(?<!\S)\d+(?=[<>])""", re.S)
+# Quoted text, or the signs `shlex` reads otherwise than a shell: a line break, which ends a command, a line break after a
+# backslash, a comment, and the number of a redirect, as in `2>`.
+UNQUOTED_SIGN = re.compile(r"""(?P<quoted>'[^']*'|"(?:\\.|[^"\\])*"|\\[^\n])|(?P<end>\n)|\\\n|(?<![^\s;&|()])#[^\n]*|"""
+                           r"""(?<!\S)\d+(?=[<>])""", re.S)
 STEP_OPERATORS = {";", "&&", "||", "|", "&", "(", ")", "|&"}
 # An operator inside a run of them, such as `);`.
 OPERATOR = re.compile(r"&>>|&>|&&|\|\||\|&|>>|>\||>&|<<<|<<|<&|<>|[();<>|&]")
@@ -30,7 +31,8 @@ REDIRECTS = {">", ">>", "&>", ">|", "&>>"}
 READERS = {"cat", "head", "tail", "less", "more", "bat", "nl"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
 WRAPPERS = {"sudo", "command", "env", "xargs", "timeout", "gtimeout", "nice", "nohup", "time", "exec", "builtin",
-            "export", "readonly", "declare", "typeset", "local", "(", ")"}
+            "export", "readonly", "declare", "typeset", "local", "(", ")", "{", "!", "if", "then", "elif", "else", "while",
+            "until", "do"}
 DIFF_TARGET = re.compile(r"^\+\+\+ (\S+)", re.M)
 INTERPRETER = re.compile(r"\b(?:python3?|node)\b")
 # A file a Python, Node or Ruby script opens for writing: `open('a.md', 'w')`, `Path('a.md').write_text(…)`,
@@ -73,9 +75,9 @@ def steps(command: str) -> list[list[str]]:
     script in a heredoc replaces the tag."""
     without_bodies = HEREDOC.sub(lambda heredoc: f"<< {shlex.quote(heredoc['body'])}{heredoc['rest']}"
                                  if is_script(heredoc) else first_line(heredoc), command)
-    one_line = UNQUOTED_SIGN.sub(lambda part: part["quoted"] or (" ; " if part["end"] else " "), without_bodies)
+    one_line = UNQUOTED_SIGN.sub(lambda part: part["quoted"] or (" ; " if part["end"] else ""), without_bodies)
     lexer = shlex.shlex(one_line, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
+    lexer.whitespace_split, lexer.commenters = True, ""
     found = [[]]
     try:
         for token in lexer:
@@ -104,6 +106,8 @@ def steps_from(command: str, cwd: str, inherited: Mapping[str, str] = os.environ
         environment = environments[-1]
         step = [VARIABLE.sub(lambda name: environment.get(name[1] or name[2]) or name[3] or name[0], token) for token in step]
         environment.update(assignments(step))
+        if step[0] == "for" and len(step) > 3:
+            environment[step[1]] = step[3]  # A loop is read once, with its first value.
         words, targets, inputs = split_redirects(step)
         program, arguments = (PurePath(words[0]).name, words[1:]) if words else ("", [])
         if program in {"cd", "pushd", "popd"}:
@@ -162,7 +166,7 @@ def split_redirects(step: list[str]) -> tuple[list[str], list[str], list[str]]:
 
 def unwrapped(words: list[str]) -> list[str]:
     """The command a wrapper runs: without leading variable assignments and `sudo`, `env`, `timeout 5`, `nice -n 5`,
-    `nohup` and the like."""
+    `nohup`, `then`, `do` and the like."""
     while words:
         if re.match(r"^\w+=", words[0]):
             words = words[1:]
