@@ -3,7 +3,8 @@
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
 // The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
-import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, takenAt, toast, uiElement} from "/shared.js";
+import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, takenAt, tellFailure, toast,
+  uiElement} from "/shared.js";
 import {byPlaceOnPage, createOutline, describe, findPassages, goTo, isInScripts, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
 
 const COLLECTION = "later";
@@ -90,8 +91,6 @@ export async function saveMark(path, id, saved) {
   else await post("/api/page-data", {page: path, collection: COLLECTION, operation: saved ? "set" : "delete", id, doc: saved});
   if (isListShown()) await loadMarks();
 }
-
-const tellFailure = error => toast(`Not saved: ${error.message}`);
 
 async function markAsRead({path, id, saved}) {
   try {

@@ -4,7 +4,7 @@
 // section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
 // at: the ISO time it was saved) and `replies` (comment: the id it answers, role: "user" or "agent", text, at). The agent
 // reads them with `kulmine page comments` and answers with `kulmine page reply`.
-import {addStyle, closePanel, escapeHtml, hideToast, openPanel, toast} from "/shared.js";
+import {addStyle, closePanel, escapeHtml, hideToast, openPanel, tellFailure, toast} from "/shared.js";
 import {describe, findPassages, goTo, rangeOf} from "/passages.js";
 
 addStyle(`
@@ -115,8 +115,11 @@ export function startComments({store, button}) {
     try {
       const at = new Date().toISOString();
       if (action === "delete") {
-        for (const reply of replies.filter(reply => reply.comment === id)) await store.save("replies", "delete", reply.id);
-        await store.save("comments", "delete", id);
+        const documentsOfThread = [...replies.filter(reply => reply.comment === id).map(reply => ["replies", reply]), ["comments", comment]];
+        const saveThread = operation =>
+          Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
+        await saveThread("delete");
+        toast("Comment deleted", () => saveThread("set").catch(tellFailure));
       } else if (id) {
         await store.save("replies", "add", null, {comment: id, role: "user", text, at});
         delete textByComment[id];
@@ -127,7 +130,7 @@ export function startComments({store, button}) {
       render();
     } catch (error) {
       pressed.disabled = false;
-      toast(`Not saved: ${error.message}`);
+      tellFailure(error);
     }
   }
 

@@ -214,6 +214,9 @@ export function toast(text, undo = null) {
   return () => { if (message.isConnected) hideToast(); };
 }
 
+/** Tells the user that a write to the page's store failed. */
+export const tellFailure = error => toast(`Not saved: ${error.message}`);
+
 export function hideToast() {
   clearTimeout(toastTimer);
   toastBox.replaceChildren();
