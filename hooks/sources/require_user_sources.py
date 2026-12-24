@@ -154,17 +154,19 @@ def check(event: dict) -> dict | None:
                if not any(name in message for name in (source, Path(source).name) if name)]
     unopened = [] if event.get("stop_hook_active") else [
         link for link in links if status(link, calls, cwd) == "untouched"]
-    problems = []
+    problems, faults = [], []
     if unnamed:
         problems.append(f"{listing(unnamed)} failed to open: tell the user which source failed and why")
+        faults.append(f"the reply leaves out that {listing(unnamed)} failed to open")
     if unopened:
+        faults.append(f"the agent never opened {listing(unopened)}")
         problems.append(f"the user gave {listing(unopened)} and you never opened {pronoun(unopened)}: if the user gave "
                         f"{pronoun(unopened)} to consult, open {pronoun(unopened)} and use {pronoun(unopened)}; if "
                         f"{pronoun(unopened)} {'is' if len(unopened) == 1 else 'are'} only text of the task (a link to "
                         f"insert, an address to set, an example), send the same message again")
     if not problems:
         return None
-    return {"decision": "block", "reason": STOP_REASON.format(problems="; ".join(problems))}
+    return {"decision": "block", "reason": STOP_REASON.format(problems="; ".join(problems)), "fault": ", ".join(faults)}
 
 
 def main() -> None:

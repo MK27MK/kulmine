@@ -143,7 +143,9 @@ def flat(text: str) -> str:
 def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None) -> list[str]:
     """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote that is not
     the user's words verbatim. A retry (`stop_hook_active`) skips the check for unquoted questions, whose way out is
-    sending the same message again, and so does an answer in a page, where the questions are answered."""
+    sending the same message again, and so does an answer in a page, where the questions are answered.
+
+    Each problem completes "the reply" and may end with a colon and its fix, for the agent alone (`request`)."""
     found = []
     untitled = untitled_issues(text, team) if team else []
     if untitled:
@@ -153,7 +155,7 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
         found.append("uses an em dash")
     phrases = new_stand_ins(prose_of(text), user_words=own_words(prompt or ""))
     if phrases:
-        found.append(stand_in_problem(phrases))
+        found.append(f"has {stand_in_problem(phrases)}")
     if prose_of(text).count("?") >= 2:
         found.append("has two or more questions: ask the ones meant for the user in a page with "
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
@@ -162,17 +164,17 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
         n_of_question_marks = prose_of(own_words(prompt)).count("?")
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
-                         "its answer (if they are one request, send the same message again)")
+                         "its answer: if they are one request, send the same message again")
         misquoted = [line for line in quote_lines(text) if flat(line) not in typed]
         if misquoted:
-            found.append(f"quotes with `>` words the user did not type verbatim ({misquoted[0][:60]!r})")
+            found.append(f"quotes with `>` words the user did not type verbatim: {misquoted[0][:60]!r}")
     return found
 
 
 def page_problems(text: str, words: str) -> list[str]:
     """What breaks the page message form: the link plus one sentence with the result."""
     if not words:
-        return ["has no sentence with the result"]
+        return ["lacks the sentence with the result"]
     prose = prose_of(text)
     found = []
     lines = prose.splitlines()
@@ -209,6 +211,14 @@ def is_question(prompt: str) -> bool:
     return "?" in typed
 
 
+def request(template: str, broken_rules: list[str], limit: int, reply: str = "the reply") -> dict:
+    """The block response: `reason` gives the agent the problems with their fixes, `fault` gives the user the problems
+    alone."""
+    faults = ", ".join(problem.partition(": ")[0] for problem in broken_rules)
+    return {"decision": "block", "reason": template.format(problem=", ".join(broken_rules), limit=limit),
+            "fault": f"{reply} {faults}"}
+
+
 def main() -> None:
     try:
         event = json.load(sys.stdin)
@@ -225,16 +235,14 @@ def main() -> None:
     if words is not None:
         found = page_problems(message, words) + style_problems
         if found:
-            reason = PAGE_REASON.format(problem=", ".join(found), limit=MAX_PAGE_CHARS)
-            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+            print(json.dumps(request(PAGE_REASON, found, MAX_PAGE_CHARS, "the reply links a page and"), ensure_ascii=False))
         return
     is_report = has_written and not is_question(prompt)
     form_problems = problems(message, is_report)
     found = form_problems + style_problems
     if found:
         template = REPORT_REASON if is_report else ANSWER_REASON if form_problems else REWRITE_REASON
-        reason = template.format(problem=", ".join(found), limit=MAX_REPORT_CHARS)
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+        print(json.dumps(request(template, found, MAX_REPORT_CHARS), ensure_ascii=False))
 
 
 if __name__ == "__main__":

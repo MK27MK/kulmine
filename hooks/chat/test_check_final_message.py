@@ -116,7 +116,7 @@ class PageLink(unittest.TestCase):
         self.assertIsNone(words_beside_page_link("Done: https://example.com/v17"))
 
     def test_page_message_form(self):
-        self.assertEqual(page_problems(PAGE, ""), ["has no sentence with the result"])
+        self.assertEqual(page_problems(PAGE, ""), ["lacks the sentence with the result"])
         sentence = f"The export works and waits for review: {PAGE}"
         self.assertEqual(page_problems(sentence, words_beside_page_link(sentence)), [])
         self.assertTrue(page_problems(RELAYED_REPORT, words_beside_page_link(RELAYED_REPORT)))

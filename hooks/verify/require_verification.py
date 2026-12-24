@@ -300,8 +300,9 @@ def stop_decision(root: Path, state: dict, event: dict) -> dict | None:
             close_turn(state)
             return {"systemMessage": SKIP_NOTICE.format(reason=reason)}
     if failures and code == failures[-1]["code"]:
-        return block(FAIL_REASON.format(round=len(failures), max_rounds=MAX_ROUNDS, report=failures[-1]["report"]))
-    return block(RUN_REASON.format(files=listing(turn_code)))
+        request_for_fixes = FAIL_REASON.format(round=len(failures), max_rounds=MAX_ROUNDS, report=failures[-1]["report"])
+        return {**block(request_for_fixes), "fault": "the defects the verifier found are still in the code"}
+    return {**block(RUN_REASON.format(files=listing(turn_code))), "fault": "the verifier still has to use the changed code"}
 
 
 def report_of(event: dict) -> str:

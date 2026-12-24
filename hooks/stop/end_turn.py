@@ -24,6 +24,9 @@ itself and keeps state per turn, in `$CLAUDE_PLUGIN_DATA/stop/<session>.json`:
    problems left as a `systemMessage`, and each is logged in `~/.kulmine/stop-unresolved.jsonl` (`UNRESOLVED_LOG`).
    Past the limits the judge only rechecks its open findings, so a fixed rewrite ends the turn clean.
 
+A check that blocks answers with two texts: `reason` asks the agent for the fix, and `fault` names the problem to the
+user in a few words, for the notice of the problems left.
+
 A turn is the work after one message the user typed (`turn_id` in `hooks/transcript.py`; `stop_hook_active` without
 a readable transcript).
 """
@@ -74,7 +77,7 @@ RECHECK_FRAME = """You are kulmine's judge. Earlier in this turn you judged the 
 
 The rewritten message and the user's request, as JSON: $ARGUMENTS
 
-Check only whether each finding above still holds for the rewritten message. Raise nothing else: a fault the findings do not name is out of scope, even a real one. Return {{"ok": true}} when every finding is fixed. Otherwise return {{"ok": false, "reason": "kulmine: rewrite your last chat message: ..."}}, naming only the findings still present, each with its quoted words and the rewrite that fixes it, without a mention of this check."""
+Check only whether each finding above still holds for the rewritten message. Raise nothing else: a fault the findings do not name is out of scope, even a real one. Return {{"ok": true}} when every finding is fixed. Otherwise return {{"ok": false, "reason": "kulmine: rewrite your last chat message: ...", "fault": "the reply ..."}}. The reason names only the findings still present, each with its quoted words and the rewrite that fixes it, without a mention of this check. The fault tells the user the remaining problem, in English and at most fifteen words, as in "the reply leaves out that the old prices are still on the site"."""
 
 MERGED_REASON = "kulmine: fix all of these in one rewrite ({n_of_attempt} of {max_attempts}):\n\n{problems}"
 UNRESOLVED_MESSAGE = ("kulmine let the turn end with these problems open, logged in ~/.kulmine/stop-unresolved.jsonl:\n"
@@ -109,7 +112,7 @@ def save_state(session: str, state: dict) -> bool:
 
 def new_turn() -> dict:
     return {"n_of_blocks": 0, "is_commit_asked": False, "n_of_message_blocks": 0, "is_judged": False,
-            "judge_findings": None, "verify_notice": None, "told_notice": None}
+            "judge_request": None, "verify_notice": None, "told_notice": None}
 
 
 def script_answer(script: str, event_text: str, timeout_seconds: float = SCRIPT_TIMEOUT_SECONDS) -> dict:
@@ -130,30 +133,30 @@ def block_reason(answer: dict) -> str | None:
     return str(answer["reason"]) if answer.get("decision") == "block" and answer.get("reason") else None
 
 
-def script_reason(script: str, event_text: str) -> str | None:
-    return block_reason(script_answer(script, event_text))
+def fault(answer: dict) -> str:
+    """The problem a check found, in its words for the user, or the start of its request to the agent when it gave none."""
+    return shortened(str(answer.get("fault") or str(answer["reason"]).splitlines()[0]))
 
 
-def judge_reason(message: str, user_words: str, state: dict) -> str | None:
-    """The judge's request for a rewrite, or None. Updates `state` with the findings of the turn's first judgment."""
+def judge_answer(message: str, user_words: str, state: dict) -> dict | None:
+    """The judge's request for a rewrite, in the form of a check script's answer, or None. `state` keeps it for the
+    recheck of the rewrite."""
     if not message.strip():
         return None
     arguments = json.dumps({"last_assistant_message": message, "user_request": user_words}, ensure_ascii=False)
     if not state["is_judged"]:
         state["is_judged"] = True
-        verdict = ask_judge(judge_prompt(STOP_JUDGE).replace("$ARGUMENTS", arguments))
-        if verdict and not verdict["ok"] and verdict.get("reason"):
-            state["judge_findings"] = str(verdict["reason"])
-        return state["judge_findings"]
-    if not state["judge_findings"]:
+        prompt = judge_prompt(STOP_JUDGE)
+    elif state["judge_request"]:
+        rules = "\n\n".join(source_text(source) for source in STOP_JUDGE["sources"])
+        prompt = RECHECK_FRAME.format(findings=state["judge_request"]["reason"], rules=rules)
+    else:
         return None
-    rules = "\n\n".join(source_text(source) for source in STOP_JUDGE["sources"])
-    prompt = RECHECK_FRAME.format(findings=state["judge_findings"], rules=rules).replace("$ARGUMENTS", arguments)
-    verdict = ask_judge(prompt)
-    if not verdict or verdict["ok"] or not verdict.get("reason"):
-        state["judge_findings"] = None
-        return None
-    return str(verdict["reason"])
+    verdict = ask_judge(prompt.replace("$ARGUMENTS", arguments))
+    state["judge_request"] = None
+    if verdict and not verdict["ok"] and verdict.get("reason"):
+        state["judge_request"] = {"decision": "block", "reason": str(verdict["reason"]), "fault": verdict.get("fault")}
+    return state["judge_request"]
 
 
 def log_unresolved(event: dict, problems: list[str]) -> None:
@@ -180,7 +183,8 @@ def decision(event: dict, state: dict) -> dict | None:
         state["n_of_blocks"] += 1
         return {"decision": "block", "reason": verify_reason}
     if has_blocks_left or not state["is_commit_asked"]:
-        commit_reason = script_reason(COMMIT_SCRIPT, json.dumps({**event, "commit_asked_at": state["commit_asked_at"]}))
+        commit_event = json.dumps({**event, "commit_asked_at": state["commit_asked_at"]})
+        commit_reason = block_reason(script_answer(COMMIT_SCRIPT, commit_event))
         if commit_reason:
             state["n_of_blocks"] += 1
             state.update(is_commit_asked=True, commit_asked_at=time.time())
@@ -189,34 +193,35 @@ def decision(event: dict, state: dict) -> dict | None:
     user_words, final_text, _ = read_turn(event.get("transcript_path"))
     if not isinstance(message, str):
         message = final_text
-    problems = [reason for reason in (script_reason(script, event_text) for script in MESSAGE_SCRIPTS) if reason]
+    problems = [answer for answer in (script_answer(script, event_text) for script in MESSAGE_SCRIPTS)
+                if block_reason(answer)]
     can_block = has_blocks_left and state["n_of_message_blocks"] < MAX_MESSAGE_BLOCKS
     if not is_on("reply_checks", event.get("cwd")):
         judge_problem = None
     # Past the limits the judge rechecks its open findings once more, so a fixed rewrite ends the turn clean.
-    elif can_block or (state["judge_findings"] and not state.get("is_rechecked_past_limits")):
+    elif can_block or (state["judge_request"] and not state.get("is_rechecked_past_limits")):
         state["is_rechecked_past_limits"] = not can_block
-        judge_problem = judge_reason(message, user_words, state)
+        judge_problem = judge_answer(message, user_words, state)
     else:
-        judge_problem = state["judge_findings"]
+        judge_problem = state["judge_request"]
     if judge_problem:
         problems.append(judge_problem)
     if problems and can_block:
         state["n_of_blocks"] += 1
         state["n_of_message_blocks"] += 1
         if len(problems) == 1:
-            return {"decision": "block", "reason": problems[0]}
-        listed = "\n\n".join(f"{n_of_problem}. {problem}" for n_of_problem, problem in enumerate(problems, 1))
+            return {"decision": "block", "reason": block_reason(problems[0])}
+        listed = "\n\n".join(f"{n_of_problem}. {block_reason(problem)}" for n_of_problem, problem in enumerate(problems, 1))
         return {"decision": "block", "reason": MERGED_REASON.format(
             n_of_attempt=state["n_of_message_blocks"], max_attempts=MAX_MESSAGE_BLOCKS, problems=listed)}
     # The verifier's script may give its notice at an attempt the message checks sent back, or repeat it: the user reads
     # it once, as the turn ends.
     notices = [None if state["verify_notice"] == state["told_notice"] else state["verify_notice"], signed_out_notice()]
     state["told_notice"] = state["verify_notice"]
-    unresolved = ([verify_reason] if verify_reason else []) + problems
+    unresolved = ([verify_answer] if verify_reason else []) + problems
     if unresolved:
-        log_unresolved(event, unresolved)
-        listed = "\n".join("- " + shortened(problem.splitlines()[0]) for problem in unresolved)
+        log_unresolved(event, [block_reason(problem) for problem in unresolved])
+        listed = "\n".join(f"- {fault(problem)}" for problem in unresolved)
         notices.append(UNRESOLVED_MESSAGE.format(problems=listed))
     return {"systemMessage": "\n".join(filter(None, notices))} if any(notices) else None
 

@@ -40,7 +40,8 @@ if mode == "signed out":
     print(json.dumps({"type": "result", "is_error": True, "result": "Not logged in \\u00b7 Please run /login"}))
     sys.exit(1)
 is_ok = mode == "pass" or (mode == "fix" and "<findings>" in prompt)
-verdict = {"ok": True} if is_ok else {"ok": False, "reason": "kulmine: rewrite your last chat message: drop the offer."}
+verdict = {"ok": True} if is_ok else {"ok": False, "reason": "kulmine: rewrite your last chat message: drop the offer.",
+                                      "fault": "the reply offers more work"}
 if "needs the verifier" in prompt:
     verdict = {"ok": bool(skip_reason), "reason": skip_reason, "is_small": "rough" not in skip_reason}
 print(json.dumps({"type": "result", "is_error": False, "structured_output": verdict}))
@@ -181,10 +182,21 @@ class EndTurn(unittest.TestCase):
         outputs = [self.stop(is_active=n_of_attempt > 0) for n_of_attempt in range(10)]
         blocks = [hook_output for hook_output in outputs if hook_output and hook_output.get("decision") == "block"]
         self.assertEqual(len(blocks), MAX_MESSAGE_BLOCKS)
-        self.assertIn("systemMessage", outputs[MAX_MESSAGE_BLOCKS])
+        self.assertIn("\n- the reply offers more work", outputs[MAX_MESSAGE_BLOCKS]["systemMessage"])
         logged = (self.cwd / ".kulmine" / "stop-unresolved.jsonl").read_text().splitlines()
         self.assertIn("drop the offer", json.loads(logged[0])["problems"][0])
         self.assertEqual(len(self.judge_prompts()), MAX_MESSAGE_BLOCKS + 1)
+
+    def test_the_notice_names_each_open_problem_without_the_words_for_the_agent(self):
+        self.change_code()
+        for message, open_problem in (
+                ("It keeps the answer \u2014 for an hour.", "the reply uses an em dash"),
+                ("http://127.0.0.1:41000/pages/report/cache.html", "the reply links a page and lacks the sentence with the result")):
+            self.type_prompt("And how long does it keep it?")
+            notices = [self.stop(message, is_active=n_of_attempt > 0) for n_of_attempt in range(MAX_BLOCKS + 2)]
+            listed = notices[-1]["systemMessage"].splitlines()[1:]
+            self.assertTrue(any(line.startswith(f"- {open_problem}") for line in listed), listed)
+            self.assertNotRegex("\n".join(listed), "kulmine:|Rewrite|your last")
 
     def test_blocks_never_reach_claude_codes_cap(self):
         self.env["FAKE_JUDGE"] = "fail"

@@ -23,8 +23,8 @@ import tempfile
 from pathlib import Path
 
 JUDGE_TIMEOUT_SECONDS = 90
-VERDICT_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}, "reason": {"type": "string"}},
-                  "required": ["ok"]}
+VERDICT_SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}, "reason": {"type": "string"},
+                                                   "fault": {"type": "string"}}, "required": ["ok"]}
 # How `claude -p` words the failure when nobody is signed in or the sign-in ended. Only the text tells it apart: the
 # status is null for an ended sign-in, and 401 for a wrong API key too, which a new sign-in leaves wrong.
 SIGNED_OUT_OPENINGS = ("Not logged in", "Failed to authenticate")
