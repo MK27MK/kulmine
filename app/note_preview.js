@@ -472,10 +472,11 @@ function offerReturn() {
   unsaved = {note: unsavedNote, hideToast: toast("Closed without saving", reopen)};
 }
 
+// The anchor takes the focus before the preview hides: a hidden preview has lost it, and a term focused from nowhere opens
+// its note again.
 function hideAndReturn() {
-  const wasInUse = isInUse();
+  if (isInUse()) anchor.focus({preventScroll: true});
   hideNote();
-  if (wasInUse) anchor.focus({preventScroll: true});
 }
 
 /** Lets the user mark a term for later from its note, and shows the marks as they are now: `offered` is
