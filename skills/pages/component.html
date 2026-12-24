@@ -91,7 +91,8 @@
 /* kulmine: choices made on a page go back to the agent.
    - kulmine.put(id, label, value, note?) records a reply entry (empty value = remove it).
    - kulmine.interview(el, {questions, areas}) runs an interview, one question at a time.
-   - Every element with data-k-id gets option buttons: data-k-label (name in the reply), data-k-options ("keep|drop").
+   - Every element with data-k-id gets option buttons, drawn here: data-k-label (name in the reply), data-k-options
+     (the labels of the buttons: "Merge cart|Keep cart").
    - <div data-k-reply data-k-title="..."> shows the composed reply, with Save (the page's store in kulmine's web app,
      read by `kulmine page data`) and Copy. */
 (function () {
