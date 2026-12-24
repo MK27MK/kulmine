@@ -82,7 +82,7 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context, the notes from your vault, the commits and the session on each commit. There you also choose between long-term solutions and an MVP. The choices are saved under `settings` in the `.kulmine/config.json` at the repository's root: they hold in its worktrees too and apply at once, also in the open sessions.
 
-Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the commits and the session on each, the notes from your vault and the guides.
+Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the commits and the session on each, the notes from your vault and the guides. `KULMINE_JUDGE_MODEL` names the model of the model checks, `haiku` by default.
 
 ## Cloud sessions
 
