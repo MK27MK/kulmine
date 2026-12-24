@@ -1,6 +1,6 @@
 ---
 name: issue-tracking
-description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks for the next piece of work, and to re-read an issue's page.
+description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks for the next task or for advice on it, and to re-read an issue's page.
 ---
 
 # Issue tracking
@@ -53,7 +53,8 @@ Specs, plans, prototypes, research and reviews live in their issue, and the file
 
 ## From start to finish
 
-- When the user asks for the next piece of work, take the team's Todo issues and then the Backlog ones, by priority (1 urgent … 4 low, 0 none last) and the oldest first on a tie.
+- When the user asks for the next task or for advice on it, list the team's open issues with `ListIssues` before you answer, also in a session that has just opened or read some of them: the answer depends on the whole list.
+- Take the Todo issues first and then the Backlog ones, by priority (1 urgent … 4 low, 0 none last) and the oldest first on a tie.
 - Move the issue to In Progress with `UpdateIssue` when you start.
 - Work on the branch of its `gitBranchName`, which `RetrieveEntities` returns only when selected.
 - Give the pull request the issue's title, `Fixes <ID>` and a description of the diff: its changes and the steps that verify them.
