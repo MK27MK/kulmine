@@ -152,6 +152,19 @@ class JudgeText(unittest.TestCase):
                 self.assertEqual(denial["hookSpecificOutput"]["permissionDecision"], "deny")
                 self.assertIn("in order to", denial["hookSpecificOutput"]["permissionDecisionReason"])
 
+    def test_the_name_of_a_project_milestone_or_initiative_is_judged_as_its_title(self):
+        title = "Cache in order to win"
+        for tool_name, tool_input in {
+            "CreateProject": {"name": "Cache", "milestones": [{"name": title}]},
+            "UpdateProject": {"project": {"id": "x"}, "name": title},
+            "CreateProjectMilestone": {"project": {"id": "x"}, "name": title},
+            "UpdateInitiative": {"initiative": {"id": "x"}, "name": title},
+        }.items():
+            with self.subTest(tool_name):
+                self.assertIsNotNone(self.publish(f"mcp__linear-acme__{tool_name}", tool_input))
+        icon = {"type": "builtin", "name": "in order to"}
+        self.assertIsNone(self.publish("mcp__linear-acme__CreateInitiative", {"name": "Cache", "icon": icon}))
+
     def test_a_patch_is_judged_on_the_lines_it_adds(self):
         def update(patch):
             return self.publish("mcp__linear-acme__UpdateIssue",
