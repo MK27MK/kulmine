@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import unicodedata
 from bisect import bisect_left
 from collections import defaultdict
 from contextlib import suppress
@@ -26,10 +27,12 @@ from repository import GIT, checkouts_of, folders_of, git_folder
 # A block of code. A list item indents the block, or opens it on the marker's own line.
 FENCE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^`\n]*$.*?^[ \t]*\1[ \t]*$", re.M | re.S)
 # Claude Code, its app and other sessions add blocks to the user's words: pasted text, a reminder, a command and its
-# output, an element picked on a page, a report. Each stands on lines of its own, in one of the two tags named here or in
-# one with a hyphen in its name. `command-name` and `command-args` hold a slash command the user typed.
-ADDED_TAG = re.compile(
-    r"(?:^|(?<=>))[ \t]*<(attachment|pasted_content|(?!command-(?:name|args)\b)[a-z]+(?:-[a-z]+)+)\b([^<>]*)>", re.M)
+# output, an element picked on a page, the lines selected in an editor, a report. Each stands on lines of its own, in a
+# tag named here or in one with a hyphen in its name. `command-name` and `command-args` hold a slash command the user
+# typed.
+ADDED_TAG = re.compile(r"(?:^|(?<=>))[ \t]*<(attachment|pasted_content|ide_[a-z_]+"
+                       r"|(?!command-(?:name|args)\b)[a-z]+(?:-[a-z]+)+)\b([^<>]*)>", re.M)
+PASTE_ID = re.compile(r" id=[^\s<>]+")
 END_OF_BLOCK = re.compile(r"[ \t]*(?=<|$)", re.M)
 
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
@@ -52,8 +55,14 @@ CALL_ID = re.compile(rb'"(?:tool_use_id|toolUseId)":\s*"([^"]+)"')
 TIMESTAMP = re.compile(rb'"timestamp":\s*"([^"]+)"')
 IS_ERROR = re.compile(rb'"is_error":\s*true')
 IS_DENIED = re.compile(rb'"permissionDecision":\s*\{"decision":\s*"reject"')
+# The files Claude Code gives the agent to read: the ones the user attached, the project's instructions.
+READ_FILES = {"file", "instructions", "nested_memory"}
 # The number the Read tool puts before each line of a file.
 LINE_NUMBER = re.compile(r"^[ \t]*\d+\t", re.M)
+# A character JSON escapes, once or more: a call may print JSON inside JSON.
+ESCAPED_CHAR = re.compile(r"\\+(?:u([0-9a-fA-F]{4})|[nrt])")
+# The marks that stand for the words a quote leaves out: `…`, `...`, `[...]`, a note in brackets.
+LEFT_OUT = re.compile(r"\[[^\]\n]*\]|…|\.{3}")
 # The background tasks that always end, and wake the session with their report. A shell command, a monitor or a scheduled
 # prompt may go on for ever, like a development server.
 AGENT_TASKS = {"subagent", "workflow"}
@@ -103,8 +112,8 @@ def queued_prompt(entry: dict) -> str | None:
         return None
     if (attachment.get("origin") or {}).get("kind", "human") != "human":
         return None
-    prompt = attachment.get("prompt")
-    return prompt if isinstance(prompt, str) and prompt.strip() else None
+    prompt = typed_text(attachment.get("prompt")) or ""
+    return prompt if prompt.strip() else None
 
 
 def own_words(text: str) -> str:
@@ -112,8 +121,9 @@ def own_words(text: str) -> str:
     kept, end, missing = [], 0, set()
     for tag in ADDED_TAG.finditer(text):
         name, attributes = tag.groups()
-        # Pasted text may hold any tag: its closing tag repeats the id of the opening one.
-        closing_tag = f"</{name}{attributes if name == 'pasted_content' else ''}>"
+        # Pasted text may hold any tag: its closing tag repeats the id of the opening one, alone.
+        paste_id = PASTE_ID.search(attributes) if name == "pasted_content" else None
+        closing_tag = f"</{name}{paste_id[0] if paste_id else ''}>"
         if tag.start() < end or closing_tag in missing:
             continue
         closed_at = text.find(closing_tag, tag.end())
@@ -126,7 +136,7 @@ def own_words(text: str) -> str:
 
 
 def typed_text(content) -> str | None:
-    """The words the user typed in a transcript `user` entry, or None for tool results and injected messages."""
+    """The words the user typed in the content of a message, or None for tool results and injected messages."""
     if isinstance(content, str):
         return content
     if not isinstance(content, list) or any(block.get("type") == "tool_result" for block in content):
@@ -319,36 +329,47 @@ def texts_in(content: object) -> Iterator[str]:
         for block in content:
             yield from texts_in(block)
     elif isinstance(content, dict):
-        for field in ("text", "content", "file"):
+        for field in ("text", "content", "file", "files"):
             yield from texts_in(content.get(field))
 
 
 def read_texts(entry: dict) -> Iterator[str]:
-    """The texts an entry gave the agent to read: a message of the user, a file they attached, the result of a call. The
-    agent's own words stay out: a result's entry repeats the call's input in `toolUseResult`, and the notes of a hook or
-    a compaction may repeat a reply."""
+    """The texts an entry gave the agent to read: a message of the user, a file (`READ_FILES`), the result of a call.
+    The agent's own words stay out: a result's entry repeats the call's input in `toolUseResult`, and the notes of a hook
+    or a compaction may repeat a reply."""
     attachment = entry.get("attachment")
     if typed_prompt := queued_prompt(entry):
         yield typed_prompt
-    elif entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") == "file":
+    elif entry.get("type") == "attachment" and isinstance(attachment, dict) and attachment.get("type") in READ_FILES:
         yield from texts_in(attachment)
     elif entry.get("type") == "user" and not (entry.get("isMeta") or entry.get("isCompactSummary")):
         yield from texts_in((entry.get("message") or {}).get("content"))
 
 
-def on_one_line(text: str) -> str:
-    """The text without the marks of the place it was read in: line breaks, columns, line numbers, the escapes of JSON."""
-    return " ".join(LINE_NUMBER.sub("", text).replace("\\n", " ").replace('\\"', '"').split())
+def words_of(text: str) -> str:
+    """The words of the text alone, in lower case, one space apart: a quote may change the punctuation around them, like
+    an apostrophe or a word in bold. The marks of the place the text was read in go too: line numbers, the escapes of
+    JSON."""
+    plain = ESCAPED_CHAR.sub(lambda char: chr(int(char[1], 16)) if char[1] else " ", LINE_NUMBER.sub("", text))
+    return " ".join(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", plain).casefold()))
 
 
 def was_read(path: str | None, words: str) -> bool:
     """Whether the agent read `words` in the session (`read_texts`), on one line or on several."""
-    line = on_one_line(words)
-    # Letters and digits alone: the transcript may escape every other character of a word, once or twice.
-    longest_word = max(re.findall(r"\w+", line), key=len, default=line)
-    return bool(path and line) and any(
-        line in on_one_line(text)
-        for entry in entries_with(Path(path), {longest_word}) for text in read_texts(entry))
+    # Every transcript writes plain letters and digits as they are. A quote may change the capital it opens with.
+    after_capital = re.sub(r"^\W*\w", "", words)
+    runs = re.findall(r"[A-Za-z0-9]+", after_capital) or re.findall(r"\w+", after_capital) or [words]
+    quoted_words = words_of(words)
+    return bool(path) and any(
+        quoted_words in words_of(text) for entry in entries_with(Path(path), {max(runs, key=len)})
+        for text in read_texts(entry) if all(run in text for run in runs))
+
+
+def is_quote(quote: str, prompt: str, path: str | None) -> bool:
+    """Whether the words of `quote` stand in the user's `prompt` or in a text the agent read in the session, each part
+    between two marks of `LEFT_OUT` by itself."""
+    typed = words_of(prompt)
+    return all(words_of(part) in typed or was_read(path, part) for part in LEFT_OUT.split(quote))
 
 
 def change_times(file: Path) -> tuple[float, float]:

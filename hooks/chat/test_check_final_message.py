@@ -43,10 +43,10 @@ def tool_result():
 
 
 def write_transcript(entries):
-    transcript = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+    transcript = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False, encoding="utf-8")
     with transcript:
         for entry in entries:
-            transcript.write(json.dumps(entry) + "\n")
+            transcript.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return transcript.name
 
 
@@ -148,6 +148,8 @@ class OwnWords(unittest.TestCase):
                       '<scheduled-task name="tidy" file="/tasks/tidy.md">\nRun it.\n</scheduled-task>',
                       "<bash-input>ls</bash-input><bash-stdout>a.py</bash-stdout><bash-stderr></bash-stderr>",
                       "<launch-selected-element>\n<element tag=\"p\">\n<text>Pears</text>\n</element>\n</launch-selected-element>",
+                      "<ide_selection>The user selected line 3 of /cart.py:\nhttps://example.com/pears\n</ide_selection>",
+                      '<pasted_content id="1" path="/notes/pears.md">\nPears\n</pasted_content id="1">',
                       '<pasted_content id="1">\n</pasted_content>\n<system-reminder>\n</pasted_content id="1">'):
             self.assertEqual(own_words(f"{added}\nMake it bold\n{added}").strip(), "Make it bold", added)
 
@@ -185,10 +187,12 @@ class Turn(unittest.TestCase):
             assistant(tool("Bash", command="ls")),
             queued("why not a number field?"),
             queued("run the tests", origin={"kind": "task-notification"}),
+            queued([text("like this one"), {"type": "image", "source": {"type": "base64", "data": "iVBOR"}}]),
+            queued([{"type": "image", "source": {"type": "base64", "data": "iVBOR"}}]),
             tool_result(),
             assistant(text("Done.")),
         ])
-        self.assertEqual(read_turn(path)[0], "add a width slider\n\nwhy not a number field?")
+        self.assertEqual(read_turn(path)[0], "add a width slider\n\nwhy not a number field?\n\nlike this one")
         quoted = "> why not a number field?\nA slider shows the range."
         self.assertEqual(always_problems(quoted, read_turn(path)[0]), [])
 
@@ -300,6 +304,8 @@ class Hook(unittest.TestCase):
 
         issue = json.dumps({"description": 'Add a "Gift card" field.\nShow it before the total. Say "Vouchers".'})
         entries = [
+            {"type": "attachment", "attachment": {"type": "instructions", "files": [
+                {"path": "/shop/AGENTS.md", "content": "- Write every price in euro."}]}},
             user("Add a gift card field\nto the checkout"),
             {"type": "attachment", "attachment": {"type": "file", "content": {
                 "type": "text", "file": {"content": "Gift cards expire after a year."}}}},
@@ -315,12 +321,33 @@ class Hook(unittest.TestCase):
                                ("request Sell gift cards in the shop", True),
                                ("The checkout keeps the cart for one hour.", True),
                                ('Add a "Gift card" field. Show it before the total.', True),
-                               ('Say "Vouchers".', True),
+                               ('Say "Vouchers".', True), ("Write every price in euro", True),
                                ("Every page now shows the gift card field.", False),
                                ("Show the gift card field last", False), ("Show the field first", False),
                                ("Add a field for gift cards", False)):
             with self.subTest(quote):
                 message = f"> {quote}\nIt led to the field."
+                transcript_path = write_transcript([*entries, assistant(text(message))])
+                decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
+                self.assertEqual("neither the user nor a source" not in str(decision), is_read)
+
+    def test_a_quote_may_change_the_punctuation_around_the_words(self) -> None:
+        issue = json.dumps({"description": "Il caffè è già in offerta:\n-20%"})
+        entries = [
+            user("Togli l\u2019ombra dal pulsante d\u2019acquisto, poi controlla lo sconto dei soci.\n"
+                 "Корзина справа, perche\u0301 si vede"),
+            user([{"type": "tool_result", "tool_use_id": "t", "content": issue}]),
+            assistant(text("Tolta.")),
+            user("What did I ask?"),
+        ]
+        for quote, is_read in (("Togli l'ombra dal pulsante d'acquisto", True), ("**Togli l'ombra** dal", True),
+                               ("\"Controlla lo sconto dei soci\"", True), ("корзина справа", True), ("Soci", True),
+                               ("Il caffè è già in offerta: -20%", True), ("perché si vede", True), ("\u2026", True),
+                               ("Togli l'ombra dal pulsante\u2026", True), ("Togli l'ombra [...] sconto dei soci", True),
+                               ("Togli l'ombra [...] lo sconto degli ospiti", False), ("Togli il pulsante", False),
+                               ("Il caffè è in offerta", False), ("корзина слева", False)):
+            with self.subTest(quote):
+                message = f"> {quote}\nDone."
                 transcript_path = write_transcript([*entries, assistant(text(message))])
                 decision = run_hook({"transcript_path": transcript_path, "last_assistant_message": message})
                 self.assertEqual("neither the user nor a source" not in str(decision), is_read)

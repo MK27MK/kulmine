@@ -38,7 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from guides.inject_languages import pages  # noqa: E402
 from settings import project  # noqa: E402
-from transcript import FENCE, own_words, read_turn, was_read  # noqa: E402
+from transcript import FENCE, is_quote, own_words, read_turn  # noqa: E402
 from writing.stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 MAX_PAGE_CHARS = 200
@@ -136,10 +136,6 @@ def quote_lines(text: str) -> list[str]:
     return [line.lstrip()[1:].strip() for line in lines if line.lstrip().startswith(">") and line.lstrip()[1:].strip()]
 
 
-def flat(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | None = None,
                     transcript_path: str | None = None) -> list[str]:
     """What breaks the style in any message: an em dash, an issue of `team` cited without its title, a quote found neither
@@ -161,12 +157,12 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
         found.append("has two or more questions: ask the ones meant for the user in a page with "
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
     if prompt:
-        typed = flat(own_words(prompt))
-        n_of_question_marks = prose_of(own_words(prompt)).count("?")
+        typed = own_words(prompt)
+        n_of_question_marks = prose_of(typed).count("?")
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
                          "its answer: if they are one request, send the same message again")
-        misquoted = [line for line in quote_lines(text) if flat(line) not in typed and not was_read(transcript_path, line)]
+        misquoted = [line for line in quote_lines(text) if not is_quote(line, typed, transcript_path)]
         if misquoted:
             found.append(f"quotes with `>` words neither the user nor a source wrote: {misquoted[0][:60]!r}")
     return found
