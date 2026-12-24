@@ -474,7 +474,9 @@ function buildDecorations(state) {
     if (name === "Link") {
       const linkMarks = node.node.getChildren("LinkMark");
       const url = node.node.getChild("URL");
-      if (linkMarks.length < 2) return;
+      const isFootnote = !url && text[from + 1] === "^";
+      // Without an address the brackets are text, like those of the interval [0, 1].
+      if (linkMarks.length < 2 || !url && !isFootnote) return;
       const labelFrom = linkMarks[0].to;
       const labelTo = linkMarks[1].from;
       if (editing(from, to)) {
@@ -483,17 +485,17 @@ function buildDecorations(state) {
         mark(from, labelFrom, "k-md-syntax");
         return false;
       }
-      if (!url && state.doc.sliceString(labelFrom, labelFrom + 1) === "^") {
+      if (isFootnote) {
         hide(from, labelFrom + 1);
         mark(labelFrom + 1, labelTo, "k-md-footnote");
         hide(labelTo, to);
         return false;
       }
       hide(from, labelFrom);
-      const address = url ? state.doc.sliceString(url.from, url.to) : "";
-      const note = address && noteLinkOf(address);
+      const address = state.doc.sliceString(url.from, url.to);
+      const note = noteLinkOf(address);
       ranges.push(Decoration.mark({class: note ? "k-md-link k-md-wikilink" : "k-md-link",
-        attributes: note ? linkAttributes(note) : address ? {"data-href": address} : {}}).range(labelFrom, labelTo));
+        attributes: note ? linkAttributes(note) : {"data-href": address}}).range(labelFrom, labelTo));
       hide(labelTo, to);
       return false;
     }

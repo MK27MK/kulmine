@@ -29,7 +29,7 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
-CONFIG =Path(os.environ.get("KULMINE_CONFIG_HOME")
+CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
 EXCLUDED = Path(".kulmine") / "excluded.json"
 # The folders the lint skips, the archive of closed courses or projects: search still reads them.
