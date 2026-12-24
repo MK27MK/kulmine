@@ -8,15 +8,19 @@ disable-model-invocation: true
 
 After a run the project's context, harness files and issues match today's code, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue.
 
-## Scope
+## The run
 
-Start from the earlier reports (`.kulmine/pages/report/maintenance-*.html`) and the user's answers on them (`kulmine page data <file> replies`): carry out the new answers, ask no answered question again, and check the changes made since the newest report. The first run checks everything.
+- Carry out the user's new answers on the earlier pages: `kulmine page data <file> replies`, for each `.kulmine/pages/report/maintenance-*.html`.
+- Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
+- End every run, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
+
+## Scope
 
 - **Project context**: the user's open comments (`kulmine review comments`, `kulmine glossary comments`; `reply` answers one), then each claim in docs, decisions, glossary and other markdown, against the code or its source.
 - **Harness files**: the review of `kulmine:instructing-agents`, with its fixes on this run's branch and its report on this run's page.
 - **Issue tracker**: issues that are done, stale, duplicated or blocked by finished work, or lack a project, label, relation or title as `kulmine:issue-tracking` asks.
 - **Finished branches and worktrees**: `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py"`, in this file's folder, lists them with the proof.
-- **Recurring mistakes** of the last month: the user's corrections in this project's sessions (`~/.claude/projects/`), the unresolved checks (`~/.kulmine/*-unresolved.jsonl`), the verifier's failed verdicts (`~/.claude/plugins/data/kulmine-*/verify/`).
+- **Recurring mistakes**: in this project's sessions, for each new correction by the user (`~/.claude/projects/`, read with `${CLAUDE_SKILL_DIR}/../../hooks/transcript.py`), unresolved check (`~/.kulmine/*-unresolved.jsonl`) or failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`), look for others like it in the month before.
 
 ## Fixes
 
@@ -36,7 +40,7 @@ Start from the earlier reports (`.kulmine/pages/report/maintenance-*.html`) and 
 ## The page
 
 - Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
-- Open with the questions no fact settles, the last page's unanswered ones too, each with your recommendation.
+- Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too, each with your recommendation.
 - Propose a rule only for a mistake several sessions repeat. Show the corrections it would have prevented and name its file: one of kulmine's when any project would meet the mistake.
 - Give each fix one line, with the branch or pull request to merge, and each deletion its undo command.
 - Leave out the private content of the sessions.
