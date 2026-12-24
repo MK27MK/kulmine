@@ -26,7 +26,6 @@ addStyle(`
   /* Its padding, taken back by the margin, keeps the words in line with the text below. */
   .k-note-title { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 6px;
     background: none; font-size: 16px; font-weight: 600; line-height: 1.3; field-sizing: content; resize: none; overflow: hidden; }
-  .k-note-title::placeholder { color: var(--k-muted); opacity: 1; }
   /* Like the editor below, the field shows its focus with the cursor. */
   .k-note-title:focus { outline: none; }
   .k-note-title:focus:not(:read-only) { background: color-mix(in srgb, currentColor 6%, transparent); }

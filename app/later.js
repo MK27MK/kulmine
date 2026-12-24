@@ -14,7 +14,6 @@ const NAME_BY_KIND = {figure: "Figure", table: "Table", card: "Card"};
 addStyle(`
   .k-find { padding: 12px 16px; border-bottom: 1px solid var(--k-line); }
   .k-find input { width: 100%; height: 40px; padding: 0 12px 1px; border: 1px solid var(--k-line); border-radius: 8px; background: var(--k-surface); }
-  .k-find input::placeholder { color: var(--k-muted); opacity: 1; }
   .k-ui-list h3 { padding: 0 8px 4px; font-size: 12px; color: var(--k-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .k-ui-list section { margin: 0 -8px; }
   .k-mark { display: flex; align-items: flex-start; border-radius: 8px; }

@@ -23,6 +23,7 @@ addStyle(`
   svg.k-ui-solid { fill: currentColor; stroke: none; }
   svg * { fill: inherit; stroke: inherit; }
   &:focus-visible, :focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+  ::placeholder { color: var(--k-muted); opacity: 1; }
 
   .k-ui-icon { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0;
     border-radius: 8px; background: none; cursor: pointer; }
