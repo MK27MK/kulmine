@@ -309,25 +309,29 @@ class BlockWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-// A table cell's markdown, as text with its math, code, bold, italic and links to notes rendered.
+const IN_CELL = new RegExp([/(?<math>\$[^$\n]+?\$)/, /(?<code>`[^`]+`)/, /(?<bold>\*\*[^*]+\*\*)/, /(?<italic>\*[^*]+\*|_[^_]+_)/,
+  /(?<!!)(?<wikilink>\[\[[^\]\n]+\]\])/, /(?<!!)\[(?<label>[^\]\n]+)\]\((?<address>[^)\s]+)\)/, /(?<lineBreak><br>)/]
+  .map(({source}) => source).join("|"), "g");
+
+// A table cell's markdown, as text with its math, code, bold, italic, links and line breaks rendered.
 function renderInline(parent, text) {
-  const token = /(\$[^$\n]+?\$)|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*|_[^_]+_)|(?<!!)(\[\[[^\]\n]+\]\])/g;
   let last = 0;
-  for (const match of text.matchAll(token)) {
-    parent.append(text.slice(last, match.index));
-    const [whole] = match;
-    let element;
-    if (match[1]) {
-      element = document.createElement("span");
-      renderMath(element, whole.slice(1, -1), false);
-    } else if (match[5]) {
-      element = wikilinkElement(wikilinkOf([...whole.matchAll(WIKILINK)][0]));
-    } else {
-      element = document.createElement(match[2] ? "code" : match[3] ? "strong" : "em");
-      element.textContent = whole.slice(match[3] ? 2 : 1, match[3] ? -2 : -1);
+  for (const {0: whole, index, groups: {math, code, bold, italic, wikilink, label, address, lineBreak}} of text.matchAll(IN_CELL)) {
+    parent.append(text.slice(last, index));
+    const note = label ? noteLinkOf(address) : null;
+    const element = wikilink ? wikilinkElement(wikilinkOf([...whole.matchAll(WIKILINK)][0])) : note ? wikilinkElement({...note, label: ""})
+      : document.createElement(lineBreak ? "br" : code ? "code" : bold ? "strong" : italic ? "em" : "span");
+    if (math) renderMath(element, whole.slice(1, -1), false);
+    if (code) element.textContent = whole.slice(1, -1);
+    if (bold) renderInline(element, whole.slice(2, -2));
+    if (italic) renderInline(element, whole.slice(1, -1));
+    if (label) renderInline(element, label);
+    if (label && !note) {
+      element.className = "k-md-link";
+      element.dataset.href = address;
     }
     parent.append(element);
-    last = match.index + whole.length;
+    last = index + whole.length;
   }
   parent.append(text.slice(last));
 }
