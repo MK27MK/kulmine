@@ -12,4 +12,4 @@ The user shows you the same task done badly and done well. Find the causes of th
 - Give each agent its own copy of START outside the repository (`git archive`): a worktree shows both branches.
 - Have a third agent compare the two results with GOOD, cause by cause, unaware of which one had the procedure.
 - Put in the project, as a skill, a rule or a hook, the lines whose cause only the agent without them repeats, and cut the rest.
-- Show the user the causes and the two results.
+- Show the user the causes, the two results and the lines you kept on a page (`kulmine:pages`): the chat reply is too short for them.
