@@ -396,20 +396,26 @@ class RemoteTest(ShopTest):
 
 class WorktreeTest(ShopTest):
     def test_a_clean_and_idle_worktree_goes_with_its_branch(self):
-        cart, missing = self.shop.worktree("cart"), self.shop.worktree("missing")
-        detached = self.shop.worktree("old", "--detach", "main")
-        shutil.rmtree(missing)
+        cart, detached = self.shop.worktree("cart"), self.shop.worktree("old", "--detach", "main")
         self.shop.delete_all()
         self.assertFalse(cart.exists() or detached.exists())
         self.assertEqual(self.shop.git("worktree", "list", "--porcelain").count("worktree "), 1)
         self.assertEqual(self.shop.branches(), {"main"})
 
+    def test_a_worktree_whose_folder_was_renamed_can_be_repaired(self):
+        cart = self.shop.worktree("cart")
+        renamed = cart.rename(cart.with_name("basket"))
+        self.assertIn("its folder is missing", self.verdict(self.shop.delete_all(), cart))
+        self.shop.git("worktree", "repair", str(renamed))
+        self.assertEqual(self.shop.git("status", "--short", folder=renamed), "")
+        self.assertEqual(self.shop.branches(), {"main", "cart"})
+
     def test_a_worktree_with_work_in_it_stays_with_its_branch(self):
         self.shop.write("prices.local", "from the main folder")
         self.shop.git("config", "status.showUntrackedFiles", "no")
-        names = ("changed", "untracked", "skipped", "assumed", "ignored", "edited", "rebasing", "abandoned")
+        names = ("changed", "untracked", "skipped", "assumed", "ignored", "edited", "rebasing", "abandoned", "reset")
         folders = [self.shop.worktree(name) for name in names]
-        changed, untracked, skipped, assumed, ignored, edited, rebasing, abandoned = folders
+        changed, untracked, skipped, assumed, ignored, edited, rebasing, abandoned, reset = folders
         self.shop.write("catalog.txt", "changed", changed)
         self.shop.write("idea.txt", "untracked", untracked)
         for folder, flag in ((skipped, "--skip-worktree"), (assumed, "--assume-unchanged")):
@@ -420,48 +426,71 @@ class WorktreeTest(ShopTest):
         self.shop.git("-c", "sequence.editor=echo break >", "rebase", "--interactive", "HEAD", folder=rebasing)
         self.shop.git("switch", "--quiet", "--detach", folder=abandoned)
         self.shop.reprice(1, "1 euro", abandoned)
-        lost = self.shop.git("rev-parse", "HEAD", folder=abandoned)[:7]
+        left_behind = self.shop.git("rev-parse", "HEAD", folder=abandoned)[:7]
         self.shop.git("switch", "--quiet", "abandoned", folder=abandoned)
+        self.shop.reprice(2, "2 euro", reset)
+        dropped = self.shop.git("rev-parse", "HEAD", folder=reset)[:7]
+        self.shop.git("reset", "--quiet", "--hard", "HEAD~1", folder=reset)
         self.shop.age(*folders)
+        os.utime(edited / "prices.local", (0, 0))  # a moved file keeps a date older than the worktree
         printed = self.shop.delete_all()
         reasons = {changed: "uncommitted changes", untracked: "untracked files",
                    skipped: "overlook the changes in catalog.txt", assumed: "overlook the changes in catalog.txt",
                    ignored: "ignored file plan.local exists nowhere else", edited: "ignored file prices.local",
-                   rebasing: "a rebase, a merge or a bisect is waiting", abandoned: f"commit {lost}, left behind"}
+                   rebasing: "a rebase, a merge or a bisect is waiting",
+                   abandoned: f"commit {left_behind}, left behind", reset: f"commit {dropped}, left behind"}
         for folder, reason in reasons.items():
             with self.subTest(folder.name):
                 self.assertTrue(folder.exists())
                 self.assertIn(reason, self.verdict(printed, folder))
         self.assertEqual(self.shop.branches(), {"main", *names})
 
-    def test_ignored_files_that_lose_nothing_let_the_worktree_go(self):
-        for name in ("same.local", "outgrown.local"):
-            self.shop.write(name, "from the main folder")
+    def test_a_worktree_stays_when_a_filter_hides_a_change_from_git_status(self):
+        for name, command in {"results.clean": "sed /result/d", "results.smudge": "cat", "shifted.clean": "tr a-z b-za",
+                              "shifted.smudge": "tr b-za a-z"}.items():
+            self.shop.git("config", f"filter.{name}", command)
+        self.shop.write(".gitattributes", "sales.txt filter=results\nprices.txt filter=shifted\n")
+        self.shop.write("sales.txt", "sum the sales\n")
+        self.shop.write("prices.txt", "one euro\n")
+        self.shop.commit("Sum the sales")
+        self.shop.push()
+        computed, untouched = self.shop.worktree("computed"), self.shop.worktree("untouched")
+        self.shop.write("sales.txt", "sum the sales\nresult: 42 euro\n", computed)
+        self.shop.git("add", "sales.txt", folder=computed)
+        self.shop.age(computed)
+        self.assertIn("hides from git the content of sales.txt", self.verdict(self.shop.delete_all(), computed))
+        self.assertTrue(computed.exists())
+        self.assertFalse(untouched.exists())
+
+    def test_a_worktree_goes_when_its_files_and_commits_are_elsewhere_or_replaced(self):
+        self.shop.write("same.local", "from the main folder")
         cart = self.shop.worktree("cart")
         self.shop.write("same.local", "from the main folder", cart)
-        copied = self.shop.write("outgrown.local", "as it was when the worktree was made", cart)
         self.shop.write("node_modules/cart/index.js", "installed", cart)
         (cart / "link.local").symlink_to(self.shop.root / "same.local")
+        self.shop.reprice(1, "1 euro", cart)
+        # A user may have git show the signature of each commit in every log.
+        self.shop.program("gpg", r"printf '\n[GNUPG:] SIG_CREATED \n' >&2; echo '-----BEGIN PGP SIGNATURE-----'")
+        self.shop.git("config", "log.showSignature", "true")
+        self.shop.git("commit", "--quiet", "--gpg-sign", "--amend", "--message", "Price the cart", folder=cart)
+        self.shop.git("sparse-checkout", "set", "--no-cone", "/catalog.txt", folder=cart)
+        self.assertFalse((cart / ".gitignore").exists())
+        self.shop.merge("cart")
         self.shop.age(cart)
-        os.utime(copied, (LONG_AGO - 2 * leftovers.DAY + 1,) * 2)
         self.shop.delete_all()
         self.assertFalse(cart.exists())
 
-    def test_a_locked_an_unmerged_a_long_lived_and_an_unreachable_worktree_stay(self):
+    def test_a_locked_an_unmerged_and_a_long_lived_worktree_stay(self):
         locked, staging = self.shop.worktree("locked"), self.shop.worktree("staging")
         self.shop.git("worktree", "lock", "--reason", "an agent at work", str(locked))
         unmerged = self.shop.worktree("unmerged", "--detach", "main")
         self.shop.reprice(1, "1 euro", unmerged)
         self.shop.age(unmerged)
-        disk = self.shop.root.parent / "disk"
-        self.shop.git("worktree", "add", "--quiet", "--detach", str(disk / "shop"), "main")
-        shutil.rmtree(disk)
         printed = self.shop.delete_all()
         self.assertIn("it is locked (an agent at work)", self.verdict(printed, locked))
         self.assertIn("1 commit is missing from origin/main", self.verdict(printed, unmerged))
         self.assertIn("its branch staging stays", self.verdict(printed, staging))
-        self.assertIn("out of reach", self.verdict(printed, disk / "shop"))
-        self.assertEqual(self.shop.git("worktree", "list", "--porcelain").count("worktree "), 5)
+        self.assertEqual(self.shop.git("worktree", "list", "--porcelain").count("worktree "), 4)
         self.assertIn("locked", self.shop.branches())
 
     def test_a_stash_made_on_no_branch_keeps_the_detached_worktrees(self):

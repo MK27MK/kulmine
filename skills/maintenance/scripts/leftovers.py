@@ -38,7 +38,6 @@ from pathlib import Path
 
 DAY = 24 * 3600
 IDLE_DAYS = 7
-SECONDS_OF_COPYING = 60  # Claude Code copies ignored files, like .env, into a worktree as it creates it
 DETACHED = "(no branch)"  # the name a stash gives to a detached HEAD
 # Branches a project keeps for a purpose of their own, though the default branch holds all their work.
 LONG_LIVED = re.compile(r"main|master|trunk|dev(elop(ment)?)?|stag(e|ing)|prod(uction)?|live|preview|beta|next|canary"
@@ -56,10 +55,12 @@ class GitError(Exception):
 
 
 def attempt(folder: Path, *arguments: str, typed: str = "", **variables: str) -> subprocess.CompletedProcess[str]:
-    """Run git without prompts, translated messages or the optional locks that disturb a session at work."""
+    """Run git without prompts, translated messages, signatures in the logs or the optional locks that disturb a session
+    at work."""
     settings = {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
-    return subprocess.run(["git", *arguments], cwd=folder, input=typed, capture_output=True, encoding="utf-8",
-                          errors="replace", env={**os.environ, **settings, **variables})
+    return subprocess.run(["git", "-c", "log.showSignature=false", *arguments], cwd=folder, input=typed,
+                          capture_output=True, encoding="utf-8", errors="replace",
+                          env={**os.environ, **settings, **variables})
 
 
 def git(folder: Path, *arguments: str, typed: str = "") -> str:
@@ -87,7 +88,7 @@ def ago(moment: float) -> str:
 def last_move(folder: Path, ref: str) -> float:
     """When a branch or a HEAD last moved, or its last commit's date once its log has expired."""
     logged = re.findall(r"@\{(\d+)\}$", git(folder, "log", "-g", "-1", "--date=unix", "--format=%gd", ref, "--"))
-    committed = git(folder, "log", "-1", "--no-show-signature", "--format=%ct", ref, "--")
+    committed = git(folder, "log", "-1", "--format=%ct", ref, "--")
     return max(int(moment) for moment in [committed, *logged])
 
 
@@ -107,17 +108,28 @@ def last_session(folder: Path) -> float:
                 for transcript in projects.glob(f"{project}/*.jsonl")), default=0)
 
 
-def ignored_work(folder: Path, main_folder: Path, created: float) -> str | None:
-    """The first ignored file that would be lost with a worktree. A file a tool writes again is no loss, nor a copy of
-    the main folder's, still identical or untouched since it came with the worktree."""
+def filtered_work(folder: Path) -> str | None:
+    """The first file with content that a filter hides from `git status`, such as the results nbstripout cuts from a
+    notebook: the file a checkout writes differs from it. Git LFS keeps the whole content of a file."""
+    attributes = git(folder, "check-attr", "-z", "--stdin", "filter", typed=git(folder, "ls-files", "-z")).split("\0")
+    names = [name for name, filter_name in zip(attributes[::3], attributes[2::3])
+             if filter_name not in ("unspecified", "unset", "lfs")
+             and (folder / name).is_file() and not (folder / name).is_symlink()]
+    with tempfile.TemporaryDirectory() as checkout:
+        git(folder, "checkout-index", "-z", "--stdin", f"--prefix={checkout}/", typed="\0".join(names))
+        return next((name for name in names
+                     if not filecmp.cmp(folder / name, Path(checkout, name), shallow=False)), None)
+
+
+def ignored_work(folder: Path, main_folder: Path) -> str | None:
+    """The first ignored file that would be lost with a worktree. A file a tool writes again is no loss, nor a file the
+    main folder has with the same content."""
     for name in filter(None, git(folder, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").split("\0")):
         path, original = folder / name, main_folder / name
         if path.is_symlink() or REGENERATED.intersection(path.relative_to(folder).parts):
             continue
-        if original.is_file() and (path.stat().st_mtime < created + SECONDS_OF_COPYING
-                                   or filecmp.cmp(path, original, shallow=False)):
-            continue
-        return name
+        if not original.is_file() or not filecmp.cmp(path, original, shallow=False):
+            return name
     return None
 
 
@@ -132,7 +144,10 @@ def uncommitted_work(folder: Path, main_folder: Path) -> str | None:
         # Lower case marks --assume-unchanged, S marks --skip-worktree.
         if (entry[:1].islower() or entry[:1] == "S") and (folder / entry[2:]).exists():
             return f"git is told to overlook the changes in {entry[2:]}"
-    ignored = ignored_work(folder, main_folder, (git_folder / "commondir").stat().st_mtime)
+    filtered = filtered_work(folder)
+    if filtered:
+        return f"a filter hides from git the content of {filtered}"
+    ignored = ignored_work(folder, main_folder)
     return f"its ignored file {ignored} exists nowhere else" if ignored else None
 
 
@@ -252,6 +267,14 @@ class Repository:
         holders = set(self.git("for-each-ref", f"--contains={commit}", "--format=%(refname)").splitlines())
         return not holders - {f"refs/remotes/{name}" for name in self.stale} and not self.proof(commit)
 
+    def left_behind(self, folder: Path) -> str | None:
+        """The latest commit that only the log of a worktree still leads to, since a reset or a checkout moved off it.
+        An amend or a rebase wrote its commit again."""
+        moves = [line.split(" ", 1) for line in git(folder, "log", "-g", "--format=%H %gs").splitlines()]
+        commits = [commit for (_, move), (commit, _) in zip(moves, moves[1:])
+                   if move.startswith(("reset: ", "checkout: "))]
+        return next(filter(self.is_only_copy, dict.fromkeys(commits)), None)
+
     def reason_to_keep(self, name: str, ref: str, proof: str | None, upstream: str = "") -> str | None:
         """Why a branch stays, wherever it is checked out."""
         moved = last_move(self.folder, ref)
@@ -296,16 +319,16 @@ class Repository:
         if not proof:
             return self.missing(entry["HEAD"])
         if not folder.exists():
-            return None if folder.parent.exists() else "its folder is out of reach, as on a disk that is not mounted"
+            return ("its folder is missing: after a move `git worktree repair <new folder>` finds it again, "
+                    "after a deletion `git worktree prune` forgets it")
         if not branch and DETACHED in self.stashed:
             return "a stash was made on a detached commit, perhaps in it"
         work = uncommitted_work(folder, self.folder)
         if work:
             return work
-        moves = git(folder, "log", "-g", "--format=%gs")
-        for commit in set(re.findall(r"checkout: moving from ([0-9a-f]{40,}) to", moves)):
-            if self.is_only_copy(commit):
-                return f"commit {commit[:7]}, left behind there on no branch, exists nowhere else"
+        left_behind = self.left_behind(folder)
+        if left_behind:
+            return f"commit {left_behind[:7]}, left behind there on no branch, exists nowhere else"
         touched = max(last_move(folder, "HEAD"), last_write(folder), last_session(folder))
         if is_recent(touched):
             return f"it was used {ago(touched)}"
