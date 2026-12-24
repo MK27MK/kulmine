@@ -36,6 +36,7 @@ addStyle(`
   &.k-beside.k-slim .k-ui-icon { width: 16px; height: 24px; border-radius: 4px; }
   &.k-beside .k-ui-icon:focus-visible { opacity: 1; outline-color: currentColor; outline-offset: 0; }
   &.k-beside svg { width: 16px; height: 16px; }
+  &.k-beside.k-slim svg { width: 14px; height: 14px; }
   @media (hover: hover) and (pointer: fine) {
     &.k-bar button:hover { background: color-mix(in srgb, var(--k-ink) 6%, var(--k-surface)); transition: background-color 120ms; }
     &.k-beside .k-ui-icon:hover { opacity: 1; }

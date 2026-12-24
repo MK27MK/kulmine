@@ -32,6 +32,7 @@ addStyle(`
   &.k-clock { position: absolute; z-index: 4; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
   &.k-clock svg { width: 16px; height: 16px; }
   &.k-clock.k-slim { width: 16px; height: 24px; }
+  &.k-clock.k-slim svg { width: 14px; height: 14px; }
   &.k-clock.k-pinned { z-index: 45; }
 
   /* The bar takes a strip off the bottom of the window, and the page ends above it. */

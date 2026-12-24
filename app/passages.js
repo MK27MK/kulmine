@@ -442,13 +442,13 @@ export function placeBeside(passage, taken = []) {
   const lineEnd = ["row", lastLine.right + GAP, lastLine, box.right + GAP / 2];
   function* places() {
     if (kind === "card") yield ["row", box.right - padding - SHAPES.row.width, firstLine];
-    // The left margin first, so that the controls of a page line up.
+    // The left margin first, so that the controls of a page line up, away from the scrollbar at the window's right edge.
     yield* margin("left", ["row", "column"]);
     yield* margin("right", ["row", "column"]);
     // The last line of a table row may be a cell in the middle of it.
     if (kind !== "row") yield lineEnd;
-    yield* margin("right", ["slim"]);
     yield* margin("left", ["slim"]);
+    yield* margin("right", ["slim"]);
     if (kind === "row") yield lineEnd;
   }
   for (const [shape, left, line, limit = page] of places()) {
