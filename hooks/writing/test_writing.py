@@ -28,8 +28,10 @@ class Writing(unittest.TestCase):
         self.assertEqual(decision["decision"], "block")
         self.assertIn("guide.md", decision["reason"])
 
-    def test_an_em_dash_in_code_spans_passes(self) -> None:
+    def test_an_em_dash_in_code_passes(self) -> None:
         self.assertIsNone(run({"file_path": "/p/page.HTML", "content": "<p>Use `—`.</p>"}))
+        self.assertIsNone(run({"file_path": "/p/docs/guide.md",
+                               "new_string": '1. Print the label:\n\n   ```bash\n   echo "Tea — black"\n   ```'}))
 
     def test_clean_prose_passes(self) -> None:
         self.assertIsNone(run({"file_path": "/p/docs/guide.md", "new_string": "Cache expiry: one hour."}))

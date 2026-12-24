@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from transcript import read_turn  # noqa: E402
+from transcript import FENCE, read_turn  # noqa: E402
 from stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 PROSE = {".md", ".html"}
@@ -42,7 +42,6 @@ PARAMETER_NAME = re.compile(r"^\**([A-Za-z_]\w*)")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
 COMMENT = re.compile(r"(?:^|\s)(?:#|//)[^\n]*")
-FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 REASON = ("kulmine: the text you just wrote in {name} breaks a rule: {problems}. Fix it now with another edit, "
           "without mentioning this check.")

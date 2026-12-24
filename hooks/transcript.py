@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import re
 
-FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
+# A block of code, indented when it belongs to a list item.
+FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```[ \t]*$", re.M | re.S)
 # Text that reached the prompt without being the user's own words: a pasted block, a reminder, a command they ran and its
 # output, an element picked on a page, a message of the app. Each sits in a tag whose name has a hyphen or an underscore,
 # which no HTML element has. `command-args` holds the words typed after a slash command.

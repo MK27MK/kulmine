@@ -14,7 +14,8 @@ own bad example, or a string in double quotes, names the phrase without using it
 
 import re
 
-FENCE = re.compile(r"^```.*?^```[ \t]*$", re.M | re.S)
+from transcript import FENCE
+
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 SCRIPT_OR_STYLE = re.compile(r"<(script|style)\b.*?</\1>", re.S | re.I)
 TAG = re.compile(r"<[^>\n]*>")
