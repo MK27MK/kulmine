@@ -20,6 +20,7 @@ Each piece of work has one issue, where the user finds its expected result, its 
 - Open a new issue for new work, also during other work.
 - Search with `SearchEntities` (`entityType` Issue) before you open one: the same work may have an issue already.
 - Open it with `CreateIssue`: team, title, one of the team's projects (`ListProjects`), exactly one type label, the priority the user gave, and the expected result in two or three sentences.
+- Add the user to the new issue's `subscribers` when you act as your own Linear user, so that Linear notifies them of your comments.
 - Treat Canceled and Duplicate issues as discarded work, also when a link or a relation leads there. `ListIssues` filters by `status` (Backlog, Todo, In Progress, In Review, and Done only to look for finished work); `SearchEntities` has no such filter, so skip them in its results.
 
 ## Titles
@@ -50,6 +51,20 @@ Specs, plans, prototypes, research and reviews live in their issue, and the file
 
 - After every update, upload the file to the issue's Resources under the issue's title (`PrepareFileUpload`, a PUT with `curl --data-binary`, `CreateAttachmentFromUpload`), then remove the previous version with `DeleteAttachment`.
 - To pick the page up again, download it into the same folder with `curl` from the signed `url` in the issue's `attachments` (`RetrieveEntities`), then edit and open it with `kulmine:pages`.
+
+## Comments
+
+The user follows the work from its issue. Comment on it with `PostComment` at three moments, and leave the rest to the issue's state, page and pull request:
+
+- **Decision:** when one changes the expected result, write the decision, its author and its reason, and update the description.
+- **Block:** when the work waits for the user, write the one question or step you need, with your recommendation.
+- **Result:** when the work is ready or you stop halfway, and before the pull request opens or the issue changes state, write the change the user sees, the way to check it and the work left.
+
+Rules for every comment:
+
+- Keep it to five sentences or a short list.
+- Mention the user in a block (`<user id="..." />`, with the id from `ListUsers`).
+- Answer a comment of the user in its thread.
 
 ## From start to finish
 

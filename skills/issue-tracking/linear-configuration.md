@@ -1,19 +1,43 @@
 # Connecting a project's Linear workspace
 
-The claude.ai Linear connector, and any OAuth sign-in to `https://mcp.linear.app/mcp`, hold one workspace for every project. kulmine gives each project its own MCP server, `linear-<workspace>`, authenticated with a personal API key of that workspace. Projects in different workspaces stay independent, and their worktrees and clones get the server too.
+The claude.ai Linear connector, and any OAuth sign-in to `https://mcp.linear.app/mcp`, hold one workspace for every project. kulmine gives each project its own MCP server, `linear-<workspace>`, with a credential of that workspace. Projects in different workspaces stay independent, and their worktrees and clones get the server too.
 
-1. **Ask the user to run, in a terminal in the project's folder:**
+The credential decides whose name Linear shows on the agent's work:
+
+| | The agent's own user (default) | The user (`--me`) |
+|---|---|---|
+| Credential | An OAuth app with client credentials | A personal API key |
+| Author of issues, comments and status changes | The app, with its name and icon | The user |
+| Paid seat (a billable user license in Linear) | None | None beyond the user's own |
+| Who can create it | A workspace admin | A member, unless an admin forbids it |
+| Teams it reaches | The public ones; an admin changes them on the app's page | The user's |
+
+## The user's steps
+
+Creating the app or the key and pasting its secret are the user's steps, never yours. Ask the user to:
+
+1. Open <https://linear.app/settings/api/applications/new> as a workspace admin.
+2. Give the app the name the agent signs with.
+3. Set its callback URL to `http://localhost`: kulmine never calls it.
+4. Switch on client credentials tokens.
+5. Run this command in a terminal in the project's folder:
 
    ```bash
-   kulmine linear
+   kulmine linear --agent
    ```
 
-   The first time for a workspace it asks for a personal API key (Linear → Settings → Account → Security & access → Personal API keys), checks that it reaches the team in `.kulmine/config.json`, and keeps it in `~/.config/kulmine/linear.json`. It then writes `tracker.workspace` into the config, the server into `.mcp.json` (replacing any other Linear server there) and its approval into `.claude/settings.json`. The key never enters a committed file: the server reads it through `headersHelper`. Creating the key and pasting it are the user's steps, never yours.
+6. Paste the client ID, then the client secret.
 
-   With `kulmine linear --agent` the agent gets its own Linear user instead: the user creates an OAuth app in the workspace (Linear → Settings → API → OAuth applications, client credentials tokens switched on; a workspace admin installs it) and pastes its client ID and secret. Issues and comments the agent writes then carry the app's name, and kulmine marks an issue the app wrote, and no person has edited since, as unreviewed when the agent reads it. `kulmine linear --me` goes back to a personal API key. After switching a workspace, run `kulmine linear` again in its other projects.
+When the user is not an admin, ask for `kulmine linear --me` and a personal API key (Linear → Settings → Account → Security & access).
 
-2. **Commit** `.mcp.json`, `.claude/settings.json` and `.kulmine/config.json`.
+The command checks that the credential reaches the team in `.kulmine/config.json` and keeps it in `~/.config/kulmine/linear.json`, outside every committed file. It writes `tracker.workspace`, the workspace's name, into the config, the server into `.mcp.json` (replacing any other Linear server there) and its approval into `.claude/settings.json`. The server's `headersHelper` reads the credential and renews the app's 30-day token.
 
-3. **Restart.** The `mcp__linear-<workspace>__*` tools exist only in sessions started afterwards.
+## Your steps
 
-Every session then says, at its start, which tools reach the project's workspace, or that `kulmine linear` is still to run.
+- Commit `.mcp.json`, `.claude/settings.json` and `.kulmine/config.json`.
+- After a switch of identity, ask the user to run `kulmine linear` in the workspace's other projects too.
+- Merge the new `.mcp.json` into the open branches: the helper in an older one reads only a personal key.
+- Ask the user to restart the session: the `mcp__linear-<workspace>__*` tools load when a session starts.
+- Check the author with `GetCurrentUser`, which names the user the agent signs as.
+
+Every session says at its start which tools reach the project's workspace, or that `kulmine linear` is still to run. When the agent has its own user, kulmine marks as unreviewed an issue the app wrote and no person has edited since.

@@ -11,7 +11,7 @@
   person wrote. Linear's client-credentials tokens last 30 days with no refresh token, so a token that expires within
   a day is replaced with a new one.
 
-`kulmine linear --agent` copies this file next to `linear.json`, so the helper runs without kulmine installed.
+`kulmine linear` copies this file next to `linear.json`, so the helper runs without kulmine installed.
 Standard library only, Python 3.9 or later.
 """
 

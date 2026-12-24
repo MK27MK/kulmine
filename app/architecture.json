@@ -452,6 +452,16 @@
           ]
         },
         {
+          "setting": "result_comments",
+          "pieces": [
+            {
+              "file": "hooks/issues/require_result_comment.py",
+              "name": "Result comment",
+              "says": "Stops the move of an issue to review or to done until the agent has commented on it."
+            }
+          ]
+        },
+        {
           "setting": "commits",
           "pieces": [
             {

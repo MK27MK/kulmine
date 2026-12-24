@@ -68,7 +68,8 @@
                                         behind it and the command that reopens the session
 
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
-                                        workspace for a personal API key and writes the project's MCP server
+                                        workspace for the OAuth app the agent signs with and writes the project's
+                                        MCP server; --me takes your personal API key, and the agent writes as you
 
 Every open, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """

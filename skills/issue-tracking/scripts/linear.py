@@ -7,14 +7,15 @@
                                   ~/.config/kulmine/linear.json, and write the project's MCP server
                                   `linear-<workspace>` into .mcp.json and its approval into .claude/settings.json
 
-    --me      the agent acts in Linear as you, with a personal API key (the default for a new workspace)
     --agent   the agent acts as its own Linear user, an OAuth app with client credentials, so Linear tells the
-              issues and comments it writes from yours
+              issues and comments it writes from yours (the default for a new workspace)
+    --me      the agent acts in Linear as you, with a personal API key
 
 The claude.ai Linear connector, and an OAuth sign-in to https://mcp.linear.app/mcp, hold one workspace for every
 project. A personal API key or an app token belongs to one workspace, and the server sends it as its `Authorization`
-header through `headersHelper` (`linear_headers.py` for an app, which renews its token), so every project talks to its
-own workspace and the credential never enters a committed file or the environment of a session. Restart the project's
+header through `headersHelper`, so every project talks to its own workspace and the credential never enters a committed
+file or the environment of a session. The helper is `linear_headers.py`, which this command copies next to the
+credentials. It serves both identities, so each person who clones the project picks their own. Restart the project's
 sessions afterwards: MCP servers load at session start.
 """
 
@@ -36,18 +37,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import linear_headers  # noqa: E402
 import pages  # noqa: E402
 
-KEYS = linear_headers.KEYS
 MCP_URL = "https://mcp.linear.app/mcp"
 API_URL = "https://api.linear.app/graphql"
 QUERY = "{ organization { urlKey } teams(first: 250) { nodes { key } } }"
-# Reads the key at connect time; inline so it works wherever kulmine is installed, or not installed at all.
-HELPER = ("python3 -c \"import json,pathlib,sys; key=json.loads((pathlib.Path.home()/'.config/kulmine/linear.json')"
-          ".read_text()).get('{workspace}'); key or sys.exit('no Linear key for {workspace}: run kulmine linear'); "
-          "print(json.dumps({{'Authorization': 'Bearer '+key}}))\"")
-# An app's token expires, so its helper is a script that renews it, copied next to the credentials.
-AGENT_HELPER = 'python3 "$HOME/.config/kulmine/linear_headers.py" {workspace}'
+# The copy next to the credentials runs wherever kulmine is installed.
+HELPER = 'python3 "$HOME/.config/kulmine/linear_headers.py" {workspace}'
+NEW_APP_URL = "https://linear.app/settings/api/applications/new"
 AUTHORSHIP = """query($id: String!) { issue(id: $id) { identifier creator { app } botActor { type }
   history(first: 100) { nodes { updatedDescription descriptionUpdatedBy { app } actor { app } } } } }"""
+PROGRESS = """query($id: String!) { viewer { id } issue(id: $id) { identifier startedAt state { type }
+  team { states(first: 250) { nodes { id name type } } }
+  comments(last: 100) { nodes { createdAt user { id } botActor { type } } } } }"""
 
 
 def server_name(workspace: str) -> str:
@@ -113,6 +113,11 @@ def store_key(workspace: str, credential: str | dict) -> None:
     linear_headers.write_keys({**stored_keys(), workspace: credential})
 
 
+def install_helper() -> None:
+    """Copy `linear_headers.py` next to the credentials, where `HELPER` runs it."""
+    shutil.copyfile(Path(linear_headers.__file__), linear_headers.KEYS.parent / "linear_headers.py")
+
+
 def workspace_of(authorization: str) -> tuple[str, set[str]]:
     """The URL key of the workspace a personal API key or a `Bearer` app token belongs to, and its team keys."""
     request = urllib.request.Request(API_URL, data=json.dumps({"query": QUERY}).encode(),
@@ -160,8 +165,7 @@ def connect(root: Path, workspace: str) -> list[str]:
     replaced = [n for n, s in servers.items() if n != name and MCP_URL in str(s.get("url", ""))]
     for old in replaced:
         del servers[old]
-    helper = AGENT_HELPER if isinstance(stored_keys().get(workspace), dict) else HELPER
-    servers[name] = {"type": "http", "url": MCP_URL, "headersHelper": helper.format(workspace=workspace)}
+    servers[name] = {"type": "http", "url": MCP_URL, "headersHelper": HELPER.format(workspace=workspace)}
     write_json(mcp_file, mcp)
 
     settings_file = root / ".claude" / "settings.json"
@@ -214,16 +218,61 @@ def written_by_agent(issue: dict) -> bool:
     return True
 
 
-def authorship(issue_id: str, authorization: str) -> dict | None:
-    """`AUTHORSHIP`'s answer for an issue, or None when Linear does not give one."""
-    request = urllib.request.Request(API_URL, data=json.dumps({"query": AUTHORSHIP, "variables": {"id": issue_id}})
-                                     .encode(), headers={"Authorization": authorization,
-                                                         "Content-Type": "application/json"})
+def issue_answer(query: str, issue_id: str, authorization: str) -> dict:
+    """Linear's answer to a query on one issue, empty when Linear gives none."""
+    # The API takes a personal API key without the `Bearer` that Linear's MCP server asks for.
+    header = authorization.replace("Bearer lin_api_", "lin_api_", 1)
+    request = urllib.request.Request(API_URL, data=json.dumps({"query": query, "variables": {"id": issue_id}}).encode(),
+                                     headers={"Authorization": header, "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            return (json.load(response).get("data") or {}).get("issue")
+            return json.load(response).get("data") or {}
     except (OSError, ValueError):
+        return {}
+
+
+def authorship(issue_id: str, authorization: str) -> dict | None:
+    """`AUTHORSHIP`'s answer for an issue, or None when Linear does not give one."""
+    return issue_answer(AUTHORSHIP, issue_id, authorization).get("issue")
+
+
+def is_finished(state: dict) -> bool:
+    """Whether a workflow state says that the work is ready: a completed one, or a review."""
+    return state["type"] == "completed" or (state["type"] == "started" and "review" in state["name"].casefold())
+
+
+def target_state(states: list[dict], target: object) -> dict | None:
+    """The state of the team that a call names by its id, its name or its type."""
+    names = {str(name).casefold() for name in (target.values() if isinstance(target, dict) else [target])}
+    return next((state for key in ("id", "name", "type") for state in states if state[key].casefold() in names), None)
+
+
+def is_by_agent(comment: dict, viewer_id: str) -> bool:
+    """Whether the signed-in user wrote the comment, or an app, which Linear may show without a user."""
+    user = comment.get("user")
+    return user["id"] == viewer_id if user else bool(comment.get("botActor"))
+
+
+def finished_without_comment(workspace: str, issue_id: str, target: object = None) -> str | None:
+    """The identifier of an issue in progress whose work a call declares ready while the agent has written no comment
+    on it since the work started. `target` is the state the call moves the issue to, None for a pull request. None when
+    nothing is missing or Linear does not answer."""
+    try:
+        answer = issue_answer(PROGRESS, issue_id, linear_headers.authorization(workspace))
+    except (OSError, ValueError, LookupError):
         return None
+    issue = answer.get("issue")
+    if not issue or issue["state"]["type"] != "started":
+        return None
+    if target is not None:
+        state = target_state(issue["team"]["states"]["nodes"], target)
+        if not state or not is_finished(state):
+            return None
+    # Linear writes every time in UTC and in one format, which sorts as text.
+    started_at = issue.get("startedAt") or ""
+    has_comment = any(is_by_agent(comment, answer["viewer"]["id"]) and comment["createdAt"] >= started_at
+                      for comment in issue["comments"]["nodes"])
+    return None if has_comment else issue["identifier"]
 
 
 def proposals(workspace: str, issue_ids: list[str]) -> list[str]:
@@ -251,8 +300,10 @@ def ask_personal_key(tracker: dict) -> str:
 
 
 def ask_app(tracker: dict) -> str:
-    print(f"OAuth app for the agent in the workspace of team {tracker['team']} (Linear > Settings > API > OAuth "
-          "applications > New, with client credentials tokens switched on; a workspace admin installs it):")
+    print(f"The agent gets its own user in the workspace of team {tracker['team']}: an OAuth app, which takes no paid "
+          f"seat. As a workspace admin, create it at {NEW_APP_URL} with the name the agent signs with and client "
+          "credentials tokens switched on, then paste its client ID and secret here. If you are not an admin, stop here "
+          "and run `kulmine linear --me`: the agent then writes as you, with a personal API key.")
     client_id = input("client ID: ").strip()
     client_secret = read_secret("client secret: ").strip()
     credential = {"client_id": client_id, "client_secret": client_secret,
@@ -260,7 +311,6 @@ def ask_app(tracker: dict) -> str:
     workspace, team_keys = workspace_of("Bearer " + credential["access_token"])
     check(workspace, team_keys, tracker)
     store_key(workspace, credential)
-    shutil.copyfile(Path(linear_headers.__file__), KEYS.parent / "linear_headers.py")
     return workspace
 
 
@@ -280,10 +330,11 @@ def main(argv: list[str]) -> int:
                              f'"team": "<KEY>"}}}}')
         workspace = tracker.get("workspace")
         stored = stored_keys().get(workspace) if workspace else None
-        if options.agent and not isinstance(stored, dict):
-            workspace = ask_app(tracker)
-        elif options.me and not isinstance(stored, str) or not stored:
+        if options.me and not isinstance(stored, str):
             workspace = ask_personal_key(tracker)
+        elif not stored or (options.agent and not isinstance(stored, dict)):
+            workspace = ask_app(tracker)
+        install_helper()
         replaced = connect(root, workspace)
     except (OSError, ValueError, KeyError) as error:
         print(f"kulmine linear: {error}", file=sys.stderr)

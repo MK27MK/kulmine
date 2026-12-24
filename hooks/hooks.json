@@ -1,5 +1,5 @@
 {
-  "description": "kulmine: holds the agent to its rules with hooks. Code sends back a final message too long for its turn, a page link without one result sentence, an em dash, a misquote, unquoted answers to several questions, two questions outside an interview page; an edit with an em dash or a forbidden variable name; a shell write or commit that skips these checks; work after a source the user gave failed to open. A model checks the rest of the final message, every edit, commit, pull request, issue, comment and document. The first edit of a harness file brings the rules for instructing agents. Changes are committed before a turn ends, each commit with its session. Each prompt brings the user's Obsidian notes on it; the vault and the approvals file are never written; a turn that changed code ends only after kulmine:verifier passes it, unless the change is small and plain, meant to stay rough or unchecked, or verification is off; unapproved context is named when read; Claude Code settings stay locked until its docs are read.",
+  "description": "kulmine: holds the agent to its rules with hooks. Code sends back a final message too long for its turn, a page link without one result sentence, an em dash, a misquote, unquoted answers to several questions, two questions outside an interview page; an edit with an em dash or a forbidden variable name; a shell write or commit that skips these checks; work after a source the user gave failed to open. A model checks the rest of the final message, every edit, commit, pull request, issue, comment and document. The first edit of a harness file brings the rules for instructing agents. Changes are committed before a turn ends, each with its session. Issues reach review or done only with a comment. Each prompt brings the user's notes; the vault and approvals are never written; a turn that changed code ends only after kulmine:verifier passes it, unless the change is small, meant to stay rough, or verification is off; unapproved context is named when read; Claude Code settings stay locked until its docs are read.",
   "modules": [
     "./modules.tsx"
   ],
@@ -238,6 +238,26 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"judge/judge_text.py\"",
             "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"issues/require_result_comment.py\"",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "^mcp__linear-.*__(save_issue|UpdateIssue)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"issues/require_result_comment.py\"",
+            "timeout": 15
           }
         ]
       }

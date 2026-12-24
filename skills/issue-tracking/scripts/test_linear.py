@@ -39,7 +39,7 @@ class ConnectTest(unittest.TestCase):
                 self.assertEqual(linear.connect(root, "acme"), ["linear-old"])
             servers = json.loads((root / ".mcp.json").read_text())["mcpServers"]
             self.assertEqual(set(servers), {"github", "linear-acme"})
-            self.assertIn("'acme'", servers["linear-acme"]["headersHelper"])
+            self.assertEqual(servers["linear-acme"]["headersHelper"], linear.HELPER.format(workspace="acme"))
             settings = json.loads((root / ".claude/settings.json").read_text())
             self.assertEqual(settings["enabledMcpjsonServers"], ["github", "linear-acme"])
             self.assertEqual(settings["hooks"], {})
@@ -51,19 +51,30 @@ class ConnectTest(unittest.TestCase):
             self.assertEqual(json.loads((root / ".claude/settings.json").read_text())["enabledMcpjsonServers"],
                              ["github", "linear-acme"])
 
-    def test_an_agent_workspace_gets_the_helper_that_renews_its_token(self):
-        with tempfile.TemporaryDirectory() as d:
-            root = project(d, {"kind": "linear", "team": "ENG"})
-            with mock.patch.object(linear, "stored_keys", return_value={"acme": {"client_id": "c"}}):
-                linear.connect(root, "acme")
-            helper = json.loads((root / ".mcp.json").read_text())["mcpServers"]["linear-acme"]["headersHelper"]
-            self.assertEqual(helper, linear.AGENT_HELPER.format(workspace="acme"))
+    def test_the_identity_the_command_asks_for(self):
+        application, key = {"client_id": "c"}, "lin_api_a"
+        cases = (([], {}, "application"), (["--me"], {}, "key"), ([], {"acme": key}, None),
+                 (["--agent"], {"acme": key}, "application"), (["--me"], {"acme": application}, "key"),
+                 (["--agent"], {"acme": application}, None))
+        for options, stored, asked in cases:
+            with self.subTest(options=options, stored=stored), tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(linear_headers, "KEYS", Path(d) / "linear.json"), \
+                    mock.patch.object(linear, "ask_app", return_value="acme") as ask_app, \
+                    mock.patch.object(linear, "ask_personal_key", return_value="acme") as ask_personal_key, \
+                    mock.patch("builtins.print"):
+                linear_headers.write_keys(stored)
+                root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"})
+                self.assertEqual(linear.main(["--root", str(root), *options]), 0)
+                self.assertEqual((ask_app.called, ask_personal_key.called), (asked == "application", asked == "key"))
+                self.assertTrue((Path(d) / "linear_headers.py").is_file())
 
     def test_helper_prints_the_header_of_its_own_workspace(self):
         with tempfile.TemporaryDirectory() as home:
             keys = Path(home) / ".config/kulmine/linear.json"
             keys.parent.mkdir(parents=True)
             keys.write_text(json.dumps({"acme": "lin_api_a", "other": "lin_api_b"}))
+            with mock.patch.object(linear_headers, "KEYS", keys):
+                linear.install_helper()
             command = linear.HELPER.format(workspace="acme")
             printed = subprocess.run(command, shell=True, capture_output=True, text=True, env={"HOME": home, "PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"})
             self.assertEqual(json.loads(printed.stdout), {"Authorization": "Bearer lin_api_a"})
@@ -126,6 +137,54 @@ class AuthorshipTest(unittest.TestCase):
                 mock.patch.object(linear_headers, "authorization", return_value="Bearer t"), \
                 mock.patch.object(linear, "authorship", side_effect=lambda issue_id, _: answers[issue_id]):
             self.assertEqual(linear.proposals("acme", list(answers)), ["ENG-1"])
+
+
+class FinishedWithoutCommentTest(unittest.TestCase):
+    STATES = [{"id": "s1", "name": "In Progress", "type": "started"}, {"id": "s2", "name": "In Review", "type": "started"},
+              {"id": "s3", "name": "Done", "type": "completed"}, {"id": "s4", "name": "Canceled", "type": "canceled"}]
+
+    def finished(self, target: object, comments: list[dict], current_type: str = "started") -> str | None:
+        answer = {"viewer": {"id": "agent"}, "issue": {
+            "identifier": "ENG-1", "startedAt": "2026-01-02T00:00:00.000Z", "state": {"type": current_type},
+            "team": {"states": {"nodes": self.STATES}}, "comments": {"nodes": comments}}}
+        with mock.patch.object(linear, "issue_answer", return_value=answer), \
+                mock.patch.object(linear_headers, "authorization", return_value="Bearer t"):
+            return linear.finished_without_comment("acme", "ENG-1", target)
+
+    def comment(self, day: int, user_id: str | None = "agent") -> dict:
+        return {"createdAt": f"2026-01-{day:02}T00:00:00.000Z", "user": {"id": user_id} if user_id else None,
+                "botActor": None if user_id else {"type": "app"}}
+
+    def test_a_state_that_declares_the_work_ready_waits_for_a_comment(self):
+        for target in ({"id": "s2"}, {"name": "in review"}, {"name": "Done"}, {"type": "completed"}, "Done", None):
+            with self.subTest(target):
+                self.assertEqual(self.finished(target, []), "ENG-1")
+
+    def test_other_moves_pass(self):
+        for target in ({"id": "s1"}, {"type": "started"}, {"name": "Canceled"}, {"name": "Unknown"}):
+            with self.subTest(target):
+                self.assertIsNone(self.finished(target, []))
+        self.assertIsNone(self.finished({"name": "Done"}, [], current_type="backlog"))
+
+    def test_only_a_comment_of_the_agent_since_the_start_counts(self):
+        done = {"name": "Done"}
+        self.assertIsNone(self.finished(done, [self.comment(3)]))
+        self.assertIsNone(self.finished(done, [self.comment(3, user_id=None)]))
+        self.assertEqual(self.finished(done, [self.comment(1)]), "ENG-1")
+        self.assertEqual(self.finished(done, [self.comment(3, user_id="person")]), "ENG-1")
+
+    def test_passes_without_a_credential_or_an_answer(self):
+        with mock.patch.object(linear_headers, "authorization", side_effect=LookupError):
+            self.assertIsNone(linear.finished_without_comment("acme", "ENG-1"))
+        with mock.patch.object(linear_headers, "authorization", return_value="Bearer t"), \
+                mock.patch.object(linear, "issue_answer", return_value={}):
+            self.assertIsNone(linear.finished_without_comment("acme", "ENG-1"))
+
+    def test_the_api_gets_a_personal_key_without_bearer(self):
+        for authorization, header in (("Bearer lin_api_a", "lin_api_a"), ("Bearer lin_oauth_t", "Bearer lin_oauth_t")):
+            with mock.patch.object(linear.urllib.request, "urlopen", side_effect=OSError) as urlopen:
+                self.assertEqual(linear.issue_answer(linear.PROGRESS, "ENG-1", authorization), {})
+            self.assertEqual(urlopen.call_args[0][0].get_header("Authorization"), header)
 
 
 class CheckTest(unittest.TestCase):

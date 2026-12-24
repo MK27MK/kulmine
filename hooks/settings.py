@@ -80,6 +80,9 @@ SETTINGS = (
             hooks=("vault/find_vault_notes.py", "vault/inject_profile.py", "vault/suggest_vault_connect.py",
                    "vault/require_page_terms.py"),
             guides=("vault.md",)),
+    Setting("result_comments", GIT, "Result comments",
+            "An issue in progress moves to review or to done only after the agent has left a comment on it with the result.",
+            switch="KULMINE_STYLE", hooks=("issues/require_result_comment.py",)),
     Setting("commits", GIT, "Commits",
             "The agent commits every change it makes before the turn ends, on a new branch when you are on the default one. "
             "Tell it not to commit, and it leaves the files as they are.",
