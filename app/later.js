@@ -36,7 +36,7 @@ addStyle(`
   &.k-clock.k-pinned { z-index: 45; }
 
   &.k-step { position: fixed; z-index: 55; padding: 4px 8px; border-top: 1px solid var(--k-line); background: var(--k-bg); }
-  &.k-step:focus-visible { outline-offset: -2px; }
+  &.k-step:focus-visible { outline-color: var(--k-muted); outline-offset: -2px; }
   &.k-step p { max-width: 640px; margin: 0 auto; padding: 8px 8px 0; font-size: 12px; color: var(--k-muted); text-align: center; }
   &.k-step p:empty { display: none; }
   &.k-step div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; }
