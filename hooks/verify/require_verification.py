@@ -47,7 +47,7 @@ from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, 
                            repo_root, snapshot)
 from settings import chosen  # noqa: E402
 from transcript import is_writing_tool, writing_calls, written_by_session  # noqa: E402
-from user_requests import judged_messages, latest_requests, read_entries  # noqa: E402
+from user_requests import judged_messages, latest_requests, read_entries, without_middle  # noqa: E402
 from verify_skill import has_verify_skill  # noqa: E402
 
 VERIFIER = "kulmine:verifier"
@@ -80,6 +80,8 @@ CONTEXT = (
     "kulmine: the user's latest requests in this session, quoted from the transcript. Verify the work against them; "
     "where the prompt you were given narrows or rephrases them, these win.\n\n{requests}"
 )
+# Claude Code shows the agent only the beginning of a hook's text past 10,000 characters.
+MAX_QUOTE_CHARACTERS = 9500
 
 # The model that may skip the verifier: its question, the limits of the text it reads, and its seconds, which count in
 # the time `hooks/stop/end_turn.py` gives this script.
@@ -320,8 +322,8 @@ def verifier_context(event: dict) -> dict | None:
     if not requests:
         return None
     quoted = "\n\n".join("> " + request.replace("\n", "\n> ") for request in requests)
-    return {"hookSpecificOutput": {"hookEventName": "SubagentStart",
-                                   "additionalContext": CONTEXT.format(requests=quoted)}}
+    return {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": CONTEXT.format(
+        requests=without_middle(quoted, MAX_QUOTE_CHARACTERS))}}
 
 
 def record_verdict(root: Path, state: dict, event: dict) -> dict | None:

@@ -1,6 +1,6 @@
 """The requests the user typed in a session, read from its transcript, newest first.
 
-The verifier gets the latest ones whole, and the model that may skip it gets the user's own words in them, shortened.
+The verifier gets the latest ones, and the model that may skip it gets the user's own words in them, shortened.
 """
 
 from __future__ import annotations
