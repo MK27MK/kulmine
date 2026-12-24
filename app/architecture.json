@@ -61,7 +61,7 @@
           "pieces": [
             {
               "file": "skills/self-improvement/SKILL.md",
-              "says": "Explains from the edge of your knowledge, raises the questions you didn't know to ask and proposes a note for each thing you learn."
+              "says": "Explains from the edge of your knowledge, points you to the field's practitioners and learns a procedure from a bad and a good version of the same work."
             },
             {
               "file": "app/terms.js",
@@ -199,7 +199,7 @@
           "pieces": [
             {
               "file": "rules/behavior.md",
-              "says": "How the agent works and decides."
+              "says": "How the agent works and decides: the field's standard first, and a reason for leaving it."
             },
             {
               "file": "rules/solutions/long-term.md",
@@ -218,7 +218,7 @@
             },
             {
               "file": "skills/orchestrate/SKILL.md",
-              "says": "Splits a large task across subagents and sessions."
+              "says": "Splits a large task among sub-sessions that work in parallel, while this one stays free for you."
             }
           ]
         },
