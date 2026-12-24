@@ -301,12 +301,14 @@ function likenessTo(quote, isPart) {
   };
 }
 
-/** Whether the page's own scripts hold the quote: they may draw the passage only at times, like an interview, which shows
- * one question after the other. The blocks kulmine writes in a page keep its past versions and the notes of its terms. */
+/** Whether the page's own scripts hold most words of the quote: they may draw the passage only at times, like an interview,
+ * which shows one question after the other, and join it from several strings and counts. The blocks kulmine writes in a
+ * page keep its past versions and the notes of its terms. */
 export function isInScripts(page, quote) {
-  const start = squeezed(quote).slice(0, 40);
-  return Boolean(start) && [...page.querySelectorAll('script:not([id^="kulmine-"])')]
-    .some(script => squeezed(script.textContent.replace(/<[^>]*>|\\n|\\/g, "")).includes(start));
+  const words = [...wordSet(quote)].filter(word => /\p{L}/u.test(word));
+  const scripts = [...page.querySelectorAll('script:not([id^="kulmine-"])')].map(script => script.textContent);
+  const wordsOfScripts = wordSet(scripts.join(" "));
+  return words.length > 0 && words.filter(word => wordsOfScripts.has(word)).length >= 0.8 * words.length;
 }
 
 /** Looks descriptions up in the HTML of a page that is not open: `order` grows with their place on the page, and `isGone`
