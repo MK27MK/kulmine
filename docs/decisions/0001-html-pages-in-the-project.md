@@ -17,7 +17,7 @@ A kulmine page is an HTML file in the project's `.kulmine/pages/`, opened throug
 
 ## Reasons
 
-- Plans, specs and reviews are about one project, so the people and agents working on it look for them there.
+- Plans, specs and reviews are about one project, so the people and agents working on it look for them there: in the issue when the project has a tracker, beside the code otherwise.
 - A page served by the local web app shows the user's notes, saves new ones and collects comments. An artifact on claude.ai can't reach the KB on the user's computer.
 - The KB is made of markdown notes, for Obsidian and for kulmine's search. A page stored there would be invisible to both.
 - A page goes out of date with the code it describes, while a note about a field stays true. Saving a passage as a note separates the two.
