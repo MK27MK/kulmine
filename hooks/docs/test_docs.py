@@ -74,7 +74,7 @@ class Gate(unittest.TestCase):
     def test_a_shell_write_to_the_configuration_is_denied(self) -> None:
         for command in ("jq . new.json > .claude/settings.json", "sed -i '' 's/a/b/' skills/a/SKILL.md",
                         "echo '{}' | tee .mcp.json", "jq . s.json > t.json && mv t.json .claude/settings.json",
-                        "cp draft.md CLAUDE.md"):
+                        "cp draft.md CLAUDE.md", "cd .claude && echo '{}' > settings.json"):
             bash = {"tool_name": "Bash", "tool_input": {"command": command}}
             self.assertEqual(json.loads(self.run_hook("read_claude_docs.py", bash))["hookSpecificOutput"]["permissionDecision"],
                              "deny", command)

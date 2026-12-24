@@ -51,6 +51,19 @@ class Hook(unittest.TestCase):
                               "tool_input": {"command": "sed -n 1,40p AGENTS.md | head"}})
         self.assertIn("«Agents › Rules» (never approved)", bash["hookSpecificOutput"]["additionalContext"])
 
+    def test_the_shell_reads_context_from_any_folder(self) -> None:
+        docs = self.root / "docs"
+        docs.mkdir()
+        (docs / "cache.md").write_text("# Cache\n\nIt expires after an hour.\n")
+        for command, cwd in (("cd docs && cat cache.md", self.root), ("cat docs/*.md", self.root),
+                             ('DOCS=docs; head -n 5 "$DOCS/cache.md"', self.root),
+                             # The main session stays in the folder a command entered.
+                             ("cd docs && cat cache.md", docs), ("cat docs/cache.md; cd docs", docs)):
+            with self.subTest(command=command, cwd=cwd.name):
+                bash = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(cwd),
+                                      "tool_input": {"command": command}})
+                self.assertIn("in `docs/cache.md`", str(bash))
+
     def test_approved_context_is_not_marked(self) -> None:
         sys.path.insert(0, str(HERE.parents[1] / "skills" / "context-review" / "scripts"))
         import approvals
