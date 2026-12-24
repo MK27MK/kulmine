@@ -114,6 +114,7 @@ def comment_threads(every_thread: bool = False) -> list[dict]:
             turns = thread(collections, comment_id)
             if every_thread or turns[-1]["role"] != "agent":
                 threads.append({"page": str(page), "comment": comment_id, "quote": comment.get("quote", ""),
+                                "occurrence": comment.get("nth", 0) + 1,
                                 "section": comment.get("section") or comment.get("msg") or "", "thread": turns})
     return sorted(threads, key=lambda found: str(found["thread"][0]["at"]))
 

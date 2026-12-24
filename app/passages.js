@@ -170,8 +170,10 @@ export function passageOfTerm(link) {
   return {...passageOfRange("term", range), anchor: link, name: link.dataset.term};
 }
 
-export const isSamePassage = (first, second) => first.kind === second.kind
-  && (first.range ? quoteOf(first) === quoteOf(second) : first.anchor === second.anchor);
+const isOverlapping = (first, second) => first.compareBoundaryPoints(Range.START_TO_END, second) > 0
+  && first.compareBoundaryPoints(Range.END_TO_START, second) < 0;
+export const isSamePassage = (first, second) => first.kind === second.kind && (!first.range ? first.anchor === second.anchor
+  : quoteOf(first) === quoteOf(second) && (first.kind === "term" || isOverlapping(first.range, second.range)));
 
 const startOf = ({anchor, range}) => {
   const start = document.createRange();
@@ -240,12 +242,23 @@ export function wordsOf(passage) {
 const quoteOf = passage => wordsOf(passage).slice(0, QUOTE_LENGTH);
 const sectionOf = passage => passage.anchor.closest("[data-k-section]")?.id || "";
 
-/** The words that find the passage again; `nth` tells it from the passages of its kind with the same words. */
+/** The words that find the passage again; `nth`, counted from 0, tells it from the passages before it in its section with
+ * the same words. */
 export function describe(passage) {
+  const {kind, anchor, range} = passage;
   const quote = quoteOf(passage);
-  const twins = passage.range ? [] : allPassages().filter(other => other.kind === passage.kind && quoteOf(other) === quote);
-  return {kind: passage.kind, quote, section: sectionOf(passage),
-    nth: Math.max(0, twins.findIndex(twin => twin.anchor === passage.anchor))};
+  const section = sectionOf(passage);
+  const twins = range ? [] : allPassages().filter(other => other.kind === kind && sectionOf(other) === section && quoteOf(other) === quote);
+  const nth = range ? n_of_occurrences_before(range, quote, section) : twins.findIndex(twin => twin.anchor === anchor);
+  return {kind, quote, section, nth: Math.max(0, nth)};
+}
+
+// How many times the section of a selection holds the quote before the selection starts.
+function n_of_occurrences_before({startContainer, startOffset}, quote, section) {
+  const rangeBeforeSelection = document.createRange();
+  rangeBeforeSelection.setStart(document.getElementById(section) || document.body, 0);
+  rangeBeforeSelection.setEnd(startContainer, startOffset);
+  return squeezed(textIn(rangeBeforeSelection)).split(squeezed(quote)).length - 1;
 }
 
 const squeezed = text => text.replace(/\s+/g, "");
@@ -260,14 +273,16 @@ export function findPassages(descriptions) {
     const link = kind === "term" && [...document.querySelectorAll("a.k-term")].find(term => term.dataset.term === quote);
     if (link) return passageOfTerm(link);
     const isPart = kind === "term" || kind === "selection";
-    const range = isPart && rangeOf(quote, section);
+    const range = isPart && rangeOf(quote, section, nth);
     if (range) return passageOfRange(kind, range);
     const likeness = likenessTo(quote, isPart);
     const ranked = candidates.map(candidate => ({...candidate, likeness: likeness(candidate.quote), isSameKind: candidate.passage.kind === kind}))
       .filter(candidate => candidate.likeness && (quote || candidate.isSameKind))
       .sort((first, second) => second.likeness - first.likeness || second.isSameKind - first.isSameKind);
     const best = ranked.filter(candidate => candidate.likeness === ranked[0].likeness && candidate.isSameKind === ranked[0].isSameKind);
-    return (best[nth] || best.find(candidate => candidate.section === section) || best[0])?.passage || null;
+    const bestInSection = best.filter(candidate => candidate.section === section);
+    const closest = bestInSection.length ? bestInSection : best;
+    return (closest[nth] || closest.at(-1))?.passage || null;
   });
 }
 
@@ -314,8 +329,9 @@ export function lookUp(page, descriptions) {
   });
 }
 
-/** The place of `quote` in its section, else anywhere on the page, whitespace ignored; null when it is gone. */
-export function rangeOf(quote, section) {
+/** The `nth` occurrence of `quote`, counted from 0, in its section, else anywhere on the page, whitespace ignored; null when
+ * the page no longer holds it. */
+export function rangeOf(quote, section, nth = 0) {
   const needle = squeezed(quote);
   if (!needle) return null;
   const roots = [section && document.getElementById(section), document.body].filter(Boolean);
@@ -323,8 +339,10 @@ export function rangeOf(quote, section) {
   for (const unseen of [UNSEEN, UNREAD]) {
     for (const root of roots) {
       const nodes = [...textNodes(root, unseen)];
-      const start = nodes.map(node => squeezed(node.data)).join("").indexOf(needle);
-      if (start < 0) continue;
+      const piecesAroundNeedle = nodes.map(node => squeezed(node.data)).join("").split(needle);
+      if (piecesAroundNeedle.length === 1) continue;
+      // Where an agent removed occurrences of the quote, the last one left is the closest.
+      const start = piecesAroundNeedle.slice(0, Math.min(nth + 1, piecesAroundNeedle.length - 1)).join(needle).length;
       const range = document.createRange();
       range.setStart(...pointAt(nodes, start));
       const [node, offset] = pointAt(nodes, start + needle.length - 1);

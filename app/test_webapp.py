@@ -294,10 +294,10 @@ class WebApp(AppCase):
                                      "operation": "set", "doc": {"text": "- Payment: keep"}})
         _, added_comment = self.post("/api/page-data", {
             "page": "plan/checkout.html", "collection": "comments", "operation": "add",
-            "doc": {"quote": "pay later", "section": "payment", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
+            "doc": {"quote": "pay later", "section": "payment", "nth": 2, "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
         comment_id = added_comment["id"]
         self.assertEqual(waiting(), [{"page": str((self.root / ".kulmine/pages/plan/checkout.html").resolve()),
-                                      "comment": comment_id, "quote": "pay later", "section": "payment",
+                                      "comment": comment_id, "quote": "pay later", "occurrence": 3, "section": "payment",
                                       "thread": [{"role": "user", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}]}])
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         subprocess.run([*command, "reply", str(page), comment_id, "Rewritten with the fee."], env=env, check=True,
@@ -309,6 +309,10 @@ class WebApp(AppCase):
         self.assertEqual(waiting()[0]["thread"][-1]["text"], "Better")
         refused = subprocess.run([*command, "reply", str(page), "missing", "x"], env=env, capture_output=True)
         self.assertNotEqual(refused.returncode, 0)
+        # An older comment, stored without `nth`, stands on the first occurrence of its quote.
+        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "operation": "add",
+                                     "doc": {"quote": "fee", "text": "Which fee?", "at": "2026-12-01T10:00:00Z"}})
+        self.assertEqual([comment["occurrence"] for comment in waiting()], [1, 3])
 
     def test_a_connected_vault_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/vault")[1])
