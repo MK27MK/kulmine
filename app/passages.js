@@ -263,42 +263,53 @@ function n_of_occurrences_before({startContainer, startOffset}, quote, section) 
 
 const squeezed = text => text.replace(/\s+/g, "");
 const wordSet = text => new Set(text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+// The text with one sign for every number; a digit after a letter, as in Q3, belongs to a name.
+const numberless = text => squeezed(text.replace(/(?<![\p{L}\d.,])[-+−]?\d[\d.,]*/gu, "0"));
+const isPartOfPassage = kind => kind === "term" || kind === "selection";
 
-/** The passages that descriptions stand for on the page as it is now, null for each that is gone. A passage is found by
- * its exact words, wherever they moved, else as the passage that shares most of them. */
+/** The passages that descriptions stand for on the page as it is now, null for each that is gone. */
 export function findPassages(descriptions) {
   if (!descriptions.length) return [];
-  const candidates = allPassages().map(passage => ({passage, quote: quoteOf(passage), section: sectionOf(passage)}));
-  return descriptions.map(({kind, quote, section, nth = 0}) => {
+  const candidates = allPassages().map(passage => ({passage, kind: passage.kind, quote: quoteOf(passage), section: sectionOf(passage)}));
+  return descriptions.map(description => {
+    const {kind, quote, section, nth = 0} = description;
     const link = kind === "term" && [...document.querySelectorAll("a.k-term")].find(term => term.dataset.term === quote);
     if (link) return passageOfTerm(link);
-    const isPart = kind === "term" || kind === "selection";
-    const range = isPart && rangeOf(quote, section, nth);
+    const range = isPartOfPassage(kind) && rangeOf(quote, section, nth);
     if (range) return passageOfRange(kind, range);
-    const likeness = likenessTo(quote, isPart);
-    const ranked = candidates.map(candidate => ({...candidate, likeness: likeness(candidate.quote), isSameKind: candidate.passage.kind === kind}))
-      .filter(candidate => candidate.likeness && (quote || candidate.isSameKind))
-      .sort((first, second) => second.likeness - first.likeness || second.isSameKind - first.isSameKind);
-    const best = ranked.filter(candidate => candidate.likeness === ranked[0].likeness && candidate.isSameKind === ranked[0].isSameKind);
-    const bestInSection = best.filter(candidate => candidate.section === section);
-    const closest = bestInSection.length ? bestInSection : best;
+    const closest = closestTo(description, candidates);
     return (closest[nth] || closest.at(-1))?.passage || null;
   });
 }
 
-// How much a text says the same as `quote`, from 0 to 1: 1 for the same words, else the share of words they have in
-// common, of the quote's own words when it `isPart` of a passage. A few words in common are chance, and count 0.
-function likenessTo(quote, isPart) {
-  const key = squeezed(quote);
+// The candidates a description stands for: those with its words, wherever they moved, else with the same words around other
+// numbers, else with most of the words.
+function closestTo({kind, quote, section}, candidates) {
+  const preferring = (passages, isBetter) => passages.some(isBetter) ? passages.filter(isBetter) : passages;
+  const inPlace = passages => preferring(preferring(passages, passage => passage.kind === kind), passage => passage.section === section);
+  const same = candidates.filter(candidate => squeezed(candidate.quote) === squeezed(quote) && (quote || candidate.kind === kind));
+  if (same.length) return inPlace(same);
+
   const words = wordSet(quote);
-  return text => {
-    if (squeezed(text) === key) return 1;
-    if (words.size < (isPart ? 8 : 4)) return 0;
-    const others = wordSet(text);
+  const isPart = isPartOfPassage(kind);
+  const shareOf = candidate => {
+    const others = wordSet(candidate.quote);
     const n_of_shared = [...words].filter(word => others.has(word)).length;
-    const share = isPart ? n_of_shared / words.size : 2 * n_of_shared / (words.size + others.size);
-    return share < 0.6 ? 0 : Math.min(share, 0.99);
+    return isPart ? n_of_shared / words.size : 2 * n_of_shared / (words.size + others.size);
   };
+  const withMostWords = (passages, leastShare) => {
+    const shares = passages.map(shareOf);
+    const highestShare = Math.max(leastShare, ...shares);
+    return passages.filter((_, index) => shares[index] === highestShare);
+  };
+  const renumbered = /\p{L}/u.test(quote) ? candidates.filter(candidate => numberless(candidate.quote) === numberless(quote)) : [];
+  if (renumbered.length) {
+    const closest = withMostWords(inPlace(renumbered), 0);
+    // Of "Check 1", "Check 2" and "Check 3" only the number tells which one is gone.
+    return new Set(closest.map(passage => squeezed(passage.quote))).size === 1 ? closest : [];
+  }
+  // A few words in common are chance.
+  return words.size < (isPart ? 8 : 4) ? [] : inPlace(withMostWords(candidates, 0.6));
 }
 
 /** Whether the page's own scripts hold most words of the quote: they may draw the passage only at times, like an interview,
@@ -318,16 +329,18 @@ export function lookUp(page, descriptions) {
   page.querySelectorAll(`${UNSEEN}, nav`).forEach(element => element.remove());
   const key = words => squeezed(words).toLocaleLowerCase();
   const text = key(page.body.textContent);
-  const blocks = [...page.body.querySelectorAll(BLOCKS)].map(element => element.textContent);
-  return descriptions.map(({kind, quote}, index) => {
-    const exactly = text.indexOf(key(quote));
+  const elements = [...page.body.querySelectorAll(BLOCKS)];
+  // The text of two cells reads as one word without a space between them.
+  elements.forEach(element => element.append(" "));
+  const blocks = elements.map(anchor => ({section: sectionOf({anchor}),
+    quote: anchor.textContent.replace(/\s+/g, " ").trim().slice(0, QUOTE_LENGTH)}));
+  return descriptions.map((description, index) => {
+    const exactly = text.indexOf(key(description.quote));
     if (exactly >= 0) return {order: exactly, isGone: false};
-    const likeness = likenessTo(quote, kind === "term" || kind === "selection");
-    const [closest] = blocks.map(block => ({block, likeness: likeness(block)})).filter(candidate => candidate.likeness)
-      .sort((first, second) => second.likeness - first.likeness);
-    if (closest) return {order: text.indexOf(key(closest.block)), isGone: false};
+    const [closest] = closestTo(description, blocks);
+    if (closest) return {order: text.indexOf(key(closest.quote)), isGone: false};
     // A formula reads differently in the HTML, where it is still LaTeX.
-    return {order: Infinity, isGone: !inScripts[index] && /\p{L}{3}/u.test(quote)};
+    return {order: Infinity, isGone: !inScripts[index] && /\p{L}{3}/u.test(description.quote)};
   });
 }
 
