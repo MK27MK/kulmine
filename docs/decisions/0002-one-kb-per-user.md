@@ -25,5 +25,5 @@ Each user connects one KB, their own, and kulmine reads it in every project. The
 
 - A note the team needs goes into the project context as a doc, a decision or a glossary term.
 - A lesson for the agents of one project goes into its harness files.
-- A project with a single user may name that user's KB in its config: a cloud session has no other place to learn it.
+- A cloud session learns the user's KB from the project's config, which is in git, so only a project with a single user names one there.
 - kulmine's search reads the user's KB alone. A team that wants its docs found by the subject of each message, as notes are, first has to extend the search to them.
