@@ -66,7 +66,8 @@ SCREENS = {"/": HERE / "home.html", "/kb": HERE / "kb.html", "/context": review.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/kb", "/flow": "/architecture#flow"}
 SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
-           "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
+           "/passages.js", "/page_markdown.js", "/comments.js", "/later.js",
+           "/page_store.js", "/selection_toolbar.js")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
 # inside another, like a thumbnail on the home page, loads none of them.
@@ -222,7 +223,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
                 return self.send(404, b"not found", "text/plain")
             return self.send(200, with_tools(page.read_bytes()), "text/html")
         if path == "/api/page-data":
-            page = page_data.page_file(self.store.root, urllib.parse.parse_qs(query).get("page", [""])[0])
+            page = page_data.stored_at(self.store.root, urllib.parse.parse_qs(query).get("page", [""])[0])
             if page is None:
                 return self.json(404, {"error": "no such page"})
             return self.json(200, {"collections": page_data.read(page), "file": page.as_uri()})
@@ -366,7 +367,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
         if body is None:
             return
         try:
-            page = page_data.page_file(self.store.root, str(body.get("page") or ""))
+            page = page_data.stored_at(self.store.root, str(body.get("page") or ""))
             if page is None:
                 return self.json(404, {"error": "no such page"})
             doc_id = page_data.write(page, body.get("collection"), body.get("id"), body.get("operation") or "set",

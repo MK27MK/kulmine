@@ -48,8 +48,12 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
 .views a { padding: 0 16px; border-radius: 7px; color: var(--muted); font-size: 13px; line-height: 36px; text-decoration: none; }
 .views a[aria-current] { background: var(--fg); color: var(--bg); }
-/* The switch stays beside the title on the narrowest phone. */
-@media (max-width: 374px) { .views a { padding: 0 12px; } }
+.actions { display: flex; align-items: center; gap: 8px; }
+.comments { display: flex; align-items: center; gap: 8px; }
+.comments svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.k-count { min-width: 20px; padding: 0 4px; border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 12px; line-height: 20px; text-align: center;
+  font-variant-numeric: tabular-nums; }
+.k-count:empty { display: none; }
 @media (hover: hover) and (pointer: fine) { .views a:not([aria-current]):hover { color: var(--fg); } }
 /* A small link is easy to hit: its reach covers its border, and goes past it above and below. */
 :is(.views a, a.state, a.quiet) { position: relative; }
@@ -126,6 +130,9 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .name::after { content: ""; position: absolute; inset: 0; }
 /* Under a mouse a plate rises. On touch the line of a link says that a layer opens. */
 @media (hover: none) { .stage[data-view="stack"] .name { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; } }
+/* A layer's words lie over the reach of its link, free to select for a comment: a click on them opens the layer all the same. */
+.stage[data-view="stack"] .about { position: relative; z-index: 1; width: fit-content; cursor: pointer; }
+.stage[data-view="plan"] .is-current .name::after { display: none; }
 .parts { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 20px; }
 .index .all { display: none; }
 /* A layer's words fade out under its name, as wide as they were, and then leave the page. */
@@ -311,6 +318,8 @@ a.state { min-width: 44px; margin-bottom: -1px; padding: 0 8px; border: 1px soli
 .tip dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin: 8px 0 0; }
 .tip :is(dt, dd) { margin: 0; color: var(--muted); }
 .tip dd code { line-height: 20px; }
+.tip .button { display: block; margin-top: 12px; }
+.tip:not(.is-pinned) .button { display: none; }
 
 @media (pointer: coarse) { .views a { line-height: 38px; } .button { height: 44px; } .stage[data-view="plan"] .index .all { line-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .stage { --clock: 0ms !important; --fade: 0ms !important; } }
@@ -320,7 +329,11 @@ a.state { min-width: 44px; margin-bottom: -1px; padding: 0 8px; border: 1px soli
 <main>
   <header class="top">
     <h1>Architecture</h1>
-    <nav class="views" id="views" aria-label="Views"><a href="#layers">Layers</a><a href="#flow">Flow</a></nav>
+    <div class="actions">
+      <nav class="views" id="views" aria-label="Views"><a href="#layers">Layers</a><a href="#flow">Flow</a></nav>
+      <button type="button" class="button comments" id="comments" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path
+        d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Comments</span><span class="k-count"></span></button>
+    </div>
     <p class="lead" id="lead"></p>
   </header>
   <p class="error" id="error" role="alert" hidden></p>
@@ -362,6 +375,8 @@ const TOOL_WORDS = { Edit: "edits", Write: "edits", NotebookEdit: "edits", Bash:
   AskUserQuestion: "questions", "kulmine:verifier": "the verifier", "claude-code-guide": "the docs guide" };
 const toolWords = tools => [...new Set(tools.map(tool => TOOL_WORDS[tool] ?? tool))].join(", ");
 
+// The comments of this screen and the way to a row's passage, once their scripts have loaded.
+let comments, passageOfText;
 let kulmine, layers = [], moments = [], steps = [], view, pointed = -1;
 const placeByFile = new Map();
 
@@ -387,7 +402,7 @@ const pieceMarkup = (piece, words) => `<button type="button" class="piece${piece
   aria-expanded="false"><span class="dot" data-kind="${kindOf(piece)}"></span>${words}</button>`;
 const namedPiece = piece => pieceMarkup(piece, `<span class="title">${esc(nameWithState(piece))}</span><span class="file">${breakable(fileName(piece))}</span>`);
 
-const labelMarkup = layer => `<section class="layer"><h2 id="name-${layer.slug}"><a class="name" href="#${layer.slug}">${esc(layer.name)}</a></h2>
+const labelMarkup = layer => `<section class="layer" id="layer-${layer.slug}" data-k-section><h2 id="name-${layer.slug}"><a class="name" href="#${layer.slug}">${esc(layer.name)}</a></h2>
   <div class="about"><p>${esc(layer.summary)}</p><p class="parts">${commaSeparated(layer.parts.map(part => esc(`${part.name}${part.is_off ? " (off)" : ""}`)))}</p></div></section>`;
 
 // A part with no switch of its own loses a file when another part's switch turns it off.
@@ -658,6 +673,7 @@ function fillPanel() {
   else if (layer) heads[0].before(panel);
   else if (moment) heads[view.moment].after(panel);
   if (panel.hidden) return;
+  panel.id = `flow-${(layer ?? moment).slug}`;
   $("h2", panel).textContent = (layer ?? moment).name;
   $("header code", panel).textContent = moment?.event ?? "";
   for (const arrow of all(".arrow", panel)) { arrow.hidden = !moment; arrow.setAttribute("aria-disabled", String(!beside(Number(arrow.dataset.turn)))); }
@@ -672,6 +688,7 @@ function fillPanel() {
 function fillStory() {
   const { says, piece, goes_back } = steps[view.step], isLast = view.step === steps.length - 1;
   $(".count", session).textContent = `${view.step + 1} of ${steps.length}`;
+  $(".bubble", session).id = `step-${view.step + 1}`;
   $(".bubble", session).innerHTML = `<p class="who"><span class="dot" data-kind="${kindOf(piece)}"></span><span>${nameAndFile(piece)}</span></p><p>${rich(says)}</p>`;
   for (const button of all(".controls [data-turn]", session)) button.setAttribute("aria-disabled", String(!beside(Number(button.dataset.turn))));
   $(".seen:not(.is-yours)", session).classList.toggle("is-said", isLast);
@@ -715,6 +732,7 @@ function markView() {
   drawing.classList.toggle("is-told", view.step >= 0);
   if (isFlow) fillPanel();
   if (view.step >= 0) fillStory();
+  comments?.refresh();
 }
 function layOut() {
   index.style.width = "";
@@ -837,11 +855,18 @@ function settle() {
   // An open explanation follows its row, or closes with it.
   if (explained?.isConnected) explain(explained, isPinned); else hideTip();
 }
-const go = () => show(viewAt(location.hash), lastInput === "keyboard");
-function visit(hash) {
+const go = (isInstant = lastInput === "keyboard") => show(viewAt(location.hash), isInstant);
+function visit(hash, isInstant) {
   if (hash === (location.hash || "#layers")) return;
   history[view.name === "flow" && hash.startsWith("#flow") ? "replaceState" : "pushState"](null, "", hash);
-  go();
+  go(isInstant);
+}
+// The address of the view on the screen, whole at any width of the window.
+function addressNow() {
+  if (view.step >= 0) return `#flow/step-${view.step + 1}`;
+  const layerOrMoment = layers[view.layer] ?? moments[view.moment];
+  if (view.name === "flow") return layerOrMoment ? `#flow/${layerOrMoment.slug}` : "#flow";
+  return layerOrMoment ? `#${layerOrMoment.slug}` : "#layers";
 }
 // On a phone an address opens at its moment, over the card of the story.
 const reveal = () => { if (!isWide()) $(".moment[aria-current]", session)?.scrollIntoView({ block: view.step < 0 ? "start" : "nearest", behavior: "instant" }); };
@@ -882,7 +907,7 @@ function explanation({ dataset }) {
   const [mainFile, ...otherFiles] = piece.files, files = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(fileName({ file })))];
   return `<p class="kind${piece.is_off ? " is-off" : ""}"><span class="dot" data-kind="${kindOf(piece)}"></span>${KINDS[kindOf(piece)][0]}${state}</p><strong>${esc(plainName(piece))}</strong>
     <p>${rich(here?.says ?? piece.says)}</p><dl>${when.length ? `<dt>When</dt><dd>${commaSeparated(when)}</dd>` : ""}<dt>${otherFiles.length ? "Files" : "File"}</dt>
-    <dd><code>${commaSeparated(files)}</code></dd></dl>`;
+    <dd><code>${commaSeparated(files)}</code></dd></dl>${comments ? '<button type="button" class="button">Comment</button>' : ""}`;
 }
 function explain(anchor, isPinning = false) {
   clearTimeout(waiting);
@@ -933,7 +958,15 @@ document.addEventListener("pointerdown", () => { lastInput = "pointer"; }, true)
 document.addEventListener("keydown", event => {
   lastInput = "keyboard";
   if (!view || event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.key === "Escape") {
+  // The keys typed in the comments, and the Esc that closes them, are theirs.
+  if (event.target.closest?.(".k-ui") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar")) return;
+  // The button of an open explanation is one Tab after its file, though it lies at the end of the page.
+  const commentButton = isPinned && $(".button", tip);
+  if (event.key === "Tab" && !event.shiftKey && commentButton && event.target === explained) {
+    event.preventDefault();
+    commentButton.focus();
+  } else if (event.key === "Escape") {
+    if (tip.contains(event.target)) explained.focus();
     if (explained) hideTip();
     else visit(view.step >= 0 ? "#flow" : "#layers");
   } else if (view.name === "flow" && ["ArrowLeft", "ArrowRight"].includes(event.key)) turnTo(event.key === "ArrowRight" ? 1 : -1);
@@ -951,13 +984,34 @@ document.addEventListener("click", event => {
     if (wasFlow && view.name === "flow" && !isWide() && view.step < 0) scrollBy(0, link.getBoundingClientRect().top - top);
   }
   else if (dot) visit(`#flow/${moments[momentOrder(dot.dataset.moment)].slug}`);
+  else if (view.name === "stack" && event.target.closest(".about") && getSelection().isCollapsed) visit(`#${layers[layerAt(event.target)].slug}`);
   else if (hit) visit(`#${layers[layerAt(hit)].slug}`);
   else if (turner) turnTo(Number(turner.dataset.turn));
   else if (event.target.closest("[data-story]")) visit("#flow/step-1");
+  else if (event.target.closest("#tip .button")) {
+    const row = explained;
+    hideTip();
+    return comments.write(passageOfText(row));
+  }
   if (piece) { if (explained === piece && isPinned) hideTip(); else explain(piece, true); }
   else if (!event.target.closest("#tip")) hideTip();
 });
 addEventListener("popstate", () => { if (view) { go(); reveal(); } });
+
+// ---- The comments for the agent: on a selected text, or on a file from its explanation.
+async function startCommenting() {
+  const [{ iconButton }, passages, { createStore }, { startSelectionToolbar }, { startComments }] = await Promise.all([
+    import("/shared.js"), import("/passages.js"), import("/page_store.js"), import("/selection_toolbar.js"), import("/comments.js")]);
+  passageOfText = passages.passageOfText;
+  const store = createStore("@screen/architecture");
+  comments = startComments({ store, button: $("#comments"), howToComment: "Select a text, or click a file, and press Comment",
+    views: { now: addressNow, open: address => { if (address !== addressNow()) visit(address, true); } } });
+  // The words of an explanation leave the screen with it, so its own button comments on the file.
+  startSelectionToolbar({ buttons: iconButton("comment", "Comment"), use: (tool, passage) => comments.write(passage),
+    isOffered: ({ anchor }) => !tip.contains(anchor) });
+  store.start();
+}
+startCommenting();
 
 // ---- The map comes from the app, and again when the person returns to this tab: a choice in Settings may have changed it.
 function stateOfProject() {
@@ -974,7 +1028,7 @@ function build() {
   steps = story.steps.map(step => ({ ...step, ...placeByFile.get(step.file), moment: momentOrder(step.moment) })).filter(({ piece, part }) => !piece.is_off && !part.is_off);
   $("#lead").innerHTML = `${COUNTS[layers.length] ?? layers.length} layers between you and Claude Code. ${stateOfProject()}`;
   index.innerHTML = `<a class="all quiet" href="#layers">All layers</a>${layers.map(labelMarkup).join("")}`;
-  $("#plans").innerHTML = layers.map(({ parts, slug }) => `<section class="plan" aria-labelledby="name-${slug}">${parts.map(roomMarkup).join("")}</section>`).join("");
+  $("#plans").innerHTML = layers.map(({ parts, slug }) => `<section class="plan" id="plan-${slug}" data-k-section aria-labelledby="name-${slug}">${parts.map(roomMarkup).join("")}</section>`).join("");
   others.innerHTML = layers.map(({ name, slug }) => `<a href="#${slug}">${esc(name)}</a>`).join("");
   drawing.innerHTML = `<g class="axes"></g>${layers.map(() => `<g class="frame"></g><g class="plate"></g>`).join("")}
     <g class="leaders"></g><g class="session"></g>${layers.map(() => `<g class="room-names"></g>`).join("")}<g class="hits">${layers.map(() => "<g><path/><g></g></g>").join("")}</g>`;
@@ -983,11 +1037,11 @@ function build() {
   const seenAt = { UserPromptSubmit: `<span class="seen is-yours is-said">${esc(story.request)}</span>`, Render: `<span class="seen">${esc(story.reply)}</span>` };
   session.innerHTML = `<div class="intro"><button type="button" class="button is-main" data-story>Follow one message</button>
       <div class="story"><div class="controls"><button type="button" class="button" data-turn="-1">Back</button><button type="button" class="button is-main" data-turn="1">Next</button>
-        <p class="count"></p><a class="quiet" href="#flow">Close</a></div><div class="bubble" aria-live="polite"></div></div></div>
+        <p class="count"></p><a class="quiet" href="#flow">Close</a></div><div class="bubble" data-k-section aria-live="polite"></div></div></div>
     <p class="seen-name">On your screen</p>
     ${moments.map(({ id, name, slug }) => `<a class="moment" data-ui-ignore="inset" href="#flow/${slug}"><span class="when">${esc(name)}</span>${seenAt[id] ?? ""}${
       kulmine.returns.filter(way => way.from === id).map(way => `<span class="ways">${esc(way.name)}</span>`).join("")}</a>`).join("")}
-    <section class="panel"><header><h2></h2><code></code><button type="button" class="arrow" data-turn="-1" aria-label="The moment before">←</button><button
+    <section class="panel" data-k-section><header><h2></h2><code></code><button type="button" class="arrow" data-turn="-1" aria-label="The moment before">←</button><button
       type="button" class="arrow" data-turn="1" aria-label="The moment after">→</button></header><div class="body"></div></section>`;
   $("#base").innerHTML = `<div><h2>${esc(base.name)}</h2><p>${esc(base.summary)}</p></div><ul>${base.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul>`;
   const isAnyOff = [...placeByFile.values()].some(({ piece }) => piece.is_off);

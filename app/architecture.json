@@ -161,7 +161,7 @@
             {
               "file": "app/comments.js",
               "name": "Comments",
-              "says": "Lets you comment on any element of any page."
+              "says": "Lets you comment on any passage of a page and of this map."
             },
             {
               "file": "skills/page-comments/SKILL.md",
@@ -242,7 +242,7 @@
               "file": "app/page_tools.js",
               "name": "Page tools",
               "says": "Puts the tools on every page: comment on a passage, mark it for later or save it as a note.",
-              "files": ["app/passages.js", "app/shared.js"]
+              "files": ["app/passages.js", "app/selection_toolbar.js", "app/page_store.js", "app/shared.js"]
             },
             {
               "file": "app/later.js",
