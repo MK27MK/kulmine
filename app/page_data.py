@@ -11,6 +11,9 @@ A page the user keeps in their knowledge base (KB) becomes a note there. Its sto
 and replies follow the note through every rename. Three kinds of address lead to a page: `plan/checkout.html` in the
 project's folder, `@<project>/plan/checkout.html` in another project's, `@kb/<id>.html` in the KB.
 
+A screen of the app that takes comments has a store too, `@screen/<name>`, shared by every project because the screen
+shows kulmine itself. The store goes by that address, so comments survive an update that moves kulmine's files.
+
     page_data.py data FILE [COLLECTION]      print the page's documents as JSON: {collection: {id: document}}, or only
                                              COLLECTION's {id: document}
     page_data.py put FILE COLLECTION ID JSON  write a document as the agent; ID `-` makes a new one, JSON `null`
@@ -19,8 +22,8 @@ project's folder, `@<project>/plan/checkout.html` in another project's, `@kb/<id
                                              project, one JSON line each; with --all the answered ones too
     page_data.py reply FILE COMMENT TEXT      answer a comment's thread as the agent
 
-FILE is the page's file, in `.kulmine/pages/` of a project or in the KB. Standard library only, Python 3.9 or
-later.
+FILE is the page's file, in `.kulmine/pages/` of a project or in the KB, or the screen's file, as `comments` prints it.
+Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -42,6 +45,8 @@ HOME = Path(os.environ.get("KULMINE_APP_HOME")
 PAGES = Path(".kulmine") / "pages"
 KB_ADDRESS = re.compile(r"@kb/([\w-]+)\.html")
 PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
+# The screens of the app that take comments, by the address of their store.
+SCREEN_BY_ADDRESS = {"@screen/architecture": Path(__file__).resolve().parent / "architecture.html"}
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 OPERATIONS = ("add", "set", "update", "delete")
 _lock = threading.Lock()
@@ -76,7 +81,10 @@ def store_file(identity: str) -> Path:
 
 def file_of(page: Path) -> Path:
     """The file with the store of the page at absolute path `page`: by its path for a page of a project, by its id for
-    one kept in the KB."""
+    one kept in the KB, by its address for a screen of the app."""
+    for address, screen in SCREEN_BY_ADDRESS.items():
+        if page == screen:
+            return store_file(address)
     note_id = "" if is_project_page(page) else id_in(page)
     return store_file(f"id:{note_id}" if note_id else str(page))
 
@@ -145,13 +153,13 @@ def comment_threads(every_thread: bool = False) -> list[dict]:
     """The comment threads on every page whose store this machine keeps, oldest first: by default only the ones whose
     last turn is not the agent's. A page whose file is gone is skipped."""
     threads = []
-    page_by_store = {file_of(page): page for page in kept_pages()}
+    page_by_store = {file_of(page): page for page in (*kept_pages(), *SCREEN_BY_ADDRESS.values())}
     for store in sorted((HOME / "page-data").glob("*.json")):
         try:
             stored = json.loads(store.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        # A page kept in the KB may have another path since its last comment.
+        # A page kept in the KB and a screen of the app may have another path since their last comment.
         page, collections = page_by_store.get(store, Path(stored.get("page") or "")), stored.get("collections") or {}
         if not page.is_file():
             continue
@@ -244,6 +252,11 @@ def page_file(root: Path, address: str) -> Path | None:
     if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(folder):
         return None
     return page
+
+
+def stored_at(root: Path, address: str) -> Path | None:
+    """The page or the screen with the store at this address, or None if there is none."""
+    return SCREEN_BY_ADDRESS.get(address) or page_file(root, address)
 
 
 def main(argv: list[str]) -> int:

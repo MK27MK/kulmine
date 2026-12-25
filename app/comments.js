@@ -2,8 +2,9 @@
 // in the side panel with the agent's answers.
 // Comments live in the page's store as `comments` (kind: "selection", quote: the selected passage, section: the id of its
 // section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
-// at: the ISO time it was saved) and `replies` (comment: the id it answers, role: "user" or "agent", text, at). The agent
-// reads them with `kulmine page comments` and answers with `kulmine page reply`.
+// at: the ISO time it was saved, view: on a screen with several views, the address of the commented one) and `replies`
+// (comment: the id it answers, role: "user" or "agent", text, at). The agent reads them with `kulmine page comments` and
+// answers with `kulmine page reply`.
 import {addStyle, closePanel, escapeHtml, hideToast, openPanel, tellFailure, toast} from "/shared.js";
 import {describe, findPassages, goTo, rangeOf} from "/passages.js";
 
@@ -30,8 +31,10 @@ addStyle(`
 const byTime = (earlier, later) => String(earlier.at).localeCompare(String(later.at));
 const documents = collection => Object.entries(collection || {}).map(([id, saved]) => ({...saved, id}));
 
-/** Starts the comments of the page; `button` opens them, `store` is the page's store. */
-export function startComments({store, button}) {
+/** Starts the comments of the page; `button` opens them, `store` is the page's store. A screen that shows one view at a time
+ * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. `howToComment` starts
+ * the hint of the empty panel. */
+export function startComments({store, button, views = null, howToComment = "Select a passage of the page and press Comment"}) {
   let comments = [];
   let replies = [];
   // The passage of the comment being written, and the texts typed and not sent yet: a reply's by its comment, the new
@@ -50,19 +53,22 @@ export function startComments({store, button}) {
     render();
   });
 
+  function tint() {
+    if (!window.Highlight) return;
+    const ranges = [...comments, ...(passage ? [passage] : [])].map(({quote, section, nth}) => rangeOf(quote, section, nth)).filter(Boolean);
+    CSS.highlights.set("k-comment", new Highlight(...ranges));
+  }
+
   function render() {
     const n_of_waiting = comments.filter(isWaiting).length;
     button.querySelector(".k-count").textContent = n_of_waiting || "";
     button.setAttribute("aria-label", n_of_waiting ? `Comments, ${n_of_waiting} waiting for the agent` : "Comments");
-    if (window.Highlight) {
-      const ranges = [...comments, ...(passage ? [passage] : [])].map(({quote, section, nth}) => rangeOf(quote, section, nth)).filter(Boolean);
-      CSS.highlights.set("k-comment", new Highlight(...ranges));
-    }
+    tint();
     if (!list) return;
     const field = list.contains(document.activeElement) && document.activeElement.matches("textarea") ? document.activeElement : null;
     const {selectionStart, selectionEnd} = field || {};
     list.innerHTML = [...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
-      || '<p class="k-ui-empty">Select a passage of the page and press Comment: the agent answers here and fixes the cause.</p>';
+      || `<p class="k-ui-empty">${escapeHtml(howToComment)}: the agent answers here and fixes the cause.</p>`;
     const sameField = field && list.querySelector(`textarea[data-comment="${field.dataset.comment}"]`);
     sameField?.focus();
     sameField?.setSelectionRange(selectionStart, selectionEnd);
@@ -105,6 +111,7 @@ export function startComments({store, button}) {
     const text = (textByComment[id] || "").trim();
     const action = pressed.dataset.act;
     if (action === "show") {
+      if (comment.view) views?.open(comment.view);
       const [found] = findPassages([{kind: "selection", ...comment}]);
       if (!found || !await goTo(found)) toast("The page doesn't show this passage any more");
       return;
@@ -145,11 +152,13 @@ export function startComments({store, button}) {
   button.addEventListener("click", () => list ? closePanel({isFocusReturned: true}) : open());
 
   return {
+    /** Tints the commented passages again, after the page drew itself anew. */
+    refresh: tint,
     /** Opens the panel on a new comment for the selected passage; a comment already being written stays. */
     write(selected) {
       if (textByComment[""]?.trim()) toast("Save or cancel this comment first");
       else {
-        passage = describe(selected);
+        passage = {...describe(selected), ...(views && {view: views.now()})};
         textByComment[""] = "";
       }
       if (list) render();

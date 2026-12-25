@@ -3,11 +3,13 @@
 // of the shared component, or none.
 // The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
 // the pointer over a passage shows the last two beside it, where they cover nothing of the page.
-import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, showMark, takenAt, toast, uiElement} from "/shared.js";
-import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside, selectedPassage,
+import {addStyle, hideTip, icon, iconButton, showMark, takenAt, toast, uiElement} from "/shared.js";
+import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside,
   wordsOf} from "/passages.js";
+import {createStore} from "/page_store.js";
 import {startComments} from "/comments.js";
 import {startMarks} from "/later.js";
+import {select, startSelectionToolbar} from "/selection_toolbar.js";
 
 addStyle(`
   &.k-bar { position: absolute; display: flex; gap: 8px; padding: 8px max(16px, env(safe-area-inset-right, 0px)) 0; }
@@ -18,10 +20,6 @@ addStyle(`
   .k-count { min-width: 20px; height: 20px; padding: 0 4px; border-radius: 999px; background: var(--k-ink); color: var(--k-bg);
     font-size: 12px; line-height: 21.5px; text-align: center; font-variant-numeric: tabular-nums; }
   .k-count:empty { display: none; }
-
-  &.k-toolbar { position: absolute; z-index: 10070; display: flex; padding: 4px; border-radius: 12px; background: var(--k-ink);
-    color: var(--k-bg); box-shadow: 0 8px 28px rgb(0 0 0 / .22); }
-  &.k-toolbar :focus-visible { outline-color: var(--k-bg); outline-offset: -4px; }
 
   /* Out of use the control keeps its place in the order of the Tab key, unseen in a corner of the window. */
   &.k-beside { position: fixed; left: 0; top: 0; display: flex; opacity: 0; pointer-events: none; }
@@ -58,60 +56,10 @@ for (const change of ["load", "resize"]) addEventListener(change, placeBar);
 const root = document.documentElement;
 if ([root, document.body].some(element => ["hidden", "clip"].includes(getComputedStyle(element).overflowY))) root.style.overflowY = "auto";
 
-// ---- The page's store: the collections of page_data.py, read again every few seconds while the page shows, so the
-// agent's answers appear without a reload.
-const POLL_MS = 4000;
-const page = decodeURIComponent(location.pathname.slice("/pages/".length));
-const listeners = [];
-let lastJson = "";
-let lastSave = Promise.resolve();
-let n_of_saves = 0;
-let n_of_saves_under_way = 0;
-let tellReady;
-
-const store = {
-  path: page,
-  // The address of the page's file on this computer.
-  file: "",
-  collections: {},
-  ready: new Promise(resolve => { tellReady = resolve; }),
-  onChange: listener => listeners.push(listener),
-  /** Applies one operation to a document of the page, after the writes before it. */
-  save(collection, operation, id, doc) {
-    n_of_saves += 1;
-    n_of_saves_under_way += 1;
-    const saved = lastSave.then(() => post("/api/page-data", {page, collection, operation, id, doc}))
-      .finally(() => { n_of_saves_under_way -= 1; }).then(answer => receive(answer.collections));
-    lastSave = saved.catch(() => {});
-    return saved;
-  },
-};
-
-function receive(collections) {
-  const json = JSON.stringify(collections);
-  if (json === lastJson) return;
-  lastJson = json;
-  store.collections = collections;
-  listeners.forEach(listener => listener(collections));
-}
-
-async function poll() {
-  if (n_of_saves_under_way) return;
-  const n_of_saves_before = n_of_saves;
-  const response = await fetch(`/api/page-data?page=${encodeURIComponent(page)}`, {cache: "no-store"}).catch(() => null);
-  if (!response?.ok) return;
-  const {collections, file} = await response.json();
-  store.file = file;
-  // A write that went out meanwhile makes this answer an old one.
-  if (n_of_saves === n_of_saves_before) receive(collections);
-  tellReady();
-}
-
+const store = createStore(decodeURIComponent(location.pathname.slice("/pages/".length)));
 const comments = startComments({store, button: commentsButton});
 const marks = startMarks({store, button: laterButton});
-poll();
-setInterval(() => { if (document.visibilityState === "visible") poll(); }, POLL_MS);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") poll(); });
+store.start();
 
 // ---- The tools of a passage, the same in the toolbar and beside the passage.
 const PASSAGE_BUTTONS = iconButton("later", "Mark for later") + iconButton("note", "Save as note", {popup: "dialog"});
@@ -173,18 +121,18 @@ const anchorOf = proposal => ({
     const {passage} = proposal;
     if (passage.range) {
       select(passage.range);
-      showToolbar(passage);
+      selectionToolbar.show(passage);
     } else {
       showControl(passage);
       outline.show(passage);
     }
-    (passage.range ? toolbar : control).querySelector('[data-act="note"]').focus();
+    (passage.range ? selectionToolbar.element : control).querySelector('[data-act="note"]').focus();
   },
 });
 
 let showMarkOfTerm = () => {};
 function showMarks() {
-  if (selected) showMarkIn(toolbar, selected);
+  if (selectionToolbar.passage()) showMarkIn(selectionToolbar.element, selectionToolbar.passage());
   if (pointed) showMarkIn(control, pointed);
   showMarkOfTerm();
 }
@@ -201,72 +149,19 @@ if (document.querySelector("a.k-term")) {
   });
 }
 
-// ---- The toolbar of a selection, below its last line.
-const toolbar = uiElement("div", "k-toolbar", {role: "toolbar", "aria-label": "Selected text"});
-toolbar.innerHTML = iconButton("comment", "Comment") + PASSAGE_BUTTONS;
-let selected = null;
-let forgetEscape = null;
-const select = range => getSelection().setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
-
-function showToolbar(passage) {
-  if (!passage) return hideToolbar();
-  hideControl();
-  selected = passage;
-  showMarkIn(toolbar, passage);
-  loadNotes();
-  if (!toolbar.isConnected) {
-    attach(toolbar);
-    forgetEscape = closeOnEscape(hideToolbar);
-  }
-  const {top, bottom} = passage.range.getBoundingClientRect();
-  const {right} = [...passage.range.getClientRects()].at(-1);
-  const {offsetWidth: width, offsetHeight: height} = toolbar;
-  const below = bottom + 8;
-  const above = top - height - 8;
-  pin(toolbar, {
-    left: Math.max(8, Math.min(right - width / 2, document.documentElement.clientWidth - width - 8)),
-    top: below + height < innerHeight ? below : above > 0 ? above : innerHeight - height - 8,
-  });
-}
-
-function hideToolbar() {
-  if (!selected) return;
-  selected = null;
-  toolbar.remove();
-  forgetEscape();
-}
-
-toolbar.addEventListener("mousedown", event => event.preventDefault());
-// Safari drops the selection when the focus moves.
-toolbar.addEventListener("focusin", () => select(selected.range));
-toolbar.addEventListener("click", event => {
-  const tool = event.target.closest("button")?.dataset.act;
-  if (!tool) return;
-  const passage = selected;
-  // A second click on the mark takes it away; a comment and a note go on in a field. Safari sends the keys to the field only
-  // when the selection is cleared before the focus moves there.
-  if (tool !== "later") {
-    getSelection().removeAllRanges();
-    hideToolbar();
-  }
-  use(tool, passage, event.detail === 0);
-});
-document.addEventListener("mouseup", event => {
-  if (event.target.closest?.(".k-ui, .k-note")) return;
-  setTimeout(() => {
-    // A click on a text marked for later selects it again, so that the toolbar can take the mark away.
-    const text = getSelection().isCollapsed && !event.target.closest?.("a") && marks.textAt(event.clientX, event.clientY);
-    if (text) select(text);
-    showToolbar(selectedPassage());
-  });
-});
-document.addEventListener("touchend", () => setTimeout(() => showToolbar(selectedPassage()), 300));
-document.addEventListener("keyup", event => { if (event.shiftKey || event.key.startsWith("Arrow")) showToolbar(selectedPassage()); });
-document.addEventListener("selectionchange", () => { if (selected && getSelection().isCollapsed) hideToolbar(); });
-document.addEventListener("keydown", event => {
-  if (event.key !== "Tab" || event.shiftKey || !selected || toolbar.contains(document.activeElement)) return;
-  event.preventDefault();
-  toolbar.querySelector("button").focus();
+// ---- The toolbar of a selection.
+const selectionToolbar =startSelectionToolbar({
+  buttons: iconButton("comment", "Comment") + PASSAGE_BUTTONS,
+  use,
+  onShow(passage) {
+    hideControl();
+    showMarkIn(selectionToolbar.element, passage);
+    loadNotes();
+  },
+  // A click on a text marked for later selects it again, so that the toolbar can take the mark away.
+  rangeAt: marks.textAt,
+  // A second click on the mark takes it away; a comment and a note go on in a field.
+  isKept: tool => tool === "later",
 });
 
 // ---- The control beside the passage under the pointer. The keyboard reaches it after the bar: ↑ and ↓ take it from
@@ -327,7 +222,7 @@ function unlessApproached(change, delay) {
 
 document.addEventListener("pointermove", ({clientX, clientY}) => Object.assign(pointer, {x: clientX, y: clientY}), {passive: true});
 document.addEventListener("pointerover", event => {
-  if (event.pointerType !== "touch" && !event.buttons && !selected && !control.contains(document.activeElement)) pointAt(event.target);
+  if (event.pointerType !== "touch" && !event.buttons && !selectionToolbar.passage() &&!control.contains(document.activeElement)) pointAt(event.target);
 });
 
 /** Takes the control to the passage around `target`, the element under the pointer. */
@@ -355,7 +250,7 @@ document.addEventListener("scroll", event => { if (event.target !== document) fo
 document.addEventListener("pointerdown", event => { if (!control.contains(event.target)) hideControl(); });
 // A tap has no pointer over the page: it shows the control of the passage it lands on.
 document.addEventListener("click", event => {
-  if (selected || event.target.closest("a, .k-ui, .k-note")) return;
+  if (selectionToolbar.passage() || event.target.closest("a, .k-ui, .k-note")) return;
   const passage = passageAt(event.target);
   if (passage) showControl(passage);
 });

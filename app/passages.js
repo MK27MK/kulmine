@@ -163,6 +163,13 @@ function drawnIn(range) {
   return drawn;
 }
 
+/** The passage of an element's whole text, as if the user had selected it: nobody can select the words of a button. */
+export function passageOfText(element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return passageOfRange("selection", range);
+}
+
 /** The passage of a term, from its link on the page. */
 export function passageOfTerm(link) {
   const range = document.createRange();

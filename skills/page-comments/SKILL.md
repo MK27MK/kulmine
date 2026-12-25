@@ -17,6 +17,8 @@ Threads waiting for you, on every page of every project, one JSON line each (`pa
 - Put that fix on a branch of its own, following the `AGENTS.md` of kulmine's checkout, for the user to review and merge.
 - Answer a question without changing anything.
 - Answer each thread in one or two sentences, with the change or the reason for none: `kulmine page reply <page> <comment> "<answer>"`.
+- Read a comment on a screen of the app (`page` ends with `app/<screen>.html`) as a correction of kulmine itself, for any user.
+- Look up the part of kulmine a comment on the Architecture screen means in `app/architecture.json`, the source of the screen's words.
 - Leave a page of a project as it is: it records its session's work.
 - Correct a page the user keeps in their KB (`page` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
 
