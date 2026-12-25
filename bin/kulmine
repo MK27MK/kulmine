@@ -3,7 +3,8 @@
 
   kulmine open [SCREEN] [--no-open]     starts kulmine's web app for the git repository you are in, as a background
                                         server that stops after 30 minutes idle; prints its address and, if output
-                                        is a terminal, opens it in the browser (--no-open: only print the address).
+                                        is a terminal, opens it in the browser (--no-open: only print the address;
+                                        --open: open it in the browser from a script too).
                                         Its screens: the home page with the project's pages, context (the review of
                                         the markdown files and the glossary), kb (My KB, your notes, beside AI KB,
                                         the agent's notes), architecture (the layers of kulmine and the moments

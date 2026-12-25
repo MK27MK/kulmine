@@ -807,6 +807,14 @@ class Servers(unittest.TestCase):
         self.assertIn(server["url"], opened)
         return server
 
+    def test_a_script_can_open_the_browser(self) -> None:
+        address_file = self.root / "address"
+        browser = self.root / "browser.py"
+        browser.write_text(f"import sys\nopen({str(address_file)!r}, 'w').write(sys.argv[1])\n")
+        subprocess.run([sys.executable, str(HERE / "webapp.py"), "open", "--open", "--root", str(self.root)], check=True,
+                       env={**self.environment, "BROWSER": f"{sys.executable} {browser} %s"}, capture_output=True)
+        self.assertEqual(address_file.read_text(), self.ping()["url"])
+
     def test_the_same_app_serves_every_open(self) -> None:
         self.assertEqual(self.open()["pid"], self.open()["pid"])
 

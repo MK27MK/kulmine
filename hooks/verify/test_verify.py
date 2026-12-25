@@ -92,15 +92,16 @@ class Session(unittest.TestCase):
             return []
         return [json.loads(json.loads(prompt).splitlines()[-1]) for prompt in self.judge_log.read_text().splitlines()]
 
-    def run_script(self, *arguments, event=None):
-        completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), "verify/require_verification.py", *arguments],
+    def run_script(self, script, event=None):
+        completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), script],
                                    input=json.dumps(event or {}), capture_output=True, text=True, check=True, env=self.env,
                                    cwd=self.repo)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
     def run_hook(self, event_name, **fields):
-        return self.run_script(event={"session_id": self.session_id, "cwd": str(self.repo),
-                                      "hook_event_name": event_name, "transcript_path": str(self.transcript), **fields})
+        return self.run_script("verify/require_verification.py", {
+            "session_id": self.session_id, "cwd": str(self.repo), "hook_event_name": event_name,
+            "transcript_path": str(self.transcript), **fields})
 
     def type_prompt(self, words):
         """The user types `words` while the session is idle."""
@@ -742,11 +743,11 @@ class WhenNeeded(Session):
 
 
 class Row(Session):
-    """The state the row above the prompt asks the script for (`toggle_verification.tsx`)."""
+    """The verification the row above the prompt shows (`toggle_verification.tsx`), as `row/row_state.py` prints it."""
 
     def row(self):
         self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
-        return self.run_script("row")
+        return self.run_script("row/row_state.py")["verification"]
 
     def test_the_row_gets_the_projects_choice_the_skill_and_the_switch(self):
         self.assertEqual(self.row(), {"choice": "auto", "hasSkill": False, "isSwitchedOff": False})
@@ -769,14 +770,11 @@ class Row(Session):
         self.repo = self.add_worktree()
         self.assertTrue(self.row()["hasSkill"])
 
-    def test_no_row_where_nothing_is_verified(self):
+    def test_the_row_has_no_verification_while_the_verifier_is_off(self):
         self.choose("off")
         self.assertIsNone(self.row())
         self.choose("auto")
         self.env["KULMINE_VERIFY"] = "off"
-        self.assertIsNone(self.row())
-        del self.env["KULMINE_VERIFY"]
-        self.repo = self.repo.parent
         self.assertIsNone(self.row())
 
 

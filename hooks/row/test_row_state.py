@@ -1,0 +1,74 @@
+"""The content of the row above the prompt, in a throwaway repository. Run with `python3 -m unittest`."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[2]
+
+
+class RowState(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+        self.repository = self.home / "shop"
+        self.page = self.repository / ".kulmine" / "pages" / "plan" / "cart.html"
+        self.page.parent.mkdir(parents=True)
+        self.page.write_text("<title>Cart</title>")
+        subprocess.run(["git", "init", "-q", str(self.repository)], check=True)
+        self.environment = {**os.environ, "HOME": str(self.home), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
+                            "CLAUDE_PLUGIN_DATA": str(self.home / "data"), "KULMINE_APP_HOME": str(self.home / "app"),
+                            "KULMINE_CONFIG_HOME": str(self.home / "config")}
+        for switch in ("KULMINE_VERIFY", "KULMINE_HOOKS"):
+            self.environment.pop(switch, None)
+
+    def run_python(self, script: str, *arguments: str, folder: Path | None = None) -> str:
+        return subprocess.run([sys.executable, str(PLUGIN / script), *arguments], cwd=folder or self.repository,
+                              env=self.environment, capture_output=True, text=True, check=True).stdout.strip()
+
+    def row_state(self, folder: Path | None = None) -> dict | None:
+        row_state_json = self.run_python("hooks/run_hook.py", "row/row_state.py", folder=folder)
+        return json.loads(row_state_json) if row_state_json else None
+
+    def comment_on(self, page: Path) -> str:
+        """The user's comment on a page; returns its id."""
+        return self.run_python("app/page_data.py", "put", str(page), "comments", "-", json.dumps({"text": "Why?"}))
+
+    def test_a_comment_on_a_page_counts_until_the_agent_answers_it(self) -> None:
+        self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 0, "glossary": 0})
+        comment_id = self.comment_on(self.page)
+        self.assertEqual(self.row_state()["nOfComments"]["pages"], 1)
+        self.run_python("app/page_data.py", "reply", str(self.page), comment_id, "Because.")
+        self.assertEqual(self.row_state()["nOfComments"]["pages"], 0)
+
+    def test_a_comment_on_another_project_does_not_count(self) -> None:
+        other_page = self.home / "blog" / ".kulmine" / "pages" / "plan" / "post.html"
+        other_page.parent.mkdir(parents=True)
+        other_page.write_text("<title>Post</title>")
+        self.comment_on(other_page)
+        self.assertEqual(self.row_state()["nOfComments"]["pages"], 0)
+
+    def test_the_open_comments_of_the_user_count_on_the_context_screen_and_in_the_glossary(self) -> None:
+        comments = [{"id": "1", "by": "user", "resolved": False}, {"id": "2", "by": "user", "resolved": True},
+                    {"id": "3", "by": "agent", "resolved": False}]
+        (self.repository / ".kulmine" / "approvals.json").write_text(
+            json.dumps({"files": {}, "comments": comments, "glossary": {"approved": {}, "comments": comments}}))
+        self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 1, "glossary": 1})
+
+    def test_the_verifier_off_leaves_the_rest_of_the_row(self) -> None:
+        self.environment["KULMINE_VERIFY"] = "off"
+        self.assertEqual(self.row_state(), {"verification": None, "nOfComments": {"pages": 0, "context": 0, "glossary": 0}})
+
+    def test_a_folder_outside_a_repository_has_no_row(self) -> None:
+        self.assertIsNone(self.row_state(self.home))
+
+
+if __name__ == "__main__":
+    unittest.main()

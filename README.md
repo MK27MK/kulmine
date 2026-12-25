@@ -40,7 +40,7 @@ What the agent starts from is checked too. Project context no person approved (d
 
 `/kulmine:maintenance` keeps all of it true while the code moves on. It checks the docs, decisions, glossary, harness files and issues against the code and commits the fixes on a branch for you to merge. It deletes the branches of merged work, on your computer and on GitHub, and their worktrees after a week without use, and lists the command that brings each one back within 30 days. The decisions that are yours, like the fate of a branch nobody merged or a rule against a mistake the agent keeps making, wait for you on one page. Type `/kulmine:maintenance run every two days` once in the Claude desktop app, and it runs by itself while the app is open.
 
-All of it lives in one local web app per project, `kulmine open`, with a dock at the bottom of the window that leads to its five sections:
+All of it lives in one local web app per project. The **Open kulmine** button above the prompt opens that app, and so does `kulmine open` in a terminal. When you leave comments on the project in the app, a second button counts them and puts the request to answer them in your prompt box. The dock at the bottom of the app's window leads to its five sections:
 
 - **Home** shows the project's kulmine pages as cards, which you open, rename or delete.
 - **Context** holds the project's markdown files in a folder tree on the left and the open one on the right, for you to approve section by section, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms.
