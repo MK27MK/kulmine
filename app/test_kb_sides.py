@@ -356,6 +356,33 @@ class CopyingAll(TwoSides):
 
         self.sides.undo()
         self.assertEqual(self.snapshot(self.kb), before)
+        self.assertFalse((self.kb / "Finance/Sizing").exists() or (self.kb / "0-attachments").exists())
+        self.sides.redo()
+        self.assertTrue((self.kb / "Finance/Sizing/Bets.md").exists())
+
+    def test_a_folder_the_user_filled_meanwhile_stays_after_the_undo(self) -> None:
+        self.move_on_agent_side(KELLY, "Finance/Sizing/Kelly.md")
+        self.sides.copy_all()
+        (self.kb / "Finance/Sizing/Bets.md").write_text("Mine.")
+        self.sides.undo()
+        self.assertTrue((self.kb / KELLY).exists())
+        self.assertEqual([file.name for file in (self.kb / "Finance/Sizing").iterdir()], ["Bets.md"])
+
+    def test_the_message_counts_the_changes_where_the_users_version_won(self) -> None:
+        self.sides.sync()
+        for folder, words in ((self.agent_kb, "Return over risk."), (self.kb, "Return per unit of risk.")):
+            self.rewrite(folder, SHARPE, "Return over volatility.", words)
+        self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
+        self.assertEqual(self.sides.copy_all()["label"],
+                         "My KB took 1 change of AI KB. Your version stays in 1 more you had changed too.")
+        self.assertEqual(self.body(self.kb, SHARPE), "Return per unit of risk.")
+
+    def test_it_says_that_only_the_users_version_was_left(self) -> None:
+        self.sides.sync()
+        for folder, words in ((self.agent_kb, "Return over risk."), (self.kb, "Return per unit of risk.")):
+            self.rewrite(folder, SHARPE, "Return over volatility.", words)
+        with self.assertRaisesRegex(kb.Invalid, "your version stays"):
+            self.sides.copy_all()
 
     def test_the_users_latest_edits_stay(self) -> None:
         self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")

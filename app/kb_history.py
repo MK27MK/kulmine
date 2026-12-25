@@ -113,7 +113,46 @@ class RemoveFolder:
         return []
 
 
-Step = Union[Write, Move, MakeFolder, RemoveFolder]
+@dataclass
+class OpenFolder:
+    """A folder the files of a change need. Taken back, it goes away unless something else is in it by then."""
+
+    folder: Path
+
+    def inverse(self) -> CloseFolder:
+        return CloseFolder(self.folder)
+
+    def check(self) -> None:
+        pass
+
+    def run(self) -> None:
+        self.folder.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def files(self) -> list[Path]:
+        return []
+
+
+@dataclass
+class CloseFolder:
+    folder: Path
+
+    def inverse(self) -> OpenFolder:
+        return OpenFolder(self.folder)
+
+    def check(self) -> None:
+        pass
+
+    def run(self) -> None:
+        if self.folder.is_dir() and not any(self.folder.iterdir()):
+            self.folder.rmdir()
+
+    @property
+    def files(self) -> list[Path]:
+        return []
+
+
+Step = Union[Write, Move, MakeFolder, RemoveFolder, OpenFolder, CloseFolder]
 
 
 @dataclass

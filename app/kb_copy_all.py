@@ -19,7 +19,7 @@ import kb_merge
 import kb_version
 import page_data
 from kb_compare import AI, MINE, Comparison
-from kb_history import MakeFolder, Move, RemoveFolder, Step, Write, text_of
+from kb_history import MakeFolder, Move, OpenFolder, RemoveFolder, Step, Write, text_of
 from kb_version import File, Translation, Version, folder_of, joined, name_of
 
 FINDER_SETTINGS = ".DS_Store"
@@ -100,7 +100,8 @@ class CopyAll:
             yield RemoveFolder(waiting_room)
 
     def _folder_steps(self, final_by_path: dict[str, str], trash: Path) -> Iterator[Step]:
-        """The folders the files left go to the trash, or take the new spelling of their name."""
+        """The folders the files left go to the trash, or take the new spelling of their name. The new ones open here, so
+        that undo closes them."""
         kb = self.root_by_side[MINE]
         final_folders = {folder for path in (*final_by_path.values(), *self.final_path_by_ai.values())
                          for folder in kb_version.parents(path)}
@@ -113,6 +114,12 @@ class CopyAll:
                 yield Move(kb / folder, kb / new_spelling)
             elif not self._holds_hidden_files(kb / folder):
                 yield Move(kb / folder, trash / "folders" / folder)
+        respelled_folders = {kb_module.comparable(folder) for folder in left_folders}
+        hidden_folders = {folder for path, _, ai_text in self.hidden_texts if ai_text is not None
+                          for folder in kb_version.parents(path)}
+        for folder in sorted(final_folders | hidden_folders):
+            if not (kb / folder).is_dir() and kb_module.comparable(folder) not in respelled_folders:
+                yield OpenFolder(kb / folder)
 
     def _holds_hidden_files(self, folder: Path) -> bool:
         """Whether the folder still has files the KB screen never shows, of another program or of the user."""

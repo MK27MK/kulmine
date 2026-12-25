@@ -573,22 +573,36 @@ class KBSides:
         with self.lock:
             if not self.has_agent:
                 raise kb_module.Invalid("the agent has no version of your KB yet")
+            offered_keys = self._keys_of_agent(self.comparison())
             if not self.sync():
                 raise kb_module.Changed(f"the agent is writing in {NAME_OF_SIDE[AI]}: copy its changes once it has finished")
             if self.sync_error:
                 raise kb_module.Invalid(self.sync_error)
             comparison = self.comparison()
-            left_keys = {key for key, signature in self.signature_by_left_key().items()
-                         if comparison.kinds_by_key.get(key) and signature == comparison.signature(key)}
-            keys = [key for key, kinds in comparison.kinds_by_key.items() if key not in left_keys
-                    and any(comparison.author(key, kind) != MINE for kind in kinds)]
+            left_keys = self._left_keys(comparison)
+            keys = self._keys_of_agent(comparison)
             copying = CopyAll(self.root_by_side, comparison, left_keys, self._agent_paths())
             steps = [*copying.steps(), *self._settings_steps(copying.new_folder_by_folder)]
             if not steps:
-                raise kb_module.Invalid("nothing to copy")
+                raise kb_module.Invalid("nothing to copy: your version stays where both of you changed the same notes"
+                                        if offered_keys else "nothing to copy")
             n_of_changes = max(len(keys), 1)
-            return self._run(Change(f"{NAME_OF_SIDE[MINE]} took {n_of_changes} change{'s' * (n_of_changes != 1)} of "
-                                    f"{NAME_OF_SIDE[AI]}.", steps))
+            label = f"{NAME_OF_SIDE[MINE]} took {n_of_changes} change{'s' * (n_of_changes != 1)} of {NAME_OF_SIDE[AI]}."
+            # The two sides changed the same lines: the user's version won when the agent's side took in their edits.
+            if n_of_kept := sum(not comparison.kinds_by_key.get(key) for key in offered_keys):
+                label += f" Your version stays in {n_of_kept} more you had changed too."
+            return self._run(Change(label, steps))
+
+    def _left_keys(self, comparison: Comparison) -> set[str]:
+        """The differences the user chose to leave, as long as neither side has changed them since."""
+        return {key for key, signature in self.signature_by_left_key().items()
+                if comparison.kinds_by_key.get(key) and signature == comparison.signature(key)}
+
+    def _keys_of_agent(self, comparison: Comparison) -> set[str]:
+        """The differences the agent made, alone or with the user, without the ones the user chose to leave."""
+        left_keys = self._left_keys(comparison)
+        return {key for key, kinds in comparison.kinds_by_key.items() if key not in left_keys
+                and any(comparison.author(key, kind) != MINE for kind in kinds)}
 
     def _agent_paths(self) -> set[str]:
         """The files the agent wrote, moved or deleted since the last version both sides shared."""
