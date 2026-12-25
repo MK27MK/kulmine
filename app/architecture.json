@@ -164,7 +164,7 @@
             },
             {
               "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in the agent's KB for your taste."
+              "says": "Answers each comment and fixes its cause in kulmine, on a branch for you to merge."
             }
           ]
         }
