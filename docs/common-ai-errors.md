@@ -2,7 +2,7 @@
 
 Taxonomy of common AI agents errors.
 
-Every kulmine commit names the error type it fixes, so `git log --grep` lists the fixes for each one.
+A kulmine commit that fixes one of these errors names it, and every other commit says `other`, so `git log --grep` lists the fixes for each error.
 
 ## Handling information
 
@@ -35,7 +35,7 @@ flowchart LR
   style same fill:none,stroke-dasharray:4 4
   subgraph yes["✅ Yes: one general rule, one level up"]
     direction TB
-    yesStart(("a page<br/>is ready")) --> yesRule["open the page and check<br/>it renders correctluy before publishing it"]:::general
+    yesStart(("a page<br/>is ready")) --> yesRule["open the page and check<br/>it renders correctly before publishing it"]:::general
     yesRule --> yesTeach["/self-improvement"]
     yesRule --> yesResearch["/researching"]
   end
