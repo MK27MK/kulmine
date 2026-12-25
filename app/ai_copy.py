@@ -3,10 +3,9 @@
 The user's KB is a git repository whose checked-out branch (`main`) only the user writes. The agent owns one
 long-lived branch, `ai`, checked out in the AI copy, `<KB>-ai` beside the KB: there it indexes, lints, refactors
 and adds notes as it sees fit, one commit per change, and nothing waits for the user. Before each piece of work
-`open_copy` brings the user's latest notes into the branch, the user's text winning where both changed a line. The user
-compares the two branches in Obsidian, and can copy single commits of the agent into the KB from the Context screen
-or `kulmine kb ai`, and undo them. kulmine reads the user's knowledge only from the KB, and the agent's own notes
-from the branch.
+`open_copy` brings the user's latest notes into the branch, note by note (`kb_merge`), the user's text winning where
+both changed a line. The user compares the two versions on the KB screen, and copies there the parts of the agent's
+they want (`kb_sides`). kulmine reads the user's knowledge only from the KB, and the agent's own notes from the branch.
 
 Once the KB's GitHub repository (`origin`) holds the `ai` branch, `sync` keeps it equal to the local one, so the
 agent's notes reach the user's other computers and the cloud sessions (`cloud_kb`), and come back from there.
@@ -16,10 +15,16 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import kb_merge  # noqa: E402
+import kb_version  # noqa: E402
+import note_text  # noqa: E402
 
 AI_BRANCH = "ai"
 # The prefix of the branches the agent opened per piece of work before it kept one branch: the first `open_copy` keeps the
@@ -28,17 +33,13 @@ OLD_BRANCH_PREFIX = "ai/"
 RETIRED_BRANCH_PREFIX = "ai-old/"
 SYNC_SUBJECT = "Bring in the user's notes from "
 UNSAVED_SUBJECT = "The user's notes not yet committed"
+IDS_SUBJECT = "Give the new notes their id"
 # The last snapshot of the user's notes merged into the agent's branch: a ref outside the branches, which no one checks
 # out.
 SNAPSHOT_REF = "refs/kulmine/user-snapshot"
 # kulmine's own settings in the KB (excluded folders, lint skips): never a note of the user or of the agent.
 KULMINE_FOLDER = ".kulmine"
 COPY_SUFFIX = "-ai"
-MERGE_SUBJECT = "Merge AI changes from "
-PICKED_TRAILER = "cherry picked from commit"
-FIELD = "\x1f"
-RECORD = "\x1e"
-N_OF_MERGES = 10
 # The agent's branch as GitHub last showed it.
 REMOTE_AI = f"refs/remotes/origin/{AI_BRANCH}"
 REMOTE_SYNC_SUBJECT = "Bring in the agent's commits from GitHub"
@@ -46,15 +47,9 @@ NETWORK_TIMEOUT = 45
 # The git setting that marks a clone made for a cloud session: only the notes are on its disk, and the user never
 # writes there.
 NOTES_ONLY = "kulmine.notesOnly"
-REDO = "Ask the agent to redo the change on your current notes."
-
 
 class Invalid(Exception):
     """A request the KB's git history cannot satisfy; the message says why, for the user."""
-
-
-class Refused(Invalid):
-    """A merge or undo that git stopped on the user's own edits: a normal outcome, the KB as it was."""
 
 
 # Without it git writes a path with an accent ("attività") as escaped octal bytes in quotes.
@@ -84,25 +79,6 @@ def network_git(repository: Path, *arguments: str) -> str:
     if completed.returncode != 0:
         raise Invalid(completed.stderr.strip() or f"git {arguments[0]} failed")
     return completed.stdout
-
-
-def refusal(kb: Path, operation: str, error: Invalid, change: str, conflict_step: str) -> Refused:
-    """Undo a merge, cherry-pick or revert that git stopped, so the KB is as it was, and say in the user's terms
-    which notes stopped it and the user's next step."""
-    conflicting_paths = subprocess.run([*GIT, "-C", str(kb), "diff", "--name-only", "--diff-filter=U"],
-                                       capture_output=True, text=True).stdout.split("\n")
-    subprocess.run(["git", "-C", str(kb), operation, "--abort"], capture_output=True)
-    message = str(error)
-    unsaved_paths = re.findall(r"(?m)^\t(.+)$", message)
-    if "would be overwritten" in message and unsaved_paths:
-        return Refused(f"{change} changes notes you edited after the last commit of your KB "
-                       f"({', '.join(unsaved_paths)}): commit them, or wait for Obsidian Git's next backup, then "
-                       "try again.")
-    named_paths = [path for path in conflicting_paths if path]
-    if named_paths:
-        return Refused(f"{change} and your own edits change the same lines of {', '.join(named_paths)}, so your "
-                       f"KB stays as it was. {conflict_step}")
-    return Refused(f"git refused {change}, and your KB is unchanged: {message}")
 
 
 def is_repository(kb: Path) -> bool:
@@ -137,7 +113,8 @@ def commit_id(kb: Path, reference: str) -> str:
 
 def ensure_copy(kb: Path) -> Path:
     """The AI copy with the agent's branch checked out, created as a worktree of the KB's repository when it is
-    missing; when only GitHub has the branch, it starts from there. A copy left on a branch under the old `ai/` prefix keeps its work: the agent's branch starts from it."""
+    missing; when only GitHub has the branch, it starts from there. A copy left on a branch under the old `ai/` prefix
+    keeps its work: the agent's branch starts from it."""
     if not is_repository(kb):
         raise Invalid(f"{kb} is not a git repository: run `git init` in it and commit the notes first")
     copy = copy_path(kb)
@@ -236,7 +213,11 @@ def user_snapshot(kb: Path) -> str:
         return kb_branch(kb)
     with tempfile.TemporaryDirectory() as folder:
         temporary_index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
-        git(kb, "read-tree", "HEAD", env=temporary_index)
+        # From a copy of the user's index git knows the files unchanged since, and reads the others alone.
+        index = kb / git(kb, "rev-parse", "--git-path", "index").strip()
+        if index.is_file():
+            shutil.copyfile(index, temporary_index["GIT_INDEX_FILE"])
+        git(kb, "read-tree", "-m", "HEAD", env=temporary_index)
         git(kb, "add", "-A", "--", ".", f":(exclude){KULMINE_FOLDER}/",
             *(f":(exclude,literal){folder}" for folder in excluded_folders(kb)), env=temporary_index)
         tree = git(kb, "write-tree", env=temporary_index).strip()
@@ -252,10 +233,7 @@ def user_snapshot(kb: Path) -> str:
 
 def excluded_folders(kb: Path) -> list[str]:
     """The folders and notes the user excluded from kulmine (health records, a diary): no session may read them."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import kb as kb_module  # noqa: PLC0415
-
-    return kb_module.excluded(kb)
+    return kb_version.kb.excluded(kb)
 
 
 def checkout_patterns(kb: Path) -> list[str]:
@@ -281,11 +259,8 @@ def hide_excluded_folders(kb: Path, copy: Path) -> None:
 
 def open_copy(kb: Path) -> dict:
     """The AI copy on the agent's branch, with the user's latest notes brought in, the unsaved ones too
-    (`user_snapshot`): a merge where the user's text wins the lines both changed or changed side by side (git
-    merges by blocks of adjacent lines), and the user's version of a note
-    wins too where git cannot merge on its own (the user deleted a note the agent edited or moved). A merge that still
-    fails stops, leaves the branch as it was and names the notes. The agent's commits on GitHub come in first; with
-    no network the copy opens with the notes already here."""
+    (`user_snapshot`). The agent's commits on GitHub come in first; with no network the copy opens with the notes
+    already here."""
     copy = ensure_copy(kb)
     if git(copy, "status", "--porcelain").strip():
         raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
@@ -295,30 +270,56 @@ def open_copy(kb: Path) -> dict:
         except Invalid:
             pass
         merge_remote(kb)
-    user_branch = kb_branch(kb)
-    snapshot = user_snapshot(kb)
-    try:
-        git(copy, "merge", "-q", "--no-edit", "-X", "theirs", "-m", SYNC_SUBJECT + user_branch, snapshot)
-    except Invalid as error:
-        conflicting_paths = [path for path in git(copy, "diff", "--name-only", "--diff-filter=U").split("\n") if path]
-        try:
-            if not conflicting_paths:
-                raise
-            for path in conflicting_paths:
-                user_side = git(copy, "ls-files", "-u", "--", path)
-                if any(line.split()[2] == "3" for line in user_side.splitlines()):
-                    git(copy, "checkout", "--theirs", "--", path)
-                    git(copy, "add", "--", path)
-                else:
-                    git(copy, "rm", "-q", "--", path)
-            git(copy, "commit", "-q", "--no-edit")
-        except Invalid:
-            subprocess.run([*GIT, "-C", str(copy), "merge", "--abort"], capture_output=True)
-            raise Invalid(f"bringing the user's notes into {AI_BRANCH} stopped on "
-                          f"{', '.join(conflicting_paths) or error}: run `git -C {copy} merge {snapshot}`, settle those "
-                          "notes and commit") from error
+    bring_in(kb, copy, user_snapshot(kb))
     hide_excluded_folders(kb, copy)
     return {"branch": AI_BRANCH, "copy": str(copy)}
+
+
+def committed_version(kb: Path, commit: str) -> kb_version.Version:
+    """The KB as `commit` holds it, with the user's private folders closed."""
+    return kb_version.git_version(kb, commit, excluded_folders(kb), kb_version.kb.attachment_folder(kb))
+
+
+def bring_in(kb: Path, copy: Path, snapshot: str) -> None:
+    """Merge `snapshot`, the user's notes, into the agent's branch, and give the notes without an id theirs once the
+    user's have one (`kulmine kb ids`)."""
+    is_merged = git(kb, "merge-base", "--is-ancestor", snapshot, AI_BRANCH, check=False) is not None
+    shared_commit = commit_id(kb, snapshot) if is_merged else \
+        (git(kb, "merge-base", AI_BRANCH, snapshot, check=False) or "").split("\n")[0]
+    if is_notes_only(kb):
+        # The clone fetches a missing note alone when a command asks for it, and all of them at once for a diff.
+        for commit in {shared_commit, snapshot} - {""}:
+            git(kb, "diff", "--numstat", commit, AI_BRANCH, "--", "*.md", "*.html", check=False)
+    user, agent = committed_version(kb, snapshot), committed_version(kb, AI_BRANCH)
+    has_ids = any(note_text.OWN_ID.fullmatch(note_id) for note_id in user.ids.values())
+    if is_merged and not (has_ids and set(agent.notes) - agent.ids.keys()):
+        return
+    # Two unrelated histories share no version: every file is new on both sides.
+    shared = committed_version(kb, shared_commit) if shared_commit else kb_version.Version({}, lambda _: {})
+    merged_version = kb_merge.merged(shared, user, agent)
+    if has_ids:
+        kb_merge.with_ids(merged_version, user, agent)
+    parents = [AI_BRANCH] if is_merged else [AI_BRANCH, snapshot]
+    subject = IDS_SUBJECT if is_merged else SYNC_SUBJECT + kb_branch(kb)
+    commit = git(kb, "commit-tree", write_tree(kb, merged_version),
+                 *(word for parent in parents for word in ("-p", parent)), "-m", subject).strip()
+    git(copy, "merge", "-q", "--ff-only", commit)
+
+
+def write_tree(repository: Path, merged_version: kb_merge.Merged) -> str:
+    """The git tree of the merged version, built apart from every checkout and index."""
+    blob_by_path = {path: file.blob for path, file in merged_version.files.items()}
+    with tempfile.TemporaryDirectory() as folder:
+        for number, text in enumerate(merged_version.text_by_path.values()):
+            (Path(folder) / str(number)).write_bytes(text.encode("utf-8", errors="surrogateescape"))
+        written_files = "".join(f"{Path(folder) / str(number)}\n" for number in range(len(merged_version.text_by_path)))
+        blobs = git(repository, "hash-object", "-w", "--no-filters", "--stdin-paths", stdin=written_files).split()
+        blob_by_path.update(zip(merged_version.text_by_path, blobs))
+        index = {"GIT_INDEX_FILE": str(Path(folder) / "index")}
+        entries = "".join(f"{merged_version.files[path].mode} {blob}\t{path}\0" for path, blob in blob_by_path.items())
+        git(repository, "update-index", "-z", "--index-info", env=index, stdin=entries)
+        # A clone with only the notes lacks the attachments: the tree names them all the same.
+        return git(repository, "write-tree", "--missing-ok", env=index).strip()
 
 
 def ai_branches(kb: Path) -> list[str]:
@@ -337,28 +338,6 @@ def agent_notes(kb: Path) -> set[str]:
             if path.endswith(".md") and path in agent_texts and agent_texts[path] not in user_texts}
 
 
-def checked_branch(kb: Path, branch: str) -> str:
-    """`branch` when it is the agent's branch; raises Invalid otherwise."""
-    if branch not in ai_branches(kb):
-        raise Invalid(f"{branch} is not the agent's branch")
-    return branch
-
-
-def commits(kb: Path, revision_range: str) -> list[dict]:
-    """The commits of `revision_range`, oldest first, with the notes each changes and their number."""
-    log = git(kb, "log", "--no-merges", "--no-renames", "--reverse", "--date=iso-strict",
-              f"--format=%H{FIELD}%s{FIELD}%ad", "--name-only", revision_range)
-    commit_entries: list[dict] = []
-    for line in log.splitlines():
-        if FIELD in line:
-            sha, subject, date = line.split(FIELD)
-            commit_entries.append({"commit": sha, "subject": subject, "date": date, "paths": [], "n_of_files": 0})
-        elif line.strip() and commit_entries:
-            commit_entries[-1]["paths"].append(line)
-            commit_entries[-1]["n_of_files"] += 1
-    return commit_entries
-
-
 def differing_paths(kb: Path, branch: str) -> set[str]:
     """The notes whose text differs between the user's folder, unsaved edits included, and the branch: a note the user
     has not committed yet reaches the agent's branch through `user_snapshot`, and is no change of the agent's. It reads
@@ -374,139 +353,3 @@ def differing_paths(kb: Path, branch: str) -> set[str]:
     user_texts = dict(zip(user_files, git(kb, "hash-object", "--stdin-paths",
                                           stdin="".join(f"{path}\n" for path in user_files)).splitlines()))
     return {path for path in paths_in_diff if user_texts.get(path) != branch_texts.get(path)}
-
-
-def pending_commits(kb: Path, branch: str) -> list[dict]:
-    """The agent's commits the KB still lacks, oldest first, without the merges that bring in the user's notes: a
-    commit copied into the KB gets a new id there, so `git cherry` matches commits by their changes, and a commit
-    whose every note now reads the same on both sides (the user's text won it) is no change any more."""
-    unmerged_commit_ids = {line[2:] for line in git(kb, "cherry", kb_branch(kb), branch).splitlines()
-                           if line.startswith("+ ")}
-    still_differing_paths = differing_paths(kb, branch)
-    return [entry for entry in commits(kb, f"{kb_branch(kb)}..{branch}")
-            if entry["commit"] in unmerged_commit_ids and entry["subject"] != UNSAVED_SUBJECT
-            and still_differing_paths & set(entry["paths"])]
-
-
-def merges(kb: Path) -> list[dict]:
-    """The latest AI changes merged into the KB, newest first: whole branches and single commits."""
-    log = git(kb, "log", kb_branch(kb), "-n", "400", "--date=iso-strict",
-              f"--format=%H{FIELD}%s{FIELD}%ad{FIELD}%b{RECORD}")
-    merge_entries = []
-    reverted_commit_ids: set[str] = set()
-    for record in log.split(RECORD):
-        if FIELD not in record:
-            continue
-        sha, subject, date, body = record.strip("\n").split(FIELD, 3)
-        # The log runs newest first, so a revert comes before the change it undoes.
-        reverted_commit_ids.update(re.findall(r"This reverts commit ([0-9a-f]{40})", body))
-        if subject.startswith(MERGE_SUBJECT) or PICKED_TRAILER in body:
-            merge_entries.append({"commit": sha, "subject": subject, "date": date,
-                                  "reverted": sha in reverted_commit_ids})
-        if len(merge_entries) == N_OF_MERGES:
-            break
-    return merge_entries
-
-
-def status(kb: Path) -> dict:
-    """The AI copy and the agent's branch, with the commits the KB lacks, and the latest copied into it."""
-    if not is_repository(kb):
-        return {"repository": False, "copy": None, "branches": [], "merges": []}
-    branch = kb_branch(kb)
-    copy = copy_path(kb)
-    has_copy = (copy / ".git").exists()
-    checked_out = git(copy, "branch", "--show-current").strip() if has_copy else ""
-    branches = []
-    for name in ai_branches(kb):
-        branches.append({"branch": name, "commits": pending_commits(kb, name),
-                         "n_of_files": len(changed_files(kb, name)), "checked_out": name == checked_out})
-    return {"repository": True, "kb_branch": branch, "copy": str(copy) if has_copy else None,
-            "branches": branches, "merges": merges(kb)}
-
-
-def checked_commit(kb: Path, branch: str, commit: str) -> str:
-    """`commit` when the branch has it and the KB lacks it; raises Invalid otherwise."""
-    if commit not in {entry["commit"] for entry in pending_commits(kb, branch)}:
-        raise Invalid(f"{commit[:7]} is not a commit of {branch} still to merge")
-    return commit
-
-
-def commit_files(kb: Path, commit: str) -> list[dict]:
-    """The notes one commit changes, with the lines added and removed in each."""
-    files = []
-    for line in git(kb, "show", "--numstat", "--format=", commit).splitlines():
-        added, removed, path = line.split("\t", 2)
-        files.append({"path": path, "added": int(added) if added.isdigit() else 0,
-                      "removed": int(removed) if removed.isdigit() else 0})
-    return files
-
-
-def changed_files(kb: Path, branch: str, commit: str = "") -> list[dict]:
-    """The notes where the branch differs from the KB now, or the notes one of its commits changes, with the lines
-    added and removed."""
-    checked_branch(kb, branch)
-    if commit:
-        return commit_files(kb, checked_commit(kb, branch, commit))
-    files = []
-    still_differing_paths = differing_paths(kb, branch)
-    for line in git(kb, "diff", "--numstat", "--no-renames", kb_branch(kb), branch).splitlines():
-        added, removed, path = line.split("\t", 2)
-        if path not in still_differing_paths:
-            continue
-        files.append({"path": path, "added": int(added) if added.isdigit() else 0,
-                      "removed": int(removed) if removed.isdigit() else 0})
-    return sorted(files, key=lambda file: file["path"])
-
-
-def patch(kb: Path, branch: str, path: str, commit: str = "") -> str:
-    """The unified diff of one note from the KB to the branch as they are now, or in one of the branch's
-    commits."""
-    checked_branch(kb, branch)
-    if commit:
-        return git(kb, "show", "--format=", checked_commit(kb, branch, commit), "--", path)
-    return git(kb, "diff", "--no-renames", kb_branch(kb), branch, "--", path)
-
-
-def check_user_branch_is_writable(kb: Path) -> None:
-    """Raise Invalid in a cloud session: a commit on the user's branch there never reaches GitHub."""
-    if is_notes_only(kb):
-        raise Invalid("a cloud session only reads your branch of the KB: copy or undo the agent's changes on your "
-                      "computer")
-
-
-def merge(kb: Path, branch: str, chosen_commits: list[str]) -> dict:
-    """Copy `chosen_commits` of the agent's branch into the KB, in their order. A conflict with the user's own
-    edits stops the copy and leaves the KB as it was. The agent's branch stays: it is the agent's, whole."""
-    check_user_branch_is_writable(kb)
-    checked_branch(kb, branch)
-    if not chosen_commits:
-        raise Invalid("name the commits to copy into your KB: the agent's branch is its own and never merges whole")
-    pending_commit_ids = [pending_commit["commit"] for pending_commit in pending_commits(kb, branch)]
-    for commit in chosen_commits:
-        checked_commit(kb, branch, commit)
-    head_before = git(kb, "rev-parse", "HEAD").strip()
-    subject_by_commit = {pending_commit["commit"]: pending_commit["subject"]
-                         for pending_commit in pending_commits(kb, branch)}
-    for commit in sorted(chosen_commits, key=pending_commit_ids.index):
-        try:
-            git(kb, "cherry-pick", "-x", commit)
-        except Invalid as error:
-            refused = refusal(kb, "cherry-pick", error, f'The change "{subject_by_commit[commit]}"', REDO)
-            # The commits picked before this one go too: `--keep` keeps the user's unsaved edits.
-            git(kb, "reset", "-q", "--keep", head_before)
-            raise refused from error
-    return status(kb)
-
-
-def revert(kb: Path, commit: str) -> dict:
-    """Undo an AI change already merged into the KB with a new commit that reverses it."""
-    check_user_branch_is_writable(kb)
-    if commit not in {entry["commit"] for entry in merges(kb) if not entry["reverted"]}:
-        raise Invalid(f"{commit[:7]} is not one of the latest AI changes still in the KB")
-    parents = git(kb, "rev-list", "--parents", "-n", "1", commit).split()[1:]
-    try:
-        git(kb, "revert", "--no-edit", *(["-m", "1"] if len(parents) > 1 else []), commit)
-    except Invalid as error:
-        raise refusal(kb, "revert", error, "Undoing this change",
-                      "Edit those notes back yourself, or ask the agent to.") from error
-    return status(kb)

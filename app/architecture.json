@@ -26,8 +26,48 @@
             {
               "file": "app/kb.py",
               "name": "kulmine kb",
-              "says": "Connects your KB and searches it. It skips the folders you exclude and lists the gaps worth fixing.",
-              "files": ["app/kb_panel.js"]
+              "says": "Connects your KB and searches it. It skips the folders you exclude and lists the gaps worth fixing."
+            }
+          ]
+        },
+        {
+          "name": "Your KB in the app",
+          "summary": "You write your notes and compare them with the agent's on one screen.",
+          "pieces": [
+            {
+              "file": "app/kb.html",
+              "name": "KB screen",
+              "says": "Shows your KB and the agent's in one tree, each note once, with its two versions side by side.",
+              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_settings.js"]
+            },
+            {
+              "file": "app/kb_ids.py",
+              "name": "Note ids",
+              "says": "Gives every note an id, so a note stays the same after you move or rename it.",
+              "files": ["app/note_text.py"]
+            },
+            {
+              "file": "app/kb_compare.py",
+              "name": "Comparison of the two KBs",
+              "says": "Pairs the two versions of each note and finds their differences in text, place, links and index.",
+              "files": ["app/kb_version.py"]
+            },
+            {
+              "file": "app/kb_sides.py",
+              "name": "KB changes",
+              "says": "Writes, moves, copies and deletes notes in either KB, corrects the links to them and undoes each change.",
+              "files": ["app/kb_history.py", "app/kb_merge.py"]
+            },
+            {
+              "file": "app/kb_backup.py",
+              "name": "KB backup",
+              "says": "Commits your notes every few minutes and exchanges them with GitHub."
+            },
+            {
+              "file": "app/latex_snippets.js",
+              "name": "LaTeX snippets",
+              "says": "Turns the shorthands you type in a note into LaTeX, from the list you had in Obsidian.",
+              "files": ["app/latex_snippets.py", "app/latex_default_snippets.js"]
             }
           ]
         },
@@ -53,7 +93,7 @@
             {
               "file": "app/ai_copy.py",
               "name": "The agent's branch",
-              "says": "Keeps the agent's branch in a folder beside your KB and copies the changes you pick into yours."
+              "says": "Keeps the agent's branch in a folder beside your KB and brings your latest notes into it."
             },
             {
               "file": "hooks/kb/sync_ai_branch.py",

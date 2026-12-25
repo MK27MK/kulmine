@@ -5,9 +5,9 @@ how they learn, and the agent writes in its own branch, in the AI copy beside th
 `PreToolUse` on `Edit|Write|NotebookEdit|Bash`: denies an edit of a file inside the connected KB, and a shell
 command that writes, copies or moves a file there (as `hooks/shell.py` reads it). The reason sends the agent to its
 own branch, and to a page for a note the user would learn by writing. It denies too a `git` command that changes the
-KB's history (a commit, a merge, a reset), run there with `-C` or after `cd`, and `kulmine kb ai merge` or
-`revert`, which copy the agent's changes into the KB: the user takes those from the Context screen. Silent with no
-KB connected.
+KB's history (a commit, a merge, a reset), run there with `-C` or after `cd`, and `kulmine kb ids`, which writes an id
+in every note of the user: they start it from the KB screen, where they also copy the agent's changes into their KB.
+Silent with no KB connected.
 """
 
 import json
@@ -30,7 +30,7 @@ DENY = ("{name} is in the user's branch of the KB, which only the user writes. W
 
 DENY_HISTORY = ("`{command}` changes the history of the user's branch of the KB, which only the user "
                 "writes. Commit in your own branch instead, in the AI copy (`kulmine kb ai path` prints its folder); "
-                "the user copies a change of yours into the KB from the Context screen.")
+                "the user copies a change of yours into the KB from the KB screen.")
 # The git subcommands that move a branch other than the checked-out one.
 REF_WRITES = frozenset({"update-ref", "branch", "push", "fetch"})
 
@@ -57,7 +57,7 @@ stash switch tag""".split())
 
 def history_change(command: str, cwd: Path, kb_folder: Path) -> str:
     """The first step of the command that changes the KB's git history: a `git` write run in the KB (`-C` or a
-    `cd` before it), or `kulmine kb ai merge` or `revert`; "" when there is none."""
+    `cd` before it), or `kulmine kb ids`; "" when there is none."""
     for step in shell.steps_from(command, str(cwd)):
         if step.program == "git":
             repository, arguments = Path(step.folder), step.arguments
@@ -71,9 +71,8 @@ def history_change(command: str, cwd: Path, kb_folder: Path) -> str:
             if (subcommand in GIT_WRITES and in_kb
                     or subcommand in REF_WRITES and in_shared_repository and touches_user_branch(arguments)):
                 return " ".join(["git", *step.arguments[:5]])
-        elif (step.program == "kulmine" and step.arguments[:2] == ["kb", "ai"]
-              and step.arguments[2:3] in (["merge"], ["revert"])):
-            return " ".join(["kulmine", *step.arguments[:3]])
+        elif step.program == "kulmine" and step.arguments[:2] == ["kb", "ids"]:
+            return "kulmine kb ids"
     return ""
 
 

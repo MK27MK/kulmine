@@ -82,7 +82,7 @@ class Index:
         sys.path.insert(0, str(HERE))
         import kb as kb_module  # noqa: PLC0415
 
-        indexed_notes = kb_module.notes(self.kb)
+        indexed_notes = kb_module.notes(self.kb, suffixes=kb_module.SEARCHED_SUFFIXES)
         if self.chosen_notes is not None:
             chosen = self.chosen_notes()
             indexed_notes = [note for note in indexed_notes if note in chosen]
@@ -98,7 +98,7 @@ class Index:
             passages, owners = [], []
             for note in batch:
                 try:
-                    text = (self.kb / note).read_text(encoding="utf-8", errors="replace")
+                    text = kb_module.searchable_text(self.kb, note)
                 except OSError:
                     continue
                 for passage in sections(note, text):

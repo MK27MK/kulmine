@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Serve kulmine's web app for a project: the home page with the project's pages, the context at `/context` (the review
-of the project's markdown files and the user's KB), the glossary at `/glossary`, the layers of kulmine and the
-moments of a session in which each part acts at `/architecture` and the parts the project turns on and off at `/settings`.
+"""Serve kulmine's web app for a project: the home page with the project's pages, the user's knowledge base (KB) at
+`/kb` beside the agent's version of it, the review of the project's markdown files at `/context`, the glossary at
+`/glossary`, the layers of kulmine and the moments of a session in which each part acts at `/architecture` and the parts
+the project turns on and off at `/settings`.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
@@ -9,7 +10,8 @@ under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine
 unused. One that loaded other code, as before an update of kulmine, or other environment switches gives its place to a new
 one. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
 The user's saves on a page (its reply, its comments, their marks for later) go through `/api/page-data` into
-`page_data.py`'s store. Standard library only, Python 3.9 or later.
+`page_data.py`'s store; the KB's routes are in `kb_api.py`, its backup and upkeep in `kb_backup.py`.
+Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -46,22 +48,25 @@ import page_data  # noqa: E402
 import review  # noqa: E402
 import settings  # noqa: E402
 import kb  # noqa: E402
+import kb_api  # noqa: E402
+import kb_backup  # noqa: E402
 import verify_skill  # noqa: E402
 
 SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
 HEADER = "X-Kulmine-App"
 PAGES = page_data.PAGES
-TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
+TITLE = page_data.TITLE
 CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/context": review.PAGE, "/glossary": glossary.PAGE,
+SCREENS = {"/": HERE / "home.html", "/kb": HERE / "kb.html", "/context": review.PAGE, "/glossary": glossary.PAGE,
            "/architecture": HERE / "architecture.html", "/settings": HERE / "settings.html"}
-# Screens that joined another one: the review and the KB are in Context, the flow is in Architecture.
-NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/kb": "/context#kb", "/vault": "/context#kb", "/flow": "/architecture#flow"}
-SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_panel.js",
-           "/page_tools.js", "/shared.js", "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
+# Screens that joined another one or changed name.
+NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/kb", "/flow": "/architecture#flow"}
+SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
+           "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
+           "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
 # inside another, like a thumbnail on the home page, loads none of them.
@@ -180,8 +185,10 @@ def restore_page(root: Path, relative: str) -> None:
     shutil.move(trashed_page, page)
 
 
-class Handler(review.Handler):
+class Handler(kb_api.KBRoutes, review.Handler):
     """The review page's handler, with the app's screens and the pages, page data and KB API on top."""
+
+    pages_of = staticmethod(pages)
 
     # One choice is read, changed and written at a time: two windows may save at once.
     settings_lock = threading.Lock()
@@ -196,10 +203,7 @@ class Handler(review.Handler):
         if path in SCREENS:
             return self.send(200, SCREENS[path].read_bytes(), "text/html")
         if path in NEW_PATH_BY_OLD_PATH:
-            self.send_response(302)
-            self.send_header("Location", NEW_PATH_BY_OLD_PATH[path])
-            self.send_header("Content-Length", "0")
-            return self.end_headers()
+            return self.redirect(NEW_PATH_BY_OLD_PATH[path])
         if path == "/favicon.ico":
             return self.send(204, b"", "image/x-icon")
         if path in SCRIPTS:
@@ -209,7 +213,11 @@ class Handler(review.Handler):
         if path == "/api/marks":
             return self.json(200, {"pages": marked_pages(self.store.root)})
         if path.startswith("/pages/"):
-            page = page_data.page_file(self.store.root, urllib.parse.unquote(path.removeprefix("/pages/")))
+            address = urllib.parse.unquote(path.removeprefix("/pages/"))
+            page = page_data.page_file(self.store.root, address)
+            if page is None and (note_id := page_data.kept_id(self.store.root, address)):
+                # The page moved to the user's KB.
+                return self.redirect(f"/pages/@kb/{note_id}.html")
             if page is None:
                 return self.send(404, b"not found", "text/plain")
             return self.send(200, with_tools(page.read_bytes()), "text/html")
@@ -227,47 +235,14 @@ class Handler(review.Handler):
             return self.json(200, kb.snapshot())
         if path == "/api/kb/known":
             return self.json(200, {"obsidian_folders": kb.obsidian_folders()})
-        if path == "/api/kb/file":
-            return self.send_kb_image(urllib.parse.parse_qs(query))
-        if path in ("/api/kb/ai", "/api/kb/ai/diff"):
-            return self.send_ai_copy(path, urllib.parse.parse_qs(query))
-        super().do_GET()
+        if not self.get_kb(path, query):
+            super().do_GET()
 
-    def send_ai_copy(self, path: str, params: dict[str, list[str]]) -> None:
-        """Sends the agent's branch and the changes copied from it, or the notes the branch or a commit changes, or one
-        note's diff."""
-        connected_kb = kb.connected()
-        if connected_kb is None:
-            return self.json(409, {"error": "no KB connected"})
-        branch, commit, file = (params.get(param_name, [""])[0] for param_name in ("branch", "commit", "file"))
-        try:
-            if path == "/api/kb/ai":
-                return self.json(200, ai_copy.status(connected_kb))
-            if file:
-                return self.json(200, {"patch": ai_copy.patch(connected_kb, branch, file, commit)})
-            return self.json(200, {"files": ai_copy.changed_files(connected_kb, branch, commit)})
-        except ai_copy.Invalid as error:
-            return self.json(400, {"error": str(error)})
-
-    def send_kb_image(self, params: dict[str, list[str]]) -> None:
-        """Finds the image that a note of the connected KB embeds, from the note's path and the embed's target, and
-        sends it. This method serves only an image file inside the KB, and an SVG it sends runs no script."""
-        connected_kb = kb.connected()
-        if connected_kb is None:
-            return self.send(409, b"no KB connected", "text/plain")
-        embedded_image = kb.embed_file(connected_kb, params.get("note", [""])[0], params.get("target", [""])[0])
-        # A note often embeds an image the KB lacks: 204 lets the editor show its link without a console error.
-        if embedded_image is None:
-            return self.send(204, b"", "text/plain")
-        image_bytes = embedded_image.read_bytes()
-        self.send_response(200)
-        self.send_header("Content-Type", kb.MIME_TYPE_BY_SUFFIX[embedded_image.suffix.casefold()])
-        self.send_header("Content-Length", str(len(image_bytes)))
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+    def redirect(self, address: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", address)
+        self.send_header("Content-Length", "0")
         self.end_headers()
-        self.wfile.write(image_bytes)
 
     def do_POST(self) -> None:
         if self.path == "/api/page-data":
@@ -303,22 +278,16 @@ class Handler(review.Handler):
                     return self.json(200, kb.follow_link(connected_kb, str(body.get("target") or ""),
                                                             str(body.get("note") or "")))
                 if self.path == "/api/kb/note":
-                    return self.json(200, kb.save_note(connected_kb, body.get("path") or "", str(body.get("content") or ""),
+                    return self.json(200, kb.save_note(connected_kb, body.get("path") or "", self.note_content(body),
                                                           body.get("base"), str(body.get("from") or "")))
-                if self.path == "/api/kb/ai/merge":
-                    return self.json(200, ai_copy.merge(connected_kb, str(body.get("branch") or ""),
-                                                        [str(commit) for commit in body.get("commits") or []]))
-                if self.path == "/api/kb/ai/revert":
-                    return self.json(200, ai_copy.revert(connected_kb, str(body.get("commit") or "")))
+                if (kb_reply := self.post_kb(self.path, body)) is not None:
+                    return self.send_json_text(kb_reply)
                 if self.path == "/api/kb/excluded":
                     kb.save_excluded(connected_kb, [str(folder) for folder in body.get("folders") or []])
                 else:
                     return self.send(404, b"not found", "text/plain")
         except kb.Changed as error:
             return self.json(409, {"error": str(error)})
-        except ai_copy.Refused as error:
-            # A merge stopped by the user's own edits is an answer, not a failed request: the page shows the reason.
-            return self.json(200, {**ai_copy.status(kb.connected()), "refused": str(error)})
         except (kb.Invalid, ai_copy.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         self.json(200, kb.snapshot())
@@ -447,6 +416,7 @@ def preferred_port(root: Path) -> int:
 def serve(root: Path, port: int | None) -> None:
     Handler.project = glossary.Project(root)
     Handler.store = approvals.Store(root)
+    page_data.remember_project(root)
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", preferred_port(root) if port is None else port), Handler)
     except OSError:
@@ -468,11 +438,16 @@ def serve(root: Path, port: int | None) -> None:
         server.shutdown()
 
     threading.Thread(target=watch, daemon=True).start()
+    upkeep = kb_backup.Upkeep(kb_api.sides_of_connected_kb)
+    upkeep.start()
     try:
         server.serve_forever()
+        # The next server may take the port while the last backup reaches GitHub.
+        server.server_close()
+        upkeep.finish()
     finally:
         # A newer server may have written its own record since.
-        if json.loads(record(root).read_text())["pid"] == os.getpid():
+        if record(root).exists() and json.loads(record(root).read_text())["pid"] == os.getpid():
             record(root).unlink()
 
 
@@ -488,10 +463,10 @@ def failed(reason: str) -> int:
     return 1 if sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "context": "Context", "glossary": "Glossary", "architecture": "Architecture",
+SCREEN_NAMES = {"": "kulmine", "kb": "KB", "context": "Context", "glossary": "Glossary", "architecture": "Architecture",
                 "settings": "Settings"}
 # The screens that joined another one, by the name they had.
-SCREEN_BY_OLD_NAME = {"review": "context", "kb": "context#kb", "vault": "context#kb", "flow": "architecture#flow"}
+SCREEN_BY_OLD_NAME = {"review": "context", "vault": "kb", "flow": "architecture#flow"}
 
 
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
@@ -542,8 +517,8 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: context (the review and the KB), glossary, architecture, "
-                             "settings, or the file of a page in .kulmine/pages (default: the home page)")
+                        help="the screen to open: kb, context (the review of the project's files), glossary, "
+                             "architecture, settings, or the file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")

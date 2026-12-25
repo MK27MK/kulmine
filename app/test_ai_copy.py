@@ -28,7 +28,9 @@ def run_git(repository: Path, *arguments: str) -> str:
                           env={**_os.environ, **GIT_IDENTITY}).stdout
 
 
-class AICopy(AppCase):
+class KBWithGit(AppCase):
+    """A KB in a git repository of its own, connected to kulmine, for the test cases on the agent's branch."""
+
     def setUp(self) -> None:
         super().setUp()
         _os.environ.update(GIT_IDENTITY)
@@ -49,6 +51,8 @@ class AICopy(AppCase):
         run_git(agent_kb, "commit", "-q", "-m", subject)
         return run_git(agent_kb, "rev-parse", "HEAD").strip()
 
+
+class AICopy(KBWithGit):
     def test_the_agent_keeps_one_branch_beside_the_kb(self) -> None:
         opened = ai_copy.open_copy(self.kb)
         agent_kb = Path(opened["copy"])
@@ -56,11 +60,7 @@ class AICopy(AppCase):
         self.ai_commit(agent_kb, "Finance/Quant/Sharpe ratio.md", "---\nsummary: Risk-adjusted return.\n---\nReturn over "
                        "volatility.", "Summarize the Sharpe ratio")
         self.assertEqual(ai_copy.open_copy(self.kb)["copy"], str(agent_kb))
-        status, ai_state = self.get_json("/api/kb/ai")
-        self.assertEqual(status, 200)
-        [branch] = ai_state["branches"]
-        self.assertEqual((branch["branch"], branch["n_of_files"], branch["checked_out"]), ("ai", 1, True))
-        self.assertEqual([commit["subject"] for commit in branch["commits"]], ["Summarize the Sharpe ratio"])
+        self.assertEqual(ai_copy.agent_notes(self.kb), {"Finance/Quant/Sharpe ratio.md"})
         self.assertEqual("Return over volatility.", (self.kb / "Finance/Quant/Sharpe ratio.md").read_text())
 
     def test_opening_the_copy_brings_in_the_users_notes_and_the_users_line_wins(self) -> None:
@@ -75,11 +75,7 @@ class AICopy(AppCase):
         self.assertEqual((agent_kb / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's text.")
         self.assertEqual((agent_kb / "Finance/Kelly.md").read_text(), "Bet sizing.")
         self.assertEqual((agent_kb / "lessons/finance/Leverage.md").read_text(), "Size before you lever.")
-        status, ai_state = self.get_json("/api/kb/ai")
-        self.assertEqual([commit["subject"] for commit in ai_state["branches"][0]["commits"]],
-                         ["Learn about leverage"])
-        status, files = self.get_json("/api/kb/ai/diff?branch=ai")
-        self.assertEqual([file["path"] for file in files["files"]], ["lessons/finance/Leverage.md"])
+        self.assertEqual(ai_copy.agent_notes(self.kb), {"lessons/finance/Leverage.md"})
 
     def test_the_users_unsaved_notes_reach_the_agents_branch_and_stay_unsaved(self) -> None:
         import kb  # noqa: PLC0415
@@ -95,71 +91,8 @@ class AICopy(AppCase):
         self.assertEqual(run_git(self.kb, "rev-parse", "HEAD"), head)
         self.assertEqual(sorted(run_git(self.kb, "status", "--porcelain").replace('"', "").splitlines()),
                          [" M Finance/Quant/Sharpe ratio.md", "?? Finance/Draft.md"])
-        status, ai_state = self.get_json("/api/kb/ai")
-        self.assertEqual((ai_state["branches"][0]["commits"], ai_state["branches"][0]["n_of_files"]), ([], 0))
+        self.assertEqual(ai_copy.agent_notes(self.kb), set())
         self.assertEqual(kb.search(self.kb, "draft on drawdowns", agents=True), [])
-
-    def test_the_user_copies_one_commit_and_the_agent_keeps_its_branch(self) -> None:
-        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
-        first = self.ai_commit(agent_kb, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
-        self.ai_commit(agent_kb, "Finance/Quant/Sharpe ratio.md", "Return over [[Volatility]].", "Link the volatility note")
-        status, files = self.get_json("/api/kb/ai/diff?branch=ai")
-        self.assertEqual(sorted(file["path"] for file in files["files"]),
-                         ["Finance/Quant/Sharpe ratio.md", "Finance/Volatility.md"])
-        status, one_note = self.get_json("/api/kb/ai/diff?branch=ai&file=Finance/Volatility.md")
-        self.assertIn("+Spread of returns.", one_note["patch"])
-        status, ai_state = self.post("/api/kb/ai/merge", {"branch": "ai", "commits": [first]})
-        self.assertEqual(status, 200, ai_state)
-        self.assertEqual((self.kb / "Finance/Volatility.md").read_text(), "Spread of returns.")
-        self.assertEqual([commit["subject"] for commit in ai_state["branches"][0]["commits"]],
-                         ["Link the volatility note"])
-        self.assertEqual(self.post("/api/kb/ai/merge", {"branch": "ai"})[0], 400)
-        self.assertEqual([merge["subject"] for merge in ai_state["merges"]], ["Write the volatility note"])
-
-    def test_the_user_undoes_a_copied_change(self) -> None:
-        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
-        first = self.ai_commit(agent_kb, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
-        status, ai_state = self.post("/api/kb/ai/merge", {"branch": "ai", "commits": [first]})
-        status, ai_state = self.post("/api/kb/ai/revert", {"commit": ai_state["merges"][0]["commit"]})
-        self.assertEqual(status, 200, ai_state)
-        self.assertFalse((self.kb / "Finance/Volatility.md").exists())
-        self.assertTrue(ai_state["merges"][0]["reverted"])
-        self.assertEqual(self.post("/api/kb/ai/revert", {"commit": ai_state["merges"][0]["commit"]})[0], 400)
-        self.assertTrue((agent_kb / "Finance/Volatility.md").exists())
-
-    def test_a_copy_that_conflicts_with_the_users_edit_leaves_the_kb_as_it_was(self) -> None:
-        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
-        rewrite = self.ai_commit(agent_kb, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
-        (self.kb / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
-        run_git(self.kb, "commit", "-q", "-am", "User edit")
-        status, ai_state = self.post("/api/kb/ai/merge", {"branch": "ai", "commits": [rewrite]})
-        self.assertEqual(status, 200)
-        self.assertIn("change the same lines of Finance/Quant/Sharpe ratio.md", ai_state["refused"])
-        self.assertIn("redo the change", ai_state["refused"])
-        self.assertNotIn("git add", ai_state["refused"])
-        self.assertEqual((self.kb / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's text.")
-        self.assertEqual(run_git(self.kb, "status", "--porcelain"), "")
-
-    def test_a_copy_over_an_unsaved_edit_asks_to_commit_it_first(self) -> None:
-        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
-        rewrite = self.ai_commit(agent_kb, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
-        (self.kb / "Finance/Quant/Sharpe ratio.md").write_text("The user's unsaved text.")
-        status, ai_state = self.post("/api/kb/ai/merge", {"branch": "ai", "commits": [rewrite]})
-        self.assertEqual(status, 200)
-        self.assertIn("after the last commit of your KB (Finance/Quant/Sharpe ratio.md)", ai_state["refused"])
-        self.assertEqual((self.kb / "Finance/Quant/Sharpe ratio.md").read_text(), "The user's unsaved text.")
-
-    def test_a_refused_commit_takes_back_the_commits_copied_before_it(self) -> None:
-        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
-        first = self.ai_commit(agent_kb, "Finance/Volatility.md", "Spread of returns.", "Write the volatility note")
-        second = self.ai_commit(agent_kb, "Finance/Quant/Sharpe ratio.md", "The AI's text.", "Rewrite the Sharpe note")
-        (self.kb / "Finance/Quant/Sharpe ratio.md").write_text("The user's text.")
-        run_git(self.kb, "commit", "-q", "-am", "User edit")
-        head = run_git(self.kb, "rev-parse", "HEAD")
-        status, ai_state = self.post("/api/kb/ai/merge", {"branch": "ai", "commits": [first, second]})
-        self.assertIn('The change "Rewrite the Sharpe note"', ai_state["refused"])
-        self.assertEqual(run_git(self.kb, "rev-parse", "HEAD"), head)
-        self.assertFalse((self.kb / "Finance/Volatility.md").exists())
 
     def test_a_copy_left_on_an_old_topic_branch_keeps_its_work(self) -> None:
         agent_kb = self.kb.parent / "Notes-ai"
@@ -270,8 +203,8 @@ class AICopy(AppCase):
         kb.save_excluded(self.kb, ["Finance"])
         ai_copy.open_copy(self.kb)
         kb.save_excluded(self.kb, [])
-        changed_paths = [file["path"] for file in ai_copy.changed_files(self.kb, "ai")]
-        self.assertEqual(changed_paths, ["Finance/Quant/Sharpe ratio.md", "Finance/Quant/Sharpe.md"])
+        self.assertEqual(ai_copy.differing_paths(self.kb, "ai"),
+                         {"Finance/Quant/Sharpe ratio.md", "Finance/Quant/Sharpe.md"})
 
     def test_a_note_the_agent_only_moved_is_not_its_own(self) -> None:
         agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
@@ -287,8 +220,7 @@ class AICopy(AppCase):
         agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
         self.ai_commit(agent_kb, "lessons/web/Scene 3D in un sito di un'attività.md", "Una scena 3D ritarda la "
                        "prenotazione.", "Learn about 3D scenes")
-        status, files = self.get_json("/api/kb/ai/diff?branch=ai")
-        self.assertEqual([file["path"] for file in files["files"]], ["lessons/web/Scene 3D in un sito di un'attività.md"])
+        self.assertEqual(ai_copy.agent_notes(self.kb), {"lessons/web/Scene 3D in un sito di un'attività.md"})
         found_paths = [match["path"] for match in kb.search(self.kb, "un sito 3D per la mia attività", agents=True)]
         self.assertEqual(found_paths, ["lessons/web/Scene 3D in un sito di un'attività.md"])
         self.assertNotIn("without_summary", kb.lint(agent_kb, summaries=False))
@@ -308,23 +240,10 @@ class AICopy(AppCase):
         self.assertEqual(sum("Size before you lever." in text for text in embedded_texts), 1)
         self.assertEqual(sum("Return over volatility." in text for text in embedded_texts), 1)
 
-    def test_requests_outside_the_agents_branch_are_refused(self) -> None:
-        self.assertEqual(self.post("/api/kb/ai/merge", {"branch": "main", "commits": ["HEAD"]})[0], 400)
-        self.assertEqual(self.post("/api/kb/ai/revert", {"commit": "HEAD"})[0], 400)
-        self.assertEqual(self.get_json("/api/kb/ai/diff?branch=main")[0], 400)
-
     def test_a_kb_without_git_says_so(self) -> None:
         subprocess.run(["rm", "-rf", str(self.kb / ".git")], check=True)
-        status, ai_state = self.get_json("/api/kb/ai")
-        self.assertEqual((status, ai_state["repository"]), (200, False))
         with self.assertRaises(ai_copy.Invalid):
             ai_copy.open_copy(self.kb)
-
-    def get_json(self, path: str) -> tuple[int, dict]:
-        import json  # noqa: PLC0415
-
-        status, body_text = self.get(path)
-        return status, json.loads(body_text)
 
 
 if __name__ == "__main__":

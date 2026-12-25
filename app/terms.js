@@ -96,7 +96,7 @@ a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, 
     document.addEventListener("pointerout", event => { if (termLink(event.target)) clearTimeout(showTimer); });
     document.addEventListener("click", event => {
       const link = termLink(event.target);
-      // The first click shows the note; a click on an open note that exists follows the link into Obsidian.
+      // The first click shows the note; a click on an open note that exists follows the link to the KB screen.
       const isOpen = isShownBeside(link) && performance.now() - shownAt > AIM_MS;
       if (!link || isOpen && entryByLink.get(link).note.exists) return;
       event.preventDefault();

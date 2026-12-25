@@ -177,7 +177,7 @@ function settle(note, found) {
   return kept;
 }
 
-// Reads a note without edits again: the user may have changed it in Obsidian, or written a missing one in any folder.
+// Reads a note without edits again: the user may have changed it on the KB screen, or written a missing one in any folder.
 async function reread(note) {
   if (!note.path || note.title !== null || hasEdits(note)) return;
   const {path, loaded, exists} = note;
@@ -191,7 +191,8 @@ async function reread(note) {
 function showLinks(note) {
   for (const link of note.links) {
     link.dataset.exists = String(note.exists);
-    if (note.exists) link.href = note.url;
+    // The note opens on the KB screen, in a tab of its own.
+    if (note.exists) Object.assign(link, {href: note.url, target: "_blank", rel: "noopener"});
   }
 }
 
@@ -546,7 +547,7 @@ async function visit(address) {
   const [, page] = address.split("/.kulmine/pages/");
   const response = page && await fetch(`/api/page-data?page=${page}`).catch(() => null);
   if (response?.ok && (await response.json()).file === address) return open(`/pages/${page}`, "_blank", "noopener");
-  say("This file opens from Obsidian: a browser opens no file from a web page.");
+  say("A browser opens no file of your computer from a web page.");
 }
 
 // ---- Saving.

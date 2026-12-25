@@ -18,7 +18,8 @@ Threads waiting for you, on every page of every project, one JSON line each (`pa
 - Write a preference of this user as a note in your branch of the KB (`kulmine kb ai path`).
 - Answer a question without changing anything.
 - Answer each thread in one or two sentences, with the change or the reason for none: `kulmine page reply <page> <comment> "<answer>"`.
-- Leave the page itself as it is: a page records its session's work.
+- Leave a page of a project as it is: it records its session's work.
+- Correct a page the user keeps in their KB (`page` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
 
 ## The daily task
 

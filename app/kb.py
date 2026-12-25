@@ -6,7 +6,8 @@
 prints the path of every note, one per line; `kb.py search QUERY` the notes that best match QUERY, the ones the agent
 reads; `kb.py log` the notes saved last from kulmine's pages; `kb.py lint [FOLDER]` what the links between the
 notes show; `kb.py exclude FOLDER...` and `kb.py include FOLDER...` change the folders kulmine skips;
-`kb.py lint-skip FOLDER...` and `kb.py lint-include FOLDER...` the folders the lint skips.
+`kb.py lint-skip FOLDER...` and `kb.py lint-include FOLDER...` the folders the lint skips; `kb.py ids` gives every note
+an id; `kb.py ai` the agent's own branch.
 
 The KB is the user's, not a project's: its path is kept in `$KULMINE_CONFIG_HOME/config.json`, by default
 `${XDG_CONFIG_HOME:-~/.config}/kulmine/config.json`. kulmine reads every note of the KB outside the hidden folders
@@ -24,10 +25,14 @@ import json
 import math
 import os
 import re
+import shlex
 import sys
 import unicodedata
 import urllib.parse
 from pathlib import Path
+
+# The commands import the other modules of the app where they need them, since those import this one.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 CONFIG = Path(os.environ.get("KULMINE_CONFIG_HOME")
               or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine") / "config.json"
@@ -63,6 +68,11 @@ def read_config() -> dict:
         return {}
 
 
+def save_config(config: dict) -> None:
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+
 def connected() -> Path | None:
     kb_path = read_config().get("kb")
     return Path(kb_path) if kb_path and Path(kb_path).is_dir() else None
@@ -87,8 +97,7 @@ def connect(path: str) -> Path:
     (kb / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
     config = read_config()
     config["kb"] = str(kb)
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    save_config(config)
     return kb
 
 
@@ -118,7 +127,6 @@ def excluded(kb: Path, listing: Path = EXCLUDED) -> list[str]:
 
 
 def save_excluded(kb: Path, excluded_folders: list[str], listing: Path = EXCLUDED) -> None:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import ai_copy  # noqa: PLC0415
 
     if ai_copy.is_notes_only(kb):
@@ -140,7 +148,11 @@ def readable_folders(kb: Path) -> list[str]:
     return [f for f in folders(kb) if not any(f == x or f.startswith(x + "/") for x in skipped)]
 
 
-def notes(kb: Path, folder: str = "") -> list[str]:
+# The search reads the pages the user keeps in the KB too.
+SEARCHED_SUFFIXES = (".md", ".html")
+
+
+def notes(kb: Path, folder: str = "", suffixes: tuple[str, ...] = (".md",)) -> list[str]:
     """Every note of the KB, or of `folder`, outside the hidden folders and the folders kulmine skips."""
     skipped = {Path(f).parts for f in excluded(kb)}
     if any(Path(folder).parts[:len(parts)] == parts for parts in skipped):
@@ -151,13 +163,13 @@ def notes(kb: Path, folder: str = "") -> list[str]:
         children[:] = sorted(child for child in children
                              if not child.startswith(".") and (relative / child).parts not in skipped)
         found.extend(str(relative / file) for file in files
-                     if file.endswith(".md") and (relative / file).parts not in skipped)
+                     if file.endswith(suffixes) and (relative / file).parts not in skipped)
     return sorted(found)
 
 
-def obsidian_url(kb: Path, note: str) -> str:
-    query = urllib.parse.urlencode({"vault": kb.name, "file": note.removesuffix(".md")}, quote_via=urllib.parse.quote)
-    return f"obsidian://open?{query}"
+def screen_address(note: str) -> str:
+    """The address of the note on the KB screen."""
+    return f"/kb#{urllib.parse.quote(note)}"
 
 
 UNSAFE_IN_NAMES = re.compile(r'[\\/:*?"<>|#^\[\]]')
@@ -213,7 +225,7 @@ def shown_note(kb: Path, note: str, exists: bool) -> dict:
     """A note as a page shows it: one the KB lacks has a path and no content."""
     return {"path": note, "exists": exists, "breadcrumb": breadcrumb(kb, note),
             "content": (kb / note).read_text(encoding="utf-8", errors="replace") if exists else None,
-            "url": obsidian_url(kb, note) if exists else None}
+            "url": screen_address(note) if exists else None}
 
 
 def from_folder(folder: str, target: str) -> str:
@@ -263,7 +275,7 @@ def follow_link(kb: Path, target: str, linking_note: str) -> dict:
     note = link_destination(target, linking_note, note_index(kb, every_folder=True))
     name = target.strip().rpartition("/")[2]
     if note is None and Path(name).suffix and files_named(kb, name):
-        return {"refused": f"{name} is a file, not a note: open it in Obsidian."}
+        return {"refused": f"{name} is a file, not a note: open it on the KB screen."}
     path = note or own_spelling(kb, new_note_path(kb, target, linking_note))
     for skipped in excluded(kb):
         if path == skipped:
@@ -395,7 +407,7 @@ def save_note(kb: Path, note: str, content: str, base: str | None, moved_from: s
         append_log(kb, "move", note)
     if content != current:
         append_log(kb, "learn" if current is None else "revise", note)
-    return {"path": note, "exists": True, "content": content, "url": obsidian_url(kb, note),
+    return {"path": note, "exists": True, "content": content, "url": screen_address(note),
             "breadcrumb": breadcrumb(kb, note)}
 
 
@@ -532,9 +544,17 @@ def note_fields(text: str) -> dict[str, str]:
             "headings": " ".join(HEADING.findall(body)), "body": body}
 
 
+def searchable_text(kb: Path, note: str) -> str:
+    """The note's text, for a page the words a reader sees on it."""
+    import note_text  # noqa: PLC0415
+
+    text = (kb / note).read_text(encoding="utf-8", errors="replace")
+    return note_text.words_of_html(text) if note_text.is_html(note) else text
+
+
 def note_words(kb: Path, note: str) -> list[str]:
     """The note's words, each repeated as often as its part of the note weighs (`FIELD_WEIGHTS`)."""
-    text = (kb / note).read_text(encoding="utf-8", errors="replace")
+    text = searchable_text(kb, note)
     found = title_words(note) * FIELD_WEIGHTS["title"]
     for field, field_text in note_fields(text).items():
         found += words(field_text) * FIELD_WEIGHTS[field]
@@ -594,7 +614,6 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
     word or a short question scores low against a whole note. With `agents`, the notes the agent added or changed on its own branch
     (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI
     copy."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     searched_folder, among = kb, None
     if agents:
         import ai_copy  # noqa: PLC0415
@@ -668,7 +687,7 @@ def word_search(kb: Path, query: str, n_of_notes: int = 5, among: set[str] | Non
     rarity of each word still counts every note."""
     query_words = set(words(query))
     acronyms = name_words(query) - query_words
-    kb_notes = notes(kb)
+    kb_notes = notes(kb, suffixes=SEARCHED_SUFFIXES)
     if not query.strip() or not kb_notes:
         return []
     counts_by_note = {}
@@ -844,40 +863,39 @@ def pick(known_folders: list[str]) -> str:
 
 
 def ai_command(kb: Path, options: argparse.Namespace) -> int:
-    """Run a `kb ai` command; prints its JSON, a diff or the AI copy's folder."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    """Run a `kb ai` command: open the AI copy and print its folder, or make its branch equal to GitHub's."""
     import ai_copy  # noqa: PLC0415
 
     try:
-        if options.ai_command == "path":
-            print(ai_copy.open_copy(kb)["copy"])
-            return 0
         if options.ai_command == "sync":
             ai_copy.ensure_copy(kb)
             ai_copy.sync(kb, first_push=True)
             print(f"The agent's branch `{ai_copy.AI_BRANCH}` is the same here and on GitHub.")
-            return 0
-        if options.ai_command == "diff" and options.file:
-            print(ai_copy.patch(kb, options.branch, options.file, options.commit), end="")
-            return 0
-        if options.ai_command == "diff":
-            ai_status: object = ai_copy.changed_files(kb, options.branch, options.commit)
-        elif options.ai_command == "merge":
-            ai_status = ai_copy.merge(kb, options.branch, options.commit)
-        elif options.ai_command == "revert":
-            ai_status = ai_copy.revert(kb, options.commit)
         else:
-            ai_status = ai_copy.status(kb)
+            print(ai_copy.open_copy(kb)["copy"])
     except ai_copy.Invalid as error:
-        print(error, file=sys.stderr)
-        return 1
-    print(json.dumps(ai_status, ensure_ascii=False, indent=2))
+        raise Invalid(str(error)) from error
+    return 0
+
+
+def ids_command(kb: Path) -> int:
+    """Give every note an id and say how to undo it."""
+    import ai_copy  # noqa: PLC0415
+    import kb_ids  # noqa: PLC0415
+
+    try:
+        given = kb_ids.give_ids(kb)
+    except ai_copy.Invalid as error:
+        raise Invalid(str(error)) from error
+    print(f"{given['n_of_notes']} notes got an id." if given["n_of_notes"] else "Every note has its id already.")
+    if given["commit"]:
+        print(f"To take the ids away: git -C {shlex.quote(str(kb))} revert {given['commit'][:10]}")
     return 0
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine kb", description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,lint-skip,lint-include,eval,ai}")
+    commands = parser.add_subparsers(dest="command", metavar="{show,connect,notes,search,log,lint,exclude,include,lint-skip,lint-include,eval,ids,ai}")
     commands.add_parser("show", help="print the connected KB, the folders kulmine and the lint skip and the number of notes as "
                                      "JSON (default)")
     connecting = commands.add_parser("connect", help="connect the KB at PATH")
@@ -910,30 +928,20 @@ def main(argv: list[str]) -> int:
     evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
                                                   "(default: .kulmine/search-eval.json in the KB)")
     evaluating.add_argument("cases", nargs="?", default="")
+    commands.add_parser("ids", help="give every note an id, in one commit, so a rename or a move never separates your "
+                                    "version of a note from the agent's")
     ai_parser = commands.add_parser("ai", help="the agent's own branch of the KB, in the AI copy (`ai -h`)")
-    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{status,path,sync,diff,merge,revert}")
-    ai_commands.add_parser("status", help="print the AI copy, the agent's branch with the commits your KB lacks and "
-                                          "the latest copied into it as JSON (default)")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{path,sync}")
     ai_commands.add_parser("path", help="bring your latest notes into the agent's branch and print the AI copy's "
-                                        "folder, where the agent writes")
+                                        "folder, where the agent writes (default)")
     ai_commands.add_parser("sync", help="send the agent's commits to the KB's GitHub repository and bring in the "
                                         "ones made on another computer or in a cloud session")
-    ai_diff_parser = ai_commands.add_parser("diff", help="print the notes BRANCH changes, or one note's diff with --file")
-    ai_diff_parser.add_argument("branch")
-    ai_diff_parser.add_argument("--commit", default="", help="only this commit of the branch")
-    ai_diff_parser.add_argument("--file", default="", help="print this note's diff")
-    ai_merge_parser = ai_commands.add_parser("merge", help="copy the COMMITs of BRANCH into the KB")
-    ai_merge_parser.add_argument("branch")
-    ai_merge_parser.add_argument("commit", nargs="+")
-    ai_revert_parser = ai_commands.add_parser("revert", help="undo COMMIT, an AI change already copied into the KB")
-    ai_revert_parser.add_argument("commit")
     options = parser.parse_args(argv)
     try:
         if options.command == "connect":
             path = options.path or pick(obsidian_folders())
             if not path:
                 return 1
-            sys.path.insert(0, str(Path(__file__).resolve().parent))
             import ai_copy  # noqa: PLC0415
             import cloud_kb  # noqa: PLC0415
 
@@ -953,6 +961,8 @@ def main(argv: list[str]) -> int:
             return 1
         if options.command == "ai":
             return ai_command(kb, options)
+        if options.command == "ids":
+            return ids_command(kb)
         if options.command == "search":
             import ai_copy  # noqa: PLC0415
 
@@ -975,7 +985,6 @@ def main(argv: list[str]) -> int:
         if options.command == "lint":
             linted_kb = kb
             if options.ai:
-                sys.path.insert(0, str(Path(__file__).resolve().parent))
                 import ai_copy  # noqa: PLC0415
 
                 linted_kb = ai_copy.copy_path(kb)
@@ -1012,4 +1021,7 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # The other modules of the app import `kb`: the command runs in that same module, so its exceptions are theirs.
+    import kb as kb_module
+
+    sys.exit(kb_module.main(sys.argv[1:]))

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Context</title>
 <style>
-/* The Context screen: the project's markdown files as a folder tree and the user's KB on the left, the file's
-   sections or the KB's panel (excluded folders, AI changes) on the right; a section to review carries a bar on its left. */
+/* The Context screen of the project: its markdown files as a folder tree on the left, the file's sections on the right; a
+   section to review carries a bar on its left. The switch at the top leads to the user's knowledge base (KB). */
 :root {
   --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
   --del-fg: #b42318; --del-bg: #fde8e7; --ins-fg: #067647; --ins-bg: #e3f6ea;
@@ -28,7 +28,7 @@ button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 16px 120px; }
 header.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 12px; }
-h1 { font: 600 32px/1.15 var(--sans); margin: 0; letter-spacing: -.01em; }
+abbr { text-decoration: none; }
 .where { color: var(--muted); font-size: 13px; }
 .bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 10px 0; border-bottom: 1px solid var(--line);
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -36,9 +36,9 @@ h1 { font: 600 32px/1.15 var(--sans); margin: 0; letter-spacing: -.01em; }
 .searchbox .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .search { width: 100%; height: 36px; padding: 0 12px 0 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 16px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
-.seg button { border: 0; background: transparent; padding: 0 12px; height: 34px; font-size: 13px; color: var(--muted); white-space: nowrap; }
-.seg button + button { border-left: 1px solid var(--line); }
-.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.seg :is(button, a) { display: flex; align-items: center; border: 0; text-decoration: none; background: transparent; padding: 0 12px; height: 34px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.seg :is(button, a) + :is(button, a) { border-left: 1px solid var(--line); }
+.seg :is([aria-pressed="true"], [aria-current="page"]) { background: var(--fg); color: var(--bg); }
 .n { font-variant-numeric: tabular-nums; opacity: .75; margin-left: 4px; }
 .icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface); border-radius: 8px;
@@ -79,8 +79,6 @@ kbd { font: 11px/1 var(--mono); border: 1px solid currentColor; border-radius: 4
 .file .count b { color: var(--fg); font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--fg); }
 .dot.done { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
-/* The KB has no sections to review: its panel takes the place of the search and filter bar. */
-body.kb-open .bar { display: none; }
 
 .filehead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 12px; }
 .filehead h2 { font: 600 22px/1.2 var(--sans); margin: 0; overflow-wrap: anywhere; margin-right: auto; }
@@ -147,7 +145,7 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
 </head>
 <body>
 <div class="wrap">
-  <header class="top"><h1>Context</h1><span class="where" id="where"></span></header>
+  <header class="top"><nav class="seg" aria-label="Context"><a href="/kb"><abbr title="Knowledge base: your notes and the agent's">KB</abbr></a><a href="/context" aria-current="page">Project files</a></nav><span class="where" id="where"></span></header>
   <div class="bar">
     <label class="searchbox"><svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input class="search" id="search" type="search" placeholder="Search sections" aria-label="Search sections"></label>
@@ -159,10 +157,8 @@ form.say .buttons { display: flex; gap: 6px; justify-content: flex-end; }
     <button type="button" class="ibtn" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled><svg class="icon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
   </div>
   <div class="layout">
-    <nav class="files" id="files" aria-label="Files and KB"></nav>
+    <nav class="files" id="files" aria-label="Files"></nav>
     <main id="view"><p class="empty">Loading…</p></main>
-    <!-- The KB's panel has its own forms and buttons: this element keeps them apart from #view, whose listeners are the review's. -->
-    <section id="kb-view" aria-label="KB" hidden></section>
   </div>
 </div>
 <div class="tip" id="tip" role="tooltip"></div>
@@ -182,7 +178,7 @@ const icons = {
   delete: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
   chevron: '<svg class="icon chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
 };
-const state = { files: [], file: null, pane: "file", kb: null, sections: [], lost: [], version: "", only: true, query: "", undo: [], redo: [], placing: null };
+const state = { files: [], file: null, sections: [], lost: [], version: "", only: true, query: "", undo: [], redo: [], placing: null };
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? { cache: "no-store" } : {
@@ -241,25 +237,10 @@ function drawFiles() {
   const total = state.files.reduce((n, f) => n + pending(f), 0);
   $("#where").textContent = `${state.project} · ${total} to review in ${state.files.filter(f => pending(f)).length} of ${state.files.length} files`;
   const glossary = state.files.filter(f => f.path === "GLOSSARY.md"), others = state.files.filter(f => f.path !== "GLOSSARY.md");
-  $("#files").innerHTML = kbEntry() +
+  $("#files").innerHTML =
     (glossary.length ? `<div class="group"><h2>Glossary</h2>${drawTree(treeOf(glossary), "")}</div>` : "") +
     (others.length ? `<div class="group"><h2>Files</h2>${drawTree(treeOf(others), "")}</div>` : "") +
     (state.files.length ? "" : '<p class="empty">No markdown files in this repository.</p>');
-}
-// The KB's entry above the files: its name and the AI changes waiting, or how to connect one.
-function kbEntry() {
-  const kb = state.kb, n = state.nOfAIChanges;
-  const count = !kb ? "" : !kb.kb ? "not connected" : n ? `<b>${n}</b> AI change${n === 1 ? "" : "s"}` : `${kb.n_of_notes} note${kb.n_of_notes === 1 ? "" : "s"}`;
-  return `<div class="group"><h2>KB</h2><button type="button" class="file" data-pane="kb" aria-current="${state.pane === "kb"}">` +
-    `<span class="dot${n ? "" : " done"}"></span><span class="name">${esc(kb?.kb ? kb.name : "Your KB")}</span><span class="count">${count}</span></button></div>`;
-}
-const countAIChanges = aiState => (aiState?.branches || []).reduce((total, branch) => total + branch.commits.length, 0);
-function openKb() {
-  state.pane = "kb"; state.file = null; history.replaceState(null, "", "#kb");
-  document.body.classList.add("kb-open"); $("#tip").classList.remove("on");
-  $("#view").hidden = true; $("#kb-view").hidden = false;
-  drawFiles();
-  kulmineKb.mount($("#kb-view"), (kb, aiState) => { state.kb = kb; state.nOfAIChanges = countAIChanges(aiState); drawFiles(); });
 }
 
 function lines(a, b) {
@@ -373,8 +354,7 @@ function section(s) {
 async function loadFiles() { const d = await api("/api/review/files"); state.project = d.project; state.files = d.files; state.version = d.version; drawFiles(); }
 async function loadFile(path) {
   if (path === "GLOSSARY.md") { location.href = "/glossary"; return; }
-  state.file = path; state.pane = "file"; document.body.classList.remove("kb-open");
-  $("#view").hidden = false; $("#kb-view").hidden = true;
+  state.file = path;
   history.replaceState(null, "", "#" + encodeURIComponent(path));
   const d = await api("/api/review/file?path=" + encodeURIComponent(path));
   state.sections = d.sections; state.lost = d.lost || []; drawFiles(); drawView();
@@ -551,7 +531,7 @@ $("#files").addEventListener("click", event => {
     return $(`.folder[data-folder="${CSS.escape(folder.dataset.folder)}"]`)?.focus();
   }
   const button = event.target.closest(".file");
-  if (button) button.dataset.pane === "kb" ? openKb() : loadFile(button.dataset.path);
+  if (button) loadFile(button.dataset.path);
 });
 $("#toast-undo").addEventListener("click", () => { $("#toast").classList.remove("on"); undo(); });
 $("#view").addEventListener("change", e => {
@@ -614,19 +594,16 @@ setInterval(async () => {
 }, 3000);
 (async () => {
   try {
-    state.kb = await api("/api/kb").catch(() => null);
-    if (state.kb?.kb) state.nOfAIChanges = countAIChanges(await api("/api/kb/ai").catch(() => null));
-    await loadFiles();
     const wanted = decodeURIComponent(location.hash.slice(1));
-    // `vault` is the address the KB had in older links.
-    if (wanted === "kb" || wanted === "vault") return openKb();
+    // The KB had these addresses in older links.
+    if (wanted === "kb" || wanted === "vault") return location.replace("/kb");
+    await loadFiles();
     const first = state.files.find(f => f.path === wanted) || state.files.find(f => pending(f) && f.path !== "GLOSSARY.md") || state.files.find(f => f.path !== "GLOSSARY.md");
     if (first) await loadFile(first.path); else drawView();
   } catch (e) { $("#view").innerHTML = `<p class="empty">The page lost its server: run <code>kulmine open context</code> again.</p>`; }
 })();
 }
 </script>
-<script src="/kb_panel.js"></script>
 <script src="/nav.js"></script>
 </body>
 </html>

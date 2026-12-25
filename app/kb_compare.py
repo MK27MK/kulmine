@@ -1,0 +1,218 @@
+"""Compare the user's knowledge base (KB) with the agent's version of it, file by file.
+
+A `Pair` is one file of the KB: the user's version of it, the agent's, or both, paired by id. Its differences have a
+kind, so the user looks at a new sentence before a renamed link, and an author: the side that changed the file since
+the last version both sides shared. A folder one side keeps elsewhere counts as one difference, however many notes it
+holds. Standard library only, Python 3.9 or later.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Optional
+
+import kb as kb_module
+import kb_version
+import note_text
+from kb_version import Version, folder_of, is_under, name_of
+
+MINE, AI, BASE = "mine", "ai", "base"
+SIDES = (MINE, AI)
+# The kinds in the order that matters to the reader: words first, the fields that serve the search last.
+KINDS = ("text", "single", "place", "links", "index")
+KIND_BY_PART = {"body": "text", **{part: "index" for part in note_text.INDEX_PARTS}}
+
+
+def other(side: str) -> str:
+    return AI if side == MINE else MINE
+
+
+@dataclass(frozen=True)
+class Pair:
+    key: str
+    mine: Optional[str] = None
+    ai: Optional[str] = None
+    base: Optional[str] = None
+
+    def path(self, side: str) -> str | None:
+        return getattr(self, side)
+
+    @property
+    def any_path(self) -> str:
+        return self.mine or self.ai or ""
+
+
+@dataclass(frozen=True)
+class FolderMove:
+    key: str
+    mine: str
+    ai: str
+    pairs: tuple[Pair, ...]
+
+
+class Comparison:
+    def __init__(self, mine: Version, ai: Version | None, base: Version | None) -> None:
+        self.version_by_side: dict[str, Version | None] = {MINE: mine, AI: ai, BASE: base}
+        self.ai_path_by_mine = kb_version.paired(mine, ai) if ai else {}
+        self.pair_by_key = {pair.key: pair for pair in self._pairs()}
+        self.key_by_path_by_side = {
+            side: {path: pair.key for pair in self.pair_by_key.values() if (path := pair.path(side))}
+            for side in (*SIDES, BASE)}
+        self.ai_folder_by_mine = kb_version.moved_folders(mine, ai, self.ai_path_by_mine) if ai else {}
+        self.mine_folder_by_ai = {ai_folder: folder for folder, ai_folder in self.ai_folder_by_mine.items()}
+        self._part_texts: dict[tuple[str, str], dict[str, str]] = {}
+        self.move_by_key = {move.key: move for move in self._moves()}
+        self.kinds_by_key = {**{key: self._kinds(pair) for key, pair in self.pair_by_key.items()},
+                             **{key: ("place",) for key in self.move_by_key}}
+
+    def _pairs(self) -> list[Pair]:
+        mine, ai, base = (self.version_by_side[side] for side in (MINE, AI, BASE))
+        base_path_by_mine = kb_version.paired(mine, base) if base else {}
+        base_path_by_ai = kb_version.paired(ai, base) if ai and base else {}
+        mine_path_by_id, ai_path_by_id = own_paths_by_id(mine), own_paths_by_id(ai) if ai else {}
+
+        def key_of(version: Version, path: str, path_by_id: dict[str, str]) -> str:
+            note_id = version.ids.get(path) if version.is_note(path) else None
+            return note_id if note_id and path_by_id.get(note_id) == path else f"path:{path}"
+
+        pairs = [Pair(key_of(mine, path, mine_path_by_id), path, self.ai_path_by_mine.get(path),
+                      base_path_by_mine.get(path)) for path in mine.files]
+        if ai:
+            paired_ai_paths = set(self.ai_path_by_mine.values())
+            mine_keys = {pair.key for pair in pairs}
+            for path in ai.files:
+                # The agent's copy hides the private files, so one it still has says nothing about the user's.
+                if path in paired_ai_paths or not ai.is_open(path):
+                    continue
+                key = key_of(ai, path, ai_path_by_id)
+                pairs.append(Pair(f"ai:{path}" if key in mine_keys else key, None, path, base_path_by_ai.get(path)))
+        return pairs
+
+    def _moves(self) -> list[FolderMove]:
+        moves = []
+        for folder, ai_folder in self.ai_folder_by_mine.items():
+            pairs_in_folder = tuple(pair for pair in self.pair_by_key.values()
+                                    if pair.mine and pair.ai and is_under(folder_of(pair.mine), folder)
+                                    and is_under(folder_of(pair.ai), ai_folder))
+            moves.append(FolderMove(f"folder:{folder}", folder, ai_folder, pairs_in_folder))
+        return moves
+
+    def part_texts(self, side: str, path: str) -> dict[str, str]:
+        """The parts of a note with the key of the linked pair in each link: two links to the same note read the same,
+        under any name."""
+        if (side, path) not in self._part_texts:
+            def key_reached(written: str) -> str:
+                pair = self._shared_pair_reached(side, path, written)
+                if pair:
+                    return f"@{pair.key}"
+                reached_path = self.version_by_side[side].reached(written, path)
+                return kb_module.comparable(name_of(kb_version.link_name(reached_path or written.strip())))
+
+            text_with_keys = note_text.rewritten_links(self.version_by_side[side].text(path), key_reached)
+            self._part_texts[side, path] = {part: str(note_text.part_of(path, text_with_keys, part)).strip()
+                                            for part in note_text.PARTS}
+        return self._part_texts[side, path]
+
+    def _shared_pair_reached(self, side: str, path: str, written: str) -> Pair | None:
+        """The file both sides have that a link of the note at `path` reaches."""
+        reached_path = self.version_by_side[side].reached(written, path)
+        pair = self.pair_by_key.get(self.key_by_path_by_side[side].get(reached_path or "", ""))
+        return pair if pair and pair.mine and pair.ai else None
+
+    def _words(self, side: str, path: str) -> str:
+        """The words of a note's body as they read without links: a linked note has the user's name for it."""
+        def name_reached(written: str) -> str | None:
+            pair = self._shared_pair_reached(side, path, written)
+            return kb_version.link_name(name_of(pair.mine)) if pair else None
+
+        renamed_text = note_text.rewritten_links(self.version_by_side[side].text(path), name_reached)
+        return note_text.without_links(str(note_text.part_of(path, renamed_text, "body")))
+
+    def folder_on(self, side: str, folder: str) -> str:
+        """The place on `side` of a folder of the other side, after the moves of the folders around it."""
+        return kb_version.place(folder, self.ai_folder_by_mine if side == AI else self.mine_folder_by_ai)
+
+    def _kinds(self, pair: Pair) -> tuple[str, ...]:
+        mine, ai = self.version_by_side[MINE], self.version_by_side[AI]
+        if ai is None or not mine.is_open(pair.any_path):
+            return ()
+        if not pair.mine or not pair.ai:
+            return ("single",)
+        kinds = set()
+        if mine.files[pair.mine].blob != ai.files[pair.ai].blob:
+            if not mine.is_note(pair.mine):
+                kinds.add("text")
+            elif mine.text(pair.mine) != ai.text(pair.ai):
+                kinds.update(self._note_kinds(pair))
+        if name_of(pair.mine) != name_of(pair.ai) or self.folder_on(AI, folder_of(pair.mine)) != folder_of(pair.ai):
+            kinds.add("place")
+        return tuple(kind for kind in KINDS if kind in kinds)
+
+    def _note_kinds(self, pair: Pair) -> set[str]:
+        mine_parts, ai_parts = self.part_texts(MINE, pair.mine), self.part_texts(AI, pair.ai)
+        kinds = {KIND_BY_PART[part] for part in note_text.PARTS if mine_parts[part] != ai_parts[part]}
+        if "text" in kinds and self._words(MINE, pair.mine) == self._words(AI, pair.ai):
+            kinds = kinds - {"text"} | {"links"}
+        return kinds
+
+    def author(self, key: str, kind: str) -> str:
+        """The side that made the difference; `both` when each side did, or when the two never shared the file."""
+        if key in self.move_by_key:
+            sides = {side for pair in self.move_by_key[key].pairs if pair.base for side in SIDES
+                     if folder_of(pair.path(side)) != folder_of(pair.base)}
+            return sides.pop() if len(sides) == 1 else "both"
+        pair = self.pair_by_key[key]
+        if kind == "single":
+            holder = MINE if pair.mine else AI
+            return other(holder) if pair.base else holder
+        if pair.base is None:
+            return "both"
+        changed_sides = [side for side in SIDES if self._is_changed(pair, side, kind)]
+        return changed_sides[0] if len(changed_sides) == 1 else "both"
+
+    def _is_changed(self, pair: Pair, side: str, kind: str) -> bool:
+        """Whether the side changed the file, in what the kind of difference covers, since the shared version."""
+        path, version, base = pair.path(side), self.version_by_side[side], self.version_by_side[BASE]
+        if kind == "place":
+            return path != pair.base
+        if not base.is_note(pair.base) or not version.is_note(path):
+            return version.files[path].blob != base.files[pair.base].blob
+        side_parts, base_parts = self.part_texts(side, path), self.part_texts(BASE, pair.base)
+        covered_parts = ("body",) if kind in ("text", "links") else note_text.INDEX_PARTS
+        return any(side_parts[part] != base_parts[part] for part in covered_parts)
+
+    def signature(self, key: str) -> str:
+        """A digest of the two versions of a difference: a difference the user left stays hidden while its digest stays
+        the same."""
+        if key in self.move_by_key:
+            sides: list[object] = [self.move_by_key[key].mine, self.move_by_key[key].ai]
+        else:
+            pair = self.pair_by_key[key]
+            sides = [self._content(side, path) if (path := pair.path(side)) else None for side in SIDES]
+        encoded_sides = json.dumps(sides, ensure_ascii=False).encode("utf-8", "surrogateescape")
+        return hashlib.sha256(encoded_sides).hexdigest()[:16]
+
+    def _content(self, side: str, path: str) -> list[object]:
+        version = self.version_by_side[side]
+        return [path, self.part_texts(side, path) if version.is_note(path) else version.files[path].blob]
+
+    def linking_paths(self, side: str, path: str) -> list[str]:
+        """The notes of this side that link the file at `path`."""
+        version = self.version_by_side[side]
+        name = kb_module.comparable(name_of(kb_version.link_name(path)))
+        paths = []
+        for note in version.notes:
+            if note == path or note_text.is_html(note) or name not in kb_module.comparable(version.text(note)):
+                continue
+            namesake_targets = [target for target in note_text.link_targets(version.text(note))
+                                if kb_module.comparable(name_of(kb_version.link_name(target))) == name]
+            if any(version.reached(target, note) == path for target in namesake_targets):
+                paths.append(note)
+        return paths
+
+
+def own_paths_by_id(version: Version) -> dict[str, str]:
+    """The note of each id, without the ids two notes share."""
+    return {note_id: paths[0] for note_id, paths in version.paths_by_id().items() if len(paths) == 1}
