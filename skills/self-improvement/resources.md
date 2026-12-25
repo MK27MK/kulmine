@@ -5,7 +5,10 @@ One note per field holds the resources its professionals use, and it is the sing
 ## Choice
 
 - Gather first the links already in the user's notes on the field.
+- Keep every resource the user saved: a site, a tool, a course, a book, a finished work.
+- Leave a page on a single concept in the note on that concept.
 - Leave the notes that hold those links as they are.
+- Tell the user which saved resources you left out (dead, unreadable), each with its reason.
 - Look for the rest in the professionals' own pointers (an interview, a talk, a jury): a search returns rankings nobody checked.
 - Cover the tools, the guides, the finished works, the communities and the people to follow.
 - Count the making-of of a finished work among the finished works: it shows the choices behind the result.
@@ -13,7 +16,7 @@ One note per field holds the resources its professionals use, and it is the sing
 - Open in the built-in browser a site that refuses automated reading.
 - Leave out a dead link, a private document and an address that carries an access key.
 - Leave out a community or a person with no post on the field in the last year.
-- Keep the best few of each kind: a long list sends the reader back to searching.
+- Add only the best few of each kind to the user's own: a long list sends the reader back to searching.
 
 ## Format
 
@@ -37,5 +40,6 @@ One note per field holds the resources its professionals use, and it is the sing
 
 - Add the note the first time your work or a page enters a field with no such note.
 - Update the note whenever the work proves a resource useful, misleading or dead.
+- Bring in the resources the user has saved in other notes since the last update.
 - Link the field's note at the end of a page on that field, as `/kb#<the note's path in the KB, percent-encoded>`.
 - Put that link in an element of class `refs`: the 500-word check leaves such an element out.
