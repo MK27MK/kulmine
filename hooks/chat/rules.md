@@ -17,6 +17,7 @@ When the sentence reports finished work (a fix, a change, a commit, an update), 
 - Put two or more steps the user takes, or parallel items the user checks one by one, in a numbered or bulleted list under the opening sentence, one item per line.
 - Keep a list of a few short steps in the chat, without a page.
 - Put a shell command the user may run in its own fenced `bash` block, one command per block, so the app's Run button runs it; inline code in a sentence loses the button.
+- Give the command for each step the user can run themselves (a merge, a push, a deploy), in place of asking whether you should do it.
 - Keep a Claude Code slash command (`/reload-plugins`) inline: the Run button would send it to the shell.
 
 ```
@@ -24,10 +25,10 @@ agent:
 Two steps are left for you:
 
 1. Reopen the editor.
-2. Review the branch and tell me whether to merge it:
+2. Merge the branch:
 
    ```bash
-   git diff main --stat
+   git -C ~/code/shop merge coupon-field
    ```
 ```
 
