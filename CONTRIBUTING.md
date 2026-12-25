@@ -14,7 +14,7 @@ For the `kulmine` command in the terminal, link the clone's `bin/kulmine` into y
 
 ## Hooks
 
-Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read `hooks/chat/rules.md` and `hooks/writing/rules.md` each time they run. One more question to a model, whether a change needs the verifier, is in `hooks/verify/require_verification.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py` and `hooks/judge/judge_text.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.
+Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read `hooks/chat/rules.md`, `hooks/writing/rules.md` and `hooks/instructions/rules.md` each time they run. One more question to a model, whether a change needs the verifier, is in `hooks/verify/require_verification.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py` and `hooks/judge/judge_text.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.
 
 Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it. Never block the end of a turn from a hook of its own: add the check to `hooks/stop/end_turn.py`, which caps the attempts per turn.
 
