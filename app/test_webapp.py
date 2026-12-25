@@ -321,6 +321,31 @@ class WebApp(AppCase):
                                      "doc": {"quote": "fee", "text": "Which fee?", "at": "2026-12-01T10:00:00Z"}})
         self.assertEqual([comment["occurrence"] for comment in waiting()], [1, 3])
 
+    def test_the_comments_on_the_architecture_screen_reach_the_agent_and_survive_an_update(self) -> None:
+        architecture_page = self.get("/architecture")[1]
+        imported_scripts = set(re.findall(r'import\("(/[a-z_]+\.js)"\)', architecture_page))
+        self.assertIn("/comments.js", imported_scripts)
+        for script in imported_scripts:
+            self.assertEqual(self.get(script)[0], 200, script)
+
+        address = re.search(r'createStore\("([^"]+)"\)', architecture_page)[1]
+        status, added_comment = self.post("/api/page-data", {
+            "page": address, "collection": "comments", "operation": "add",
+            "doc": {"quote": "Comments", "section": "plan-self-improvement", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
+        self.assertEqual(status, 200)
+        # An update moves kulmine's files: the store recorded the screen where it was before.
+        store_file = page_data.store_file(address)
+        store_file.write_text(json.dumps({**json.loads(store_file.read_text()), "page": "/old/version/app/architecture.html"}))
+        [thread] = page_data.comment_threads()
+        self.assertEqual((thread["page"], thread["comment"]), (str(HERE / "architecture.html"), added_comment["id"]))
+        self.assertEqual(page_data.main(["reply", thread["page"], thread["comment"], "Reworded."]), 0)
+        self.assertEqual(page_data.comment_threads(), [])
+        [answer] = json.loads(self.get(f"/api/page-data?page={address}")[1])["collections"]["replies"].values()
+        self.assertEqual(answer["text"], "Reworded.")
+        # The address opens the comments only: a screen is no page to rename, delete or show under /pages/.
+        self.assertEqual(self.post("/api/pages/rename", {"path": address, "title": "Mine"})[0], 404)
+        self.assertEqual(self.get(f"/pages/{address}")[0], 404)
+
     def test_a_connected_kb_reads_every_note_but_the_excluded_folders(self) -> None:
         unconnected = json.loads(self.get("/api/kb")[1])
         self.assertIsNone(unconnected["kb"])

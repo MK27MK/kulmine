@@ -76,13 +76,12 @@
           "summary": "The agent writes in its own branch of your KB, and you take the changes you want.",
           "pieces": [
             {
-              "file": "hooks/kb/inject_profile.py",
-              "name": "Hand over your profile",
-              "says": "Gives the agent its profile of you: your writing style and the edge of your knowledge in each field.",
+              "file": "hooks/kb/open_cloud_kb.py",
+              "name": "Open your KB in the cloud",
+              "says": "Opens your KB in a cloud session, whose computer starts without it.",
               "at": {
-                "SessionStart": "The agent gets its profile of you, or a reminder to start one. In the cloud it opens your KB first.",
-                "PostToolUse": "In the cloud, opens your KB as soon as the agent has attached its repository.",
-                "SubagentStart": "Every subagent gets the profile too."
+                "SessionStart": "In the cloud, opens your KB, or asks the agent to attach its repository first.",
+                "PostToolUse": "In the cloud, opens your KB as soon as the agent has attached its repository."
               }
             },
             {
@@ -161,11 +160,11 @@
             {
               "file": "app/comments.js",
               "name": "Comments",
-              "says": "Lets you comment on any element of any page."
+              "says": "Lets you comment on any passage of a page and of this map."
             },
             {
               "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in AI KB for your taste."
+              "says": "Answers each comment and fixes its cause in kulmine, on a branch for you to merge."
             }
           ]
         }
@@ -242,7 +241,7 @@
               "file": "app/page_tools.js",
               "name": "Page tools",
               "says": "Puts the tools on every page: comment on a passage, mark it for later or save it as a note.",
-              "files": ["app/passages.js", "app/shared.js"]
+              "files": ["app/passages.js", "app/selection_toolbar.js", "app/page_store.js", "app/shared.js"]
             },
             {
               "file": "app/later.js",
@@ -626,7 +625,7 @@
     "request": "Add a date filter to the orders page.",
     "reply": "The filter works. The pull request waits for your review.",
     "steps": [
-      { "moment": "SessionStart", "file": "hooks/kb/inject_profile.py", "says": "The agent starts with its profile of you: how you write and how far you know the field." },
+      { "moment": "SessionStart", "file": "hooks/guides/inject_guides.py", "says": "The agent starts with the guides, the chat rules and the commit rules." },
       { "moment": "UserPromptSubmit", "file": "hooks/kb/search_kb.py", "says": "The note of your KB on filters in long lists comes along with the message." },
       { "moment": "Tool", "file": "skills/issue-tracking/SKILL.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
       { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "The agent reads `docs/orders.md`. Nobody approved the section on time zones, so it checks the code first." },

@@ -5,7 +5,7 @@ The project names the repository in `.kulmine/config.json`: `{"kb": {"repository
 reaches only the repositories attached to it, and the KB cannot be attached from the start: a session opened on
 several repositories loads no project hooks, kulmine's included. So the session opens on the project alone, the hook at
 its start asks the agent to attach the KB (the session's `add_repo` tool), and the hook after that tool opens it here
-(`hooks/kb/inject_profile.py`).
+(`hooks/kb/open_cloud_kb.py`).
 
 The clone goes beside the project, where the session itself puts an attached repository, and leaves out the attachments
 and the folders the user excluded from kulmine, so it takes a few seconds. From there everything works as on the user's

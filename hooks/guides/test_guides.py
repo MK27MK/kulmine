@@ -120,15 +120,11 @@ class StartTextsTest(Project):
     def setUp(self) -> None:
         super().setUp()
         self.shop, notes = self.root / "shop", self.root / "notes"
-        for repository, branch in ((self.shop, "main"), (notes, "ai")):
-            subprocess.run(["git", "init", "-q", "-b", branch, str(repository)], check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.shop)], check=True)
         (self.shop / ".kulmine").mkdir()
         (self.shop / ".kulmine/config.json").write_text(json.dumps(
             {"tracker": {"kind": "linear", "team": "SHOP"}, "settings": {"solutions": "mvp"}}))
-        (notes / "Reader.md").write_text("---\nkulmine: profile\n---\n" + "Knows how a cache works. " * 1000)
-        git_in_notes = ["git", "-C", str(notes), "-c", "user.name=Test", "-c", "user.email=test@example.com"]
-        for arguments in (["add", "."], ["commit", "-qm", "Notes"]):
-            subprocess.run([*git_in_notes, *arguments], check=True)
+        notes.mkdir()
         (self.root / "config.json").write_text(json.dumps({"kb": str(notes)}))
         (self.root / "transcript.jsonl").write_text(json.dumps({"type": "user", "origin": {"kind": "human"}, "message": {
             "role": "user", "content": "Add a coupon field to the checkout. " * 1000}}))
@@ -161,7 +157,7 @@ class StartTextsTest(Project):
                 arrived_files = {rule_file for rule_file in (*guides, commits, *judged)
                                  if any(inject_guides.text(rule_file) in text for text in texts)}
                 self.assertEqual(arrived_files, set(rule_files))
-                for words in ["Your profile of the user", "Linear is not connected"] + (
+                for words in ["Linear is not connected"] + (
                         ["the user's latest requests"] if event == "SubagentStart" else []):
                     self.assertTrue(any(words in text for text in texts), words)
                 self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
@@ -177,15 +173,6 @@ class StartTextsTest(Project):
                 shell = subprocess.run(["sh", "-c", '. "$0"; command -v kulmine', str(self.root / "session-env")],
                                        env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True)
                 self.assertEqual(shell.stdout.strip(), str(inject_guides.ROOT / "bin" / "kulmine"))
-
-    def test_the_notes_turned_on_in_an_open_session_bring_the_profile_once(self) -> None:
-        choose(self.shop, "kb_notes", "off")
-        self.hook_texts("SessionStart")
-        choose(self.shop, "kb_notes", "on")
-        switch_texts, later_texts = self.hook_texts("UserPromptSubmit"), self.hook_texts("UserPromptSubmit")
-        self.assertEqual([sum("Your profile of the user" in text for text in texts) for texts in (switch_texts, later_texts)],
-                         [1, 0])
-        self.assertLessEqual(max(map(len, switch_texts)), TEXT_LIMIT_CHARACTERS)
 
 
 class SolutionsTest(Project):

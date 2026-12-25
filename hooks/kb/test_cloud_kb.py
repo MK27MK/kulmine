@@ -12,7 +12,6 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent
 KULMINE = HOOKS.parents[1] / "bin" / "kulmine"
-PROFILE = "---\nkulmine: profile\n---\nShort Italian sentences."
 
 
 class CloudKb(unittest.TestCase):
@@ -77,7 +76,7 @@ class CloudKb(unittest.TestCase):
         return subprocess.run([sys.executable, str(KULMINE), "kb", *arguments], env=env, capture_output=True, text=True)
 
     def start(self, env: dict) -> dict:
-        return self.run_hook("inject_profile.py", env, hook_event_name="SessionStart")
+        return self.run_hook("open_cloud_kb.py", env, hook_event_name="SessionStart")
 
     def after_command(self, env: dict, copy: Path) -> dict:
         return self.run_hook("sync_ai_branch.py", env, hook_event_name="PostToolUse", tool_name="Bash", cwd=str(copy),
@@ -85,7 +84,7 @@ class CloudKb(unittest.TestCase):
 
     def attach(self, env: dict, repository: str) -> dict:
         """What the hook answers once the agent has attached `repository` to the session."""
-        return self.run_hook("inject_profile.py", env, hook_event_name="PostToolUse",
+        return self.run_hook("open_cloud_kb.py", env, hook_event_name="PostToolUse",
                              tool_name="mcp__claude-code-remote__add_repo",
                              tool_input={"owner": "OWNER", "repo": repository})
 
@@ -108,7 +107,6 @@ class CloudKb(unittest.TestCase):
         self.assertNotIn("systemMessage", told)
         self.assertEqual(told["hookSpecificOutput"]["hookEventName"], "PostToolUse")
         self.assertIn(str(self.base / "cloud" / "Notes"), told["hookSpecificOutput"]["additionalContext"])
-        self.assertIn("kulmine: profile", told["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
 
     def test_a_clone_the_session_made_itself_becomes_the_kb(self):
@@ -161,15 +159,16 @@ class CloudKb(unittest.TestCase):
     def test_the_agents_commits_travel_between_the_cloud_and_the_laptop(self):
         laptop_env = self.laptop_session()
         copy_on_laptop = Path(self.run_kb(laptop_env, "ai", "path").stdout.strip())
-        self.commit(copy_on_laptop, {"Me.md": PROFILE}, "Profile")
+        self.commit(copy_on_laptop, {"Method.md": "Test on a copy first."}, "Method")
         self.after_command(laptop_env, copy_on_laptop)
         self.assertEqual(self.git(self.github / "Notes.git", "branch", "--list", "ai"), "",
                          "the branch stays on the laptop until the user sends it once")
         self.assertEqual(self.run_kb(laptop_env, "ai", "sync").returncode, 0)
 
         cloud_env = self.cloud_session("cloud")
-        self.assertIn("Short Italian sentences.", self.start(cloud_env)["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.start(cloud_env), {})
         copy_in_cloud = self.base / "cloud" / "Notes-ai"
+        self.assertEqual((copy_in_cloud / "Method.md").read_text(), "Test on a copy first.")
         self.commit(copy_in_cloud, {"Lesson.md": "From the cloud."}, "Lesson")
         self.commit(copy_on_laptop, {"Habit.md": "From the laptop."}, "Habit")
         self.assertEqual(self.after_command(cloud_env, copy_in_cloud), {})

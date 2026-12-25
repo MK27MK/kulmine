@@ -19,7 +19,7 @@ import settings  # noqa: E402
 PLUGIN = architecture.PLUGIN
 # The verbs a hook's name starts with. A new hook may add its own, in the imperative.
 IMPERATIVE_VERBS = frozenset("""
-block check deny end hand hide inject judge limit mark name note pass protect require search show suggest sync toggle
+block check deny end hand hide inject judge limit mark name note open pass protect require search show suggest sync toggle
 """.split())
 FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
 
@@ -93,7 +93,7 @@ class Architecture(unittest.TestCase):
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
         self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
         self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
-        self.assertEqual(self.moments("hooks/kb/inject_profile.py")["PostToolUse"], ["add_repo"])
+        self.assertEqual(self.moments("hooks/kb/open_cloud_kb.py")["PostToolUse"], ["add_repo"])
         self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})

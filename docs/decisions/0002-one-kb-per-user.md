@@ -18,7 +18,7 @@ Each user connects one KB, their own, and kulmine reads it in every project. The
 ## Reasons
 
 - The project context already does the job of a project KB: agents write it, people approve it on the Context screen and git shares it. The same facts in a second place would drift from the first.
-- The KB tells the agent its user's knowledge and writing style. An explanation built on a shared KB would start from somebody else's knowledge.
+- The KB tells the agent its user's knowledge. An explanation built on a shared KB would start from somebody else's knowledge.
 - Claude Code splits its [memory](https://code.claude.com/docs/en/memory) the same way: one file follows a person across projects, another reaches the team through git.
 
 ## Consequences
