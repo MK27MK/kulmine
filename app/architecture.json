@@ -56,7 +56,7 @@
               "file": "app/kb_sides.py",
               "name": "KB changes",
               "says": "Writes, moves, copies and deletes notes in either KB, corrects the links to them and undoes each change.",
-              "files": ["app/kb_history.py", "app/kb_merge.py"]
+              "files": ["app/kb_copy_all.py", "app/kb_history.py", "app/kb_merge.py"]
             },
             {
               "file": "app/kb_backup.py",
@@ -73,7 +73,7 @@
         },
         {
           "name": "AI KB",
-          "summary": "The agent writes in its own branch of your KB, and you take the changes you want.",
+          "summary": "The agent writes in its own branch of your KB, and you take the changes you want, or all of them in one click.",
           "pieces": [
             {
               "file": "hooks/kb/open_cloud_kb.py",
@@ -108,11 +108,11 @@
         },
         {
           "name": "Learning a field",
-          "summary": "An explanation starts where your knowledge ends and leaves you new notes.",
+          "summary": "The agent learns the job while you get the result, and an explanation starts where your knowledge ends.",
           "pieces": [
             {
               "file": "skills/self-improvement/SKILL.md",
-              "says": "Explains from the edge of your knowledge, points you to the field's practitioners and learns a procedure from a bad and a good version of the same work."
+              "says": "Learns a job with you until the result convinces you, explains from the edge of your knowledge and keeps each field's resources in one note."
             },
             {
               "file": "app/terms.js",
@@ -147,9 +147,9 @@
               "says": "Reads all harness files together and fixes the faults one file alone can't show, like a rule written twice."
             },
             {
-              "file": "docs/common-ai-errors.md",
+              "file": "rules/common-errors.md",
               "name": "Common AI errors",
-              "says": "The errors agents repeat. Each change to kulmine names the one it fixes."
+              "says": "The errors agents repeat, which every agent checks its work against. Each change to kulmine names the one it fixes."
             }
           ]
         },
@@ -552,11 +552,11 @@
         },
         {
           "name": "Maintenance",
-          "summary": "On your schedule, the docs, the harness files and the issues match the code again.",
+          "summary": "On your schedule, the docs, the harness files and the issues match the code again, and your KB gets easier to search.",
           "pieces": [
             {
               "file": "skills/maintenance/SKILL.md",
-              "says": "Checks docs, glossary, harness files and issues against the code, fixes the proven faults on a branch and asks you the rest."
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes the proven faults on a branch, tidies the agent's version of your KB and asks you the rest."
             },
             {
               "file": "skills/maintenance/scripts/leftovers.py",

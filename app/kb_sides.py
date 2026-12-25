@@ -27,6 +27,7 @@ import kb_version
 import note_text
 import page_data
 from kb_compare import AI, MINE, SIDES, Comparison, Pair, other
+from kb_copy_all import CopyAll
 from kb_history import Change, History, MakeFolder, Move, Step, Write, text_of
 from kb_version import File, Translation, Version, folder_of, is_under, joined, name_of
 
@@ -124,8 +125,12 @@ class Draft:
         names = {kb_module.comparable(name_of(kb_version.link_name(path))) for path in new_path_by_path}
         markdown_paths = [path for path in self.version.files
                           if path.endswith(".md") and not kb_version.is_hidden(path)]
-        return [path for path in markdown_paths
-                if path in new_path_by_path or any(name in kb_module.comparable(self.text(path)) for name in names)]
+
+        def names_one(path: str) -> bool:
+            comparable_text = kb_module.comparable(self.text(path))
+            return any(name in comparable_text for name in names)
+
+        return [path for path in markdown_paths if path in new_path_by_path or names_one(path)]
 
     def delete(self, path: str) -> None:
         """Move a file or a folder to the app's trash, out of the KB and of its git history."""
@@ -389,7 +394,7 @@ class KBSides:
             n_of_relinked_notes = self._move(draft, path, new_path, is_folder)
             if n_of_relinked_notes:
                 label += f" Links updated in {n_of_relinked_notes} note{'s' * (n_of_relinked_notes != 1)}."
-            steps = [*draft.steps, *(self._privacy_steps(path, new_path) if side == MINE else [])]
+            steps = [*draft.steps, *(self._settings_steps({path: new_path}) if side == MINE else [])]
             return self._run(Change(label, steps, "" if is_folder else key))
 
     @staticmethod
@@ -407,16 +412,22 @@ class KBSides:
             return draft.move(moved_paths)
         return draft.move(moved_paths, folders=(path, new_path))
 
-    def _privacy_steps(self, path: str, new_path: str) -> list[Step]:
-        """A private folder stays private under its new name: the list of the folders kulmine skips follows the move."""
+    def _settings_steps(self, new_path_by_path: dict[str, str]) -> list[Step]:
+        """The settings that name a folder follow its move: a private folder stays private under its new name, and
+        Obsidian keeps putting the attachments in the folder they are in."""
         steps: list[Step] = []
         for listing in (kb_module.EXCLUDED, kb_module.LINT_SKIPPED):
             folders = kb_module.excluded(self.kb, listing)
-            moved_folders = sorted(new_path + folder[len(path):] if is_under(folder, path) else folder
-                                   for folder in folders)
+            moved_folders = sorted(kb_version.place(folder, new_path_by_path) for folder in folders)
             if moved_folders != folders:
                 content = json.dumps({"folders": moved_folders}, indent=2, ensure_ascii=False) + "\n"
                 steps.append(Write(self.kb / listing, text_of(self.kb / listing), content))
+        attachments = kb_module.attachment_folder(self.kb)
+        moved_attachments = kb_version.place(attachments, new_path_by_path)
+        if moved_attachments != attachments:
+            settings = {**kb_module.obsidian_settings(self.kb), "attachmentFolderPath": moved_attachments}
+            file = self.kb / kb_module.OBSIDIAN_SETTINGS
+            steps.append(Write(file, text_of(file), json.dumps(settings, indent=2, ensure_ascii=False)))
         return steps
 
     def delete(self, key: str, side: str) -> dict:
@@ -458,14 +469,18 @@ class KBSides:
             comparison = self.comparison()
             draft = self._draft(comparison, other(source))
             keys, parts = list(keys), list(parts)
+            new_folder_by_folder: dict[str, str] = {}
             for key in keys:
                 if key in comparison.move_by_key:
                     move = comparison.move_by_key[key]
-                    self._move(draft, getattr(move, other(source)), getattr(move, source), is_folder=True)
+                    folder, new_folder = getattr(move, other(source)), getattr(move, source)
+                    self._move(draft, folder, new_folder, is_folder=True)
+                    new_folder_by_folder[folder] = new_folder
                 else:
                     self._copy_pair(comparison, draft, self._pair(comparison, key), source, parts)
             note = keys[0] if len(keys) == 1 else ""
-            return self._run(Change(label or copy_label(comparison, keys[0], source), draft.steps, note))
+            steps = [*draft.steps, *(self._settings_steps(new_folder_by_folder) if source == AI else [])]
+            return self._run(Change(label or copy_label(comparison, keys[0], source), steps, note))
 
     def _copy_pair(self, comparison: Comparison, draft: Draft, pair: Pair, source: str, parts: list[str]) -> None:
         source_path, target_path = pair.path(source), pair.path(other(source))
@@ -551,6 +566,34 @@ class KBSides:
             label = f"{len(keys)} note{'s' * (len(keys) != 1)} of {NAME_OF_SIDE[other(source)]} took the {kind} of " \
                     f"{NAME_OF_SIDE[source]}."
             return self.copy(keys, source, PARTS_BY_KIND[kind], label)
+
+    def copy_all(self) -> dict:
+        """Bring every change of the agent into the user's KB, except the differences they left, after the agent's side
+        has taken in the user's latest edits."""
+        with self.lock:
+            if not self.has_agent:
+                raise kb_module.Invalid("the agent has no version of your KB yet")
+            if not self.sync():
+                raise kb_module.Changed(f"the agent is writing in {NAME_OF_SIDE[AI]}: copy its changes once it has finished")
+            if self.sync_error:
+                raise kb_module.Invalid(self.sync_error)
+            comparison = self.comparison()
+            left_keys = {key for key, signature in self.signature_by_left_key().items()
+                         if comparison.kinds_by_key.get(key) and signature == comparison.signature(key)}
+            keys = [key for key, kinds in comparison.kinds_by_key.items() if key not in left_keys
+                    and any(comparison.author(key, kind) != MINE for kind in kinds)]
+            copying = CopyAll(self.root_by_side, comparison, left_keys, self._agent_paths())
+            steps = [*copying.steps(), *self._settings_steps(copying.new_folder_by_folder)]
+            if not steps:
+                raise kb_module.Invalid("nothing to copy")
+            n_of_changes = max(len(keys), 1)
+            return self._run(Change(f"{NAME_OF_SIDE[MINE]} took {n_of_changes} change{'s' * (n_of_changes != 1)} of "
+                                    f"{NAME_OF_SIDE[AI]}.", steps))
+
+    def _agent_paths(self) -> set[str]:
+        """The files the agent wrote, moved or deleted since the last version both sides shared."""
+        listing = ai_copy.git(self.kb, "diff", "--name-only", "-z", "--no-renames", self._base_commit(), ai_copy.AI_BRANCH)
+        return set(filter(None, listing.split("\0")))
 
     def leave(self, keys: Iterable[str]) -> dict:
         """Stop showing these differences until one of the two sides changes again; no key shows all of them again."""

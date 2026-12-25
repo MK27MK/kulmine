@@ -323,6 +323,122 @@ class Copying(TwoSides):
         self.assertEqual(self.body(self.agent_kb, SHARPE), "Return per risk")
 
 
+class CopyingAll(TwoSides):
+    """Every change of the agent, in one step."""
+
+    def snapshot(self, folder: Path) -> dict[str, bytes]:
+        return {str(file.relative_to(folder)): file.read_bytes() for file in folder.rglob("*")
+                if file.is_file() and not str(file.relative_to(folder)).startswith((".git", ".kulmine"))}
+
+    def test_my_kb_takes_everything_the_agent_changed_and_one_undo_gives_it_back(self) -> None:
+        (self.kb / ".obsidian/app.json").write_text(json.dumps({"attachmentFolderPath": "0-resources", "theme": "moon"}))
+        self.sides.paste(MINE, "image/png", PIXEL)
+        self.sides.sync()
+        (self.agent_kb / "Finance/Sizing").mkdir()
+        for source, destination in ((SHARPE, "Finance/Sizing/Kelly.md"), (KELLY, "Finance/Sizing/Bets.md"),
+                                    ("0-resources", "0-attachments")):
+            run_git(self.agent_kb, "mv", source, destination)
+        run_git(self.agent_kb, "rm", "-q", VOLATILITY)
+        (self.agent_kb / "Finance/0-resources.md").write_text("The tools of [[Bets]].")
+        (self.agent_kb / "Finance/Sizing/Bets.md").write_text(
+            (self.agent_kb / "Finance/Sizing/Bets.md").read_text().replace("see [[Volatility]]", "see [[Finance/Sizing/Kelly]]"))
+        self.commit_agent()
+        before = self.snapshot(self.kb)
+
+        self.assertIn("My KB took", self.sides.copy_all()["label"])
+        ours, theirs = self.snapshot(self.kb), self.snapshot(self.agent_kb)
+        self.assertEqual(json.loads(ours.pop(".obsidian/app.json")), {"attachmentFolderPath": "0-attachments", "theme": "moon"})
+        theirs.pop(".obsidian/app.json")
+        self.assertEqual(ours, theirs)
+        self.assertEqual(self.differences(), {})
+        self.assertFalse((self.kb / "Finance/Quant").exists() or (self.kb / "0-resources").exists())
+        self.assertEqual(list((self.kb / ".kulmine").glob("moving-*")), [])
+
+        self.sides.undo()
+        self.assertEqual(self.snapshot(self.kb), before)
+
+    def test_the_users_latest_edits_stay(self) -> None:
+        self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
+        self.rewrite(self.kb, KELLY, "And the odds", "And always the odds")
+        self.rewrite(self.kb, SHARPE, "Return over volatility.", "Return per unit of risk.")
+        self.sides.copy_all()
+        self.assertIn("From your edge.\n\nAnd always the odds", self.body(self.kb, KELLY))
+        self.assertEqual(self.body(self.kb, SHARPE), "Return per unit of risk.")
+
+    def test_a_difference_the_user_left_stays_and_its_links_follow_the_rest(self) -> None:
+        self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
+        self.move_on_agent_side(VOLATILITY, "Finance/Vol.md")
+        self.sides.sync()
+        self.sides.leave([self.key(KELLY)])
+        self.sides.copy_all()
+        self.assertEqual(self.body(self.kb, KELLY), "From the edge.\n\nAnd the odds, see [[Vol]].")
+        self.assertTrue((self.kb / "Finance/Vol.md").exists())
+
+    def test_a_private_folder_follows_its_folder_and_stays_private(self) -> None:
+        (self.kb / "Finance/Quant/Diary").mkdir()
+        (self.kb / "Finance/Quant/Diary/Losses.md").write_text("On [[Kelly]].")
+        kb.save_excluded(self.kb, ["Finance/Quant/Diary"])
+        self.sides.sync()
+        for path in (KELLY, SHARPE):
+            self.move_on_agent_side(path, path.replace("Quant", "Trading").replace("Kelly", "Bets"))
+        for copy_changes in (self.sides.copy_all, lambda: self.sides.copy([self.key(KELLY), "folder:Finance/Quant"], AI)):
+            copy_changes()
+            self.assertEqual((self.kb / "Finance/Trading/Diary/Losses.md").read_text(), "On [[Bets]].")
+            self.assertEqual(kb.excluded(self.kb), ["Finance/Trading/Diary"])
+            self.sides.undo()
+            self.assertEqual(kb.excluded(self.kb), ["Finance/Quant/Diary"])
+
+    def test_a_file_git_ignores_stays(self) -> None:
+        (self.kb / ".gitignore").write_text("*.log\n")
+        (self.kb / "Finance/run.log").write_text("A run.")
+        self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
+        self.sides.copy_all()
+        self.assertEqual((self.kb / "Finance/run.log").read_text(), "A run.")
+
+    def test_the_agents_instructions_come_along_and_its_settings_do_not(self) -> None:
+        (self.kb / ".claude").mkdir()
+        (self.kb / ".claude/CLAUDE.md").write_text("Attachments: `0-resources`.")
+        self.sides.sync()
+        (self.agent_kb / ".claude/CLAUDE.md").write_text("Attachments: `0-attachments`.")
+        (self.agent_kb / ".claude/settings.json").write_text('{"hooks": {}}')
+        self.commit_agent()
+        self.sides.copy_all()
+        self.assertEqual((self.kb / ".claude/CLAUDE.md").read_text(), "Attachments: `0-attachments`.")
+        self.assertFalse((self.kb / ".claude/settings.json").exists())
+
+    def test_a_folder_leaves_with_its_hidden_note_and_stays_with_a_program_s_file(self) -> None:
+        (self.kb / "Finance/Quant/..md").write_text("A note called with a dot.")
+        self.sides.sync()
+        for path in (KELLY, SHARPE, "Finance/Quant/..md"):
+            self.move_on_agent_side(path, path.replace("Quant", "Trading"))
+        self.sides.copy_all()
+        self.assertFalse((self.kb / "Finance/Quant").exists())
+        self.assertEqual((self.kb / "Finance/Trading/..md").read_text(), "A note called with a dot.")
+        self.sides.undo()
+        (self.kb / ".gitignore").write_text(".cache\n")
+        (self.kb / "Finance/Quant/.cache").write_text("Of a program.")
+        self.sides.copy_all()
+        self.assertEqual([file.name for file in (self.kb / "Finance/Quant").iterdir()], [".cache"])
+
+    def test_a_folder_takes_the_new_case_of_its_name(self) -> None:
+        self.sides.sync()
+        run_git(self.agent_kb, "mv", "Finance/Quant", "Finance/moving")
+        run_git(self.agent_kb, "mv", "Finance/moving", "Finance/quant")
+        self.commit_agent()
+        self.sides.copy_all()
+        self.assertEqual(self.differences(), {})
+        self.assertIn("quant", [folder.name for folder in (self.kb / "Finance").iterdir()])
+
+    def test_it_waits_for_the_agents_open_work(self) -> None:
+        self.sides.sync()
+        (self.agent_kb / KELLY).write_text("The agent is writing.")
+        with self.assertRaises(kb.Changed):
+            self.sides.copy_all()
+        run_git(self.agent_kb, "checkout", "-q", "--", ".")
+        with self.assertRaises(kb.Invalid):
+            self.sides.copy_all()
+
+
 class KeepingPages(TwoSides):
     def setUp(self) -> None:
         super().setUp()

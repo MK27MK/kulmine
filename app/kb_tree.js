@@ -49,6 +49,7 @@ export class KBModel {
     this.moves = kbState.entries.filter(entry => entry.keys);
     this.files = kbState.entries.filter(entry => !entry.keys);
     this.differences = kbState.entries.filter(entry => entry.kinds && !entry.left);
+    this.agentDifferences = this.differences.filter(entry => Object.values(entry.kinds).some(author => author !== "mine"));
     this.leftEntries = kbState.entries.filter(entry => entry.kinds && entry.left);
     this.nameSetBySide = {};
   }
@@ -177,9 +178,11 @@ function kindsHTML(model, ui) {
     return `<div class="kind"><label data-tip="${hint}"><input type="checkbox" data-kind="${kind}"${ui.kinds.has(kind) ? " checked" : ""}>${iconOfKind(kind)}` +
       `<span>${label}</span><span class="count">${n_of_differences}</span></label>${copyAll}</div>`;
   });
-  const n_of_left = model.leftEntries.length;
+  const n_of_left = model.leftEntries.length, n_of_changes = model.agentDifferences.length;
   return `<fieldset class="kinds"><legend>Show the differences in</legend>${rows.join("")}</fieldset>` +
-    (n_of_left ? `<button type="button" class="btn quiet" data-act="show-left">Show again ${n_of_left} left different</button>` : "");
+    (n_of_left ? `<button type="button" class="btn quiet" data-act="show-left">Show again ${n_of_left} left different</button>` : "") +
+    (n_of_changes ? `<button type="button" class="btn" data-act="copy-all" data-tip="${plural(n_of_changes, "change")} of the agent, in one step you can undo">` +
+      `${ICON.left}<span>Copy all to ${NAME.mine}</span></button>` : "");
 }
 
 const arrangeHTML = ui => `<div class="arrange"><span>Folders of</span><div class="seg" role="group" aria-label="Folders of">${

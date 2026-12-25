@@ -86,8 +86,17 @@ function selectedIn(hash) {
   if (address === "settings") return {isSettings: true};
   if (address.startsWith("page=")) return {page: address.slice(5)};
   // A page of the app links a note by its path.
-  const entry = model.entryByKey.get(address) || model.files.find(({mine}) => mine === address);
+  const entry = model.entryByKey.get(address) || entryAt(address);
   return entry ? {key: entry.key} : null;
+}
+
+const entryAt = path => model.files.find(({mine}) => mine === path) || model.files.find(({ai}) => ai === path);
+
+/** Keeps the open note open under its new key: a note without an id has its path as key. */
+function takeKey(key) {
+  ui.selected = {key: openNote = key};
+  history.replaceState(null, "", hashOf(ui.selected));
+  pane.follow(key);
 }
 
 const pane = new NotePane(notePane, {
@@ -137,7 +146,11 @@ async function refresh({isRedrawn = false} = {}) {
   const kbState = await read(`/api/kb/state?version=${isRedrawn ? "" : model?.state.version || ""}`);
   if (!kbState) return;
   if (!kbState.kb) return showConnection(kbState);
+  const previousEntry = model?.entryByKey.get(openNote);
   model = new KBModel(kbState);
+  // A copy gives the note an id, so its key changes while its place stays.
+  const entryInSamePlace = previousEntry && !model.entryByKey.has(openNote) && entryAt(previousEntry.ai || previousEntry.mine);
+  if (entryInSamePlace) takeKey(entryInSamePlace.key);
   draw();
   if (!openNote) {
     if (isRedrawn && !ui.selected?.isSettings) await drawPane();
@@ -177,11 +190,7 @@ async function runChange(operation, parameters) {
     return null;
   }
   // A note without an id takes a new key with its new place.
-  if (operation === "place" && openNote === parameters.key && answer.note && answer.note !== openNote) {
-    ui.selected = {key: openNote = answer.note};
-    history.replaceState(null, "", hashOf(ui.selected));
-    pane.follow(answer.note);
-  }
+  if (operation === "place" && openNote === parameters.key && answer.note && answer.note !== openNote) takeKey(answer.note);
   await refresh({isRedrawn: !(openNote && TEXT_KEEPING_OPERATIONS.includes(operation))});
   if (isHistory && model.entryByKey.has(answer.note) && answer.note !== ui.selected?.key) await select({key: answer.note});
   if (isHistory) toast(`${operation === "undo" ? "Undone" : "Done again"}: ${answer.label}`);
@@ -398,6 +407,12 @@ function showAll(isAll) {
 }
 
 const ACTIONS = {
+  "copy-all": async button => {
+    button.disabled = true;
+    $("span", button).textContent = "Copying…";
+    await change("copy_all");
+    drawList();
+  },
   "show-left": () => change("leave", {keys: []}),
   "close": () => select(null),
   "backup": async () => {

@@ -700,7 +700,9 @@ const theme = EditorView.theme({
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", lineHeight: "1.5"},
   ".k-md-table-wrap": {overflowX: "auto", padding: "4px 0"},
   ".k-md-table": {borderCollapse: "collapse", fontSize: "13px"},
-  ".k-md-table th, .k-md-table td": {border: "1px solid var(--k-line)", padding: "4px 8px", textAlign: "left"},
+  // The editor breaks words anywhere, which would shrink a column to a few letters.
+  ".k-md-table th, .k-md-table td": {border: "1px solid var(--k-line)", padding: "4px 8px", textAlign: "left",
+    overflowWrap: "break-word", wordBreak: "normal"},
 });
 
 // The arrow keys step into a block shown rendered (display math, a table, a code block) instead of jumping past it:

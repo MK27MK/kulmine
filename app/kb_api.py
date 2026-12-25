@@ -213,6 +213,7 @@ class KBRoutes:
             "copy_passage": lambda: sides.copy_passage(words("key"), source, words("before"), words("passage"),
                                                        words("after"), words("base")),
             "copy_kind": lambda: sides.copy_kind(words("kind"), source),
+            "copy_all": sides.copy_all,
             "leave": lambda: sides.leave(listed("keys")),
             "keep_page": lambda: self.keep_page(sides, words("address"), words("folder")),
             "undo": sides.undo, "redo": sides.redo}

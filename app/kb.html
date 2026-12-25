@@ -31,7 +31,7 @@ code, .code { font: 13px/20px var(--mono) !important; }
 /* ---- The open file. */
 .who { font: 600 12px/16px var(--sans); display: flex; align-items: center; gap: 8px; } .who.mine { color: var(--mine); } .who.ai { color: var(--ai); }
 .tag { font-weight: 500; border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); }
-.decisions { display: flex; gap: 4px; }
+.decisions { display: flex; gap: 4px; } .panehead:has(> .decisions) { flex-wrap: wrap; } .panehead:has(> .decisions) > .what { flex-basis: max-content; }
 .three { display: grid; grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr); align-items: start; } .mid { display: flex; justify-content: center; align-items: center; gap: 4px; padding-top: 20px; } .mid.is-same > * { visibility: hidden; }
 .titlebar { display: flex; align-items: flex-start; gap: 4px; } .titlebar h2 { flex: 1; } .titlebar .ibtn { margin: -4px 0; }
 .head h2 { font: 600 20px/28px var(--sans); margin: 4px 0 0; overflow-wrap: anywhere; } .head h2.gone { color: var(--muted); }
