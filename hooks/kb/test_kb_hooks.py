@@ -139,7 +139,7 @@ class KbHooks(unittest.TestCase):
         agent_kb = self.base / "Notes-ai"
         denied_commands = [f"git -C '{self.kb}' commit -am 'Fix links'", f"cd '{self.kb}' && git reset --hard",
                            f"NOTES='{self.kb}'; cd \"$NOTES\" && git commit -am 'Fix links'",
-                           "bin/kulmine kb ai merge ai abc123", "kulmine kb ai revert abc123",
+                           "bin/kulmine kb ids", "cd /tmp && kulmine kb ids",
                            f"git -C '{agent_kb}' update-ref refs/heads/main ai",
                            f"git -C '{agent_kb}' push . ai:main", f"git -C '{agent_kb}' branch -f main ai"]
         for command in denied_commands:

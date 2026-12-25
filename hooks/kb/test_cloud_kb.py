@@ -213,8 +213,7 @@ class CloudKb(unittest.TestCase):
             self.assertIn("on your computer", self.run_kb(env, command, "Svelte").stderr)
         copy = Path(self.run_kb(env, "ai", "path").stdout.strip())
         self.commit(copy, {"Lesson.md": "From the cloud."}, "Lesson")
-        for command in (("merge", "ai", "HEAD"), ("revert", "HEAD")):
-            self.assertIn("on your computer", self.run_kb(env, "ai", *command).stderr)
+        self.assertIn("on your computer", self.run_kb(env, "ids").stderr)
         self.assertFalse((copy / "Health").exists() or (copy / "Diary.md").exists())
 
     def test_the_laptop_keeps_an_exclusion_whose_folder_is_missing(self):

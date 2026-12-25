@@ -48,16 +48,12 @@
   kulmine kb lint-skip FOLDER...        adds FOLDER to the folders the lint skips, like an archive; search still
                                         reads them
   kulmine kb lint-include FOLDER...     removes FOLDER from the folders the lint skips
-  kulmine kb ai                         prints the agent's own branch of the KB, ai, in the AI copy (a git
-                                        worktree beside the KB), with the commits your KB lacks, and the
-                                        latest copied into it, as JSON
+  kulmine kb ids                        gives every note an id, in one commit, so a rename or a move never
+                                        separates your version of a note from the agent's
   kulmine kb ai path                    brings your latest notes into the agent's branch and prints the AI copy's
                                         folder, where the agent writes freely
   kulmine kb ai sync                    sends the agent's commits to the KB's GitHub repository and brings in the
                                         ones made on another computer or in a cloud session
-  kulmine kb ai diff BRANCH             prints the notes BRANCH changes; --file NOTE prints one note's diff
-  kulmine kb ai merge BRANCH C...       copies the commits C of BRANCH into the KB
-  kulmine kb ai revert C                undoes C, an AI change already copied into the KB
 
   kulmine harness [list] [--root DIR]   prints the harness files of the repository you are in, the files that
                                         instruct an agent (CLAUDE.md, AGENTS.md, skills, rules, subagents), one per

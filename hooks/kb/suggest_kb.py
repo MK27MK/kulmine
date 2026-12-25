@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import kb  # noqa: E402
 
-MESSAGE = ("kulmine: connect your KB, the notes you keep in Obsidian, with `kulmine kb connect`, and every "
+MESSAGE = ("kulmine: connect your KB (knowledge base), your folder of markdown notes, with `kulmine kb connect`, and every "
            "session reads the ones on the subject at hand and proposes new ones for you to save.")
 
 

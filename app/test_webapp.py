@@ -95,7 +95,7 @@ class WebApp(AppCase):
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
             self.assertIn('<script src="/nav.js">', page)
-        self.assertIn("kulmineKb", self.get("/kb_panel.js")[1])
+        self.assertIn("sideHTML", self.get("/kb_screen.js")[1])
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
@@ -370,6 +370,7 @@ class WebApp(AppCase):
         sharpe, sortino, drawdown = self.post("/api/kb/terms", terms)[1]["terms"]
         self.assertEqual((sharpe["exists"], sharpe["path"], sharpe["content"]),
                          (True, "Finance/Quant/Sharpe ratio.md", "Return over volatility."))
+        self.assertEqual(sharpe["url"], "/kb#Finance/Quant/Sharpe%20ratio.md")
         self.assertEqual(sharpe["breadcrumb"], ["Finance", "Quant", "Sharpe ratio"])
         self.assertEqual((sortino["exists"], sortino["path"], sortino["url"]), (False, "Finance/Quant/Sortino ratio.md", None))
         self.assertEqual(drawdown["path"], "Drawdown.md")
@@ -482,7 +483,7 @@ class WebApp(AppCase):
         self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a folder you excluded from kulmine."})
         self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a folder you excluded from kulmine."})
         self.assertEqual(refused("recovery-codes"), {"refused": "You excluded the note recovery-codes from kulmine."})
-        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it in Obsidian."})
+        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it on the KB screen."})
 
     def test_the_kb_answer_lists_its_folders_for_the_folder_picker(self) -> None:
         kb.connect(str(self.kb))
@@ -560,6 +561,12 @@ class WebApp(AppCase):
                          ["Finance/Sortino ratio.md", "Finance/Quant/Sharpe ratio.md"])
         self.assertEqual(kb.search(self.kb, "volatility"), [])
         self.assertEqual(kb.search(self.kb, "the and of"), [])
+
+    def test_search_finds_a_page_kept_in_the_kb_by_the_words_a_reader_sees(self) -> None:
+        (self.kb / "Finance" / "Regimes.html").write_text(
+            "<title>Market regimes</title><style>.calm { color: red }</style><p>A calm week follows a calm week.</p>")
+        self.assertEqual([match["path"] for match in kb.search(self.kb, "calm week")], ["Finance/Regimes.html"])
+        self.assertEqual(kb.search(self.kb, "color red"), [])
 
     def test_search_ranks_by_words_when_the_cache_is_read_only(self) -> None:
         import semantic  # noqa: PLC0415

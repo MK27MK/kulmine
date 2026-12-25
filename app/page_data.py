@@ -2,10 +2,14 @@
 """What the user saves on a kulmine page: for the agent, the reply a page composes and the comments on its text; for
 themselves, the passages marked for later.
 
-Each page served by kulmine's web app (`/pages/<path>`) has its own store of collections of JSON documents, which the
-page reads and writes through `/api/page-data` and the agent through this command. The store lives under
+Each page served by kulmine's web app (`/pages/<address>`) has its own store of collections of JSON documents, which
+the page reads and writes through `/api/page-data` and the agent through this command. The store lives under
 `$KULMINE_APP_HOME/page-data` (by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`), outside the project, so
 what the user writes there never reaches git.
+
+A page the user keeps in their knowledge base (KB) becomes a note there. Its store goes by the note's id, so comments
+and replies follow the note through every rename. Three kinds of address lead to a page: `plan/checkout.html` in the
+project's folder, `@<project>/plan/checkout.html` in another project's, `@kb/<id>.html` in the KB.
 
     page_data.py data FILE [COLLECTION]      print the page's documents as JSON: {collection: {id: document}}, or only
                                              COLLECTION's {id: document}
@@ -15,7 +19,7 @@ what the user writes there never reaches git.
                                              project, one JSON line each; with --all the answered ones too
     page_data.py reply FILE COMMENT TEXT      answer a comment's thread as the agent
 
-FILE is the page's file in `.kulmine/pages/` of the git repository around it. Standard library only, Python 3.9 or
+FILE is the page's file, in `.kulmine/pages/` of a project or in the KB. Standard library only, Python 3.9 or
 later.
 """
 
@@ -23,8 +27,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import os
+import re
 import sys
 import threading
 import uuid
@@ -34,6 +40,9 @@ from pathlib import Path
 HOME = Path(os.environ.get("KULMINE_APP_HOME")
             or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "kulmine-app")
 PAGES = Path(".kulmine") / "pages"
+KB_ADDRESS = re.compile(r"@kb/([\w-]+)\.html")
+PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
+TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 OPERATIONS = ("add", "set", "update", "delete")
 _lock = threading.Lock()
 
@@ -42,9 +51,43 @@ class Invalid(ValueError):
     pass
 
 
+def stored_json(name: str) -> dict:
+    """The content of a file of the app's own folder; {} before its first writing."""
+    try:
+        return dict(json.loads((HOME / name).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def store_json(name: str, content: dict) -> None:
+    HOME.mkdir(parents=True, exist_ok=True)
+    temporary = (HOME / name).with_suffix(".tmp")
+    temporary.write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
+    temporary.replace(HOME / name)
+
+
+def is_project_page(page: Path) -> bool:
+    return str(PAGES) in str(page.parent)
+
+
+def store_file(identity: str) -> Path:
+    return HOME / "page-data" / (hashlib.sha256(identity.encode()).hexdigest()[:24] + ".json")
+
+
 def file_of(page: Path) -> Path:
-    """Where the store of the page at absolute path `page` is kept."""
-    return HOME / "page-data" / (hashlib.sha256(str(page).encode()).hexdigest()[:24] + ".json")
+    """The file with the store of the page at absolute path `page`: by its path for a page of a project, by its id for
+    one kept in the KB."""
+    note_id = "" if is_project_page(page) else id_in(page)
+    return store_file(f"id:{note_id}" if note_id else str(page))
+
+
+def id_in(page: Path) -> str:
+    import note_text  # noqa: PLC0415
+
+    try:
+        return note_text.id_of(page.name, page.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return ""
 
 
 def read(page: Path) -> dict:
@@ -102,12 +145,14 @@ def comment_threads(every_thread: bool = False) -> list[dict]:
     """The comment threads on every page whose store this machine keeps, oldest first: by default only the ones whose
     last turn is not the agent's. A page whose file is gone is skipped."""
     threads = []
+    page_by_store = {file_of(page): page for page in kept_pages()}
     for store in sorted((HOME / "page-data").glob("*.json")):
         try:
             stored = json.loads(store.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        page, collections = Path(stored.get("page") or ""), stored.get("collections") or {}
+        # A page kept in the KB may have another path since its last comment.
+        page, collections = page_by_store.get(store, Path(stored.get("page") or "")), stored.get("collections") or {}
         if not page.is_file():
             continue
         for comment_id, comment in (collections.get("comments") or {}).items():
@@ -119,10 +164,83 @@ def comment_threads(every_thread: bool = False) -> list[dict]:
     return sorted(threads, key=lambda found: str(found["thread"][0]["at"]))
 
 
-def page_file(root: Path, relative: str) -> Path | None:
-    """The page at `relative` inside the project's pages folder, or None if it is not one."""
+# ---------------------------------------------------------------------------------------------------------------------
+# The pages of every project, and the ones kept in the KB.
+
+def project_id(root: Path) -> str:
+    return hashlib.sha256(str(root).encode()).hexdigest()[:8]
+
+
+def remember_project(root: Path) -> None:
+    """Add the project to the ones whose pages the KB screen lists."""
+    roots = stored_json("projects.json").get("roots") or []
+    if str(root) not in roots:
+        store_json("projects.json", {"roots": sorted([*roots, str(root)])})
+
+
+def projects() -> list[Path]:
+    """The projects of this machine with a kulmine page: the ones the web app served, and the ones of the saved
+    comments and replies."""
+    roots = set(stored_json("projects.json").get("roots") or [])
+    for store in (HOME / "page-data").glob("*.json"):
+        try:
+            page = str(json.loads(store.read_text(encoding="utf-8")).get("page") or "")
+        except (OSError, ValueError):
+            continue
+        root, separator, _ = page.partition(f"/{PAGES}/")
+        if separator:
+            roots.add(root)
+    return sorted((Path(root) for root in roots if (Path(root) / PAGES).is_dir()), key=lambda root: root.name.casefold())
+
+
+def title_of(page: Path) -> str:
+    title = TITLE.search(page.read_text(encoding="utf-8", errors="replace")[:4000])
+    return html.unescape(" ".join(title[1].split())) if title else page.stem
+
+
+def keep(root: Path, relative: str, note_id: str) -> None:
+    """Record that the project's page is now the note with this id. The record also tells a page of kulmine, which may
+    use the app's API, from any other HTML file of the KB."""
+    store_json("kept-pages.json", {**stored_json("kept-pages.json"), note_id: {"root": str(root), "page": relative}})
+
+
+def kept_id(root: Path, relative: str) -> str:
+    """The id of the note this page of the project became; "" while it is still a page."""
+    for note_id, origin in stored_json("kept-pages.json").items():
+        if origin == {"root": str(root), "page": relative}:
+            return note_id
+    return ""
+
+
+def kept_pages() -> list[Path]:
+    """The HTML files of the user's KB that were pages of a project."""
+    import kb  # noqa: PLC0415
+
+    connected_kb, kept_ids = kb.connected(), stored_json("kept-pages.json").keys()
+    if connected_kb is None or not kept_ids:
+        return []
+    private_folders = {Path(folder).parts for folder in kb.excluded(connected_kb)}
+    pages = []
+    for parent, children, files in os.walk(connected_kb):
+        relative = Path(parent).relative_to(connected_kb)
+        children[:] = [child for child in children
+                       if not child.startswith(".") and (relative / child).parts not in private_folders]
+        pages += [Path(parent, file) for file in files if file.casefold().endswith((".html", ".htm"))
+                  and (relative / file).parts not in private_folders]
+    return [page.resolve() for page in pages if id_in(page) in kept_ids]
+
+
+def page_file(root: Path, address: str) -> Path | None:
+    """The page at this address of the web app, or None if there is none."""
+    if kept := KB_ADDRESS.fullmatch(address):
+        return next((page for page in kept_pages() if id_in(page) == kept[1]), None)
+    if elsewhere := PROJECT_ADDRESS.fullmatch(address):
+        root = next((project for project in projects() if project_id(project) == elsewhere[1]), None)
+        address = elsewhere[2]
+        if root is None:
+            return None
     folder = (root / PAGES).resolve()
-    page = (folder / relative).resolve()
+    page = (folder / address).resolve()
     if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(folder):
         return None
     return page

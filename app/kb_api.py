@@ -1,0 +1,232 @@
+"""The web app's routes for the knowledge base (KB) screen, under `/api/kb/`.
+
+`KBRoutes` is a part of the web app's request handler (`webapp.py`). The screen reads the two sides of the KB,
+the user's `mine` and the agent's `ai` (`state`, `note`, `reached`, `search`, `pages`, `file`), sends each change of the
+user to `change` with the name of its operation, and keeps the KB's settings (`connect`, `excluded`, `ids`, `backup`,
+`snippets`). Standard library only, Python 3.9 or later.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import urllib.parse
+from collections.abc import Callable
+from pathlib import Path
+
+import ai_copy
+import kb as kb_module
+import kb_backup
+import kb_ids
+import latex_snippets
+import note_text
+import page_data
+from kb_compare import MINE, SIDES
+from kb_sides import KBSides
+
+APP_HEADER = "X-Kulmine-App"
+MIME_TYPE_BY_SUFFIX = {**kb_module.MIME_TYPE_BY_SUFFIX, ".pdf": "application/pdf", ".html": "text/html",
+                       ".htm": "text/html"}
+# A page from the web runs its own scripts, apart from the app's address: it reaches neither the KB nor the API.
+SANDBOX_BY_TYPE = {"text/html": "sandbox allow-scripts allow-popups", "application/pdf": "",
+                   "image/svg+xml": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+
+_sides_by_kb: dict[Path, KBSides] = {}
+_sides_lock = threading.Lock()
+
+
+def sides_of_connected_kb() -> KBSides | None:
+    """The two sides of the connected KB, with the undo history they had: one object for every request."""
+    connected_kb = kb_module.connected()
+    if connected_kb is None:
+        return None
+    with _sides_lock:
+        return _sides_by_kb.setdefault(connected_kb, KBSides(connected_kb))
+
+
+def without_broken_characters(content: object) -> str:
+    """The JSON text of an answer. A byte that is no character of a note arrives as `�`, since a browser refuses the
+    stand-in character Python keeps for such a byte."""
+    return json.dumps(content, ensure_ascii=False).encode("utf-8", errors="replace").decode()
+
+
+class KBRoutes:
+    """The methods the web app's handler takes for the KB."""
+
+    def kb_routes(self) -> dict[str, Callable[[dict[str, str]], None]]:
+        return {"/api/kb/state": self.send_kb_state, "/api/kb/note": self.send_kb_note,
+                "/api/kb/reached": self.send_kb_link_key, "/api/kb/search": self.send_kb_matches,
+                "/api/kb/pages": self.send_kb_pages,
+                "/api/kb/file": self.send_kb_file, "/api/kb/snippets": self.send_kb_snippets}
+
+    def get_kb(self, path: str, query: str) -> bool:
+        """Answer a reading of the KB screen. Returns whether the path is one of its own."""
+        route = self.kb_routes().get(path)
+        if route is None:
+            return False
+        try:
+            route({name: values[0] for name, values in urllib.parse.parse_qs(query).items()})
+        except kb_module.Changed as error:
+            self.json(409, {"error": str(error)})
+        except (kb_module.Invalid, ai_copy.Invalid, OSError, ValueError) as error:
+            self.json(400, {"error": str(error)})
+        return True
+
+    def send_json_text(self, content: object) -> None:
+        self.send(200, without_broken_characters(content).encode(), "application/json")
+
+    def open_sides(self) -> KBSides:
+        sides = sides_of_connected_kb()
+        if sides is None:
+            raise kb_module.Invalid("no KB connected")
+        return sides
+
+    def send_kb_state(self, parameters: dict[str, str]) -> None:
+        """Every file of both sides, or 204 when the screen has the latest `version` already."""
+        sides = sides_of_connected_kb()
+        if sides is None:
+            return self.send_json_text({"kb": None, "obsidian_folders": kb_module.obsidian_folders()})
+        kb_state = sides.state()
+        backed_up_at = kb_backup.latest_backup(sides.kb)["at"]
+        version = f"{kb_state['version']}-{backed_up_at:.0f}-{kb_backup.minutes_between_backups(sides.kb)}"
+        if parameters.get("version") == version:
+            return self.send(204, b"", "application/json")
+        self.send_json_text({**kb_state, "kb": str(sides.kb), "version": version,
+                             "backup": kb_backup.backup_state(sides.kb)})
+
+    def send_kb_note(self, parameters: dict[str, str]) -> None:
+        self.send_json_text(self.open_sides().note(parameters.get("key", "")))
+
+    def send_kb_link_key(self, parameters: dict[str, str]) -> None:
+        """The key of the file that a link of the note at `note` reaches on one side, null when there is none."""
+        side = parameters.get("side") or MINE
+        comparison = self.open_sides().comparison()
+        version = comparison.version_by_side.get(side)
+        path = version.reached(parameters.get("target", ""), parameters.get("note", "")) if version else None
+        self.send_json_text({"key": comparison.key_by_path_by_side[side][path] if path else None})
+
+    def send_kb_matches(self, parameters: dict[str, str]) -> None:
+        self.send_json_text({"matches": self.open_sides().search(parameters.get("q", ""))})
+
+    def send_kb_pages(self, _: dict[str, str]) -> None:
+        """The pages of every project of this machine, each with its address in this web app."""
+        projects = []
+        for root in dict.fromkeys((self.store.root, *page_data.projects())):
+            is_this_project = root == self.store.root
+            prefix = "" if is_this_project else f"@{page_data.project_id(root)}/"
+            project_pages = [{**page, "address": prefix + page["path"]} for page in self.pages_of(root)]
+            if project_pages:
+                projects.append({"id": page_data.project_id(root), "name": root.name, "path": str(root),
+                                 "is_this": is_this_project, "pages": project_pages})
+        self.send_json_text({"projects": projects})
+
+    def send_kb_snippets(self, _: dict[str, str]) -> None:
+        self.send_json_text(latex_snippets.of_kb(self.open_sides().kb))
+
+    def send_kb_file(self, parameters: dict[str, str]) -> None:
+        """A file of one side: the one of `key`, or the one that the note at `note` embeds as `target`. An HTML file that
+        was a page of kulmine opens as such."""
+        side = parameters.get("side") or MINE
+        if side not in SIDES:
+            raise kb_module.Invalid(f"{side} is not a side of the KB")
+        sides = self.open_sides()
+        comparison = sides.comparison()
+        version = comparison.version_by_side[side]
+        if version is None:
+            return self.send(404, b"not found", "text/plain")
+        if "key" in parameters:
+            pair = comparison.pair_by_key.get(parameters["key"])
+            path = pair.path(side) if pair else None
+        else:
+            target = urllib.parse.unquote(parameters.get("target", "").split("#", 1)[0].split("|", 1)[0])
+            path = version.reached(target, parameters.get("note", "")) if target.strip() else None
+        media_type = MIME_TYPE_BY_SUFFIX.get(Path(path or "").suffix.casefold())
+        if path is None or media_type is None:
+            # A note often embeds a file the KB lacks: 204 lets the editor show its link without a console error.
+            return self.send(204, b"", "text/plain")
+        if note_text.is_html(path) and side == MINE:
+            key = comparison.key_by_path_by_side[side][path]
+            if key in page_data.stored_json("kept-pages.json"):
+                return self.redirect(f"/pages/@kb/{key}.html")
+        self.send_kb_bytes((sides.root_by_side[side] / path).read_bytes(), media_type)
+
+    def send_kb_bytes(self, content: bytes, media_type: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", media_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if policy := SANDBOX_BY_TYPE.get(media_type, "default-src 'none'; sandbox"):
+            self.send_header("Content-Security-Policy", policy)
+        self.end_headers()
+        self.wfile.write(content)
+
+    def note_content(self, body: dict) -> str:
+        """The content of a note a page saves, a new one with its id when the KB's notes have ids."""
+        path, content = str(body.get("path") or ""), str(body.get("content") or "")
+        if body.get("base") is not None or body.get("from") or note_text.id_of(path, content):
+            return content
+        has_ids = kb_ids.has_ids(self.open_sides().comparison().version_by_side[MINE])
+        return note_text.with_id(path, content, note_text.new_id()) if has_ids else content
+
+    def post_kb(self, path: str, body: dict) -> dict | None:
+        """Run a change of the KB screen or of its settings, and return the answer; None for a path of another part of
+        the app."""
+        if path == "/api/kb/change":
+            return self.changed_kb(self.open_sides(), body)
+        if path == "/api/kb/ids":
+            return kb_ids.give_ids(self.open_sides().kb)
+        if path == "/api/kb/snippets":
+            kb = self.open_sides().kb
+            latex_snippets.save(kb, str(body.get("source") or ""))
+            return dict(latex_snippets.of_kb(kb))
+        if path == "/api/kb/backup":
+            kb = self.open_sides().kb
+            if "minutes" in body:
+                kb_backup.choose_minutes(int(body["minutes"]))
+            else:
+                if not ai_copy.is_repository(kb):
+                    raise kb_module.Invalid("your KB is not a git repository: run `git init` in it first")
+                kb_backup.back_up_and_record(kb)
+            return kb_backup.backup_state(kb)
+        return None
+
+    def changed_kb(self, sides: KBSides, change: dict) -> dict:
+        """The answer of one operation of `KBSides`, with the parameters the screen sent."""
+        def words(name: str) -> str:
+            return str(change.get(name) or "")
+
+        def listed(name: str) -> list[str]:
+            return [str(element) for element in change.get(name) or []]
+
+        side, source = words("side"), words("source")
+        if {side, source} - {*SIDES, ""}:
+            raise kb_module.Invalid("the side is `mine` or `ai`")
+        operations: dict[str, Callable[[], dict]] = {
+            "edit": lambda: sides.edit(words("key"), side, words("part"), change.get("text"), change.get("base")),
+            "create": lambda: sides.create(side, words("folder"), words("name") or "Untitled", words("body")),
+            "create_folder": lambda: sides.create_folder(side, words("folder")),
+            "place": lambda: sides.place(words("key"), side, change.get("folder"), change.get("name")),
+            "delete": lambda: sides.delete(words("key"), side),
+            "paste": lambda: sides.paste(side, words("type"), words("content"), words("name")),
+            "copy": lambda: sides.copy(listed("keys"), source, listed("parts")),
+            "copy_passage": lambda: sides.copy_passage(words("key"), source, words("before"), words("passage"),
+                                                       words("after"), words("base")),
+            "copy_kind": lambda: sides.copy_kind(words("kind"), source),
+            "leave": lambda: sides.leave(listed("keys")),
+            "keep_page": lambda: self.keep_page(sides, words("address"), words("folder")),
+            "undo": sides.undo, "redo": sides.redo}
+        operation = operations.get(words("operation"))
+        if operation is None:
+            raise kb_module.Invalid(f"{words('operation') or 'nothing'} is not an operation of the KB")
+        return operation()
+
+    def keep_page(self, sides: KBSides, address: str, folder: str) -> dict:
+        elsewhere = page_data.PROJECT_ADDRESS.fullmatch(address)
+        if elsewhere is None:
+            return sides.keep_page(self.store.root, address, folder)
+        for root in page_data.projects():
+            if page_data.project_id(root) == elsewhere[1]:
+                return sides.keep_page(root, elsewhere[2], folder)
+        raise kb_module.Changed("the project of this page is no longer on this computer")
+

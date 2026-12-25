@@ -4,13 +4,18 @@
 // when they cannot load.
 const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
-const [{EditorState, StateField, StateEffect, EditorSelection, Facet}, {EditorView, Decoration, WidgetType, keymap, placeholder},
+/** One more package of the editor, `@codemirror/merge@6.12.1`, built on the same copies of the packages below. */
+export const editorPackage = name => import(`${ESM}${name}${PINS}`);
+const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec}, {EditorView, Decoration, WidgetType, keymap, placeholder},
   {history, historyKeymap, defaultKeymap, indentWithTab}, {parser: markdownParser, GFM}] = await Promise.all([
   import(`${ESM}@codemirror/state@6.7.6`),
-  import(`${ESM}@codemirror/view@6.44.3${PINS}`),
-  import(`${ESM}@codemirror/commands@6.11.2${PINS}`),
-  import(`${ESM}@lezer/markdown@1.8.3${PINS}`),
+  // Pinned to its own dependency alone: with a longer list esm.sh builds a second copy of the view, and the merge view of
+  // the KB screen would not recognize these extensions.
+  import(`${ESM}@codemirror/view@6.44.3?deps=@codemirror/state@6.7.6`),
+  editorPackage("@codemirror/commands@6.11.2"),
+  editorPackage("@lezer/markdown@1.8.3"),
 ]);
+export {EditorSelection, EditorState, EditorView, Prec, StateEffect, StateField, keymap};
 
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/";
 const parser = markdownParser.configure(GFM);
@@ -146,7 +151,7 @@ const comparable = heading => heading.normalize("NFC").replace(/[!"#$%&()*+,.:;<
 
 /* Where the part a link names starts in the note, as Obsidian finds it: the block `^id` closes, or the heading, each
    further heading under the one before it; null when the note has no such part. */
-function partPosition(text, part) {
+export function partPosition(text, part) {
   if (part.startsWith("^")) return blockPosition(text, part);
   const names = part.split("#").map(comparable);
   let position = null, level = 0;
@@ -182,8 +187,11 @@ class WikilinkWidget extends WidgetType {
 }
 
 class MathWidget extends WidgetType {
-  constructor(tex, display, block) { super(); Object.assign(this, {tex, display, block}); }
-  eq(other) { return other.tex === this.tex && other.display === this.display && other.block === this.block; }
+  // The formula drawn as text before KaTeX arrives differs from the typeset one, so the editor draws it again.
+  constructor(tex, display, block) { super(); Object.assign(this, {tex, display, block, isTypeset: Boolean(window.katex)}); }
+  eq(other) {
+    return other.tex === this.tex && other.display === this.display && other.block === this.block && other.isTypeset === this.isTypeset;
+  }
   toDOM() {
     const element = document.createElement(this.block ? "div" : "span");
     element.className = this.display ? "k-md-math k-md-math-display" : "k-md-math";
@@ -242,6 +250,46 @@ class ImageWidget extends WidgetType {
     });
     wrapper.append(image);
     return wrapper;
+  }
+  ignoreEvent() { return false; }
+}
+
+// ---- An HTML file or a PDF of the KB inside a note, `![[Simulation.html]]` or `![[Paper.pdf|600]]`: the number is the height.
+const FRAMED_FILE = /\.(html?|pdf)$/i;
+
+class FrameWidget extends WidgetType {
+  constructor(src, name, height, block) { super(); Object.assign(this, {src, name, height, block}); }
+  eq(other) {
+    return other.src === this.src && other.name === this.name && other.height === this.height && other.block === this.block;
+  }
+  toDOM() {
+    const wrapper = document.createElement(this.block ? "div" : "span");
+    wrapper.className = "k-md-frame";
+    const frame = document.createElement("iframe");
+    frame.src = this.src;
+    frame.title = this.name;
+    frame.loading = "lazy";
+    if (this.height) frame.style.height = `${this.height}px`;
+    wrapper.append(frame);
+    return wrapper;
+  }
+  ignoreEvent() { return true; }
+}
+
+// ---- Callouts: a quote that opens with `[!warning] Title`, in Obsidian's types.
+const CALLOUT = /^(\s*>\s*)\[!([\w-]+)\]([+-]?)[ \t]*/;
+const HUE_BY_CALLOUT = {note: "blue", info: "blue", todo: "blue", abstract: "cyan", summary: "cyan", tldr: "cyan", tip: "cyan",
+  hint: "cyan", important: "cyan", success: "green", check: "green", done: "green", question: "orange", help: "orange",
+  faq: "orange", warning: "orange", caution: "orange", attention: "orange", failure: "red", fail: "red", missing: "red",
+  danger: "red", error: "red", bug: "red", example: "purple", quote: "grey", cite: "grey"};
+
+class CalloutTitleWidget extends WidgetType {
+  constructor(title) { super(); this.title = title; }
+  eq(other) { return other.title === this.title; }
+  toDOM() {
+    const element = document.createElement("span");
+    element.textContent = this.title;
+    return element;
   }
   ignoreEvent() { return false; }
 }
@@ -352,7 +400,8 @@ const endOfProperties = text => PROPERTIES.exec(text)?.[0].length ?? 0;
 // ---- The decorations, rebuilt from the document, the selection and the focus on every change.
 const setFocus = StateEffect.define();
 const katexLoaded = StateEffect.define();
-const refreshImages = StateEffect.define();
+/** Finds the images of the shown note again, as after the note moves to another folder. */
+export const refreshImages = StateEffect.define();
 
 // The address of an image a note embeds, from the embed's target; empty when the image cannot be shown.
 const imageResolver = Facet.define({combine: resolvers => resolvers[0] || (() => "")});
@@ -436,7 +485,17 @@ function buildDecorations(state) {
       return false;
     }
     if (name === "Blockquote") {
-      for (let line = lineOf(from); line <= lineOf(to); line++) lineClass(state.doc.line(line).from, "k-md-quote");
+      const firstLine = state.doc.lineAt(from), callout = CALLOUT.exec(firstLine.text);
+      const type = callout?.[2].toLowerCase();
+      const className = callout ? `k-md-callout k-md-callout-${HUE_BY_CALLOUT[type] || "blue"}` : "k-md-quote";
+      for (let line = lineOf(from); line <= lineOf(to); line++) lineClass(state.doc.line(line).from, className);
+      if (!callout) return;
+      lineClass(firstLine.from, "k-md-callout-title");
+      const typeFrom = firstLine.from + callout[1].length, typeTo = firstLine.from + callout[0].length;
+      if (editing(from, to)) mark(typeFrom, typeTo, "k-md-syntax");
+      // A callout without a title shows its type.
+      else if (typeTo === firstLine.to) replace(typeFrom, typeTo, {widget: new CalloutTitleWidget(type[0].toUpperCase() + type.slice(1))});
+      else hide(typeFrom, typeTo);
       return;
     }
     if (name === "QuoteMark") {
@@ -535,6 +594,12 @@ function buildDecorations(state) {
     replace(formula.from, formula.to, {widget: new MathWidget(formula.tex, formula.display, block), block});
   }
   for (const link of wikilinks) {
+    const framedSrc = link.embed && FRAMED_FILE.test(link.target) && !editing(link.from, link.to) ? resolveImage(link.target) : "";
+    if (framedSrc) {
+      const block = wholeLines(link.from, link.to);
+      replace(link.from, link.to, {widget: new FrameWidget(framedSrc, link.target, imageSize(link.alias).width, block), block});
+      continue;
+    }
     const src = link.embed && IMAGE_FILE.test(link.target) ? resolveImage(link.target) : "";
     if (src) {
       if (editing(link.from, link.to)) mark(link.from, link.to, "k-md-link");
@@ -615,6 +680,15 @@ const theme = EditorView.theme({
   ".k-md-quote": {borderLeft: "2px solid var(--k-line)", paddingLeft: "12px !important", color: "var(--k-muted)"},
   ".k-md-image img": {maxWidth: "100%", height: "auto", verticalAlign: "bottom", borderRadius: "4px"},
   ".k-md-image-block": {display: "block", padding: "4px 0"},
+  ".k-md-frame": {display: "block", padding: "4px 0"},
+  ".k-md-frame iframe": {display: "block", width: "100%", height: "480px", border: "1px solid var(--k-line)",
+    borderRadius: "8px", backgroundColor: "#fff"},
+  ".k-md-callout": {"--hue": "#4a7bd8", borderLeft: "3px solid var(--hue)", paddingLeft: "12px !important",
+    backgroundColor: "color-mix(in srgb, var(--hue) 9%, transparent)"},
+  ".k-md-callout-title": {fontWeight: "650", color: "color-mix(in srgb, var(--hue) 75%, currentColor)"},
+  ".k-md-callout-cyan": {"--hue": "#1595a3"}, ".k-md-callout-green": {"--hue": "#2f9152"},
+  ".k-md-callout-orange": {"--hue": "#c7781a"}, ".k-md-callout-red": {"--hue": "#cc4040"},
+  ".k-md-callout-purple": {"--hue": "#8259c9"}, ".k-md-callout-grey": {"--hue": "#808080"},
   ".k-md-hr": {display: "inline-block", width: "100%", height: "0", borderTop: "1px solid var(--k-line)",
     verticalAlign: "middle"},
   ".k-md-math-source, .k-md-source-code, .k-md-source-table": {
@@ -652,6 +726,37 @@ function enterBlock(forward) {
   };
 }
 
+// ---- Writing markdown: Enter carries a list or a quote on to the next line, ⌘B and ⌘I put the marks around the selection.
+const LIST_START = /^(\s*(?:>\s?)*)(?:([-*+])|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?/;
+const QUOTE_START = /^\s*(?:>\s?)+/;
+
+function continueList(view) {
+  const {state} = view, {main} = state.selection;
+  const line = state.doc.lineAt(main.head), start = LIST_START.exec(line.text), quote = start ? null : QUOTE_START.exec(line.text);
+  const marker = start || quote;
+  if (!main.empty || !marker || main.head < line.from + marker[0].length) return false;
+  if (line.text.length === marker[0].length) {
+    // Enter on an empty entry ends the list.
+    view.dispatch({changes: {from: line.from, to: line.to}, userEvent: "delete"});
+    return true;
+  }
+  const next = quote ? quote[0] : `${start[1]}${start[2] || `${Number(start[3]) + 1}${start[4]}`}${start[5]}${start[6] ? "[ ] " : ""}`;
+  view.dispatch(state.replaceSelection(`\n${next}`), {scrollIntoView: true, userEvent: "input"});
+  return true;
+}
+
+const wrapWith = mark => view => {
+  const {state} = view;
+  view.dispatch(state.changeByRange(range => {
+    const {from, to} = range, {length} = mark;
+    const isWrapped = state.sliceDoc(from - length, from) === mark && state.sliceDoc(to, to + length) === mark;
+    return isWrapped
+      ? {changes: [{from: from - length, to: from}, {from: to, to: to + length}], range: EditorSelection.range(from - length, to - length)}
+      : {changes: [{from, insert: mark}, {from: to, insert: mark}], range: EditorSelection.range(from + length, to + length)};
+  }), {userEvent: "input"});
+  return true;
+};
+
 // The link to a note whose markdown holds `position`, or null.
 function noteLinkAt(state, position) {
   const holds = ({from, to}) => from <= position && position <= to;
@@ -665,17 +770,34 @@ function noteLinkAt(state, position) {
   return null;
 }
 
-/** Open an editor in `parent`. `onChange(text)` follows every edit, `onLink({target, part}, byKey)` opens the note a link
- * leads to, `onAddress(address)` a web page or a file, and `resolveImage(target)` gives the address of an image the shown
- * note embeds. */
-export function createNoteEditor({parent, label, onChange, onLink, onAddress, resolveImage = () => ""}) {
+// Saves the files of a paste or a drop with `onFile` and embeds them at `position`, a page or a PDF on a line of its own.
+// Returns whether there were any.
+function embedFiles(view, files, position, onFile) {
+  const media = [...files || []].filter(file => /^image\/|^application\/pdf$|^text\/html$/.test(file.type));
+  if (!onFile || !media.length) return false;
+  Promise.all(media.map(onFile)).then(names => {
+    const savedNames = names.filter(Boolean), at = Math.min(position, view.state.doc.length), line = view.state.doc.lineAt(at);
+    if (!savedNames.length) return;
+    const isFramed = savedNames.some(name => FRAMED_FILE.test(name));
+    const embeds = (isFramed && at > line.from ? "\n" : "") + savedNames.map(name => `![[${name}]]`).join("\n") + (isFramed && at < line.to ? "\n" : "");
+    view.dispatch({changes: {from: at, insert: embeds}, selection: EditorSelection.cursor(at + embeds.length)});
+  });
+  return true;
+}
+
+/** The extensions of a note's editor. `onChange(text)` follows every edit, `onLink({target, part}, byKey)` opens the note a
+ * link leads to, `onAddress(address)` a web page or a file, `resolveImage(target)` gives the address of an image, a page or
+ * a PDF the shown note embeds, `onFile(file)` saves a pasted one and gives its name, and `snippets` are extensions that
+ * come before the editor's own keys. */
+export function noteExtensions({label, onChange, onLink, onAddress, resolveImage = () => "", onFile = null, snippets = []}) {
   const isFollowing = event => event.metaKey || event.ctrlKey;
   const followAt = (view, position, byKey) => {
     const link = position === null ? null : noteLinkAt(view.state, position);
     if (link) onLink(link, byKey);
     return Boolean(link);
   };
-  const extensions = [
+  return [
+    snippets,
     imageResolver.of(target => resolveImage(target)),
     focused, livePreview, theme, history(), EditorView.lineWrapping, placeholder("Write the note…"),
     EditorView.contentAttributes.of({"aria-label": label, spellcheck: "true", autocorrect: "on", autocapitalize: "sentences"}),
@@ -683,11 +805,23 @@ export function createNoteEditor({parent, label, onChange, onLink, onAddress, re
     // Obsidian's key for the link at the cursor.
     keymap.of([{key: "Alt-Enter", run: view => followAt(view, view.state.selection.main.head, true)},
       {key: "ArrowDown", run: enterBlock(true)}, {key: "ArrowUp", run: enterBlock(false)},
+      {key: "Enter", run: continueList}, {key: "Mod-b", run: wrapWith("**")}, {key: "Mod-i", run: wrapWith("*")},
       ...defaultKeymap, ...historyKeymap, indentWithTab]),
     EditorView.updateListener.of(update => { if (update.docChanged) onChange(update.state.doc.toString()); }),
     // As in Obsidian, a click opens a link to a note and ⌘-click a web address, or a link whose line shows its
     // markdown; any other click puts the cursor there.
     EditorView.domEventHandlers({
+      paste: (event, view) => {
+        const {from, to} = view.state.selection.main;
+        // Text copied from a word processor arrives with its picture too: the text wins.
+        if (event.clipboardData?.getData("text/plain") || !embedFiles(view, event.clipboardData?.files, to, onFile)) return false;
+        if (from !== to) view.dispatch({changes: {from, to}});
+        return true;
+      },
+      drop: (event, view) => {
+        const position = view.posAtCoords({x: event.clientX, y: event.clientY}) ?? view.state.doc.length;
+        return embedFiles(view, event.dataTransfer?.files, position, onFile);
+      },
       mousedown: (event, view) => {
         if (event.target.closest(".k-md-wikilink")) return true;
         if (!isFollowing(event)) return false;
@@ -702,6 +836,14 @@ export function createNoteEditor({parent, label, onChange, onLink, onAddress, re
       },
     }),
   ];
+}
+
+/** Draw the math of an editor made with `noteExtensions` once KaTeX arrives. */
+export const drawMath = view => loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
+
+/** Open an editor in `parent`, with the options of `noteExtensions`. */
+export function createNoteEditor({parent, ...options}) {
+  const extensions = noteExtensions(options);
   const view = new EditorView({parent, state: EditorState.create({doc: "", extensions})});
   const states = new Map();
   let key = null;
@@ -715,8 +857,9 @@ export function createNoteEditor({parent, label, onChange, onLink, onAddress, re
       scrollTo(position, n_of_tries - 1);
     },
   });
-  loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
+  drawMath(view);
   return {
+    view,
     /** Show the note of `id`, keeping each note's own undo history and cursor: at the `place` it was left, at the `part`
      * a link names, or at the position `at`, its start when it has none. Returns whether the note has that part. */
     show(id, text, {part = "", place = null, at = 0} = {}) {

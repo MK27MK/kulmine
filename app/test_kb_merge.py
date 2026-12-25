@@ -1,0 +1,215 @@
+"""The user's notes reach the agent's version note by note, and each note keeps its id. Run with `python3 -m unittest`."""
+
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ai_copy  # noqa: E402
+import kb  # noqa: E402
+import kb_ids  # noqa: E402
+import note_text  # noqa: E402
+from test_ai_copy import KBWithGit, run_git  # noqa: E402
+
+SHARPE = "Finance/Quant/Sharpe ratio.md"
+
+
+class NoteText(unittest.TestCase):
+    NOTE = '---\ntags:\n  - finance\nsummary: "Return: over risk"\naliases: [SR]\n---\n# Sharpe\nSee [[Volatility]].'
+
+    def test_an_id_leaves_the_rest_of_the_note_as_it_was(self) -> None:
+        note_with_id = note_text.with_id("Sharpe.md", self.NOTE, "k7f3m2q9x4ab")
+        self.assertEqual(note_with_id, self.NOTE.replace("---\n", "---\nid: k7f3m2q9x4ab\n", 1))
+        self.assertEqual(note_text.id_of("Sharpe.md", note_with_id), "k7f3m2q9x4ab")
+        self.assertEqual(note_text.with_id("Plain.md", "Text.", "k7f3m2q9x4ab"), "---\nid: k7f3m2q9x4ab\n---\nText.")
+
+    def test_an_html_page_carries_its_id_in_its_head(self) -> None:
+        page = "<!doctype html>\n<html><head>\n<title>Plan</title></head><body>Ship &amp; learn<script>x</script></body></html>"
+        note_with_id = note_text.with_id("Plan.html", page, "k7f3m2q9x4ab")
+        self.assertIn('<head>\n<meta name="kulmine:id" content="k7f3m2q9x4ab">\n<title>', note_with_id)
+        self.assertEqual(note_text.id_of("Plan.html", note_with_id), "k7f3m2q9x4ab")
+        self.assertEqual(note_text.part_of("Plan.html", note_with_id, "body"), page)
+        self.assertEqual(note_text.words_of_html(note_with_id), "Plan Ship & learn")
+
+    def test_a_part_changes_alone(self) -> None:
+        with_summary = note_text.with_part("Sharpe.md", self.NOTE, "summary", 'Return "per" risk')
+        self.assertEqual(note_text.part_of("Sharpe.md", with_summary, "summary"), 'Return "per" risk')
+        self.assertEqual(with_summary.replace('summary: "Return \\"per\\" risk"', 'summary: "Return: over risk"'), self.NOTE)
+        self.assertEqual(note_text.with_part("Sharpe.md", self.NOTE, "aliases", ["SR"]), self.NOTE)
+        self.assertEqual(note_text.part_of("Sharpe.md", self.NOTE, "properties"), "tags:\n  - finance")
+        with self.assertRaises(kb.Invalid):
+            note_text.with_part("Sharpe.md", self.NOTE, "properties", "a line without a name")
+
+    def test_links_inside_code_stay_as_written(self) -> None:
+        text = "[[Old#Risk|the risk]] ![](Old%20chart.png) `[[Old]]`\n```\n[[Old]]\n```\n[web](https://x.y/Old)"
+        name_by_name = {"Old": "New", "Old chart.png": "New chart.png"}
+        self.assertEqual(note_text.rewritten_links(text, name_by_name.get),
+                         "[[New#Risk|the risk]] ![](New%20chart.png) `[[Old]]`\n```\n[[Old]]\n```\n[web](https://x.y/Old)")
+
+
+class NoteByNote(KBWithGit):
+    def setUp(self) -> None:
+        super().setUp()
+        self.write(self.kb, "Finance/Volatility.md", "Spread of returns, the risk in [[Sharpe ratio]].")
+        self.write(self.kb, "Finance/Quant/Kelly.md", "Bet sizing.\n\nFrom the edge.\n\nAnd the odds.")
+        self.commit(self.kb, "More notes")
+
+    def write(self, folder: Path, note: str, text: str) -> None:
+        (folder / note).parent.mkdir(parents=True, exist_ok=True)
+        (folder / note).write_text(text)
+
+    def commit(self, folder: Path, subject: str) -> None:
+        run_git(folder, "add", "-A")
+        run_git(folder, "commit", "-q", "-m", subject)
+
+    def move(self, folder: Path, source: str, destination: str) -> None:
+        (folder / destination).parent.mkdir(parents=True, exist_ok=True)
+        run_git(folder, "mv", source, destination)
+        self.commit(folder, f"Move {source}")
+
+    def opened(self) -> Path:
+        return Path(ai_copy.open_copy(self.kb)["copy"])
+
+    def notes_of(self, folder: Path) -> list[str]:
+        return sorted(str(note.relative_to(folder)) for note in folder.rglob("*.md") if ".kulmine" not in note.parts)
+
+    def id_at(self, folder: Path, note: str) -> str:
+        return note_text.id_of(note, (folder / note).read_text())
+
+    def test_the_ids_go_in_one_commit_and_the_unsaved_edits_stay_unsaved(self) -> None:
+        agent_kb = self.opened()
+        self.ai_commit(agent_kb, "lessons/Leverage.md", "Size before you lever.", "Learn about leverage")
+        self.ai_commit(agent_kb, SHARPE, "---\nsummary: Risk-adjusted return.\n---\nReturn over volatility.", "Index")
+        (self.kb / "Finance/Volatility.md").write_text("Spread of returns, edited.")
+        self.write(self.kb, "Finance/Draft.md", "A draft.")
+        head_before = run_git(self.kb, "rev-parse", "HEAD").strip()
+        id_summary = kb_ids.give_ids(self.kb)
+        self.assertEqual(id_summary["n_of_notes"], 4)
+        self.assertEqual(run_git(self.kb, "rev-parse", "HEAD~1").strip(), head_before)
+        added = [line for line in run_git(self.kb, "show", "--format=", "-U0", "HEAD").splitlines()
+                 if line.startswith(("+", "-")) and not line.startswith(("+++", "---"))]
+        self.assertEqual({line[:4] for line in added if line not in ("+---", "-Return over volatility.",
+                                                                     "+Return over volatility.")}, {"+id:"})
+        self.assertEqual(sorted(run_git(self.kb, "status", "--porcelain").splitlines()),
+                         [" M Finance/Volatility.md", "?? Finance/Draft.md"])
+        for note in self.notes_of(self.kb):
+            self.assertTrue(note_text.OWN_ID.fullmatch(self.id_at(self.kb, note)), note)
+            self.assertEqual(self.id_at(self.kb, note), self.id_at(agent_kb, note), note)
+        self.assertIn("summary: Risk-adjusted return.", (agent_kb / SHARPE).read_text())
+        self.assertTrue(self.id_at(agent_kb, "lessons/Leverage.md"))
+        self.assertEqual(ai_copy.agent_notes(self.kb), {SHARPE, "lessons/Leverage.md"})
+        self.assertEqual(kb_ids.give_ids(self.kb)["n_of_notes"], 0)
+        run_git(self.kb, "stash", "-q", "-u")
+        run_git(self.kb, "revert", "--no-edit", "HEAD")
+        self.assertEqual(self.id_at(self.kb, SHARPE), "")
+
+    def test_the_private_folders_get_no_id(self) -> None:
+        self.write(self.kb, "Health/Checkup.md", "Blood pressure readings.")
+        self.commit(self.kb, "Health")
+        kb.save_excluded(self.kb, ["Health"])
+        kb_ids.give_ids(self.kb)
+        self.assertEqual((self.kb / "Health/Checkup.md").read_text(), "Blood pressure readings.")
+        self.assertEqual(run_git(self.kb, "show", "ai:Health/Checkup.md"), "Blood pressure readings.")
+
+    def test_a_note_each_side_renamed_and_edited_stays_one_note(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        self.move(agent_kb, "Finance/Quant/Kelly.md", "Finance/Sizing/Kelly.md")
+        agent_text = (agent_kb / "Finance/Sizing/Kelly.md").read_text()
+        self.ai_commit(agent_kb, "Finance/Sizing/Kelly.md", agent_text.replace("And the odds.", "And the payoff odds."), "Precise")
+        self.move(self.kb, "Finance/Quant/Kelly.md", "Finance/Quant/Kelly criterion.md")
+        user_text = (self.kb / "Finance/Quant/Kelly criterion.md").read_text()
+        (self.kb / "Finance/Quant/Kelly criterion.md").write_text(user_text.replace("Bet sizing.", "Bet sizing, all of it."))
+        self.opened()
+        self.assertFalse((agent_kb / "Finance/Sizing/Kelly.md").exists())
+        kelly_text = (agent_kb / "Finance/Sizing/Kelly criterion.md").read_text()
+        self.assertIn("Bet sizing, all of it.", kelly_text)
+        self.assertIn("And the payoff odds.", kelly_text)
+
+    def test_the_links_follow_a_note_the_agent_renamed(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        self.move(agent_kb, SHARPE, "Finance/Quant/Sharpe.md")
+        volatility_text = (agent_kb / "Finance/Volatility.md").read_text()
+        self.ai_commit(agent_kb, "Finance/Volatility.md", volatility_text.replace("[[Sharpe ratio]]", "[[Sharpe]]"), "Follow the name")
+        user_note = self.kb / "Finance/Volatility.md"
+        user_note.write_text(user_note.read_text() + "\n\nThe [[Sharpe ratio|ratio]] divides by it.")
+        self.write(self.kb, "Finance/Drawdown.md", "Read it beside the [[Sharpe ratio]].")
+        self.opened()
+        self.assertTrue((agent_kb / "Finance/Volatility.md").read_text().endswith(
+            "the risk in [[Sharpe]].\n\nThe [[Sharpe|ratio]] divides by it."))
+        self.assertIn("[[Sharpe]]", (agent_kb / "Finance/Drawdown.md").read_text())
+        self.assertIn("[[Sharpe ratio]]", (self.kb / "Finance/Drawdown.md").read_text())
+
+    def test_a_new_note_follows_the_folder_the_agent_renamed(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        self.move(agent_kb, "Finance/Quant", "Finance/Quantitative")
+        self.write(self.kb, "Finance/Quant/Sortino.md", "Return over downside.")
+        self.opened()
+        self.assertEqual(self.notes_of(agent_kb), [
+            "Finance/Quantitative/Kelly.md", "Finance/Quantitative/Sharpe ratio.md", "Finance/Quantitative/Sortino.md",
+            "Finance/Volatility.md"])
+
+    def test_a_folder_the_user_renamed_keeps_the_agents_notes_in_it(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        self.ai_commit(agent_kb, "Finance/Quant/Pitfalls.md", "It hides the tails.", "Learn")
+        self.move(agent_kb, "Finance/Quant/Kelly.md", "Finance/Kelly.md")
+        self.move(self.kb, "Finance", "Money")
+        self.opened()
+        self.assertEqual(self.notes_of(agent_kb), ["Money/Kelly.md", "Money/Quant/Pitfalls.md",
+                                                   "Money/Quant/Sharpe ratio.md", "Money/Volatility.md"])
+
+    def test_a_note_the_agent_deleted_returns_only_with_new_words_of_the_user(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        for note in ("Finance/Quant/Kelly.md", "Finance/Volatility.md"):
+            run_git(agent_kb, "rm", "-q", note)
+        self.commit(agent_kb, "Prune")
+        self.move(self.kb, SHARPE, "Finance/Quant/Sharpe.md")
+        volatility = self.kb / "Finance/Volatility.md"
+        volatility.write_text(volatility.read_text().replace("[[Sharpe ratio]]", "[[Sharpe|Sharpe ratio]]"))
+        (self.kb / "Finance/Quant/Kelly.md").write_text((self.kb / "Finance/Quant/Kelly.md").read_text() + "\n\nHalf of it.")
+        self.opened()
+        self.assertEqual(self.notes_of(agent_kb), ["Finance/Quant/Kelly.md", "Finance/Quant/Sharpe.md"])
+
+    def test_a_note_copied_by_hand_gets_an_id_of_its_own(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        self.write(self.kb, "Finance/A copy.md", (self.kb / SHARPE).read_text())
+        self.opened()
+        self.assertNotEqual(self.id_at(agent_kb, "Finance/A copy.md"), self.id_at(agent_kb, SHARPE))
+        self.assertEqual(self.id_at(self.kb, SHARPE), self.id_at(agent_kb, SHARPE))
+        user, agent = kb_ids.disk_version(self.kb), kb_ids.agent_version(self.kb)
+        self.assertEqual(kb_ids.missing_ids(user, agent), {"Finance/A copy.md": self.id_at(agent_kb, "Finance/A copy.md")})
+        self.assertEqual(kb_ids.give_missing_ids(self.kb, user, agent), 0)
+        import os  # noqa: PLC0415
+        os.utime(self.kb / "Finance/A copy.md", (1, 1))
+        self.assertEqual(kb_ids.give_missing_ids(self.kb, user, agent), 1)
+        self.assertEqual(self.id_at(self.kb, "Finance/A copy.md"), self.id_at(agent_kb, "Finance/A copy.md"))
+
+    def test_without_ids_a_renamed_note_is_known_by_its_lines(self) -> None:
+        agent_kb = self.opened()
+        self.ai_commit(agent_kb, "Finance/Quant/Kelly.md", "Bet sizing.\n\nFrom the edge.\n\nAnd the payoff odds.", "Edit")
+        (self.kb / "Finance/Quant/Kelly.md").unlink()
+        self.write(self.kb, "Finance/Criterion.md", "Bet sizing.\n\nFrom the edge.\n\nAnd the odds.\n\nOften halved.")
+        self.opened()
+        self.assertEqual(self.notes_of(agent_kb), ["Finance/Criterion.md", SHARPE, "Finance/Volatility.md"])
+        self.assertIn("Often halved.", (agent_kb / "Finance/Criterion.md").read_text())
+
+    def test_two_notes_that_meet_at_one_path_both_stay(self) -> None:
+        kb_ids.give_ids(self.kb)
+        agent_kb = self.opened()
+        self.move(agent_kb, "Finance/Volatility.md", "Finance/Risk.md")
+        self.move(self.kb, "Finance/Quant/Kelly.md", "Finance/Risk.md")
+        self.opened()
+        self.assertEqual(self.notes_of(agent_kb), [SHARPE, "Finance/Risk 2.md", "Finance/Risk.md"])
+        self.assertIn("Bet sizing.", (agent_kb / "Finance/Risk.md").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
