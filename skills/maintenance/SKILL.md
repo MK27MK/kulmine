@@ -1,12 +1,12 @@
 ---
 name: maintenance
-description: Keeps the project's docs, decisions, glossary, harness files and issues true to the code, deletes the branches and worktrees of finished work, turns recurring mistakes into proposed rules, and leaves the user one page with the decisions only they can take. Runs when the user calls it, or by itself every two days.
+description: Keeps the project's docs, decisions, glossary, harness files and issues true to the code, and the user's knowledge base (KB) ordered and free of repetition. Deletes the branches and worktrees of finished work, turns recurring mistakes into proposed rules, and leaves the user one page with the decisions only they can take. Runs when the user calls it, or by itself every two days.
 disable-model-invocation: true
 ---
 
 # Maintenance
 
-After a run the project's context, harness files and issues match today's code, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
+After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
 
 ## The run
 
@@ -29,6 +29,10 @@ After a run the project's context, harness files and issues match today's code, 
 - Check each claim in docs, decisions, glossary and other markdown against the code or its source.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - Do the review of `kulmine:instructing-agents`, on this run's branch and page.
+
+## KB
+
+With a KB connected (`kulmine kb show`), restructure and tidy it in your own branch of it: [kb.md](kb.md).
 
 ## Issues
 
@@ -63,12 +67,12 @@ After a run the project's context, harness files and issues match today's code, 
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
-- Without a new fix, deletion, question or fault in the code, end with one line in the chat and no page.
+- Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
 
 ## The schedule
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
 
-> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, and delete the branches and worktrees its script lists as finished. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
+> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, delete the branches and worktrees its script lists as finished, and restructure your own branch of my knowledge base. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
 
 Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.

@@ -331,10 +331,13 @@ MIME_TYPE_BY_SUFFIX = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "imag
                ".webp": "image/webp", ".svg": "image/svg+xml", ".bmp": "image/bmp", ".avif": "image/avif"}
 
 
+OBSIDIAN_SETTINGS = Path(".obsidian") / "app.json"
+
+
 def obsidian_settings(kb: Path) -> dict:
     """The settings the user changed in Obsidian for this KB; one left at its default is missing."""
     try:
-        return json.loads((kb / ".obsidian" / "app.json").read_text(encoding="utf-8"))
+        return json.loads((kb / OBSIDIAN_SETTINGS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -734,7 +737,7 @@ STUB_CHARS = 120
 MAX_NOTES_NAMING = 5
 
 
-def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
+def lint(kb: Path, folder: str = "") -> dict:
     """The gaps the links, names and lengths of the notes of the KB, or of `folder`, show, outside the folders the
     lint skips: `unresolved` maps each link to a missing note (a concept the user named and never wrote down) to the
     notes that name it; `stubs` lists the notes with almost no text; `orphans` maps each note no other note links to,
@@ -742,7 +745,7 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
     names has nowhere to be linked from, and the user finds it by its folder); `duplicate_names` maps a name several
     notes share and some link uses alone, which makes that link ambiguous, to those notes; `shared_aliases` maps an
     alias two notes claim, as an alias or as a file name, to those notes; `without_summary` the notes
-    with no summary in their frontmatter, which the search ranks only by their words, left out with `summaries` off."""
+    with no summary in their frontmatter, which the search ranks only by their words."""
     if folder and not (kb / folder).is_dir():
         raise Invalid(f"{folder} is not a folder of the KB")
     lint_skipped = [Path(f).parts for f in excluded(kb, LINT_SKIPPED)]
@@ -826,8 +829,7 @@ def lint(kb: Path, folder: str = "", summaries: bool = True) -> dict:
             "duplicate_names": {Path(paths[0]).stem: sorted(paths) for name, paths in sorted(note_index(kb).items())
                                 if len(paths) > 1 and name in bare_targets
                                 and any(path in linted_notes for path in paths)},
-            "shared_aliases": shared_aliases,
-            **({"without_summary": sorted(without_summary)} if summaries else {})}
+            "shared_aliases": shared_aliases, "without_summary": sorted(without_summary)}
 
 
 def snapshot() -> dict:
@@ -990,8 +992,7 @@ def main(argv: list[str]) -> int:
                 linted_kb = ai_copy.copy_path(kb)
                 if not (linted_kb / ".git").exists():
                     raise Invalid("the agent's branch has no AI copy yet: run `kulmine kb ai path` first")
-            print(json.dumps(lint(linted_kb, own_spelling(linted_kb, options.folder), summaries=not options.ai),
-                             ensure_ascii=False, indent=2))
+            print(json.dumps(lint(linted_kb, own_spelling(linted_kb, options.folder)), ensure_ascii=False, indent=2))
             return 0
         if options.command == "notes":
             folder = own_spelling(kb, options.folder)

@@ -223,7 +223,7 @@ class AICopy(KBWithGit):
         self.assertEqual(ai_copy.agent_notes(self.kb), {"lessons/web/Scene 3D in un sito di un'attività.md"})
         found_paths = [match["path"] for match in kb.search(self.kb, "un sito 3D per la mia attività", agents=True)]
         self.assertEqual(found_paths, ["lessons/web/Scene 3D in un sito di un'attività.md"])
-        self.assertNotIn("without_summary", kb.lint(agent_kb, summaries=False))
+        self.assertIn("lessons/web/Scene 3D in un sito di un'attività.md", kb.lint(agent_kb)["without_summary"])
 
     def test_the_embedding_server_indexes_only_the_agents_own_notes(self) -> None:
         import semantic  # noqa: PLC0415
