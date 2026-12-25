@@ -101,6 +101,22 @@ class KbHooks(unittest.TestCase):
                             "cwd": str(self.base)}
         self.assertEqual(self.run_hook("deny_kb_writes.py", writing_the_copy), "")
 
+    def test_a_message_gets_the_resources_of_the_narrowest_field(self):
+        self.connect()
+        prompt = {"hook_event_name": "UserPromptSubmit", "prompt": "differenza tra state.raw e state in svelte?"}
+        self.assertNotIn("0-resources", self.run_hook("search_kb.py", prompt))
+        agent_kb = self.base / "Notes-ai"
+        for note in (self.kb / "Svelte/0-resources.md", agent_kb / "Svelte/0-resources.md", self.kb / "Svelte/state/0-resources.md"):
+            note.parent.mkdir(parents=True, exist_ok=True)
+            note.write_text("| Resource | Use | Phase |")
+            context = json.loads(self.run_hook("search_kb.py", prompt))["hookSpecificOutput"]["additionalContext"]
+            self.assertTrue(context.endswith(f"- {note}"), context)
+        note.write_text("| state.raw | the difference from state in svelte | state |")
+        context = json.loads(self.run_hook("search_kb.py", prompt))["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(context.count(str(note)), 1, context)
+        unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
+        self.assertEqual(self.run_hook("search_kb.py", unrelated), "")
+
     def test_changes_to_the_kbs_history_are_denied(self):
         self.connect()
         agent_kb = self.base / "Notes-ai"

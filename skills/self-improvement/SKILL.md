@@ -1,15 +1,16 @@
 ---
 name: self-improvement
-description: Grows the user's command of a field from the edge of the knowledge in their KB, and teaches the agent a procedure from a bad and a good version of the same work. Use it when the user asks for a definition, a reason, a comparison of methods, the name of an idea or a field's reference people and communities, or misuses a field's terms; when a session settles a decision they will need again; to lint or review their KB; and to learn from example branches.
+description: Teaches the agent a job while the user gets its result, and grows the user's command of a field from the edge of the knowledge in their knowledge base (KB). Use it when the user asks to learn, master or get good at a job together, and until the result of that job convinces them; when they ask for a definition, a reason, a comparison of methods, the name of an idea, or the tools, guides, examples, communities and people of a field, or misuse a field's terms; when a session settles a decision they will need again or changes the agent's know-how; to lint, review or restructure their KB; and to learn from example branches.
 ---
 
 # Self-improvement
 
-Each session leaves the user and you better than before: the user's new knowledge stays in their KB in their own words, and a procedure proven on examples in the project's harness files. A hook hands you the notes on the subject of each message; in a subagent, find them with `kulmine kb search WORDS`.
+Each session leaves the user and you better than before: the user's new knowledge stays in their notes in their own words, and your know-how in your branch of the knowledge base (KB). A hook hands you the notes on the subject of each message; in a subagent, find them with `kulmine kb search` and the subject's words.
 
-- **Notes**: work with the user's KB as [notes.md](notes.md) says.
+- **Learning phase**: when the user asks to learn a job together, until its result convinces them: [learning.md](learning.md).
+- **Notes**: when your know-how changes or the user would learn from a note: [notes.md](notes.md).
 - **Page**: explain a topic on a `self-improvement` page: [page.md](page.md).
-- **Practitioners**: on the first page about a field, when neither `kulmine kb search FIELD practitioners` nor an earlier page names them, and when the user asks for them: [practitioners.md](practitioners.md).
-- **Linting**: when the user asks to lint or review their KB on a field: [linting.md](linting.md).
+- **Resources**: when the work or a page enters a field with no `0-resources` note, when a resource proves useful or dead, and when the user asks for a field's tools, guides, examples, communities or people: [resources.md](resources.md).
+- **KB upkeep**: when the user asks to lint, review or restructure their KB: [kb.md](../maintenance/kb.md), a part of `kulmine:maintenance`.
 - **Examples**: when the user has a bad and a good version of the same work for you to learn from: [examples.md](examples.md).
 - **Glossary**: put the project's own terms in `GLOSSARY.md` with `kulmine:domain-modeling`.

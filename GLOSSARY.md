@@ -20,6 +20,23 @@ _Avoid_: Your KB
 The agent's version of the KB: the user's notes with the agent's own changes and additions, for the user to compare with My KB.
 _Avoid_: Agent's KB
 
+**Learning phase**:
+The part of a job the user and the agent learn together, from the request to the first result that convinces the user.
+_Avoid_: Training
+
+**Meta-task**:
+A kind of work inside a job with no single right procedure, such as choosing the photo that sells a product.
+_Avoid_: Insight, subtask
+
+**Know-how**:
+The agent's notes on a meta-task: its choices, each with its deciding criterion and the evidence for it.
+_Avoid_: Lessons, procedure
+
+**Resources note**:
+_Aliases_: `0-resources`
+The one note of a KB field with the tools, guides, finished works, communities and people its professionals rely on.
+_Avoid_: Practitioners note, link list
+
 **Verification layer**:
 The part of kulmine that checks a piece of work after the agent has done it. Two examples: the Stop hook that checks each reply, and the `kulmine:verifier` subagent that uses the app after a code change.
 

@@ -1,12 +1,30 @@
-# The user's KB
+# Notes
+
+The knowledge base (KB) holds two kinds of notes: your know-how, written in your branch, and the user's personal notes, your view of the user's knowledge, words and opinions.
+
+## Your know-how
+
+- Update your branch as soon as a session changes your knowledge of a field, so the KB mirrors your current abilities.
+- Prioritize the know-how on meta-tasks, the kinds of work with no single right procedure ([learning.md](learning.md)): a default procedure is wrong there more often than anywhere else.
+- Write for each choice of the meta-task its deciding criterion, the condition that reverses the criterion and its evidence: a source you opened, or the work that proved it.
+- Doubt each criterion as a demanding professional would: look for the case it fails before you write it down.
+- Leave out stray facts, the user's mere preferences ("prefers blue") and procedures written from memory.
+- Extend the note on the meta-task before you open another.
+- Rewrite the note when a result contradicts it: a second version below the first leaves the next reader to choose.
+- Put the note in its field's folder.
+- Name the note with the words a request for that job would use: the search matches them.
+- Open its one-line `summary` with "Know-how": the next session tells your knowledge from the user's by it.
+- Link the user's notes the know-how builds on.
+
+## The user's notes
 
 - Follow the view or decision a note records when you choose for the user.
 - Name the note you followed.
 - Say the choice is yours when the KB is silent on it.
 - Tell the user when a note contradicts a primary source.
-- Build on neither the note nor the source while they disagree.
+- Settle the contradiction with the user before you build on either.
 - Propose a note for each decision, rule of thumb or way of doing the job a session settles.
-- Put each proposed note in the `kulmine-terms` block of a page, under a name the page shows.
+- Put each proposed note in the `kulmine-terms` block of a page, under a name the page shows: the user makes it theirs by editing and saving it.
 
 ## The `kulmine-terms` block
 
@@ -16,4 +34,4 @@ List the page's technical terms from the simplest to the most advanced in `<scri
 - Write the note's math in LaTeX the way Obsidian reads it: `$…$` inline and `$$…$$` on lines of their own, never `\(…\)`, `\[…\]` or Unicode symbols. In the JSON string, double every backslash: `"$\\sqrt{1-\\rho^2}$"`.
 - `folder`: the folder of the KB it belongs in, one of the folders of its notes on the field.
 
-End the body with `<script src="/terms.js"></script>`: the web app links the first mention of each term to the user's note on it, or else to your proposal, which the user edits and saves into the KB.
+End the body with `<script src="/terms.js"></script>`: the web app links the first mention of each term to the user's note on it, or else to your proposal, for the user to edit and save into the KB.
