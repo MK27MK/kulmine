@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the review state says about a project's context, and how the review page changes it. Run with
+"""What the review state says about a project's context, and how the Context screen changes it. Run with
 `python3 -I -m unittest discover -p 'test_*.py'`.
 
 The server test binds a port on 127.0.0.1, which Claude Code's sandbox blocks unless local binding is allowed.
@@ -154,9 +154,7 @@ class Server(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code
 
-    def test_the_page_lists_files_and_approves_a_section(self) -> None:
-        with urllib.request.urlopen(self.url + "/") as response:
-            self.assertIn("<title>Context</title>", response.read().decode())
+    def test_the_screen_lists_files_and_approves_a_section(self) -> None:
         with urllib.request.urlopen(self.url + "/api/review/files") as response:
             self.assertEqual(json.load(response)["files"][0]["path"], "README.md")
         with urllib.request.urlopen(self.url + "/api/review/file?path=README.md") as response:
@@ -165,8 +163,36 @@ class Server(unittest.TestCase):
                                                             "text": section["text"]}), 200)
         self.assertEqual(self.post("/api/review/approve", {"path": "README.md", "key": section["key"],
                                                             "text": section["text"]}, header=False), 403)
-        with urllib.request.urlopen(self.url + "/glossary") as response:
-            self.assertIn("<title>Glossary</title>", response.read().decode())
+
+    def test_the_search_finds_sections_and_terms_those_with_the_words_in_their_name_first(self) -> None:
+        (self.root / "GLOSSARY.md").write_text("## Language\n\n**Till**:\n_Aliases_: Register\nWhere the shop takes money.\n")
+        (self.root / "HOURS.md").write_text("# Till opening\n\nAt nine.\n\n# Closing\n\nCount the till\nat six.\n")
+
+        def search(query: str) -> list[tuple]:
+            with urllib.request.urlopen(f"{self.url}/api/review/search?q={urllib.parse.quote(query)}") as response:
+                return [(match["path"], match["heading"], match["line"]) for match in json.load(response)["matches"]]
+
+        self.assertEqual(search("till"), [("GLOSSARY.md", "Till", ""), ("HOURS.md", "Till opening", ""),
+                                          ("HOURS.md", "Closing", "Count the till")])
+        self.assertEqual(search("register"), [("GLOSSARY.md", "Till", "Register")])
+        self.assertEqual(search("till six"), [("HOURS.md", "Closing", "Count the till")])
+        self.assertEqual(search(" "), [])
+
+    def test_the_undo_of_an_approval_keeps_the_text_approved_before_it(self) -> None:
+        store = review.Handler.store
+        store.approve({"path": "README.md", "key": "Shop"})
+        (self.root / "README.md").write_text(GUIDE.replace("How the shop works.", "How the shop sells."))
+
+        def shop_section() -> dict:
+            return next(section for section in store.file_status("README.md") if section["key"] == "Shop")
+
+        rewritten_shop = shop_section()
+        self.assertEqual(rewritten_shop["status"], "changed")
+        self.post("/api/review/approve", {"path": "README.md", "key": "Shop", "text": rewritten_shop["text"]})
+        self.assertEqual(shop_section()["status"], "approved")
+        self.post("/api/review/approve", {"path": "README.md", "key": "Shop", "text": rewritten_shop["text"],
+                                          "approved": False, "before": rewritten_shop["approved"]})
+        self.assertEqual(shop_section(), rewritten_shop)
 
 
 if __name__ == "__main__":

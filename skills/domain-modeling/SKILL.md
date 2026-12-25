@@ -15,11 +15,11 @@ People and agents understand each other when each thing in the project has one n
 - Write a term in the glossary the moment it is settled, in the format of [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md); the first term creates the file.
 - Keep implementation details, specs and decisions out of the glossary.
 
-## The glossary page
+## The glossary in the web app
 
-The user edits, comments on and approves the terms of the root `GLOSSARY.md` at `/glossary` of kulmine's web app.
+The user edits, comments on and approves the terms of the root `GLOSSARY.md` on the Context screen (`/context#GLOSSARY.md` of kulmine's web app).
 
-Open comments the user left on the page, one JSON line each:
+Open comments the user left on terms, one JSON line each:
 
 !`python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" comments --root "${CLAUDE_PROJECT_DIR}"`
 

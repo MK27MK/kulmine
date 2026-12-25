@@ -74,8 +74,8 @@ SETTINGS = (
             "The agent hears which docs, decisions and glossary terms nobody approved, and checks them before it builds on "
             "them. Issues it wrote as its own Linear user count too.",
             switch="KULMINE_CONTEXT", hooks=("context/mark_unapproved_context.py",)),
-    Setting("kb_notes", SELF_IMPROVEMENT, "Your KB",
-            "Each message brings the agent what your KB says on its subject.",
+    Setting("kb_notes", SELF_IMPROVEMENT, "My KB",
+            "With each message the agent gets your notes on its subject.",
             switch="KULMINE_STYLE",
             hooks=("kb/search_kb.py", "kb/inject_profile.py", "kb/suggest_kb.py",
                    "kb/require_page_terms.py"),

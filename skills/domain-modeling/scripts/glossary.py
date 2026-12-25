@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Serve a project's `GLOSSARY.md` as a page to review: terms in alphabetical order, edited in place, approved one by
-one, commented on.
+"""Serve a project's `GLOSSARY.md` for review: terms in alphabetical order, edited in place, approved one by one,
+commented on.
 
-`glossary.py [open] [--root DIR] [--no-open]` starts a server for the git repository around DIR (the current
-directory by default) in the background, or finds the one already running, and prints its address. The page writes
-edits straight into `GLOSSARY.md` at the repository root, and keeps approvals and comments under `glossary` in
+`glossary.py [open] [--root DIR] [--no-open]` opens the glossary on the Context screen of kulmine's web app, for the git
+repository around DIR (the current directory by default), starting its server if none is running, and prints its address.
+Edits go straight into `GLOSSARY.md` at the repository root, approvals and comments under `glossary` in
 `.kulmine/approvals.json`, the project's review state (`skills/context-review/scripts/approvals.py`).
 
 An approval holds the exact text the user approved, so a term the agent changes afterwards shows as changed, with the
 approved text beside it, until the user approves it again.
 
 `glossary.py comments` prints the user's open comments as JSON lines; `glossary.py reply ID TEXT` answers one as the
-agent and resolves it. The page is served by kulmine's web app (`app/webapp.py`), at its `/glossary` address. Standard library only, Python 3.9 or later.
+agent and resolves it. The glossary is part of the Context screen of kulmine's web app (`app/webapp.py`), which serves it
+with this module's API. Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -33,8 +34,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "context-review" / "scripts"))
 import approvals  # noqa: E402
 
-PAGE = HERE / "glossary.html"
 GLOSSARY = "GLOSSARY.md"
+# The header every request of the app carries: a page on another site cannot send it.
+HEADER = "X-Kulmine-App"
 
 TERM = re.compile(r"^\*\*(?P<name>[^*\n]+?)\*\*:[ \t]*(?P<rest>.*)$")
 AVOID = re.compile(r"^_Avoid_:[ \t]*(?P<rest>.*)$")
@@ -280,12 +282,39 @@ class Project:
             self.write(items)
             self.save_state(state)
 
+    def restore(self, body: dict) -> None:
+        """Put a deleted term back as `snapshot` gave it, after the term `after`, with its approval and its comments."""
+        text = {field: str(body.get(field) or "") for field in ("name", "aliases", "definition", "avoid")}
+        with self.lock:
+            items, state = self.read(), self.state()
+            if any(term.name == text["name"] for term in terms(items)):
+                raise Invalid(f"{text['name']} is already in the glossary")
+            restored = Term(text["name"], text["definition"], text["avoid"], body.get("section") or "", render(**text),
+                            text["aliases"])
+            term_before = next((term for term in terms(items) if term.name == body.get("after")), None)
+            if term_before is not None:
+                place = items.index(term_before) + 1
+                items[place:place] = ["", restored]
+            elif terms(items):
+                place = items.index(terms(items)[0])
+                items[place:place] = [restored, ""]
+            else:
+                insert(items, restored, restored.section)
+            if body.get("status") != "new":
+                state["approved"][restored.name] = body.get("approved") or restored.text()
+            state["comments"] += body.get("comments") or []
+            self.write(items)
+            self.save_state(state)
+
     def approve(self, body: dict) -> None:
         with self.lock:
             items, state = self.read(), self.state()
             term = self.find(items, body.get("name") or "", body.get("base"))
             if body.get("approved", True):
                 state["approved"][term.name] = term.text()
+            elif isinstance(before := body.get("before"), dict):
+                # The undo of an approval puts back the text approved before it.
+                state["approved"][term.name] = {field: str(before.get(field) or "") for field in term.text()}
             else:
                 state["approved"].pop(term.name, None)
             self.save_state(state)
@@ -373,22 +402,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self.local():
             return self.send(403, b"forbidden", "text/plain")
         path = self.path.split("?", 1)[0]
-        if path == "/":
-            return self.send(200, PAGE.read_bytes(), "text/html")
         if path == "/api/glossary":
             return self.json(200, self.project.snapshot())
-        if path == "/api/version":
-            return self.json(200, {"version": self.project.version()})
         self.send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
-        body = self.posted("X-Glossary")
+        body = self.posted(HEADER)
         if body is None:
             return
         try:
-            action = {"/api/save": self.project.save, "/api/delete": self.project.delete,
-                      "/api/approve": self.project.approve, "/api/comment": self.project.comment,
-                      "/api/resolve": self.project.resolve}.get(self.path)
+            action = {"/api/glossary/save": self.project.save, "/api/glossary/delete": self.project.delete,
+                      "/api/glossary/restore": self.project.restore, "/api/glossary/approve": self.project.approve,
+                      "/api/glossary/comment": self.project.comment,
+                      "/api/glossary/resolve": self.project.resolve}.get(self.path)
             if action is None:
                 return self.send(404, b"not found", "text/plain")
             action(body)
@@ -407,10 +433,10 @@ def main(argv: list[str]) -> int:
     where.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                        help="a folder of the repository whose glossary to use (default: the current directory)")
     commands = parser.add_subparsers(dest="command", metavar="{open,comments,reply}")
-    opening = commands.add_parser("open", parents=[where], help="start or find the page's server and open it (default)",
-                                  description="Start the review page's server for the repository in the background, "
-                                  "or find the one already running, print the glossary page's address and open it in "
-                                  "the browser. The server stops after 30 minutes unused.")
+    opening = commands.add_parser("open", parents=[where], help="start or find the app's server and open the glossary (default)",
+                                  description="Start the web app's server for the repository in the background, "
+                                  "or find the one already running, print the glossary's address on the Context screen "
+                                  "and open it in the browser. The server stops after 30 minutes unused.")
     opening.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
     commands.add_parser("comments", parents=[where], help="print the open comments the user left on the page",
                         description="Print the user's open comments on the page, one JSON line each, with the id "

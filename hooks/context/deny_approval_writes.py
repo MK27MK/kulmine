@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deny every write to the record of the context a person approved: only a person approves, on the review page.
+"""Deny every write to the record of the context a person approved: only a person approves, on the Context screen.
 
 `PreToolUse` on `Edit|Write|Bash`: denies a write to `.kulmine/approvals.json` (a file tool, a Bash step that names
 the file and writes, a copy onto it) and a call to the pages' approve endpoints, with the approval rules of `rules.md`
@@ -22,8 +22,8 @@ SHELL_STEP = re.compile(r";|&&|\|\|?|\n")
 SHELL_REDIRECT = re.compile(r">>?\s*['\"]?[^\s'\"]*" + re.escape(APPROVALS))
 SHELL_WRITE = re.compile(r"\btee\b|\bsed\s+-i|\b(?:mv|rm|truncate|dd|sponge)\b|\bgit\s+(?:checkout|restore)\b"
                          r"|\bopen\(|write_text|\.write\(")
-# The review and glossary pages approve through these endpoints and the store's approve methods: calling one is
-# approving.
+# The Context screen approves sections and terms through these endpoints and the store's approve methods: calling one
+# is approving.
 APPROVE_API = re.compile(r"/api/[\w-]+/approve|\.approve(?:_file|_term)?\(")
 
 

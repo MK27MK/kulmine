@@ -86,14 +86,22 @@ export function uiElement(tag, className, attributes = {}) {
  * change the page's layout. */
 export const attach = (...elements) => document.documentElement.append(...elements);
 
-/** The answer of the web app to a write. A failure carries the reason the app gives, or that the app is not running. */
-export async function post(path, body, options = {}) {
-  const response = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"},
-    body: JSON.stringify(body), ...options}).catch(() => { throw new Error("kulmine's web app is not running"); });
+/** The answer of the web app to a request. A failure carries the reason the app gives, with its whole `answer`, or that the
+ * app is not running. An answer without content, for a version the screen already has, is null. */
+async function answerTo(path, options) {
+  const response = await fetch(path, options).catch(() => { throw new Error("kulmine's web app is not running"); });
+  if (response.status === 204) return null;
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(answer.error || `the web app answered ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(answer.error || `the web app answered ${response.status}`), {answer});
   return answer;
 }
+
+/** Reads from the web app. */
+export const read = path => answerTo(path, {cache: "no-store"});
+
+/** Writes to the web app. */
+export const post = (path, body, options = {}) => answerTo(path, {method: "POST",
+  headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"}, body: JSON.stringify(body), ...options});
 
 // ---- Icons.
 const PATHS = {
@@ -155,7 +163,9 @@ export function takenAt(edge) {
     const {left, top, right, bottom, width} = pageBar.getBoundingClientRect();
     const [nearEdgeOffset, farEdgeOffset] = edge === "top" ? [top, bottom] : [innerHeight - bottom, innerHeight - top];
     if (nearEdgeOffset >= BAR_PX || farEdgeOffset <= 0 || !width) continue;
-    if (width > clientWidth / 2) taken.depth = Math.max(taken.depth, farEdgeOffset < innerHeight / 2 ? farEdgeOffset : 0);
+    // A bar in the middle of the window, like the app's dock, leaves its sides too small to use.
+    const isCentred = Math.abs(left + right - clientWidth) < BAR_PX;
+    if (width > clientWidth / 2 || isCentred) taken.depth = Math.max(taken.depth, farEdgeOffset < innerHeight / 2 ? farEdgeOffset : 0);
     else if (left + right > clientWidth) taken.right = Math.max(taken.right, clientWidth - left);
     else taken.left = Math.max(taken.left, right);
   }
@@ -246,6 +256,8 @@ let tipOwner = null;
 let tipTimer = 0;
 let lastTipAt = -Infinity;
 const isFirstTip = () => !tip.isConnected && performance.now() - lastTipAt > TIP_DELAY_MS;
+// A bar of icons without words, marked `data-tip-bar`: its tooltips never wait, and they show outside the whole bar.
+const tipBarOf = control => control.closest("[data-tip-bar]");
 
 function showTip(control, isAnimated = false) {
   clearTimeout(tipTimer);
@@ -257,8 +269,9 @@ function showTip(control, isAnimated = false) {
   const box = control.getBoundingClientRect();
   const right = document.documentElement.clientWidth - tip.offsetWidth - 8;
   tip.style.left = `${Math.max(8, Math.min(right, box.left + box.width / 2 - tip.offsetWidth / 2))}px`;
-  const below = box.bottom + 4;
-  tip.style.top = `${below + tip.offsetHeight > innerHeight - 8 ? box.top - tip.offsetHeight - 4 : below}px`;
+  const {top: barTop, bottom: barBottom} = (tipBarOf(control) || control).getBoundingClientRect();
+  const below = barBottom + 4;
+  tip.style.top = `${below + tip.offsetHeight > innerHeight - 8 ? barTop - tip.offsetHeight - 4 : below}px`;
 }
 
 export function hideTip() {
@@ -273,7 +286,7 @@ document.addEventListener("pointerover", event => {
   if (control === tipOwner && tip.isConnected) return;
   clearTimeout(tipTimer);
   const isFirst = isFirstTip();
-  tipTimer = setTimeout(() => showTip(control, isFirst), isFirst ? TIP_DELAY_MS : 0);
+  tipTimer = setTimeout(() => showTip(control, isFirst), isFirst && !tipBarOf(control) ? TIP_DELAY_MS : 0);
 });
 document.addEventListener("pointerdown", hideTip);
 document.addEventListener("focusin", event => { if (event.target.matches("[data-tip]:focus-visible")) showTip(event.target); });

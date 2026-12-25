@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Serve a project's review page: every context file split into sections, each approved, compared with its approved
+"""Serve the review of a project's context: every context file split into sections, each approved, compared with its approved
 text or commented on by the person.
 
-`review.py [open] [--root DIR] [--no-open]` opens the page at `/context` of kulmine's web app for the git repository
+`review.py [open] [--root DIR] [--no-open]` opens the Context screen, `/context` of kulmine's web app, for the git repository
 around DIR (the current directory by default, `app/webapp.py`), starting its server if none is running, and prints its
 address. Approvals and comments are kept in `.kulmine/approvals.json` (`approvals.py`).
 
@@ -27,13 +27,12 @@ sys.path.insert(0, str(HERE.parents[1] / "domain-modeling" / "scripts"))
 import approvals  # noqa: E402
 import glossary  # noqa: E402
 
-PAGE = HERE / "review.html"
-HEADER = "X-Kulmine-Review"
+HEADER = glossary.HEADER
 
 
 class Handler(glossary.Handler):
-    """The glossary page's handler, with the review page at `/`, the glossary page at `/glossary` and the review API
-    under `/api/review/`; the web app's handler (`app/webapp.py`) moves the review page to `/context`."""
+    """The glossary's handler with the review API under `/api/review/`; the web app's handler (`app/webapp.py`) adds the
+    screens."""
 
     store: approvals.Store
 
@@ -41,24 +40,18 @@ class Handler(glossary.Handler):
         path, _, query = self.path.partition("?")
         if not self.local():
             return self.send(403, b"forbidden", "text/plain")
-        if path == "/":
-            self.last_seen[0] = time.time()
-            return self.send(200, PAGE.read_bytes(), "text/html")
-        if path == "/glossary":
-            self.last_seen[0] = time.time()
-            return self.send(200, glossary.PAGE.read_bytes(), "text/html")
+        self.last_seen[0] = time.time()
         if path == "/api/review/files":
-            self.last_seen[0] = time.time()
             return self.json(200, {"project": self.store.root.name, "version": version(self.store),
                                    "files": self.store.summary()})
+        if path == "/api/review/search":
+            return self.json(200, {"matches": self.store.search(urllib.parse.parse_qs(query).get("q", [""])[0])})
         if path == "/api/review/file":
-            self.last_seen[0] = time.time()
             name = urllib.parse.parse_qs(query).get("path", [""])[0]
             if name not in approvals.context_files(self.store.root):
                 return self.json(404, {"error": f"{name} is not a context file of this project"})
             return self.json(200, file_answer(self.store, name))
         if path == "/api/review/version":
-            self.last_seen[0] = time.time()
             return self.json(200, {"version": version(self.store)})
         super().do_GET()
 
@@ -93,14 +86,14 @@ def file_answer(store: approvals.Store, name: str) -> dict:
 
 
 def version(store: approvals.Store) -> str:
-    """Changes when the approvals or any context file change, so the page reloads after the agent edits a file."""
+    """Changes when the approvals, the glossary or any context file change, so the page reloads after the agent edits one."""
     digest = hashlib.sha256(store.version().encode())
     try:
         stat = (store.root / approvals.disabled.STORE).stat()
         digest.update(f"disabled:{stat.st_mtime_ns}:{stat.st_size}".encode())
     except OSError:
         pass
-    for path in approvals.context_files(store.root):
+    for path in [approvals.GLOSSARY, *approvals.context_files(store.root)]:
         try:
             stat = (store.root / path).stat()
             digest.update(f"{path}:{stat.st_mtime_ns}:{stat.st_size}".encode())
@@ -124,8 +117,8 @@ def main(argv: list[str]) -> int:
     where.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                        help="a folder of the repository to review (default: the current directory)")
     commands = parser.add_subparsers(dest="command", metavar="{open,comments,reply}")
-    opening = commands.add_parser("open", parents=[where], help="start or find the page's server and open it (default)",
-                                  description="Start the review page's server for the repository in the background, "
+    opening = commands.add_parser("open", parents=[where], help="start or find the app's server and open the Context screen (default)",
+                                  description="Start the web app's server for the repository in the background, "
                                   "or find the one already running, print its address and open it in the browser. "
                                   "The server stops after 30 minutes unused.")
     opening.add_argument("--no-open", action="store_true", help="print the address without opening a browser")

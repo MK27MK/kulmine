@@ -1,8 +1,8 @@
 // The settings of the knowledge base (KB) screen: the folder it reads, the backup of the user's notes to git, the private
 // folders, the LaTeX snippets of the editor. Without a connected KB, the screen asks for its folder first.
 import {escapeHtml, post, toast} from "/shared.js";
-import {ICON, isUnder} from "/kb_tree.js";
-import {BACK} from "/kb_note.js";
+import {isUnder} from "/kb_tree.js";
+import {BACK, ICON} from "/tree.js";
 
 const MINUTES = [0, 5, 10, 30, 60];
 const ORIGIN = {
@@ -21,8 +21,8 @@ async function request(path, body) {
 export function drawConnection(element, {obsidian_folders: knownFolders, connected_name: connectedName = ""}, onConnected) {
   const knownFolderRows = knownFolders.map(path => `<li><div class="line"><button type="button" class="file" data-connect="${escapeHtml(path)}">${ICON.folder}` +
     `<span class="name">${escapeHtml(path.split("/").pop())}<small>${escapeHtml(path)}</small></span></button></div></li>`).join("");
-  element.innerHTML = `<div class="paper settings"><section><h2>Your KB</h2><p>Your KB is a folder of markdown notes on this computer. kulmine shows it here, ` +
-    `next to the version the agent keeps for itself.</p>${knownFolderRows ? `<ul class="tree">${knownFolderRows}</ul>` : ""}` +
+  element.innerHTML = `<div class="paper settings"><section><h2>My KB</h2><p>Pick your knowledge base (KB), a folder of markdown notes on this computer. kulmine shows it here as My KB, ` +
+    `next to AI KB, the version the agent keeps for itself.</p>${knownFolderRows ? `<ul class="tree">${knownFolderRows}</ul>` : ""}` +
     `<form class="row-form"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Path of the folder" required autocomplete="off">` +
     `<button type="submit" class="btn primary">Connect</button></form>` +
     `${connectedName ? `<button type="button" class="btn" data-keep-kb>Keep ${escapeHtml(connectedName)}</button>` : ""}</section></div>`;

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Serve kulmine's web app for a project: the home page with the project's pages, the user's knowledge base (KB) at
-`/kb` beside the agent's version of it, the review of the project's markdown files at `/context`, the glossary at
-`/glossary`, the layers of kulmine and the moments of a session in which each part acts at `/architecture` and the parts
-the project turns on and off at `/settings`.
+"""Serve kulmine's web app for a project: the home page with the project's pages, the review of the project's glossary and
+markdown files at `/context`, the user's knowledge base (KB) at `/kb` beside the agent's version of it, the layers of
+kulmine and the moments of a session in which each part acts at `/architecture` and the parts the project turns on and
+off at `/settings`. A dock at the bottom of each screen (`nav.js`) leads to the others.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
 default) in the background, or finds the one already running, and prints its address. Running servers are recorded
@@ -54,19 +54,22 @@ import verify_skill  # noqa: E402
 
 SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
-HEADER = "X-Kulmine-App"
+HEADER = glossary.HEADER
 PAGES = page_data.PAGES
 TITLE = page_data.TITLE
 CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/kb": HERE / "kb.html", "/context": review.PAGE, "/glossary": glossary.PAGE,
+SCREENS = {"/": HERE / "home.html", "/context": HERE / "context.html", "/kb": HERE / "kb.html",
            "/architecture": HERE / "architecture.html", "/settings": HERE / "settings.html"}
 # Screens that joined another one or changed name.
-NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/vault": "/kb", "/flow": "/architecture#flow"}
-SCRIPTS = ("/nav.js", "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
+NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
+                        "/flow": "/architecture#flow"}
+SCRIPTS = ("/nav.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_card.js",
+           "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
            "/passages.js", "/page_markdown.js", "/comments.js", "/later.js")
+STYLES = ("/workspace.css",)
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
 # inside another, like a thumbnail on the home page, loads none of them.
@@ -186,7 +189,7 @@ def restore_page(root: Path, relative: str) -> None:
 
 
 class Handler(kb_api.KBRoutes, review.Handler):
-    """The review page's handler, with the app's screens and the pages, page data and KB API on top."""
+    """The handler of the review API, with the app's screens and the pages, page data and KB API on top."""
 
     pages_of = staticmethod(pages)
 
@@ -208,6 +211,8 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.send(204, b"", "image/x-icon")
         if path in SCRIPTS:
             return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/javascript")
+        if path in STYLES:
+            return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/css")
         if path == "/api/pages":
             return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
         if path == "/api/marks":
@@ -463,10 +468,9 @@ def failed(reason: str) -> int:
     return 1 if sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "kb": "KB", "context": "Context", "glossary": "Glossary", "architecture": "Architecture",
-                "settings": "Settings"}
+SCREEN_NAMES = {"": "kulmine", "context": "Context", "kb": "KB", "architecture": "Architecture", "settings": "Settings"}
 # The screens that joined another one, by the name they had.
-SCREEN_BY_OLD_NAME = {"review": "context", "vault": "kb", "flow": "architecture#flow"}
+SCREEN_BY_OLD_NAME = {"review": "context", "glossary": "context#GLOSSARY.md", "vault": "kb", "flow": "architecture#flow"}
 
 
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
@@ -517,8 +521,8 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: kb, context (the review of the project's files), glossary, "
-                             "architecture, settings, or the file of a page in .kulmine/pages (default: the home page)")
+                        help="the screen to open: context (the review of the project's files), glossary (its first "
+                             "entry), kb, architecture, settings, or the file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")

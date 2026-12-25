@@ -1,9 +1,10 @@
 // The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left (`kb_tree.js`), the open file on the
 // right (`kb_note.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
-import {closeOnEscape, escapeHtml, hideTip, post, toast} from "/shared.js";
+import {closeOnEscape, escapeHtml, hideTip, post, read, toast} from "/shared.js";
 import {openFolderPicker} from "/folder_picker.js";
-import {DEFAULT_KINDS, ICON, KBModel, NAME, comparable, folderOf, isUnder, nameOf, otherSide, plural, sideHTML, titleOf} from "/kb_tree.js";
+import {ICON, comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
+import {DEFAULT_KINDS, KBModel, NAME, isUnder, listHTML, titleOf} from "/kb_tree.js";
 import {NotePane, folderPaneHTML, pagePaneHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import {snippetExtension} from "/latex_snippets.js";
@@ -12,11 +13,10 @@ const POLL_MS = 3000;
 const SEARCH_DELAY_MS = 200;
 const DRAG_START_PX = 5;
 const OPEN_ON_HOVER_MS = 600;
-const NARROW_PX = 860;
 const CHOICES_KEY = "kulmine.kb.choices";
 
 const $ = (selector, element = document) => element.querySelector(selector);
-const sidePane = $("#side"), notePane = $("#pane"), searchField = $("#search"), menu = $("#menu");
+const listPane = $("#list"), notePane = $("#pane"), searchField = $("#search"), menu = $("#menu");
 
 let model = null;
 let projects = [];
@@ -45,28 +45,21 @@ function keepChoices() {
   localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], arrange, isOpenByPath, pageFolder}));
 }
 
-async function read(path) {
-  const response = await fetch(path, {cache: "no-store"});
-  if (response.status === 204) return null;
-  const answer = await response.json();
-  if (!response.ok) throw new Error(answer.error || response.statusText);
-  return answer;
-}
-
-// ---- The left side and the bar above.
-function drawSide() {
-  const scrollTop = $(".scroll", sidePane)?.scrollTop ?? 0;
-  const focused = sidePane.contains(document.activeElement) ? JSON.stringify({...document.activeElement.dataset}) : "";
-  sidePane.innerHTML = sideHTML(model, ui, projects);
-  $(".scroll", sidePane).scrollTop = scrollTop;
+// ---- The left side: the list and the controls above it.
+function drawList() {
+  const {scrollTop} = listPane;
+  const focused = listPane.contains(document.activeElement) ? JSON.stringify({...document.activeElement.dataset}) : "";
+  listPane.innerHTML = listHTML(model, ui, projects);
+  listPane.scrollTop = scrollTop;
   if (focused) {
-    [...sidePane.querySelectorAll("button, input")].find(control => JSON.stringify({...control.dataset}) === focused)
+    [...listPane.querySelectorAll("button, input")].find(control => JSON.stringify({...control.dataset}) === focused)
       ?.focus({preventScroll: true});
   }
 }
 
-function drawBar() {
+function drawControls() {
   const {state} = model, n_of_differences = model.differences.filter(entry => model.differs(entry, ui.kinds)).length;
+  $("#kb-name").textContent = state.name;
   $("#n-of-differences").textContent = n_of_differences;
   $("#only-differences").setAttribute("aria-pressed", ui.isOnlyDifferences);
   $("#all-notes").setAttribute("aria-pressed", !ui.isOnlyDifferences);
@@ -79,8 +72,8 @@ function drawBar() {
 }
 
 function draw() {
-  drawBar();
-  drawSide();
+  drawControls();
+  drawList();
 }
 
 // ---- The open file. Its key is in the address, so that Back returns to the file before and a link opens one.
@@ -107,7 +100,7 @@ async function select(selected, {view = null, part = "", isPushed = true, isTitl
   if (isPushed && !isSameFile) history.pushState(null, "", hashOf(selected) || location.pathname);
   ui.selected = selected;
   document.body.classList.toggle("has-open", Boolean(selected));
-  drawSide();
+  drawList();
   await drawPane({view, part});
   notePane.scrollTop = part ? notePane.scrollTop : 0;
   if (isTitleFocused) pane.focusTitle();
@@ -223,14 +216,14 @@ function searchFor(query) {
   ui.matches = !words.length ? [] : model.files.map(entry => ({key: entry.key, side: entry.mine ? "mine" : "ai", path: entry.mine || entry.ai, by: "name", snippet: ""}))
     .filter(({path}) => words.every(word => comparable(nameOf(path)).includes(word)))
     .sort((first, second) => nameOf(first.path).length - nameOf(second.path).length).slice(0, 40);
-  drawSide();
+  drawList();
   if (!words.length) return;
   searchTimer = setTimeout(async () => {
     const answer = await read(`/api/kb/search?q=${encodeURIComponent(query)}`).catch(error => { toast(error.message); return null; });
     if (ui.query !== query) return;
     ui.isSearching = false;
     if (answer) ui.matches = answer.matches;
-    drawSide();
+    drawList();
   }, SEARCH_DELAY_MS);
 }
 
@@ -283,9 +276,8 @@ function openActions(button) {
     ? [menuItem("new-note", ICON.note, "New note"), menuItem("new-folder", ICON.folder, "New folder"), menuItem("rename", ICON.text, "Rename"),
       menuItem("move", ICON.place, "Move to…"),
       side === "mine" && (isPrivate || !isInsidePrivate) ? menuItem("private", ICON.lock, isPrivate ? "Let the agent read it" : "Make private") : "",
-      menuItem("delete", ICON.trash, `Delete from ${side === "mine" ? "my KB" : "the agent's KB"}`)]
-    : [menuItem("rename", ICON.text, "Rename"), menuItem("move", ICON.place, "Move to…"),
-      menuItem("delete", ICON.trash, `Delete from ${side === "mine" ? "my KB" : "the agent's KB"}`)];
+      menuItem("delete", ICON.trash, `Delete from ${NAME[side]}`)]
+    : [menuItem("rename", ICON.text, "Rename"), menuItem("move", ICON.place, "Move to…"), menuItem("delete", ICON.trash, `Delete from ${NAME[side]}`)];
   openMenu(button, `<div role="menu">${items.join("")}</div>`);
 }
 
@@ -332,7 +324,7 @@ async function runMenuAction(action) {
 // ---- A file or a folder dragged to a folder: a copy of its row follows the pointer, which holds it by the point pressed.
 let drag = null, isClickSpent = false;
 
-sidePane.addEventListener("pointerdown", event => {
+listPane.addEventListener("pointerdown", event => {
   const row = event.target.closest(".line[data-folder] > .folder, .file[data-entry]:not(.ghost)");
   if (!row || event.button || event.pointerType === "touch" || ui.query) return;
   const {left, top, width} = row.getBoundingClientRect(), {folder} = row.parentElement.dataset;
@@ -353,7 +345,7 @@ function moveDrag(event) {
     hideTip();
   }
   drag.chip.style.transform = `translate(${event.clientX - drag.offsetX}px, ${event.clientY - drag.offsetY}px)`;
-  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("#side .line[data-folder]") || null;
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("#list .line[data-folder]") || null;
   const isAllowed = target && (drag.folder === undefined || !isUnder(target.dataset.folder, drag.folder));
   aimDrag(isAllowed ? target : null);
   scrollWhileDragging(event.clientY);
@@ -370,9 +362,9 @@ function aimDrag(target) {
 }
 
 function scrollWhileDragging(pointerY) {
-  const list = $(".scroll", sidePane), {top, bottom} = list.getBoundingClientRect(), edge = 40;
-  if (pointerY < top + edge) list.scrollTop -= 8;
-  else if (pointerY > bottom - edge) list.scrollTop += 8;
+  const {top, bottom} = listPane.getBoundingClientRect(), edge = 40;
+  if (pointerY < top + edge) listPane.scrollTop -= 8;
+  else if (pointerY > bottom - edge) listPane.scrollTop += 8;
 }
 
 function endDrag({isDropped}) {
@@ -396,7 +388,7 @@ addEventListener("pointercancel", () => endDrag({isDropped: false}));
 function toggleFolder(row) {
   ui.isOpenByPath[ui.openingKey(row.dataset.toggle)] = row.getAttribute("aria-expanded") !== "true";
   keepChoices();
-  drawSide();
+  drawList();
 }
 
 function showAll(isAll) {
@@ -440,7 +432,7 @@ function onClick(event) {
   if (dataset.toggle && !(dataset.entry && !event.target.closest(".chev"))) return toggleFolder(control);
   if (dataset.entry) return select({key: dataset.entry});
   if (dataset.page) return select({page: dataset.page});
-  if (dataset.arrange) { ui.arrange = dataset.arrange; keepChoices(); return drawSide(); }
+  if (dataset.arrange) { ui.arrange = dataset.arrange; keepChoices(); return drawList(); }
   if (dataset.view) return pane.flush().then(() => drawPane({view: dataset.view}));
   if (dataset.decide === "leave") return change("leave", {keys: [ui.selected.key]});
   if (dataset.decide) return change("copy", {keys: [ui.selected.key], source: dataset.decide});
@@ -451,7 +443,7 @@ function onClick(event) {
 }
 
 document.addEventListener("click", onClick);
-sidePane.addEventListener("change", event => {
+listPane.addEventListener("change", event => {
   const {kind} = event.target.dataset;
   if (!kind) return;
   ui.kinds[event.target.checked ? "add" : "delete"](kind);
@@ -470,36 +462,24 @@ $("#new-note").addEventListener("click", () => {
 });
 
 // ---- Keys.
-function moveInList(event) {
-  const rows = [...sidePane.querySelectorAll(".file, .folder")], current = rows.indexOf(document.activeElement);
-  if (current < 0 && event.target !== searchField) return false;
-  const row = rows[current], isOpen = row?.getAttribute("aria-expanded");
-  if (event.key === "ArrowDown") rows[Math.min(current + 1, rows.length - 1)]?.focus();
-  else if (event.key === "ArrowUp") (rows[current - 1] || searchField).focus();
-  else if (event.key === "ArrowRight" && isOpen === "false" || event.key === "ArrowLeft" && isOpen === "true") toggleFolder(row);
-  else if (event.key === "ArrowLeft" && row) row.closest("ul").parentElement.querySelector(":scope > .line > .folder")?.focus();
-  else return false;
-  return true;
-}
-
 addEventListener("keydown", event => {
   if (event.isComposing || !model) return;
   const isCommand = event.metaKey || event.ctrlKey, key = event.key.toLowerCase();
   const isInText = event.target.closest?.("input:not([type=checkbox]), textarea, select, .cm-editor");
-  if (isCommand && key === "p" && !event.shiftKey) {
+  if (isCommand && key === "p" && !event.shiftKey || key === "/" && !isCommand && !isInText) {
     event.preventDefault();
     searchField.focus();
     searchField.select();
   } else if (event.target === searchField && event.key === "Enter") {
-    sidePane.querySelector(".file")?.click();
+    listPane.querySelector(".file")?.click();
   } else if (event.target === searchField && event.key === "Escape") {
     clearSearch();
   } else if (menu.contains(event.target) && ["ArrowDown", "ArrowUp"].includes(event.key) && $("[role=menuitem]", menu)) {
     event.preventDefault();
     const items = [...menu.querySelectorAll("[role=menuitem]")], step = event.key === "ArrowDown" ? 1 : -1;
     items.at((items.indexOf(document.activeElement) + step) % items.length).focus();
-  } else if ((!isInText || event.target === searchField) && !isCommand && event.key.startsWith("Arrow") && !(event.target === searchField && event.key !== "ArrowDown")) {
-    if (moveInList(event)) event.preventDefault();
+  } else if ((!isInText || event.target === searchField) && !isCommand && event.key.startsWith("Arrow")) {
+    if (moveInTree(event, {list: listPane, searchField, toggle: toggleFolder})) event.preventDefault();
   } else if (!isInText && isCommand && key === "z") {
     event.preventDefault();
     change(event.shiftKey ? "redo" : "undo");
@@ -512,8 +492,6 @@ addEventListener("keydown", event => {
 // ---- The window.
 addEventListener("popstate", () => { if (model) select(selectedIn(location.hash), {isPushed: false}); });
 addEventListener("beforeunload", event => { if (pane.isPending) { pane.flush(); event.preventDefault(); } });
-new ResizeObserver(([{contentRect}]) => document.body.classList.toggle("narrow", contentRect.width < NARROW_PX)).observe(document.body);
-document.body.classList.toggle("narrow", innerWidth < NARROW_PX);
 
 // ---- The start.
 let snippets = [];
@@ -551,7 +529,7 @@ async function start() {
   document.body.classList.toggle("has-open", Boolean(ui.selected));
   draw();
   projects = (await read("/api/kb/pages")).projects;
-  drawSide();
+  drawList();
   await drawPane();
 }
 

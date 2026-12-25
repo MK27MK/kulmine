@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Disabling parts of a context file on the review page, and putting them back. Run with
+"""Disabling parts of a context file on the Context screen, and putting them back. Run with
 `python3 -I -m unittest discover -p 'test_*.py'`."""
 
 import subprocess
@@ -144,7 +144,7 @@ class Disabling(unittest.TestCase):
         section_after_disable = self.store.file_status("AGENTS.md")[0]
         self.assertEqual(section_after_disable["status"], "approved")
         self.assertEqual(section_after_disable["disabled"][0]["after_line"], 2)
-        self.assertEqual(section_after_disable["lines"][0], {"n": 3, "text": "- Never push to main."})
+        self.assertEqual(section_after_disable["lines"][0], {"number": 3, "text": "- Never push to main."})
 
 
 if __name__ == "__main__":

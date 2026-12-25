@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,6 +41,8 @@ HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 SEPARATOR = " › "
 TOP = "(top of the file)"
+# The most matches a search answers with.
+N_OF_SHOWN_MATCHES = 60
 
 
 @dataclass
@@ -133,7 +136,7 @@ def context_files(root: Path) -> list[str]:
 
 
 def glossary_parser() -> ModuleType:
-    """The glossary page's module, imported late because it imports this one."""
+    """The glossary's module, imported late because it imports this one."""
     folder = str(Path(__file__).resolve().parents[2] / "domain-modeling" / "scripts")
     if folder not in sys.path:
         sys.path.insert(0, folder)
@@ -186,7 +189,7 @@ class LostPlace(Conflict):
 
 class Store:
     """`.kulmine/approvals.json`: `files` maps a path to its approved sections (key to text), `comments` holds the
-    comments on sections, `glossary` the glossary page's own state (`approved` terms and `comments`)."""
+    comments on sections, `glossary` the glossary's own state (`approved` terms and `comments`)."""
 
     lock = threading.Lock()
 
@@ -255,7 +258,7 @@ class Store:
             found.append({"key": section.key, "heading": section.heading, "line": section.line, "text": section.text,
                           "status": status, "approved": before if status == "changed" else None,
                           "comments": [c for c in comments if c["key"] == section.key],
-                          "lines": [{"n": number, "text": text} for number, text in body], "disabled": own_parts})
+                          "lines": [{"number": number, "text": text} for number, text in body], "disabled": own_parts})
         return found
 
     def lost_parts(self, path: str) -> list[dict]:
@@ -314,8 +317,32 @@ class Store:
                                   before["name"], before["definition"], before["avoid"], before.get("aliases", ""))})
         return found
 
+    def search(self, query: str) -> list[dict]:
+        """The sections and glossary terms that hold every word of `query`, those with the words in their heading first:
+        each with its `path`, its `key`, its `heading` and the line that holds the first word."""
+        words = query.casefold().split()
+        matches_in_heading, matches_in_text = [], []
+        for path, key, heading, section_text in self.searched_parts() if words else []:
+            if not all(word in f"{key}\n{section_text}".casefold() for word in words):
+                continue
+            line = next((line.strip() for line in section_text.splitlines() if words[0] in line.casefold()), "")
+            is_in_heading = all(word in heading.casefold() for word in words)
+            (matches_in_heading if is_in_heading else matches_in_text).append(
+                {"path": path, "key": key, "heading": heading, "line": line[:200]})
+        return (matches_in_heading + matches_in_text)[:N_OF_SHOWN_MATCHES]
+
+    def searched_parts(self) -> Iterator[tuple[str, str, str, str]]:
+        """Each glossary term and each section as its path, its key, its heading and the text under it."""
+        if (self.root / GLOSSARY).is_file():
+            glossary = glossary_parser()
+            for term in glossary.terms(glossary.parse((self.root / GLOSSARY).read_text(encoding="utf-8"))):
+                yield GLOSSARY, term.name, term.name, f"{term.definition}\n{term.aliases}\n{term.avoid}"
+        for path in context_files(self.root):
+            for key, text in text_by_key(self.root, path).items():
+                yield path, key, key.rsplit(SEPARATOR, 1)[-1], text if key == TOP else text.partition("\n")[2]
+
     # -----------------------------------------------------------------------------------------------------------------
-    # Changes, made by the person through the review page
+    # Changes the person made on the Context screen
 
     def current(self, path: str, key: str, text: str | None) -> Section:
         """The section `key` of `path` as the file holds it now; Conflict if its text is no longer `text`."""
@@ -334,6 +361,9 @@ class Store:
             approved = state["files"].setdefault(path, {})
             if body.get("approved", True):
                 approved[key] = section.text
+            elif body.get("before"):
+                # The undo of an approval puts back the text approved before it.
+                approved[key] = str(body["before"])
             else:
                 approved.pop(key, None)
             self.prune(state)

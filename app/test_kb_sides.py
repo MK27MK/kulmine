@@ -309,7 +309,7 @@ class Copying(TwoSides):
             file = self.agent_kb / path
             file.write_text(note_text.with_part(path, file.read_text(), "summary", f"About {file.stem}."))
         self.commit_agent()
-        self.assertIn("2 notes of your KB took the index", self.sides.copy_kind("index", AI)["label"])
+        self.assertIn("2 notes of My KB took the index of AI KB", self.sides.copy_kind("index", AI)["label"])
         self.assertEqual(self.differences(), {})
         self.sides.undo()
         self.assertEqual(len(self.differences()), 2)

@@ -3,7 +3,8 @@
 import {EditorSelection, EditorState, EditorView, drawMath, editorPackage, keymap, noteExtensions, partPosition, refreshImages}
   from "/note_editor.js";
 import {escapeHtml, post, toast} from "/shared.js";
-import {ICON, NAME, folderOf, isImage, isNote, isPage, marksHTML, nameOf, otherSide, rowHTML, titleOf} from "/kb_tree.js";
+import {BACK, ICON, folderOf, nameOf} from "/tree.js";
+import {NAME, isImage, isNote, isPage, otherSide, rowHTML, titleOf} from "/kb_tree.js";
 
 const [{MergeView}, {autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap}, {search, searchKeymap}] = await Promise.all([
   editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"), editorPackage("@codemirror/search@6.7.3")]);
@@ -179,7 +180,7 @@ export class NotePane {
     const {entry, note, view} = this;
     const button = (side, label) => `<button type="button" data-view="${side}" aria-pressed="${view === side}"${side !== "compare" && !note[side] ? " disabled" : ""}>${label}</button>`;
     const views = this.screen.model().state.has_agent && !entry.private
-      ? `<div class="seg" role="group" aria-label="View">${button("mine", "Mine")}${button("compare", "Compare")}${button("ai", "Agent's")}</div>` : "";
+      ? `<div class="seg" role="group" aria-label="View">${button("mine", NAME.mine)}${button("compare", "Compare")}${button("ai", NAME.ai)}</div>` : "";
     const isDifferent = Boolean(entry.kinds);
     const status = entry.private ? "Private: no session reads it" : !views ? "" : !isDifferent ? "Same in both" : entry.left ? "Left different" : view === "compare" ? "" : storyOf(note, entry);
     const path = note[view === "ai" ? "ai" : "mine"]?.path || note.ai?.path;
@@ -389,8 +390,6 @@ export class NotePane {
 }
 
 // ---- The pieces of the pane.
-export const BACK = `<button type="button" class="ibtn to-list" data-act="close" aria-label="Back to the list">${ICON.back}</button>`;
-
 const asTyped = (name, content) => name === "aliases" ? content.join(", ") : content;
 
 /** A text area as tall as its text. */
@@ -400,7 +399,7 @@ function fit(area) {
 }
 
 const copyButton = (source, attribute, what) => {
-  const [className, target, icon] = source === "ai" ? ["take", "my KB", ICON.left] : ["send", "the agent's KB", ICON.right];
+  const [className, target, icon] = source === "ai" ? ["take", NAME.mine, ICON.left] : ["send", NAME.ai, ICON.right];
   return `<button type="button" class="ibtn ${className}" ${attribute} data-tip="Copy to ${target}" aria-label="Copy the ${what} to ${target}">${icon}</button>`;
 };
 
@@ -421,14 +420,15 @@ function storyOf({mine, ai}, {kinds}) {
   return `${author === "ai" ? "The agent" : "You"} ${isDeletion ? "deleted" : "added"} it`;
 }
 
-/** The three decisions on a difference: copy the agent's version, leave both, copy the user's. `author` is the side that
- * added or deleted a note only one KB has. */
-function decisionsHTML({mine, ai}, author) {
-  const take = !ai ? `Delete mine${author === "ai" ? " too" : ""}` : !mine ? "Add to my KB" : "Take the agent's";
-  const send = !mine ? `Delete the agent's${author === "mine" ? " too" : ""}` : !ai ? "Add to the agent's" : "Send mine";
-  return `<div class="decisions"><button type="button" class="btn take" data-decide="ai">${ICON.left}${take}</button>` +
+/** The three decisions on a difference: change My KB, leave both, change AI KB. `author` is the side that added or deleted a
+ * note only one KB has. */
+function decisionsHTML(note, author) {
+  // The label of the button that makes one KB match the other.
+  const labelFor = side => !note[otherSide(side)] ? `Delete from ${NAME[side]}${author === otherSide(side) ? " too" : ""}`
+    : note[side] ? `Copy to ${NAME[side]}` : `Add to ${NAME[side]}`;
+  return `<div class="decisions"><button type="button" class="btn take" data-decide="ai">${ICON.left}${labelFor("mine")}</button>` +
     `<button type="button" class="btn quiet" data-decide="leave">Leave different</button>` +
-    `<button type="button" class="btn send" data-decide="mine">${send}${ICON.right}</button></div>`;
+    `<button type="button" class="btn send" data-decide="mine">${labelFor("ai")}${ICON.right}</button></div>`;
 }
 
 /** A path with its folders that differ from the other one's marked. */
@@ -444,14 +444,14 @@ export function folderPaneHTML(model, entry, kinds) {
   const movedFiles = entry.keys.map(key => model.entryByKey.get(key)).filter(Boolean).map(inside => rowHTML(inside, {side: "mine", kinds}));
   return `<div class="panehead">${BACK}<span class="what">${entry.left ? "Left different" : "Folder in another place"}</span>${entry.left ? "" : decisionsHTML(entry)}</div>` +
     `<div class="paper"><div class="row three">${column("mine")}${middleHTML("place", true)}${column("ai")}</div>` +
-    `<p class="lead">The ${movedFiles.length} files inside follow the folder.</p><ul class="tree inside">${movedFiles.join("")}</ul></div>`;
+    `<p class="lead">${movedFiles.length === 1 ? "The file inside follows" : `The ${movedFiles.length} files inside follow`} the folder.</p><ul class="tree inside">${movedFiles.join("")}</ul></div>`;
 }
 
 /** The pane of a page of a project. */
 export function pagePaneHTML({title, type, address}, project) {
   const source = `/pages/${address.split("/").map(encodeURIComponent).join("/")}`;
   return `<div class="panehead">${BACK}<span class="what">Page of ${escapeHtml(project.name)}</span><a class="ibtn" href="${escapeHtml(source)}" target="_blank" rel="noopener" ` +
-    `data-tip="Open in its own tab" aria-label="Open in its own tab">${ICON.open}</a><button type="button" class="btn primary" data-act="keep">${ICON.keep}Keep in my KB</button></div>` +
+    `data-tip="Open in its own tab" aria-label="Open in its own tab">${ICON.open}</a><button type="button" class="btn primary" data-act="keep">${ICON.keep}Keep in ${NAME.mine}</button></div>` +
     `<div class="paper"><div class="cell head"><h2>${escapeHtml(title)}</h2><p class="path">${escapeHtml(project.name)}<span class="slash">/</span>${escapeHtml(type)}</p></div>` +
     `<iframe class="frame" title="${escapeHtml(title)}" src="${escapeHtml(source)}"></iframe></div>`;
 }

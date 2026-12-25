@@ -4,33 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings</title>
+<link rel="stylesheet" href="/workspace.css">
 <style>
-:root {
-  --bg: #f7f7f7; --surface: #ffffff; --fg: #141414; --muted: #6b6b6b; --faint: #a6a6a6; --line: #e2e2e2; --soft: #efefef;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-  --fast: 125ms;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) { :root {
-  --bg: #0b0b0b; --surface: #141414; --fg: #ebebeb; --muted: #8f8f8f; --faint: #575757; --line: #262626; --soft: #1d1d1d;
-  color-scheme: dark } }
-* { box-sizing: border-box; min-width: 0; }
-[hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
-button { font: inherit; color: inherit; }
-code { font: .92em/1 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
-:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
-main { max-width: 720px; margin: 0 auto; padding: 32px 16px 96px; }
-h1 { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; margin: 0 0 8px; }
-.lead { margin: 0; color: var(--muted); max-width: 62ch; }
-h2 { font: 600 20px/1.3 var(--sans); margin: 40px 0 12px; }
+code { overflow-wrap: anywhere; }
+main { max-width: 768px; margin: 0 auto; padding: 32px 24px; }
+h1 { font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0 0 8px; }
+.lead { margin: 0; color: var(--muted); max-width: 62ch; text-wrap: pretty; }
+h2 { font: 600 20px/28px var(--sans); margin: 40px 0 12px; }
 
 .parts { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .part { display: grid; grid-template-columns: 1fr auto; gap: 4px 32px; align-items: start; padding: 16px; }
 .part + .part { border-top: 1px solid var(--line); }
 .part label.name { font-weight: 600; justify-self: start; }
 .part label.name[for] { cursor: pointer; }
-.part p { grid-column: 1; margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 56ch; }
+.part p { grid-column: 1; margin: 0; color: var(--muted); max-width: 56ch; text-wrap: pretty; }
 .part .control { grid-column: 2; grid-row: 1 / span 3; }
 
 /* On and off share a switch, like the one above Claude Code's prompt: filled with the text color while on. */
@@ -40,16 +27,15 @@ h2 { font: 600 20px/1.3 var(--sans); margin: 40px 0 12px; }
   transition: transform var(--fast), background-color var(--fast); }
 .switch[aria-checked="true"] { background: var(--fg); border-color: var(--fg); }
 .switch[aria-checked="true"]::before { transform: translateX(16px); background: var(--bg); }
-.switch::after { content: ""; position: absolute; inset: -9px 0; }
+.switch::after { content: ""; position: absolute; inset: -9px -1px; }
 
-/* Three choices or two that are not on and off: one row of radio buttons. */
-.choices { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
-.choices label { position: relative; cursor: pointer; }
+/* Three choices or two that are not on and off: one row of radio buttons, drawn as the segmented buttons of the other screens. */
+.choices { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.choices label { position: relative; cursor: pointer; } .choices label + label { border-left: 1px solid var(--line); }
 .choices input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
-.choices span { display: block; padding: 0 12px; border-radius: 7px; font-size: 13px; line-height: 32px; white-space: nowrap; color: var(--muted);
-  transition: background-color var(--fast), color var(--fast); }
+.choices span { display: block; padding: 0 12px; line-height: 38px; white-space: nowrap; color: var(--muted); }
 .choices input:checked + span { background: var(--fg); color: var(--bg); }
-.choices input:focus-visible + span { outline: 2px solid var(--fg); outline-offset: 2px; }
+.choices input:focus-visible + span { outline: 2px solid var(--fg); outline-offset: -4px; } .choices input:checked:focus-visible + span { outline-color: var(--bg); }
 @media (hover: hover) and (pointer: fine) { .choices input:not(:checked, :disabled):hover + span { color: var(--fg); } }
 .part.is-locked .control { opacity: .5; }
 .part.is-locked .control *, .part.is-locked label.name { cursor: not-allowed; }
@@ -60,21 +46,19 @@ h2 { font: 600 20px/1.3 var(--sans); margin: 40px 0 12px; }
 .missing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; padding-top: 12px;
   border-top: 1px solid var(--line); }
 .missing p { flex: 1 1 280px; }
-.missing button { position: relative; height: 32px; padding: 0 12px; border: 1px solid var(--faint); border-radius: 8px; background: transparent;
-  font-size: 13px; cursor: pointer; transition: background-color var(--fast); }
-.missing button::after { content: ""; position: absolute; inset: -5px 0; }
-@media (hover: hover) and (pointer: fine) { .missing button:hover { background: var(--soft); } }
 .missing textarea { flex: 1 0 100%; height: 160px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit;
-  font: 13px/1.5 ui-monospace, Menlo, monospace; resize: vertical; }
+  font: 13px/20px var(--mono); resize: vertical; }
 
 .error { margin: 32px 0 0; }
-.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px;
-  padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--fg); color: var(--bg); font-size: 13.5px; }
-.toast:has(button[hidden]) { padding: 14px; }
-.toast button { height: 32px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 8px;
-  background: transparent; color: inherit; cursor: pointer; }
-kbd { font: 11px/1 ui-monospace, Menlo, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .7; margin-left: 4px; }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::before, .choices span, .missing button { transition: none; } }
+/* The look and the place of the message the other screens show after a change (`toast` in `shared.js`), above the dock. */
+.toast { position: fixed; left: 8px; right: 8px; bottom: var(--dock-room); z-index: 41; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
+  min-height: 48px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
+.toast:has(button[hidden]) { padding-right: 16px; }
+.toast button { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: color-mix(in srgb, currentColor 16%, transparent); }
+.toast button:focus-visible { outline-color: var(--bg); outline-offset: -4px; }
+.toast kbd { margin-left: 8px; font: 12px/1 var(--sans); opacity: .7; }
+@media (pointer: coarse) { .switch::after { inset: -11px -3px; } .choices span { line-height: 42px; } .toast button { height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::before { transition: none; } }
 </style>
 </head>
 <body>
@@ -113,7 +97,7 @@ function part(setting) {
 }
 const missingVerifySkill = `<div class="missing" id="verify-skill" hidden>
   <p>This project has no verify skill, the recipe the verifier follows to start the app and use it.</p>
-  <button type="button" id="copy-request">Copy the request for one</button>
+  <button type="button" class="btn" id="copy-request">Copy the request for one</button>
   <textarea id="request" aria-label="The request for a verify skill" readonly hidden></textarea></div>`;
 
 // An answer that changes the parts, as after an update of kulmine, draws them and empties the undo history, whose steps may name a

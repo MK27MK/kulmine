@@ -37,7 +37,8 @@ DRAFT_PREFIX = "draft:"
 # it, until GitHub has it.
 EDIT_TRAILER = "Kulmine-Edit: "
 PARTS_BY_KIND = {"text": ("body",), "links": ("body",), "index": note_text.INDEX_PARTS}
-NAME_OF_SIDE = {MINE: "your KB", AI: "the agent's KB"}
+# The names the KB screen shows.
+NAME_OF_SIDE = {MINE: "My KB", AI: "AI KB"}
 SUFFIX_BY_PASTED_TYPE = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
                          "image/svg+xml": ".svg", "image/avif": ".avif", "application/pdf": ".pdf", "text/html": ".html"}
 MAX_MATCHES = 40
@@ -672,5 +673,5 @@ def copy_label(comparison: Comparison, key: str, source: str) -> str:
     name = stem_of(pair.any_path) if pair else "The note"
     if pair and pair.path(source) is None:
         return f"{name} deleted from {NAME_OF_SIDE[other(source)]}."
-    return f"{name}: {NAME_OF_SIDE[other(source)]} now matches {'yours' if source == MINE else 'the agent’s'}."
+    return f"{name}: {NAME_OF_SIDE[other(source)]} now matches {NAME_OF_SIDE[source]}."
 

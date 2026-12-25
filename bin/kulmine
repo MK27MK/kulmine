@@ -5,10 +5,11 @@
                                         server that stops after 30 minutes idle; prints its address and, if output
                                         is a terminal, opens it in the browser (--no-open: only print the address).
                                         Its screens: the home page with the project's pages, context (the review of
-                                        the markdown files and the KB), glossary, architecture (the
-                                        layers of kulmine and the moments of a session in which each part acts),
-                                        settings (the parts of kulmine the project turns on and off), and each
-                                        page: SCREEN can be a page's file in .kulmine/pages
+                                        the markdown files and the glossary), kb (My KB, your notes, beside AI KB,
+                                        the agent's notes), architecture (the layers of kulmine and the moments
+                                        of a session in which each part acts), settings (the parts of kulmine the
+                                        project turns on and off), and each page: SCREEN can be a page's file in
+                                        .kulmine/pages
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
                                         comments, your marks for later) as JSON
@@ -24,9 +25,9 @@
   kulmine review comments               prints the comments you left on sections that are still open
   kulmine review reply ID TEXT          replies to comment ID under it, as the agent, and resolves it
 
-  kulmine glossary [open] [--no-open]   opens the web app's glossary screen, which writes your edits straight into
-                                        GLOSSARY.md
-  kulmine glossary comments             prints the comments you left on the page that are still open, one JSON line
+  kulmine glossary [open] [--no-open]   opens the glossary on the web app's context screen, which writes your edits
+                                        straight into GLOSSARY.md
+  kulmine glossary comments             prints the comments you left on terms that are still open, one JSON line
                                         each, with the id that reply accepts
   kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 

@@ -2,32 +2,10 @@
 // the agent's, the search matches and the pages of every project. `KBModel` answers the questions of the tree and of the note
 // about the KB's files; `kb_screen.js` puts the HTML on the screen and follows its clicks.
 import {escapeHtml} from "/shared.js";
+import {ICON, byName, comparable, folderOf, nameOf, plural} from "/tree.js";
 
-export const NAME = {mine: "My KB", ai: "Agent's KB"};
+export const NAME = {mine: "My KB", ai: "AI KB"};
 export const otherSide = side => side === "mine" ? "ai" : "mine";
-
-const svg = (paths, className = "icon") => `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
-export const ICON = {
-  chevron: svg('<path d="m9 6 6 6-6 6"/>', "icon chev"),
-  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
-  note: svg('<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/>'),
-  html: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>'),
-  file: svg('<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6"/>'),
-  image: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5L6 20"/>'),
-  text: svg('<path d="M4 20h4L19 9l-4-4L4 16Z"/>'),
-  links: svg('<path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1"/>'),
-  index: svg('<path d="M4 4h8l8 8-8 8-8-8Z"/><circle cx="8.5" cy="8.5" r="1"/>'),
-  place: svg('<path d="M4 12h15"/><path d="m13 6 6 6-6 6"/>'),
-  single: svg('<path d="M12 5v14M5 12h14"/>'),
-  left: svg('<path d="M20 12H5"/><path d="m11 6-6 6 6 6"/>'),
-  right: svg('<path d="M4 12h15"/><path d="m13 6 6 6-6 6"/>'),
-  more: svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
-  trash: svg('<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>'),
-  back: svg('<path d="m15 6-6 6 6 6"/>'),
-  open: svg('<path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M19 14v5H5V5h5"/>'),
-  keep: svg('<path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/>'),
-  lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
-};
 
 /** The kinds of difference shown until the user ticks others. */
 export const DEFAULT_KINDS = new Set(["text", "place", "single"]);
@@ -40,21 +18,17 @@ export const KINDS = {
   links: {label: "Links", hint: "Same words, different [[links]]"},
   index: {label: "Index", hint: "Summary, aliases and other properties, used by the search"},
 };
+const iconOfKind = kind => ICON[kind === "single" ? "plus" : kind];
 const IS_COPIED_IN_BULK = {links: true, index: true};
 const WHO = {mine: "changed by you", ai: "changed by the agent", both: "changed by both"};
 
 // ---- Paths.
-export const folderOf = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-export const nameOf = path => path.slice(path.lastIndexOf("/") + 1);
 export const isNote = path => /\.md$/i.test(path);
 export const isPage = path => /\.html?$/i.test(path);
 export const isImage = path => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path);
 /** The name the user reads: a note and a page go without their suffix. */
 export const titleOf = path => isNote(path) || isPage(path) ? nameOf(path).replace(/\.[^.]+$/, "") : nameOf(path);
 export const isUnder = (path, folder) => path === folder || path.startsWith(`${folder}/`);
-export const comparable = text => text.normalize("NFC").toLowerCase();
-const byName = (first, second) => first.localeCompare(second, undefined, {numeric: true, sensitivity: "base"});
-export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const iconOf = path => ICON[isNote(path) ? "note" : isPage(path) ? "html" : isImage(path) ? "image" : "file"];
 
@@ -101,8 +75,8 @@ export function marksHTML(entry, kinds) {
   const shown = Object.entries(entry.kinds || {}).filter(([kind]) => kinds.has(kind));
   return `<span class="marks">${shown.map(([kind, author]) => {
     const owner = entry.mine ? "mine" : "ai", isSingle = kind === "single";
-    const tip = isSingle ? `Only in ${owner === "mine" ? "my KB" : "the agent's KB"}` : `${KINDS[kind].label}: ${WHO[author]}`;
-    return `<span class="mark by-${isSingle ? owner : author}" data-tip="${tip}">${ICON[kind]}</span>`;
+    const tip = isSingle ? `Only in ${NAME[owner]}` : `${KINDS[kind].label}: ${WHO[author]}`;
+    return `<span class="mark by-${isSingle ? owner : author}" data-tip="${tip}">${iconOfKind(kind)}</span>`;
   }).join("")}</span>`;
 }
 
@@ -198,9 +172,9 @@ function kindsHTML(model, ui) {
   const rows = Object.entries(KINDS).map(([kind, {label, hint}]) => {
     const n_of_differences = model.differences.filter(entry => entry.kinds[kind]).length;
     const copyAll = IS_COPIED_IN_BULK[kind]
-      ? `<button type="button" class="ibtn take" data-bulk="${kind}"${n_of_differences ? "" : " disabled"} data-tip="Copy all ${n_of_differences} to my KB" ` +
-        `aria-label="Copy all ${n_of_differences} ${label.toLowerCase()} differences to my KB">${ICON.left}</button>` : "";
-    return `<div class="kind"><label data-tip="${hint}"><input type="checkbox" data-kind="${kind}"${ui.kinds.has(kind) ? " checked" : ""}>${ICON[kind]}` +
+      ? `<button type="button" class="ibtn take" data-bulk="${kind}"${n_of_differences ? "" : " disabled"} data-tip="Copy ${n_of_differences === 1 ? "it" : `all ${n_of_differences}`} to ${NAME.mine}" ` +
+        `aria-label="Copy the ${label.toLowerCase()} differences to ${NAME.mine}">${ICON.left}</button>` : "";
+    return `<div class="kind"><label data-tip="${hint}"><input type="checkbox" data-kind="${kind}"${ui.kinds.has(kind) ? " checked" : ""}>${iconOfKind(kind)}` +
       `<span>${label}</span><span class="count">${n_of_differences}</span></label>${copyAll}</div>`;
   });
   const n_of_left = model.leftEntries.length;
@@ -219,7 +193,7 @@ function noticesHTML({state}) {
     notices.push(noticeHTML("Your notes have no id yet. With one line in its properties, a note stays the same note after you move or rename it, " +
       "and the two KBs always match it.", '<button type="button" class="btn" data-act="give-ids">Give every note an id</button>'));
   }
-  if (state.sync_error) notices.push(noticeHTML(`The agent's KB is behind yours: ${escapeHtml(state.sync_error)}`));
+  if (state.sync_error) notices.push(noticeHTML(`${NAME.ai} is behind ${NAME.mine}: ${escapeHtml(state.sync_error)}`));
   if (state.backup.error) {
     notices.push(noticeHTML(`The backup stopped: ${escapeHtml(state.backup.error)}`, '<button type="button" class="btn" data-act="backup">Try again</button>'));
   }
@@ -257,9 +231,9 @@ function pagesHTML(projects, ui) {
   return rows.length ? `<div class="group"><h3>Pages of every project</h3><ul class="tree">${rows.join("")}</ul></div>` : "";
 }
 
-/** The left side. `ui` holds the user's choices, `projects` the pages of every project. */
-export function sideHTML(model, ui, projects) {
+/** The list on the left side. `ui` holds the user's choices, `projects` the pages of every project. */
+export function listHTML(model, ui, projects) {
   const above = !model.state.has_agent ? "" : (ui.isOnlyDifferences ? kindsHTML(model, ui) : "") + arrangeHTML(ui);
   const content = ui.query.trim() ? matchesHTML(model, ui) : noticesHTML(model) + above + treeHTML(model, ui);
-  return `<div class="scroll">${content}${pagesHTML(projects, ui)}</div>`;
+  return content + pagesHTML(projects, ui);
 }

@@ -88,14 +88,17 @@ class AppCase(unittest.TestCase):
 
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
-        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Glossary"),
+        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Context"), ("/kb", "KB"),
                               ("/architecture", "Architecture"), ("/settings", "Settings"), ("/review", "Context"),
-                              ("/kb", "Context"), ("/flow", "Architecture")]:
+                              ("/vault", "KB"), ("/flow", "Architecture")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
             self.assertIn(f"<title>{title}</title>", page)
             self.assertIn('<script src="/nav.js">', page)
-        self.assertIn("sideHTML", self.get("/kb_screen.js")[1])
+        for script in webapp.SCRIPTS:
+            self.assertEqual(self.get(script)[0], 200, script)
+        with urllib.request.urlopen(self.url + "/workspace.css") as response:
+            self.assertEqual(response.headers.get_content_type(), "text/css")
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:

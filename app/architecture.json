@@ -31,13 +31,13 @@
           ]
         },
         {
-          "name": "Your KB in the app",
+          "name": "KB screen",
           "summary": "You write your notes and compare them with the agent's on one screen.",
           "pieces": [
             {
               "file": "app/kb.html",
-              "name": "KB screen",
-              "says": "Shows your KB and the agent's in one tree, each note once, with its two versions side by side.",
+              "name": "My KB and AI KB",
+              "says": "Shows the two KBs in one tree, each note once, with its two versions side by side.",
               "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_settings.js"]
             },
             {
@@ -72,7 +72,7 @@
           ]
         },
         {
-          "name": "The agent's KB",
+          "name": "AI KB",
           "summary": "The agent writes in its own branch of your KB, and you take the changes you want.",
           "pieces": [
             {
@@ -165,7 +165,7 @@
             },
             {
               "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in the agent's KB for your taste."
+              "says": "Answers each comment and fixes its cause: in kulmine for everyone, in AI KB for your taste."
             }
           ]
         }
@@ -300,6 +300,12 @@
               "says": "Opens the Context screen, where you approve, compare and comment section by section, and answers your comments."
             },
             {
+              "file": "app/context.html",
+              "name": "Context screen",
+              "says": "Shows the project's markdown files in a tree and the open one section by section, the glossary term by term.",
+              "files": ["app/context_screen.js", "app/context_file.js", "app/context_glossary.js", "app/context_card.js"]
+            },
+            {
               "file": "hooks/context/mark_unapproved_context.py",
               "name": "Mark unapproved sections",
               "says": "Names the sections the agent just read that nobody approved, so it checks them first."
@@ -329,13 +335,24 @@
         },
         {
           "name": "Web app",
-          "summary": "The project's pages, docs, glossary and settings, at one address on your computer.",
+          "summary": "The project's pages, context, KB and settings in one workspace, at one address on your computer.",
           "pieces": [
             {
               "file": "app/webapp.py",
               "name": "kulmine open",
               "says": "Serves the screens from your computer and stops when you leave them.",
-              "files": ["app/nav.js", "app/home.html", "app/settings.html", "app/architecture.html", "app/architecture.py", "app/architecture.json"]
+              "files": ["app/home.html", "app/settings.html", "app/architecture.html", "app/architecture.py", "app/architecture.json"]
+            },
+            {
+              "file": "app/nav.js",
+              "name": "Dock",
+              "says": "Takes you from one section of the app to another, from a bar that floats at the bottom of every screen."
+            },
+            {
+              "file": "app/workspace.css",
+              "name": "Workspace",
+              "says": "Gives the screens one look, and Context and KB the list on the left, as wide as you drag it.",
+              "files": ["app/workspace.js", "app/tree.js"]
             },
             {
               "file": "bin/kulmine",

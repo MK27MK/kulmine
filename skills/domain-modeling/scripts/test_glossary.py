@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What the glossary page's server does to `GLOSSARY.md` and its review state. Run with `python3 -m unittest`.
+"""What the glossary's server does to `GLOSSARY.md` and its review state. Run with `python3 -m unittest`.
 
 The server tests bind a port on 127.0.0.1, which Claude Code's sandbox blocks unless local binding is allowed.
 """
@@ -67,7 +67,7 @@ class Glossary(unittest.TestCase):
 
     def post(self, path: str, body: dict, header: bool = True) -> tuple:
         request = urllib.request.Request(self.url + path, data=json.dumps(body).encode(), method="POST",
-                                         headers={"Content-Type": "application/json", **({"X-Glossary": "1"} if header else {})})
+                                         headers={"Content-Type": "application/json", **({glossary.HEADER: "1"} if header else {})})
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status, json.load(response)
@@ -94,7 +94,7 @@ class Glossary(unittest.TestCase):
 
     def test_aliases_go_on_the_line_under_the_name_and_count_toward_the_approval(self) -> None:
         shelf = self.term(self.get("/api/glossary"), "Shelf")
-        status, snapshot = self.post("/api/save", {"old_name": "Shelf", "base": shelf["hash"], "name": "Shelf",
+        status, snapshot = self.post("/api/glossary/save", {"old_name": "Shelf", "base": shelf["hash"], "name": "Shelf",
                                                    "aliases": "Bay,  Case", "definition": shelf["definition"],
                                                    "avoid": shelf["avoid"]})
         self.assertEqual(status, 200)
@@ -105,10 +105,10 @@ class Glossary(unittest.TestCase):
         self.assertEqual((changed["status"], changed["approved"]["aliases"]), ("changed", "Bay, Case"))
 
     def test_a_word_already_naming_another_term_cannot_be_an_alias(self) -> None:
-        status, error = self.post("/api/save", {"name": "Supplier request", "aliases": "po", "definition": "x", "avoid": ""})
+        status, error = self.post("/api/glossary/save", {"name": "Supplier request", "aliases": "po", "definition": "x", "avoid": ""})
         self.assertEqual(status, 400)
         self.assertIn("as an alias of Purchase order", error)
-        status, error = self.post("/api/save", {"name": "Stock", "aliases": "Backlist", "definition": "x", "avoid": ""})
+        status, error = self.post("/api/glossary/save", {"name": "Stock", "aliases": "Backlist", "definition": "x", "avoid": ""})
         self.assertEqual(status, 400)
         self.assertIn("Backlist is already in the glossary", error)
 
@@ -121,7 +121,7 @@ class Glossary(unittest.TestCase):
 
     def test_saving_an_edit_rewrites_only_that_term_and_approves_it(self) -> None:
         shelf = self.term(self.get("/api/glossary"), "Shelf")
-        status, snapshot = self.post("/api/save", {"old_name": "Shelf", "base": shelf["hash"], "name": "Shelf",
+        status, snapshot = self.post("/api/glossary/save", {"old_name": "Shelf", "base": shelf["hash"], "name": "Shelf",
                                                    "definition": "Where books of one genre wait.", "avoid": "Rack"})
         self.assertEqual(status, 200)
         self.assertEqual(self.text(), SOURCE.replace("Where a book waits to be sold, one per genre.\n_Avoid_: Rack, Stand",
@@ -131,7 +131,7 @@ class Glossary(unittest.TestCase):
 
     def test_a_term_the_agent_changes_after_approval_shows_as_changed_with_the_approved_text(self) -> None:
         backlist = self.term(self.get("/api/glossary"), "Backlist")
-        self.assertEqual(self.post("/api/approve", {"name": "Backlist", "base": backlist["hash"]})[0], 200)
+        self.assertEqual(self.post("/api/glossary/approve", {"name": "Backlist", "base": backlist["hash"]})[0], 200)
         self.assertEqual(self.term(self.get("/api/glossary"), "Backlist")["status"], "approved")
         (self.root / "GLOSSARY.md").write_text(self.text().replace("still sell.", "still sell every month."))
         changed = self.term(self.get("/api/glossary"), "Backlist")
@@ -141,41 +141,68 @@ class Glossary(unittest.TestCase):
     def test_a_save_over_a_term_changed_on_disk_is_refused(self) -> None:
         order = self.term(self.get("/api/glossary"), "Order")
         (self.root / "GLOSSARY.md").write_text(self.text().replace("paid or not", "once paid"))
-        status, _ = self.post("/api/save", {"old_name": "Order", "base": order["hash"], "name": "Order",
+        status, _ = self.post("/api/glossary/save", {"old_name": "Order", "base": order["hash"], "name": "Order",
                                             "definition": "My version.", "avoid": ""})
         self.assertEqual(status, 409)
         self.assertIn("once paid", self.text())
 
     def test_a_new_term_goes_after_the_last_term_of_its_section(self) -> None:
-        status, snapshot = self.post("/api/save", {"name": "Customer", "definition": "Someone who orders books.",
+        status, snapshot = self.post("/api/glossary/save", {"name": "Customer", "definition": "Someone who orders books.",
                                                    "avoid": "Client"})
         self.assertEqual(status, 200)
         self.assertIn("_Avoid_: Restock\n\n**Customer**:\nSomeone who orders books.\n_Avoid_: Client\n\n## Relationships",
                       self.text())
         self.assertEqual(self.term(snapshot, "Customer")["section"], "Language")
-        status, error = self.post("/api/save", {"name": "customer", "definition": "Again.", "avoid": ""})
+        status, error = self.post("/api/glossary/save", {"name": "customer", "definition": "Again.", "avoid": ""})
         self.assertEqual(status, 400)
         self.assertIn("already", error)
 
     def test_a_glossary_that_does_not_exist_yet_is_created_with_the_first_term(self) -> None:
         (self.root / "GLOSSARY.md").unlink()
-        self.assertEqual(self.post("/api/save", {"name": "Shelf", "definition": "Where books wait.", "avoid": ""})[0], 200)
+        self.assertEqual(self.post("/api/glossary/save", {"name": "Shelf", "definition": "Where books wait.", "avoid": ""})[0], 200)
         self.assertEqual(self.text(), f"# {self.root.name}\n\n## Language\n\n**Shelf**:\nWhere books wait.\n")
 
     def test_renaming_carries_the_comments_and_deleting_removes_the_block(self) -> None:
-        self.post("/api/comment", {"term": "Order", "text": "Say it can be unpaid."})
+        self.post("/api/glossary/comment", {"term": "Order", "text": "Say it can be unpaid."})
         order = self.term(self.get("/api/glossary"), "Order")
-        status, snapshot = self.post("/api/save", {"old_name": "Order", "base": order["hash"], "name": "Sale",
+        status, snapshot = self.post("/api/glossary/save", {"old_name": "Order", "base": order["hash"], "name": "Sale",
                                                    "definition": order["definition"], "avoid": "Order"})
         self.assertEqual(status, 200)
         self.assertEqual(self.term(snapshot, "Sale")["comments"][0]["text"], "Say it can be unpaid.")
         sale = self.term(snapshot, "Sale")
-        self.assertEqual(self.post("/api/delete", {"name": "Sale", "base": sale["hash"]})[0], 200)
+        self.assertEqual(self.post("/api/glossary/delete", {"name": "Sale", "base": sale["hash"]})[0], 200)
         self.assertNotIn("Sale", self.text())
         self.assertIn("_Avoid_: Rack, Stand\n\n**Backlist**:", self.text())
 
+    def test_the_undo_of_a_delete_puts_the_term_back_with_its_approval_and_its_comments(self) -> None:
+        self.post("/api/glossary/comment", {"term": "Backlist", "text": "Which year?"})
+        backlist = self.term(self.get("/api/glossary"), "Backlist")
+        self.post("/api/glossary/approve", {"name": "Backlist", "base": backlist["hash"]})
+        approved_backlist = self.term(self.get("/api/glossary"), "Backlist")
+        self.post("/api/glossary/delete", {"name": "Backlist", "base": backlist["hash"]})
+        status, snapshot = self.post("/api/glossary/restore", {**approved_backlist, "after": "Order"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.text(), SOURCE)
+        self.assertEqual(self.term(snapshot, "Backlist"), approved_backlist)
+
+    def test_the_undo_of_a_delete_puts_the_first_term_back_first(self) -> None:
+        shelf = self.term(self.get("/api/glossary"), "Shelf")
+        self.post("/api/glossary/delete", {"name": "Shelf", "base": shelf["hash"]})
+        self.post("/api/glossary/restore", shelf)
+        self.assertEqual(self.text(), SOURCE)
+
+    def test_the_undo_of_an_approval_keeps_the_text_approved_before_it(self) -> None:
+        shelf = self.term(self.get("/api/glossary"), "Shelf")
+        self.post("/api/glossary/approve", {"name": "Shelf", "base": shelf["hash"]})
+        (self.root / "GLOSSARY.md").write_text(self.text().replace("one per genre", "one per author"))
+        shelf_per_author = self.term(self.get("/api/glossary"), "Shelf")
+        self.post("/api/glossary/approve", {"name": "Shelf", "base": shelf_per_author["hash"]})
+        self.post("/api/glossary/approve", {"name": "Shelf", "base": shelf_per_author["hash"], "approved": False,
+                                            "before": shelf_per_author["approved"]})
+        self.assertEqual(self.term(self.get("/api/glossary"), "Shelf"), shelf_per_author)
+
     def test_the_agent_reads_open_comments_and_replies_from_the_command_line(self) -> None:
-        self.post("/api/comment", {"term": "Shelf", "text": "One per genre is wrong, we mix genres."})
+        self.post("/api/glossary/comment", {"term": "Shelf", "text": "One per genre is wrong, we mix genres."})
         run = lambda *args: subprocess.run([sys.executable, "-I", str(HERE / "glossary.py"), *args, "--root", str(self.root)],
                                            capture_output=True, text=True, check=True).stdout
         open_comments = [json.loads(line) for line in run("comments").splitlines()]
@@ -190,7 +217,7 @@ class Glossary(unittest.TestCase):
         self.assertEqual(unknown.returncode, 2)
 
     def test_a_post_from_another_site_is_refused(self) -> None:
-        status, _ = self.post("/api/save", {"name": "Spam", "definition": "x", "avoid": ""}, header=False)
+        status, _ = self.post("/api/glossary/save", {"name": "Spam", "definition": "x", "avoid": ""}, header=False)
         self.assertEqual(status, 403)
         self.assertNotIn("Spam", self.text())
 
@@ -206,13 +233,13 @@ class Start(unittest.TestCase):
             run = lambda: subprocess.run([sys.executable, "-I", str(HERE / "glossary.py"), "--root", str(root / "docs")],
                                          env=env, capture_output=True, text=True, check=True, timeout=20).stdout
             first, second = run(), run()
-            self.assertTrue(first.startswith(f"Glossary of {root.name}: http://127.0.0.1:"), first)
+            self.assertTrue(first.startswith(f"Context of {root.name}: http://127.0.0.1:"), first)
             self.assertEqual(first, second)
             url = first.split(": ", 1)[1].strip()
-            self.assertTrue(url.endswith("/glossary"), url)
+            self.assertTrue(url.endswith("/context#GLOSSARY.md"), url)
             with urllib.request.urlopen(url) as response:
-                self.assertIn("<title>Glossary</title>", response.read().decode())
-            with urllib.request.urlopen(url.removesuffix("glossary") + "api/ping") as response:
+                self.assertIn("<title>Context</title>", response.read().decode())
+            with urllib.request.urlopen(url.removesuffix("context#GLOSSARY.md") + "api/ping") as response:
                 os.kill(json.load(response)["pid"], 15)
 
 

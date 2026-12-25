@@ -12,6 +12,14 @@ _Aliases_: KB
 The notes the user and the agent share across sessions: the user's own, and the agent's branch of them. The KB acts as a second brain for both, allowing agents to be truly stateful.
 _Avoid_: Vault
 
+**My KB**:
+The user's own version of the KB: the notes only the user writes.
+_Avoid_: Your KB
+
+**AI KB**:
+The agent's version of the KB: the user's notes with the agent's own changes and additions, for the user to compare with My KB.
+_Avoid_: Agent's KB
+
 **Verification layer**:
 The part of kulmine that checks a piece of work after the agent has done it. Two examples: the Stop hook that checks each reply, and the `kulmine:verifier` subagent that uses the app after a code change.
 
