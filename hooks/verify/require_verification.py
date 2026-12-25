@@ -25,10 +25,8 @@ verdict is needed and records it, chosen by `hook_event_name`:
 Code is every file `is_code` accepts (`code_snapshot.py`), committed or not; a turn asks for a verdict only when this
 session's own tool calls wrote some (`written_by_session`), since several sessions may share one checkout. State lives
 in `$CLAUDE_PLUGIN_DATA/verify/`, one file per session, which keeps every failed verdict for the review of the mistakes
-that recur. Silent in a session whose switch file `verify/off/<session>` exists (written by the toggle above the prompt,
+that recur. Silent in a session whose switch file `verify/off/<session>` exists (written by the switch above the prompt,
 `toggle_verification.tsx`), and outside a plugin install (the vendored copy in cloud sessions has no verifier agent).
-
-With the argument `row` it prints the state that toggle's row shows.
 """
 
 from __future__ import annotations
@@ -47,7 +45,7 @@ import repository  # noqa: E402
 from call_judge import ask_judge  # noqa: E402
 from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, git, is_code, is_in,  # noqa: E402
                            snapshot)
-from settings import chosen  # noqa: E402
+from settings import OFF, chosen  # noqa: E402
 from transcript import AGENT_TASKS, is_writing_tool, writing_calls, written_by_session  # noqa: E402
 from user_requests import judged_messages, latest_requests, read_entries, without_middle  # noqa: E402
 from verify_skill import has_verify_skill  # noqa: E402
@@ -360,12 +358,13 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
     return None
 
 
-def row_state() -> dict | None:
-    """The state the row above the prompt shows, or None outside a repository, where nothing is verified."""
-    root = repository.checkout(os.getcwd())
-    if root is None:
+def verification_state(root: Path) -> dict | None:
+    """The verification of the session in the checkout `root`, for the row above the prompt (`hooks/row/`), or None while
+    the project's verifier is off."""
+    verification_choice = chosen("verification")
+    if verification_choice == OFF:
         return None
-    return {"choice": chosen("verification"), "hasSkill": has_verify_skill(root, Path.cwd()),
+    return {"choice": verification_choice,"hasSkill": has_verify_skill(root, Path.cwd()),
             "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
 
 
@@ -377,8 +376,6 @@ def send(hook_output: dict | None) -> None:
 def main() -> None:
     if not os.environ.get("CLAUDE_PLUGIN_ROOT"):
         return
-    if sys.argv[1:] == ["row"]:
-        return send(row_state())
     try:
         event = json.load(sys.stdin)
     except ValueError:

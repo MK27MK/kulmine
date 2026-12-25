@@ -163,7 +163,7 @@ class HooksOff(Project):
 
     def test_every_hook_a_switch_turns_off_is_registered(self) -> None:
         registered = "".join((HOOKS / file).read_text(encoding="utf-8")
-                             for file in ("hooks.json", "modules.tsx", "stop/end_turn.py"))
+                             for file in ("hooks.json", "modules.tsx", "row/show_row.tsx", "stop/end_turn.py"))
         for file in FILES:
             if file.startswith("hooks/"):
                 self.assertIn(file.partition("/")[2].partition(".tsx")[0], registered)

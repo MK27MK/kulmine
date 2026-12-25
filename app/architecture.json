@@ -341,6 +341,13 @@
               "name": "kulmine",
               "says": "Every command of kulmine, for you in a terminal and for the agent.",
               "at": { "Tool": "The agent runs the commands with Bash." }
+            },
+            {
+              "file": "hooks/row/show_row.tsx",
+              "name": "Show kulmine's row",
+              "says": "A row above the prompt opens the app and asks the agent to answer the comments you left there.",
+              "files": ["hooks/row/row_state.py", "hooks/row/add_to_prompt.ts"],
+              "at": { "Render": "Draws the row above the prompt." }
             }
           ]
         }
@@ -374,9 +381,9 @@
             {
               "file": "hooks/verify/toggle_verification.tsx",
               "name": "Toggle the verifier",
-              "says": "A row above the prompt says which changes are verified, turns the verifier off for one session and asks for a missing verify skill.",
+              "says": "A switch in the row above the prompt turns the verifier off for one session, and a button asks for a missing verify skill.",
               "files": ["hooks/verify/skill_request.md"],
-              "at": { "Render": "Draws the row above the prompt." }
+              "at": { "Render": "Draws its part of the row above the prompt." }
             }
           ]
         },

@@ -49,9 +49,15 @@ const fingerprint = (text: string) => {
   return (4294967296 * (2097151 & low) + (high >>> 0)).toString(36)
 }
 
-const clearTurn = async ($: EngineInterface) => {
+async function clearTurn($: EngineInterface) {
   await update($, turnReplies, () => []).catch(() => undefined)
   await update($, wasSentBack, () => false).catch(() => undefined)
+}
+
+// Also as a session starts or resumes: it is idle, even if its last turn crashed before it ended.
+export async function markIdle($: EngineInterface) {
+  await update($, isTurnRunning, () => false).catch(() => undefined)
+  await clearTurn($)
 }
 
 // The turn's last streamed reply is its final one: hide the others, and start the next turn empty.
@@ -77,19 +83,12 @@ const endTurn = async ($: EngineInterface, finalReplyCommand: string, drawn: Dra
     }).catch(() => undefined)
   }
   drawn.length = 0
-  await update($, isTurnRunning, () => false).catch(() => undefined)
-  await clearTurn($)
+  await markIdle($)
 }
 
 export const register: Register = (on, options) => {
   const finalReplyCommand = typeof options.finalReplyCommand === 'string' ? options.finalReplyCommand : ''
   const drawnReplies: DrawnReply[] = []
-  // A session that starts or resumes is idle, even if its last turn crashed before it ended.
-  on('session.start', async ($, event, next) => {
-    await update($, isTurnRunning, () => false).catch(() => undefined)
-    await clearTurn($)
-    return next(event)
-  })
 
   on('turn.start', async ($, event, next) => {
     const turnIdentity = await next(event)

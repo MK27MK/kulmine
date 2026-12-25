@@ -4,8 +4,9 @@
 `/glossary`, the layers of kulmine and the moments of a session in which each part acts at `/architecture` and the parts
 the project turns on and off at `/settings`.
 
-`webapp.py [open] [SCREEN] [--root DIR] [--no-open]` starts the server of the git repository around DIR (the current directory by
-default) in the background, or finds the one already running, and prints its address. Running servers are recorded
+`webapp.py [open] [SCREEN] [--root DIR] [--open | --no-open]` starts the server of the git repository around DIR (the
+current directory by default) in the background, or finds the one already running, and prints its address. It also opens
+the address in the browser with `--open`, and by default at a terminal. Running servers are recorded
 under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`, and stop after 30 minutes
 unused. One that loaded other code, as before an update of kulmine, or other environment switches gives its place to a new
 one. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
@@ -457,11 +458,11 @@ def again(root: Path) -> str:
     return f"python3 {Path(__file__).resolve()} open --root {root}"
 
 
-def failed(reason: str) -> int:
+def failed(reason: str, is_for_person: bool) -> int:
     # A skill's `!` command that exits non-zero aborts the skill, so the agent would never read the reason; a person
-    # at a terminal gets a failing exit code instead.
+    # who asked for the browser or sits at a terminal gets a failing exit code instead.
     print(f"Could not start kulmine's web app: {reason}")
-    return 1 if sys.stdout.isatty() else 0
+    return 1 if is_for_person or sys.stdout.isatty() else 0
 
 
 SCREEN_NAMES = {"": "kulmine", "kb": "KB", "context": "Context", "glossary": "Glossary", "architecture": "Architecture",
@@ -489,9 +490,9 @@ def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
             if os.environ.get("CLAUDECODE"):
                 return failed(f"binding a local port failed ({error}). Claude Code's sandbox blocks this unless "
                               "sandbox.network.allowLocalBinding is true; run this command outside the sandbox: "
-                              f"{again(root)}")
+                              f"{again(root)}", open_browser)
             return failed(f"this machine refused a port on 127.0.0.1 ({error}); a firewall or a security tool may "
-                          "block local servers")
+                          "block local servers", open_browser)
         child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_serve", "--root", str(root)],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                  start_new_session=True, text=True)
@@ -499,13 +500,16 @@ def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
         if not url:
             reason = (child.stderr.read() if child.stderr else "").strip().splitlines()
             return failed(f"the server exited before giving an address ({reason[-1] if reason else 'no output'}); "
-                          f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail")
+                          f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail",
+                          open_browser)
         if child.stderr:
             child.stderr.close()
     print(f"{SCREEN_NAMES.get(screen.partition('#')[0], 'Page')} of {root.name}: {url}{screen}")
     if open_browser:
         import webbrowser
-        webbrowser.open(url + screen)
+        if not webbrowser.open(url + screen):
+            print(f"No browser opened. Open this address yourself: {url}{screen}")
+            return 1
     return 0
 
 
@@ -522,7 +526,8 @@ def main(argv: list[str]) -> int:
                              "architecture, settings, or the file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
-    parser.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
+    parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=sys.stdout.isatty(),
+                        help="open the address in the browser too (default: only at a terminal)")
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
     screen = options.screen
@@ -531,8 +536,7 @@ def main(argv: list[str]) -> int:
         if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
             parser.error(f"{screen} is neither {', '.join(filter(None, SCREEN_NAMES))} nor a page in {root / PAGES}")
         screen = "pages/" + urllib.parse.quote(str(page.relative_to(root / PAGES)))
-    return start(root, screen,
-                 open_browser=not options.no_open and sys.stdout.isatty())
+    return start(root, screen, open_browser=options.open)
 
 
 if __name__ == "__main__":
