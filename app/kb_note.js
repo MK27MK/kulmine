@@ -298,7 +298,10 @@ export class NotePane {
 
   // ---- The body.
   editorOptions(side) {
-    const {screen} = this, pathOf = () => this.note[side].path, part = this.partOf(side, "body") || this.addPart(side, "body", body => putBody(this.editors[side] || this.editors.alone, body));
+    // A closed editor still draws once, when it loses the focus: it keeps the last path of its note.
+    let latestPath = this.note[side].path;
+    const pathOf = () => latestPath = this.note?.[side]?.path ?? latestPath;
+    const {screen} = this, part = this.partOf(side, "body") || this.addPart(side, "body", body => putBody(this.editors[side] || this.editors.alone, body));
     return {
       label: `${titleOf(pathOf())}, ${NAME[side]}`,
       onChange: body => { if (!isReceiving) part.typed(body); },

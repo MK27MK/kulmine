@@ -106,6 +106,16 @@ export function marksHTML(entry, kinds) {
   }).join("")}</span>`;
 }
 
+/** Where the other KB keeps a file: its name, its folder or both, whichever differs. A folder that moved whole says so on
+ * its own row. */
+function placeElsewhere(model, entry, side) {
+  const there = otherSide(side), folder = folderOf(entry[there]), name = titleOf(entry[there]);
+  const isRenamed = name !== titleOf(entry[side]), isMoved = folder !== model.translated(folderOf(entry[side]), side);
+  if (!isMoved) return name;
+  const shownFolder = tailOf(folder, folderOf(entry[side]));
+  return isRenamed ? `${shownFolder}/${name}` : shownFolder;
+}
+
 /** A row that opens a file, as the lists of the tree, of the search and of the linked notes draw it. */
 export function rowHTML(entry, {side, kinds, selectedKey = "", details = "", isGhost = false, more = ""}) {
   const path = entry[side] || entry[otherSide(side)];
@@ -169,8 +179,8 @@ function treeHTML(model, ui) {
       `${isOpen ? nodeHTML(child, `${path}/`) : ""}</li>`;
   };
   const fileHTML = ({entry, isGhost}) => {
-    const path = entry[side] || entry[there], isMoved = entry.kinds?.place && ui.kinds.has("place") && !entry.left;
-    const elsewhere = isMoved ? titleOf(entry[there]) !== titleOf(path) ? titleOf(entry[there]) : tailOf(folderOf(entry[there]), folderOf(path)) : "";
+    const path = entry[side] || entry[there];
+    const elsewhere = entry.kinds?.place && ui.kinds.has("place") && !entry.left ? placeElsewhere(model, entry, side) : "";
     return rowHTML(entry, {side, kinds: ui.kinds, selectedKey: ui.selected?.key, isGhost,
       details: elsewhere && `<small>${NAME[there]}: ${escapeHtml(elsewhere)}</small>`,
       more: isGhost ? "" : moreButton("note", {side, key: entry.key}, titleOf(path))});
