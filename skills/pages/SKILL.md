@@ -23,7 +23,6 @@ A page is worth its effect on the reader divided by the effort it asks of them. 
    - Keep each topic in one block with everything the reader needs to judge it, and link to that block from anywhere else: a phrase like "see below" means the topic is split.
    - Give each topic block a stable `id` and `data-k-section`, in the HTML rather than drawn by your script: an updated page leads the reader to the paragraph, card, list item or table row changed inside them since their last visit, and only these blocks count; a wholly new section or card counts once, as itself.
    - A report of a change to an app gives the `kulmine:verifier` verdict, a screenshot for each flow it ran and the flows it could not verify, and opens with the defects still open after its last round.
-   - A report of finished work gives the user's steps: the merge, and one to try the change with the result to expect.
    - On a page longer than about three screens, put the parts read at different moments in tabs, each a #name on the hash: the first holds the result and any choice you are waiting for.
 4. **Collect the choices.** If the page asks the user something, put `<!-- kulmine:component -->` before your scripts, so `component.html` lands there when you stamp the page. Then use:
    - `kulmine.interview(el, {areas, questions})`: one question at a time, with a summary. `areas`: `{key: {label, color}}`. Each question: `{id, area, short, topic, q, why, viz, multi, opts: [{t, d, viz, rec}]}`; `viz` is your own inline SVG or HTML, rendered inside the card.

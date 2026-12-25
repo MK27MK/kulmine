@@ -63,6 +63,7 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 
 - Questions for the user: `kulmine:interviewing`. Explaining a concept, a method or a field's convention, including a why question or a comparison of two methods: `kulmine:self-improvement`. Options, clickable mockups and throwaway editors: `kulmine:prototyping`. Research: `kulmine:researching`.
 - At the top, the result or the decision you are waiting for; below, only the information needed to understand it or decide.
+- In a report that asks for a merge, a step to try the change next to it, with the result the user should see.
 
 ## Cut
 
