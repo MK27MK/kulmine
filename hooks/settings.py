@@ -95,7 +95,8 @@ SETTINGS = (
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.
 FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/guides/inject_guides.py", "hooks/guides/inject_languages.py",
-                                     "hooks/guides/inject_tracker.py", "rules/behavior.md", "rules/context.md")}
+                                     "hooks/guides/inject_tracker.py", "rules/behavior.md", "rules/common-errors.md",
+                                     "rules/context.md")}
 
 
 class Invalid(ValueError):

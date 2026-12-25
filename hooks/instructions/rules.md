@@ -1,10 +1,11 @@
 # Harness files
 
-A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a subagent, a rule, a hook's `rules.md`, an output style, a command. A model reads it on every run, so each fault in it repeats in every session. Each rule names the error type it prevents, from kulmine's `docs/common-ai-errors.md`.
+A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a subagent, a rule, a hook's `rules.md`, an output style, a command. A model reads it on every run, so each fault in it repeats in every session. Each rule names the error type it prevents, from kulmine's guide on common AI errors (`rules/common-errors.md`).
 
 ## Placement
 
 - Put a behavior in the highest mechanism able to decide when it applies: a type, a test, a lint, a hook, a path rule, a skill, an always-loaded file. Code decides computable facts; a model decides the meaning of a sentence. (Lack of generality)
+- With a knowledge base (KB) connected, put the know-how of a kind of work (its choices and their criteria) in the KB (`kulmine:self-improvement`), never in a skill for that work: a skill per job holds a second copy of the KB. (Repetition)
 - Write a rule once, at the level covering every case of it: when two files would carry the same rule in different words, move it up to the file both pass through. (Lack of generality, Repetition)
 - Leave out the model's default behavior and the work of its built-in tools: an instruction earns its place by changing the model's behavior. (Repetition)
 - Leave out of harness files the content of the files written for humans (README, CONTRIBUTING, docs). (Repetition)

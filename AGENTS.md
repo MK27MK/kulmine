@@ -8,10 +8,10 @@
 - Edit the git checkout (where `~/.claude/skills/kulmine` points, or the clone the user names), never the installed copy: it is a cache the next update overwrites.
 - Keep each branch of that checkout in a worktree: every session on the computer runs the checkout's files.
 - A subagent only if it differs from the main agent in information, tools, memory or judge, because it costs a whole run on every use.
-- A domain skill goes in the project where that work happens (`.claude/skills/`), filled with what the domain's primary sources show the model gets wrong (`kulmine:researching`).
+- Give kulmine only the skills that serve any kind of work: the know-how of one kind of work goes in the user's KB (`kulmine:self-improvement`).
 - During a skill-creator eval on a kulmine skill, disable kulmine for that run in `enabledPlugins` of `.claude/settings.local.json` (`"kulmine@kulmine": false`, or the key `/plugin` shows) and restore it afterwards: the installed copy competes with the one under test.
 - Keep secrets and private customer data out of what gets committed or loaded into later sessions.
 
 ## Before committing
 
-`claude plugin validate .` with no errors or warnings, except the missing `version` (omitted on purpose, so every commit on main reaches auto-update), the root `CLAUDE.md` (it instructs the sessions of this checkout) and the missing icon; every description at most 1,024 characters, with no `<` or `>`. The commit message names the error type it fixes, a `###` heading of [docs/common-ai-errors.md](docs/common-ai-errors.md) or `other`, like `(Verbosity)`, so `git log --grep` lists the fixes for an error type.
+`claude plugin validate .` with no errors or warnings, except the missing `version` (omitted on purpose, so every commit on main reaches auto-update), the root `CLAUDE.md` (it instructs the sessions of this checkout) and the missing icon; every description at most 1,024 characters, with no `<` or `>`. The commit message names the error type it fixes, a `##` heading of [rules/common-errors.md](rules/common-errors.md) or `other`, like `(Verbosity)`, so `git log --grep` lists the fixes for an error type.

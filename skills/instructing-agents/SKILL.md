@@ -7,7 +7,7 @@ description: Reviews all of a project's harness files together (CLAUDE.md, AGENT
 
 kulmine hands the agent its rules for harness files on the session's first edit of one, and a model check reads each edit against them. That check sees one edit at a time; this review reads every harness file at once.
 
-The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude/skills/kulmine` points). The error types they name: `docs/common-ai-errors.md` there.
+The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude/skills/kulmine` points). The error types they name: `rules/common-errors.md` there.
 
 The project's harness files:
 
