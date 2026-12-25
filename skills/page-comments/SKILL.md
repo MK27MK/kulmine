@@ -5,7 +5,7 @@ description: Answers the comments the user left on kulmine pages and fixes the c
 
 # Page comments
 
-Each comment on a page is the user's correction of the agent's work: evidence of a defect in the harness or of a preference the agent lacked. Fix that cause, so the user never writes the same comment twice.
+Each comment on a page is the user's correction of the agent's work: evidence of a defect in the harness. Fix that cause, so the user never writes the same comment twice.
 
 Threads waiting for you, on every page of every project, one JSON line each (`page`, `comment`, `quote`, `section`, `thread`):
 
@@ -15,7 +15,6 @@ Threads waiting for you, on every page of every project, one JSON line each (`pa
 - Give comments with the same cause one fix.
 - Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points).
 - Put that fix on a branch of its own, following the `AGENTS.md` of kulmine's checkout, for the user to review and merge.
-- Write a preference of this user as a note in your branch of the KB (`kulmine kb ai path`).
 - Answer a question without changing anything.
 - Answer each thread in one or two sentences, with the change or the reason for none: `kulmine page reply <page> <comment> "<answer>"`.
 - Leave a page of a project as it is: it records its session's work.

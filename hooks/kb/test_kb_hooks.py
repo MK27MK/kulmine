@@ -101,39 +101,6 @@ class KbHooks(unittest.TestCase):
                             "cwd": str(self.base)}
         self.assertEqual(self.run_hook("deny_kb_writes.py", writing_the_copy), "")
 
-    def test_every_session_gets_the_agents_profile_of_the_user(self):
-        git_identity = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
-                        "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"}
-
-        def run_git(repository, *arguments):
-            subprocess.run(["git", "-C", str(repository), *arguments], check=True, capture_output=True, env=git_identity)
-
-        start = {"hook_event_name": "SessionStart"}
-        self.assertEqual(self.run_hook("inject_profile.py", start), "")
-        self.connect()
-        self.assertEqual(self.run_hook("inject_profile.py", start), "")
-        run_git(self.base, "init", "-q", "-b", "main", str(self.kb))
-        run_git(self.kb, "add", "-A")
-        run_git(self.kb, "commit", "-q", "-m", "Notes")
-        self.connect()
-        missing = json.loads(self.run_hook("inject_profile.py", start))["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("no profile of the user yet", missing)
-        agent_kb = self.base / "Notes-ai"
-        run_git(self.kb, "worktree", "add", "-q", "-b", "ai", str(agent_kb), "main")
-        (agent_kb / "Me").mkdir()
-        (agent_kb / "Me" / "How Mattia writes.md").write_text(
-            "---\nkulmine: profile\n---\nShort Italian sentences. Svelte: knows runes, not snippets.")
-        (agent_kb / "Me" / "Mentions the field.md").write_text("The profile uses `kulmine: profile` in its frontmatter.")
-        run_git(agent_kb, "add", "-A")
-        run_git(agent_kb, "commit", "-q", "-m", "Profile")
-        for event in ("SessionStart", "SubagentStart"):
-            output = json.loads(self.run_hook("inject_profile.py", {"hook_event_name": event}))["hookSpecificOutput"]
-            self.assertEqual(output["hookEventName"], event)
-            self.assertIn("Svelte: knows runes, not snippets.", output["additionalContext"])
-            self.assertIn("Me/How Mattia writes.md", output["additionalContext"])
-            self.assertNotIn("Mentions the field", output["additionalContext"])
-            self.assertNotIn("kulmine: profile\n", output["additionalContext"])
-
     def test_changes_to_the_kbs_history_are_denied(self):
         self.connect()
         agent_kb = self.base / "Notes-ai"
