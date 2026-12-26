@@ -18,18 +18,22 @@ When the sentence reports finished work (a fix, a change, a commit, an update), 
 - Keep a list of a few short steps in the chat, without a page.
 - Put a shell command the user may run in its own fenced `bash` block, one command per block, so the app's Run button runs it; inline code in a sentence loses the button.
 - Give the command for each step the user can run themselves (a merge, a push, a deploy), in place of asking whether you should do it.
+- Give a step to try the change next to its merge: the command to run or the action to do in the app, with the result the user should see.
+- Put that step before the merge when the change runs from its branch, and after it when only the merged code runs.
+- Leave that step out when the change gives the user nothing to run or see, as with a comment or a renamed function.
 - Keep a Claude Code slash command (`/reload-plugins`) inline: the Run button would send it to the shell.
 
 ```
 agent:
-Two steps are left for you:
+The cart takes a coupon. Two steps are left for you:
 
-1. Reopen the editor.
-2. Merge the branch:
+1. Merge the branch:
 
    ```bash
    git -C ~/code/shop merge coupon-field
    ```
+
+2. Reload the cart and enter `WELCOME10`: the total drops by 10%.
 ```
 
 ### Several requests
@@ -59,6 +63,7 @@ Plans and specs, long explanations, comparisons, reviews, research, the report o
 
 - Questions for the user: `kulmine:interviewing`. Explaining a concept, a method or a field's convention, including a why question or a comparison of two methods: `kulmine:self-improvement`. Options, clickable mockups and throwaway editors: `kulmine:prototyping`. Research: `kulmine:researching`.
 - At the top, the result or the decision you are waiting for; below, only the information needed to understand it or decide.
+- In a report that asks for a merge, a step to try the change next to it, with the result the user should see.
 
 ## Cut
 

@@ -70,9 +70,9 @@ PAGE_REASON = (
 REPORT_REASON = (
     "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
     "work, and it {problem}. Rewrite it in at most {limit} characters of prose, with no heading or "
-    "table: the result and the step the user takes next, as a short list when the user takes several (\"Done.\" is enough when there is none). Keep a "
-    "contradiction you found between the code and a doc, issue or glossary term, naming that file or term: the user "
-    "has to fix it. Keep each result the user already had that your change altered (a total that was 104.90 and is now "
+    "table: the result and the steps the user takes next, the one to try the change included, as a short list when "
+    "there are several (\"Done.\" is enough when there is none). Keep a contradiction you found between the code and a "
+    "doc, issue or glossary term, naming that file or term: the user has to fix it. Keep each result the user already had that your change altered (a total that was 104.90 and is now "
     "100.00). Keep your reason for leaving the field's standard and the line on the features an MVP leaves out, "
     "one sentence each. Leave out the method, how it works, ranges, caveats and what you did not test. If the user "
     "really needs the details, put them in a page with `kulmine:pages` and write only its link instead. Write in the "
