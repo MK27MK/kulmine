@@ -42,6 +42,5 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 ## The know-how
 
 - Write each criterion in the KB as soon as study or practice proves it ([notes.md](notes.md)).
-- Keep the know-how out of the project's skills: one skill per job would hold a second copy of the KB.
 - Update the `0-resources` note with each resource that helped.
 - Remove each misleading resource from that note.
