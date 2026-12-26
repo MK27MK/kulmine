@@ -7,7 +7,7 @@ When the user has a KB connected, the folder of notes they write on the KB scree
 - Call each thing by the user's word for it.
 - Link a note instead of re-explaining it (`kulmine:self-improvement` for explanations).
 - Read the field's `0-resources` note before you pick a tool, a guide or an example for the work: it lists the resources of the field's professionals.
-- Keep your own branch of the KB equal to your current knowledge and abilities, by the rules of `kulmine:self-improvement`: your know-how on the kinds of work with no single right procedure comes first. `kulmine kb ai path` brings in the user's latest notes and prints its folder.
+- Keep your own branch of the KB equal to your current knowledge and abilities, by the rules of `kulmine:self-improvement`: your know-how on meta-tasks, the ways you carry out tasks, comes first. `kulmine kb ai path` brings in the user's latest notes and prints its folder.
 - Write, link, rename, split and delete notes in your branch as you see fit.
 - Make one commit per change in your branch.
 - Leave the user's branch to the user, who brings your changes into it with one click on the KB screen: a note the user would learn by writing goes on a page for them to save (`kulmine:self-improvement`).

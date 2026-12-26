@@ -5,7 +5,7 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 ## Your know-how
 
 - Update your branch as soon as a session changes your knowledge of a field, so the KB mirrors your current abilities.
-- Prioritize the know-how on meta-tasks, the kinds of work with no single right procedure ([learning.md](learning.md)): a default procedure is wrong there more often than anywhere else.
+- Prioritize the know-how on meta-tasks, the ways you carry out tasks ([learning.md](learning.md)): a task admits several good procedures, and the case decides the best one.
 - Write for each choice of the meta-task its deciding criterion, the condition that reverses the criterion and its evidence: a source you opened, or the work that proved it.
 - Doubt each criterion as a demanding professional would: look for the case it fails before you write it down.
 - Leave out stray facts, the user's mere preferences ("prefers blue") and procedures written from memory.

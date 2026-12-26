@@ -20,17 +20,9 @@ _Avoid_: Your KB
 The agent's version of the KB: the user's notes with the agent's own changes and additions, for the user to compare with My KB.
 _Avoid_: Agent's KB
 
-**Learning phase**:
-The part of a job the user and the agent learn together, from the request to the first result that convinces the user.
-_Avoid_: Training
-
 **Meta-task**:
-A kind of work inside a job with no single right procedure, such as choosing the photo that sells a product.
-_Avoid_: Insight, subtask
-
-**Know-how**:
-The agent's notes on a meta-task: its choices, each with its deciding criterion and the evidence for it.
-_Avoid_: Lessons, procedure
+The procedure for carrying out a task. When the task is to create a website, the meta-task is your way of creating it.
+_Avoid_: Subtask
 
 **Resources note**:
 _Aliases_: `0-resources`

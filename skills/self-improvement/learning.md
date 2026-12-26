@@ -2,7 +2,7 @@
 
 The phase starts when the user asks to learn a job together and ends when its result convinces them. You learn the job by doing it, and the user follows your discoveries on the work itself.
 
-A job consists of meta-tasks: kinds of work with no single right procedure, such as choosing the photo that sells a product. Your know-how on a meta-task is the list of its choices, each with its deciding criterion.
+Each task of the job has a meta-task: the procedure for carrying it out. When the task is to create a website, the meta-task is your way of creating it. Several procedures can be good, so learn a meta-task through its choices and the deciding criterion of each choice.
 
 ## The result first
 
@@ -12,8 +12,8 @@ A job consists of meta-tasks: kinds of work with no single right procedure, such
 
 ## Study and practice
 
-- List the job's meta-tasks before the first version.
-- Read your know-how on each one in the knowledge base (KB).
+- List the job's tasks before the first version.
+- Read your know-how on the meta-task of each one in the knowledge base (KB).
 - Read the field's `0-resources` note ([resources.md](resources.md)).
 - Study the meta-tasks the KB leaves open: a guide gives the criteria, a finished work the choices a professional made, its making-of the technique.
 - Test each criterion of a guide on finished works that break it and succeed.
@@ -34,8 +34,8 @@ A job consists of meta-tasks: kinds of work with no single right procedure, such
 ## A result that fails to convince
 
 - Find the cause yourself by comparing the rejected version with the finished works.
-- Name the meta-task the rejected version fails.
-- Research, study and practice that meta-task before the next version, until you hold a criterion the rejected version breaks.
+- Name the task the rejected version fails.
+- Research, study and practice its meta-task before the next version, until you hold a criterion the rejected version breaks.
 - Build the next version from that criterion: the rejected version in another color or size repeats its fault.
 - Have the subagent confirm that the new version meets the criterion before the user sees it.
 
