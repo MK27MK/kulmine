@@ -21,7 +21,7 @@ The agent's version of the KB: the user's notes with the agent's own changes and
 _Avoid_: Agent's KB
 
 **Meta-task**:
-The procedure for carrying out a task. When the task is to create a website, the meta-task is your way of creating it.
+The procedure for carrying out a task. When the task is to create a website, the meta-task is your way of creating it. Often, there is no single "right" way to perform a meta-task.
 _Avoid_: Subtask
 
 **Resources note**:
