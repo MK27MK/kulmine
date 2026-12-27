@@ -140,7 +140,7 @@ def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) 
         collections = read(page)
         documents_by_id = collections.setdefault(collection, {})
         if operation == "take_back" and is_answered(collections, collection, doc_id):
-            raise Invalid("The agent has already answered, so your comment stays.")
+            raise Invalid(f"The agent has already answered, so your {'comment' if collection == 'comments' else 'reply'} stays.")
         if operation in ("delete", "take_back"):
             documents_by_id.pop(doc_id, None)
         elif operation == "update":

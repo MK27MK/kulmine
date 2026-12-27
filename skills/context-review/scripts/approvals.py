@@ -225,9 +225,6 @@ def add_comment(comments: list[dict], place: dict, body: dict, by: str) -> dict:
     return comment
 
 
-ALREADY_ANSWERED = "The agent has already answered, so your comment stays."
-
-
 def settle_comment(comments: list[dict], body: dict) -> None:
     """Resolve, reopen or delete the comment `id` of `body`. `take_back`, the undo of a sent comment, deletes it until the
     agent answers."""
@@ -235,7 +232,7 @@ def settle_comment(comments: list[dict], body: dict) -> None:
     if body.get("take_back"):
         opener_id, later_comments = comment.get("answers") or comment["id"], comments[comments.index(comment) + 1:]
         if any(later["by"] == "agent" and later.get("answers") == opener_id for later in later_comments):
-            raise Conflict(ALREADY_ANSWERED)
+            raise Conflict(f"The agent has already answered, so your {'reply' if comment.get('answers') else 'comment'} stays.")
         comments.remove(comment)
     elif body.get("delete"):
         comments.remove(comment)

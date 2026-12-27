@@ -204,6 +204,10 @@ class Store(unittest.TestCase):
         follow_up = self.store.comment({"answers": opener["id"], "text": "Sunday too"})
         self.store.resolve({"id": follow_up["id"], "take_back": True})
         self.assertEqual([reply["text"] for reply in self.thread()["replies"]], ["Fixed"])
+        follow_up = self.store.comment({"answers": opener["id"], "text": "Sunday too"})
+        self.store.reply(opener["id"], "Sunday too")
+        with self.assertRaisesRegex(approvals.Conflict, "your reply stays"):
+            self.store.resolve({"id": follow_up["id"], "take_back": True})
 
     def test_answers_saved_before_threads_existed_keep_their_question(self) -> None:
         def saved(comment_id: str, by: str, at: int, resolved: bool, key: str = "Shop") -> dict:
