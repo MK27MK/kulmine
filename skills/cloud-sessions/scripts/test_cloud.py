@@ -80,14 +80,29 @@ class InstructionsTest(ProjectTest):
         parent = self.run_script(cloud.setup_script(cloud.read_project(self.root)))
         self.assertEqual((parent / "home/.claude/skills/kulmine").resolve(), self.root)
 
-    def test_the_kb_comes_from_the_config_or_from_the_connected_one(self) -> None:
+    def test_the_check_asks_for_the_kb_only_when_the_sessions_get_it(self) -> None:
         project = cloud.read_project(self.root)
         self.assertNotIn("Knowledge base", cloud.test_brief(project, "en"))
-        self.git("remote", "set-url", "origin", "https://github.com/you/notes")
-        with mock.patch.object(cloud.kb, "connected", return_value=self.root):
-            self.assertEqual(cloud.kb_repository(project), "you/notes")
-        project_with_kb = project._replace(config={"kb": {"repository": "you/other"}})
-        self.assertIn("you/other", cloud.test_brief(project_with_kb, "en"))
+        with mock.patch.object(cloud, "connected_kb_repository", return_value="you/notes"):
+            # The setup script writes the configuration, so it names the connected KB.
+            self.assertIn("you/notes", cloud.setup_script(project))
+            self.assertIn("you/notes", cloud.test_brief(project, "en"))
+            self.assertEqual(cloud.missing_kb_note(project), "")
+            self.git("add", ".mcp.json", ".kulmine/config.json")
+            self.assertNotIn("Knowledge base", cloud.test_brief(project, "en"))
+            self.assertIn("you/notes", cloud.missing_kb_note(project))
+            project_with_kb = project._replace(config={"kb": {"repository": "you/other"}})
+            self.assertIn("you/other", cloud.test_brief(project_with_kb, "en"))
+            self.assertEqual(cloud.missing_kb_note(project_with_kb), "")
+
+    def test_a_project_without_linear_gets_kulmine_alone(self) -> None:
+        self.write(".kulmine/config.json", {"language": "it"})
+        project = cloud.read_project(self.root)
+        self.assertIn("Add no credential", cloud.brief(project, "en"))
+        self.assertNotIn("Linear", cloud.test_brief(project, "en"))
+        self.assertFalse((self.run_script(cloud.setup_script(project)) / ".mcp.json").exists())
+        with self.assertRaisesRegex(cloud.NotReady, "needs no credential"):
+            cloud.steps(project)
 
     def test_the_instructions_fit_the_credential_and_never_hold_it(self) -> None:
         for credential, credential_step in ((APP, "Leave the Linear credential out"), (PERSONAL_KEY, "request_credential")):

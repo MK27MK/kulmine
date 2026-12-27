@@ -17,17 +17,18 @@ The user approves one button, fills in one form and reads one result. The other 
 - Look for an environment named after the repository with `list_start_targets`.
 - Start a cloud session (`start_session` with `target: "cloud"`), in that environment when it exists.
 - Give the session the output of `kulmine cloud brief --language <the user's language>` as its prompt.
+- Ask the user whether to name the KB in the project's configuration when the command says the sessions get no KB: everyone with access to the repository would read the name.
 - Tell the user to open the session and approve the button. In a project with the user's personal Linear key, the session also opens the form of step 2.
 - Without those tools, give the user the prompt to paste into a new session at <https://claude.ai/code>.
 
 ## 2. The Linear credential
 
-The user saves the credential in the environment's network secrets. Anthropic's proxy adds it to each request for Linear outside the session, where no command of the session can read it.
+The user saves the credential in the environment's network secrets. Anthropic's proxy adds it to each request for Linear outside the session, where no command of the session can read it. A project without Linear skips this step.
 
 - Give the user this command. It names each field of the form and puts the field's text on the clipboard, with the secret hidden:
 
   ```bash
-  kulmine cloud secret
+  kulmine cloud secret --root <the project's folder>
   ```
 
 - Leave the command to the user: it needs their keyboard.

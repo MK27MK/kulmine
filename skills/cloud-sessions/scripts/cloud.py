@@ -55,16 +55,19 @@ KEY_STEP = (f"Call `request_credential` with the type `bearer` for the host `{MC
             "into the form it opens, never into a message.")
 APP_STEP = ("Leave the Linear credential out: the user saves it in the environment's settings, in a form your tools can't "
             "open.")
+NO_LINEAR_STEP = "Add no credential: the project has no Linear workspace."
 
-TEST = """Check that this cloud session works on {repository} with kulmine and the project's Linear. Change nothing in the repository, in Linear or in the environment, and never print a credential.
+TEST = """Check that this cloud session works on {repository} with kulmine. Change nothing in the repository, in its issue tracker or in the environment, and never print a credential.
 
-1. kulmine: did its rules reach you at the start of this session?
-2. Linear: call `GetCurrentUser` of the `mcp__linear-{workspace}__*` tools with its `organization` selected. The workspace must be `{workspace}`{author}. Then read one issue of the team {team}.{kb}
+{checks}
 
 Write to the user in the language `{language}`, one line per check: it works, or the exact error.
 """
-KB_TEST = ("\n3. Knowledge base: attach the repository {repository} as kulmine asks and find one note with `kulmine kb "
-           "search`. Then call `GetCurrentUser` once more: Linear must still answer.")
+LINEAR_CHECK = ("Linear: call `GetCurrentUser` of the `mcp__linear-{workspace}__*` tools with its `organization` selected. "
+                "The workspace must be `{workspace}`{author}. Then read one issue of the team {team}.")
+KB_CHECK = ("Knowledge base: attach the repository {repository} as kulmine asks and find one note with `kulmine kb "
+            "search`.")
+LINEAR_AFTER_KB = " Then call `GetCurrentUser` once more: Linear must still answer."
 
 
 class NotReady(ValueError):
@@ -75,8 +78,8 @@ class Project(NamedTuple):
     root: Path
     repository: str
     config: dict
-    tracker: dict
-    credential: str | dict
+    tracker: dict | None
+    credential: str | dict | None
 
     @property
     def name(self) -> str:
@@ -114,63 +117,96 @@ def read_project(start: Path) -> Project:
     root = linear.project_root(start)
     repository = github_repository(root)
     if not repository:
-        raise NotReady(f"{root} has no `origin` on GitHub, where a cloud session takes the code from")
+        raise NotReady(f"{root} has no `origin` on GitHub, where a cloud session takes the code from. Run the command in the "
+                       "project's folder, or name it with --root")
     if not is_kulmine(root) and not (root / "vendor" / "kulmine").is_dir():
         raise NotReady(f'{root} has no copy of kulmine in vendor/kulmine: follow "Cloud sessions" in {KULMINE / "README.md"}')
     tracker = pages.config(root)["tracker"]
     credential = linear.stored_keys().get(tracker.get("workspace")) if tracker else None
-    if not tracker or not credential:
+    if tracker and not credential:
         raise NotReady(f"Linear is not connected for {root}: run `kulmine linear` there first")
     return Project(root, repository, linear.read_json(root / settings.CONFIG), tracker, credential)
 
 
-def kb_repository(project: Project) -> str:
-    """The repository of the user's KB: the one the config names, or else the connected KB's."""
-    # A project may still name the repository under `vault`, the key of older versions.
-    named = project.config.get("kb") or project.config.get("vault") or {}
-    if named.get("repository"):
-        return named["repository"]
+def connected_kb_repository() -> str:
+    """The GitHub repository of the KB connected on this computer, or ""."""
     folder = kb.connected()
     return github_repository(folder) if folder else ""
+
+
+def named_kb_repository(config: dict) -> str:
+    """The KB's repository a project's configuration names, or ""."""
+    # A project may still name the repository under `vault`, the key of older versions.
+    return (config.get("kb") or config.get("vault") or {}).get("repository", "")
+
+
+def needs_script(project: Project) -> bool:
+    """Whether the clone of a cloud session lacks a file: git leaves one out, or the project is kulmine itself."""
+    files = [str(settings.CONFIG), *([".mcp.json"] if project.tracker else [])]
+    return is_kulmine(project.root) or not all(git(project.root, "ls-files", file) for file in files)
+
+
+def cloud_config(project: Project) -> dict:
+    """The project's configuration as a cloud session reads it: the one in git, or the one the setup script writes, which
+    stays private to the user and so can name their KB."""
+    if not needs_script(project):
+        return project.config
+    config = {key: project.config[key] for key in ("language", "tracker") if project.config.get(key)}
+    repository = named_kb_repository(project.config) or connected_kb_repository()
+    return {**config, "kb": {"repository": repository}} if repository else config
 
 
 def setup_script(project: Project) -> str:
     """The script that writes the files git leaves out of the clone into the folder above it, where Claude Code and
     kulmine look next; "" when the clone has them all. The tools that create an environment refuse absolute paths."""
-    is_complete = all(git(project.root, "ls-files", file) for file in (".mcp.json", str(settings.CONFIG)))
-    if is_complete and not is_kulmine(project.root):
+    if not needs_script(project):
         return ""
-    config = {key: project.config[key] for key in ("language", "tracker") if project.config.get(key)}
-    repository = kb_repository(project)
-    if repository:
-        config["kb"] = {"repository": repository}
-    servers = {linear.server_name(project.tracker["workspace"]): {"type": "http", "url": linear.MCP_URL}}
     lines = ["#!/bin/bash", "# Written by `kulmine cloud brief`.", "set -eu", f"if [ -d {project.name} ]; then",
              "mkdir -p .kulmine"]
     if is_kulmine(project.root):
         lines += ["mkdir -p ~/.claude/skills", f'ln -sfn "$PWD/{project.name}" ~/.claude/skills/kulmine']
-    for file, content in ((str(settings.CONFIG), config), (".mcp.json", {"mcpServers": servers})):
+    content_by_file = {str(settings.CONFIG): cloud_config(project)}
+    if project.tracker:
+        server = {"type": "http", "url": linear.MCP_URL}
+        content_by_file[".mcp.json"] = {"mcpServers": {linear.server_name(project.tracker["workspace"]): server}}
+    for file, content in content_by_file.items():
         lines += [f"cat > {file} <<'EOF'", json.dumps(content, indent=2, ensure_ascii=False), "EOF"]
     return "\n".join([*lines, "fi"]) + "\n"
 
 
 def brief(project: Project, language: str) -> str:
     script = setup_script(project)
+    credential_step = APP_STEP if project.has_agent_user else KEY_STEP if project.tracker else NO_LINEAR_STEP
     return BRIEF.format(name=project.name, repository=project.repository, language=language,
                         script="the setup script below, unchanged" if script else "no setup script",
-                        credential=APP_STEP if project.has_agent_user else KEY_STEP,
-                        setup=f"\n\n```bash\n{script}```" if script else "")
+                        credential=credential_step, setup=f"\n\n```bash\n{script}```" if script else "")
 
 
 def test_brief(project: Project, language: str) -> str:
-    repository = kb_repository(project)
-    return TEST.format(repository=project.repository, language=language, workspace=project.tracker["workspace"],
-                       team=project.tracker["team"], author=" and the user an app" if project.has_agent_user else "",
-                       kb=KB_TEST.format(repository=repository) if repository else "")
+    checks = ["kulmine: did its rules reach you at the start of this session?"]
+    if project.tracker:
+        checks.append(LINEAR_CHECK.format(workspace=project.tracker["workspace"], team=project.tracker["team"],
+                                          author=" and the user an app" if project.has_agent_user else ""))
+    repository = named_kb_repository(cloud_config(project))
+    if repository:
+        checks.append(KB_CHECK.format(repository=repository) + (LINEAR_AFTER_KB if project.tracker else ""))
+    return TEST.format(repository=project.repository, language=language,
+                       checks="\n".join(f"{number}. {check}" for number, check in enumerate(checks, 1)))
+
+
+def missing_kb_note(project: Project) -> str:
+    """The setting that would give the cloud sessions the KB connected on this computer, or "" when they have one."""
+    repository = connected_kb_repository()
+    if not repository or named_kb_repository(cloud_config(project)):
+        return ""
+    setting = json.dumps({"kb": {"repository": repository}})
+    return f"the cloud sessions of {project.name} get no KB: to give them yours, add {setting} to {settings.CONFIG}, which is in git"
 
 
 def steps(project: Project) -> list[Step]:
     """The form, field by field, under the labels it shows."""
+    if not project.tracker:
+        raise NotReady(f"{project.root} has no Linear workspace: its cloud environment needs no credential")
     if not project.has_agent_user:
         return [Step("Paste the key into the form the cloud session opened, then save it.", project.credential, True)]
     return [
@@ -198,8 +234,8 @@ def walk(project: Project) -> None:
     when the user stops there."""
     if not sys.stdin.isatty():
         raise NotReady("run it in a terminal: it waits for you at each field")
-    copy("")
     form = steps(project)
+    copy("")
     if project.has_agent_user:
         webbrowser.open(ENVIRONMENTS_URL)
         print(f"Opened {ENVIRONMENTS_URL} in your browser.")
@@ -232,6 +268,9 @@ def main(argv: list[str]) -> int:
         chat_language = pages.config(project.root)["language"]["chat"]
         language = options.language or ("en" if chat_language == "adaptive" else chat_language)
         print((brief if options.action == "brief" else test_brief)(project, language), end="")
+        note = missing_kb_note(project) if options.action == "brief" else ""
+        if note:
+            print(f"kulmine cloud: {note}", file=sys.stderr)
     except (OSError, ValueError, KeyError, EOFError, subprocess.CalledProcessError) as error:
         print(f"kulmine cloud: {error}", file=sys.stderr)
         return 1
