@@ -64,8 +64,9 @@ class Part {
       const {saved, correction} = await post("/api/kb/change", {operation: "edit", key: this.key, side: this.side, part: this.part,
         text: sent, base: this.base}, options);
       // The KB may have joined the text with an edit made elsewhere meanwhile.
-      this.base = isSame(this.content, sent) ? saved : sent;
-      if (!this.isPending && !isSame(saved, sent)) this.show(this.content = saved);
+      const hasTypedMore = !isSame(this.content, sent);
+      this.base = hasTypedMore ? sent : saved;
+      if (!hasTypedMore && !isSame(saved, sent)) this.show(this.content = saved);
       this.onSaved(correction);
     } catch (error) {
       tellFailure(error);
@@ -145,6 +146,9 @@ const encoded = file => new Promise((resolve, reject) => {
 /** The view a file opens in: `view` when its two versions differ, else the only one or the user's. */
 const viewOf = ({kinds}, {mine, ai}, view) => !mine ? "ai" : !ai || !kinds ? "mine" : view;
 
+// The buttons that bring the text of one KB into the other.
+const COPY_BUTTONS = '[data-act="copy-passage"], [data-act="copy-part"], [data-act="decide"]';
+
 /** The pane of the open file. `screen` gives `model()`, `kinds()`, `snippets()`, and follows the user: `follow(link, side,
  * path, isByKey)`, `change(operation, parameters)`, `onSaved()`, and `redraw()` when the pane needs another layout. */
 export class NotePane {
@@ -216,6 +220,7 @@ export class NotePane {
   /** Shows the file of `entry`, whose two versions are in `note`, in the view `mine`, `ai` or `compare`. */
   open(entry, note, view, {part = ""} = {}) {
     const focusedControl = document.activeElement, isWriting = Boolean(focusedControl?.closest(".cm-editor") && this.element.contains(focusedControl));
+    const isCopying = this.element.contains(focusedControl) && focusedControl.matches(COPY_BUTTONS);
     // The tools of a passage come back after the comparison has drawn itself.
     if (focusedControl?.matches('[data-act="copy-passage"]') && !this.passageToFocus) {
       this.passageToFocus = {index: Number(focusedControl.dataset.index), source: focusedControl.dataset.source};
@@ -237,6 +242,11 @@ export class NotePane {
       if (this.isStacked) paper.insertAdjacentHTML("beforeend", this.decisionsHTML());
     });
     if (isWriting) this.focusBody();
+    // After a copy, the focus goes to the next difference, or to the note once its versions match.
+    if (isCopying && !document.activeElement.matches(COPY_BUTTONS)) {
+      this.element.focus({preventScroll: true});
+      if (this.view === "compare") this.passageToFocus ||= {index: 0, source: focusedControl.dataset.source};
+    }
   }
 
   /** Takes a new reading of the same file, leaving the parts the user is typing in. */
@@ -268,7 +278,7 @@ export class NotePane {
     const moreTool = view === "compare" ? "" : moreToolHTML("note", {side, key: entry.key, title});
     drawWhenChanged(this.element.querySelector(".panehead"), headContentHTML({title, folder: folderOf(path), titleSide: view === "compare" ? "" : side,
       tools: views + (this.isStacked ? "" : this.decisionsHTML()) + openTool + moreTool}));
-    drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(entry, note));
+    drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(entry, note, this.screen.model().state.has_ids));
     for (const area of this.element.querySelectorAll("[data-title]")) fit(area);
     this.element.style.setProperty("--head-height", `${this.element.querySelector(".panehead").offsetHeight}px`);
   }
@@ -686,11 +696,14 @@ const copyToolsHTML = (what, emptySide, {act, attributes}) => ["ai", "mine"].map
 const partCopyToolsHTML = (part, emptySide = "") => copyToolsHTML(FIELDS[part]?.label.toLowerCase() || part, emptySide, {act: "copy-part", attributes: {"data-part": part}});
 
 /** The line above a file that only one KB has, that the user ignores or that the agent never reads. */
-function storyHTML({kinds, left, private: isPrivate}, {mine, ai}) {
+/** The line under the header about a file that differs. Without ids, a note missing from the other KB may have moved there under
+ * another name. */
+function storyHTML({kinds, left, private: isPrivate}, {mine, ai}, hasIds) {
   if (isPrivate) return `<p>${iconHTML("lock")}Private: left out of the agent's searches and AI KB.</p>`;
   if (left) return `<p>Ignored until ${NAME.mine} or ${NAME.ai} changes.</p><button type="button" class="btn" data-act="stop-ignoring">Stop ignoring</button>`;
   if (!kinds?.single) return "";
   const owner = mine ? "mine" : "ai", isByAgent = kinds.single === "ai";
+  if (kinds.single !== owner && !hasIds) return `<p>Only in ${NAME[owner]}: no note in ${NAME[otherSide(owner)]} matches it.</p>`;
   return `<p>Only in ${NAME[owner]}: ${isByAgent ? "the agent" : "you"} ${kinds.single === owner ? "added it" : `deleted it from ${NAME[otherSide(owner)]}`}.</p>`;
 }
 
@@ -699,7 +712,7 @@ function storyHTML({kinds, left, private: isPrivate}, {mine, ai}) {
 function decisionsHTML(note, author) {
   const isWrittenByUser = !note.ai && author === "mine";
   // The button that makes one KB match the other.
-  const labelFor = side => !note[otherSide(side)] ? `Delete from ${NAME[side]}${author === otherSide(side) ? " too" : ""}`
+  const labelFor = side => !note[otherSide(side)] ? `Delete from ${NAME[side]}`
     : note[side] ? `Copy to ${NAME[side]}` : `Add to ${NAME[side]}`;
   return `<div class="decisions">${isWrittenByUser ? "" : `<button type="button" class="btn" data-act="decide" data-source="ai">${labelFor("mine")}</button>`}` +
     `<button type="button" class="btn quiet" data-act="ignore">Ignore</button>` +

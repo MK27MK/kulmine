@@ -8,6 +8,7 @@ the links follow it. Standard library only, Python 3.9 or later.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -184,7 +185,8 @@ def merged_text(path: str, base: str, user: str, agent: str) -> str:
 
 
 def merged_lines(base: str, user: str, agent: str) -> str:
-    """git's three-way merge of a text, with the user's lines where both sides changed the same or adjacent ones."""
+    """git's three-way merge of a text. Where both sides changed the same lines the user's win, and the lines one side
+    only added stay."""
     if user in (agent, base):
         return agent
     if agent == base:
@@ -194,11 +196,32 @@ def merged_lines(base: str, user: str, agent: str) -> str:
         for file, text in zip(files, (user, base, agent)):
             # Without its line end, the last line would differ from the same line with one.
             file.write_bytes((text if not text or text.endswith("\n") else text + "\n").encode())
-        completed = subprocess.run(["git", "merge-file", "-p", "--ours", *map(str, files)], capture_output=True)
+        completed = subprocess.run(["git", "merge-file", "-p", "--diff3", f"--marker-size={MARKER_SIZE}", *map(str, files)],
+                                   capture_output=True)
     if not 0 <= completed.returncode <= 127:
         raise kb.Invalid("git failed to merge the two versions.")
-    text = completed.stdout.decode()
+    text = CONFLICT.sub(lambda conflict: settled_lines(*conflict.group("base", "user", "agent")), completed.stdout.decode())
     return text if user.endswith("\n") else text.removesuffix("\n")
+
+
+# Longer than any line of `<`, `|`, `=` or `>` in a note.
+MARKER_SIZE = 60
+CONFLICT = re.compile("^<{%d}[^\n]*\n(?P<user>.*?)^\\|{%d}[^\n]*\n(?P<base>.*?)^={%d}\n(?P<agent>.*?)^>{%d}[^\n]*\n"
+                      % ((MARKER_SIZE,) * 4), re.MULTILINE | re.DOTALL)
+
+
+def settled_lines(base: str, user: str, agent: str) -> str:
+    """The lines of a conflict: the changed lines of one side, with the lines the other side added before or after."""
+    if user.startswith(agent) or user.endswith(agent):
+        return user
+    if user and (agent.startswith(user) or agent.endswith(user)):
+        return agent
+    for changed, extended in ((user, agent), (agent, user)):
+        if extended.startswith(base):
+            return changed + extended[len(base):]
+        if extended.endswith(base):
+            return extended[:len(extended) - len(base)] + changed
+    return user
 
 
 def with_ids(merged_version: Merged, user: Version, agent: Version) -> None:

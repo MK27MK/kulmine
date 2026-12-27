@@ -109,10 +109,10 @@ function showWork(tile, { count, unit, next = "", href }) {
   if (href) tile.href = href;
   $(".state", tile).innerHTML = `<span class="big">${count}</span> <span class="unit">${unit}</span> ${next && `<span class="next">${escapeHtml(next)}</span>`}`;
 }
-function showNoWork(tile, state) {
+function showNoWork(tile, state, next = "") {
   tile.classList.add("is-quiet");
   tile.href = tile.pathname;
-  $(".state", tile).innerHTML = `<span class="unit">${escapeHtml(state)}</span>`;
+  $(".state", tile).innerHTML = `<span class="unit">${escapeHtml(state)}</span> ${next && `<span class="next">${escapeHtml(next)}</span>`}`;
 }
 
 const depthOf = ({ path }) => path.split("/").length;
@@ -139,7 +139,7 @@ function showReview({ project, files }) {
 
 function showKB(kbState) {
   const tile = $("#kb");
-  if (!kbState.kb) return showNoWork(tile, "No KB connected");
+  if (!kbState.kb) return showNoWork(tile, "No KB connected", "Connect a KB");
   const model = new KBModel(kbState);
   if (!kbState.has_agent) return showNoWork(tile, `${plural(model.files.length, "note")} in My KB`);
   const isShown = entry => model.differs(entry, DEFAULT_KINDS), count = model.differences.filter(isShown).length;

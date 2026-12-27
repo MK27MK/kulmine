@@ -3,7 +3,7 @@
 import {escapeHtml, iconHTML} from "/actions.js";
 import {paneHeadHTML} from "/kb_note.js";
 import {NAME, isUnder, keepFocus} from "/kb_tree.js";
-import {post, toast} from "/shared.js";
+import {closeOnEscape, post, toast} from "/shared.js";
 
 const MINUTES = [0, 5, 10, 30, 60];
 const SNIPPETS_FILE = "<code>.kulmine/latex-snippets.js</code>";
@@ -28,9 +28,11 @@ export function drawConnection(element, {obsidian_folders: knownFolders, connect
     `The agent keeps its own version beside it, ${NAME.ai}.</p>${knownFolderRows ? `<ul class="tree">${knownFolderRows}</ul>` : ""}` +
     `<form class="row-form"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Folder path" required autocomplete="off" spellcheck="false">` +
     `<button type="submit" class="btn primary">Connect</button></form>` +
-    `${connectedName ? `<button type="button" class="btn" data-keep-kb>Keep ${escapeHtml(connectedName)}</button>` : ""}</section></div>`;
-  const connect = async path => { if (await request("/api/kb/connect", {path})) await onConnected(); };
-  element.querySelector("[data-keep-kb]")?.addEventListener("click", onConnected);
+    `${connectedName ? '<button type="button" class="btn" data-cancel>Cancel</button>' : ""}</section></div>`;
+  const cancelButton = element.querySelector("[data-cancel]"), forgetEscape = cancelButton ? closeOnEscape(() => leave()) : () => {};
+  const leave = () => { forgetEscape(); return onConnected(); };
+  const connect = async path => { if (await request("/api/kb/connect", {path})) await leave(); };
+  cancelButton?.addEventListener("click", leave);
   element.querySelector("form").addEventListener("submit", event => {
     event.preventDefault();
     connect(event.target.path.value.trim());

@@ -214,8 +214,8 @@ async function refresh({isRedrawn = false} = {}) {
   const note = await read(`/api/kb/note?key=${encodeURIComponent(openNote)}`);
   if (openNote !== entry.key || pane.n_of_saves !== n_of_saves) return;
   if (isRedrawn) {
-    const {scrollTop} = notePane;
-    pane.open(entry, note, view);
+    const {scrollTop} = notePane, isDifferentAgain = !previousEntry?.kinds && model.differs(entry, ui.kinds);
+    pane.open(entry, note, isDifferentAgain ? "compare" : view);
     notePane.scrollTop = scrollTop;
   } else pane.receive(entry, note);
 }

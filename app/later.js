@@ -390,7 +390,9 @@ export function startMarks({store, button}) {
     if (here.marks.length) timer ||= setTimeout(() => { timer = 0; refresh(); }, REFRESH_MS);
   };
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSoon);
-  new ResizeObserver(refreshSoon).observe(document.body);
+  // The side panel narrows the root, and a body of fixed width then only moves.
+  const sizeObserver = new ResizeObserver(refreshSoon);
+  for (const observedElement of [document.documentElement, document.body]) sizeObserver.observe(observedElement);
   new MutationObserver(refreshSoon).observe(document.body,
     {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "open", "class", "style"]});
   document.addEventListener("scroll", event => {
