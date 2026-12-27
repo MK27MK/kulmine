@@ -24,14 +24,14 @@ One note per field holds the resources its professionals use, and it is the sing
 - Give each kind a heading in the language of the KB's notes.
 - Put a table under each heading: the resource with its link, its use, the phase of the work it serves.
 - Leave out a kind with no resource.
-- Say in the use, in at most 25 words, the reader's gain there and the reason to pick it over its neighbors.
-- Say in the use that the resource asks for a sign-in or a payment.
+- Say in the use, in at most 12 words, the reader's gain there and the resource's difference from its neighbors. A hook counts the words.
+- End the use with its access when the resource asks for a sign-in or a payment: "Account.", "Partly paid."
 - Name the phases with the field's own words.
 - Use the same phase names in every table.
 - Order the rows by phase.
 - Give a person or a community the phase their posts serve most.
 - Keep one last phase, staying up to date, for the sources on the whole field.
-- Link the user's note on a resource from its use.
+- Link the user's note on a resource from one word of its use.
 - Put each resource in the narrowest field covering its use.
 - Repeat a resource in a second field only for a different step of the work.
 - Link the notes of the wider, narrower and neighboring fields in one line above the first table.

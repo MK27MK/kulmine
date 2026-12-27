@@ -19,10 +19,6 @@ People and agents understand each other when each thing in the project has one n
 
 The user edits, comments on and approves the terms of the root `GLOSSARY.md` on the Context screen (`/context#GLOSSARY.md` of kulmine's web app).
 
-Open comments the user left on terms, one JSON line each:
-
-!`python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" comments --root "${CLAUDE_PROJECT_DIR}"`
-
 - **Open.** When the user asks to see or review the glossary, run `python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" open --no-open --root <repo>` and give the user the address it prints. If binding a local port fails, run it outside the sandbox.
-- **Reply.** Treat each open comment as the user's correction of that term: change the term, or answer without changing it. Then post the answer, which resolves the comment: `python3 "${CLAUDE_SKILL_DIR}/scripts/glossary.py" reply <id> "<what changed, or the answer>" --root <repo>`.
+- **Comments.** Answer the user's open comments on terms with `kulmine:self-improvement`.
 - A term you add or change shows as To review until the user approves it.

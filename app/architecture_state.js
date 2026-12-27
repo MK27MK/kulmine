@@ -1,0 +1,52 @@
+// The state of the Architecture screen, shared by its modules: the elements of the page, the map as the web app gives it, and the
+// view on the screen.
+
+export const $ = (selector, root = document) => root.querySelector(selector);
+export const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+export const sum = numbers => numbers.reduce((total, number) => total + number, 0);
+export const clamp = (least, number, most) => Math.max(least, Math.min(number, most));
+const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+export const page = $("#map"), stage = $("#stage"), drawing = $("#drawing"), index = $("#index"), session = $("#session"), others = $("#others"),
+  foot = $("#foot"), tip = $("#tip"), pane = $("#pane");
+/** A time or a length of the style sheet, by the name of its variable. */
+export const styled = name => getComputedStyle(stage).getPropertyValue(name).trim();
+
+/** A layer holds its parts, a part its pieces, and a piece one file or a few that work together. A `place` is where a piece
+ * stands: `{piece, part, layer}`, with the order of its layer, or the piece alone when it lies under every layer. */
+export const state = {
+  project: "", base: null, story: null, returns: [], layers: [], moments: [], steps: [],
+  placeById: new Map(),
+  /** The place of each file the user manages from the map, by its path in the open project. */
+  placeByPath: new Map(),
+  /** The drawing on the screen, "stack", "plan" or "flow", with the order of the chosen layer, moment and step, -1 for none. */
+  view: null,
+  /** The order of the layer under the pointer. */
+  pointed: -1,
+};
+
+export const isWide = () => stage.clientWidth >= 736;
+export const momentOrder = id => state.moments.findIndex(moment => moment.id === id);
+
+/** Takes the map from an answer of the web app. */
+export function takeMap({project, base, story, returns, moments, layers}) {
+  Object.assign(state, {project, base, story, returns, pointed: -1, moments: moments.map(moment => ({...moment, slug: slug(moment.name)})),
+    layers: layers.map(layer => ({...layer, slug: slug(layer.name)}))});
+  state.placeById.clear();
+  state.placeByPath.clear();
+  const place = (piece, spot, isOwn = false) => {
+    // A file of the project may have the path of one of kulmine's.
+    Object.assign(piece, {id: isOwn ? `project:${piece.file}` : piece.file, isOwn});
+    state.placeById.set(piece.id, {piece, ...spot});
+    for (const path of piece.managed) state.placeByPath.set(path, {piece, ...spot});
+  };
+  for (const piece of base.pieces) place(piece, {});
+  state.layers.forEach((layer, order) => {
+    for (const part of layer.parts) for (const piece of part.pieces) place(piece, {part, layer: order}, layer.is_project);
+    const pieces = layer.parts.flatMap(part => part.pieces);
+    layer.actingByMoment = state.moments.map(({id}) => pieces.flatMap(piece => piece.moments.filter(({moment}) => moment === id).map(acting => ({piece, acting}))));
+  });
+  // A step is told only if its part and its file are on.
+  state.steps = story.steps.map(step => ({...step, ...state.placeById.get(step.file), moment: momentOrder(step.moment)}))
+    .filter(({piece, part}) => piece && !piece.is_off && !part.is_off);
+}

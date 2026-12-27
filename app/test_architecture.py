@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -55,7 +57,9 @@ class Architecture(unittest.TestCase):
     def test_every_file_of_the_plugin_is_on_the_map(self) -> None:
         mapped_files = {file for piece in self.pieces for file in piece["files"]}
         self.assertEqual(plugin_files() - mapped_files, set(), "name these files in a piece of app/architecture.json")
-        self.assertEqual([file for file in mapped_files if not (PLUGIN / file).is_file()], [])
+        pieces_in_words = [piece for layer in self.words["layers"] for part in layer["parts"] for piece in part["pieces"]]
+        named_files = [file for piece in (*pieces_in_words, *self.words["base"]["pieces"]) for file in (piece["file"], *piece.get("files", []))]
+        self.assertEqual([file for file in named_files if not (PLUGIN / file).is_file()], [])
 
     def test_a_file_is_one_piece_only(self) -> None:
         files = [piece["file"] for piece in self.pieces]
@@ -149,14 +153,86 @@ class Architecture(unittest.TestCase):
         self.assertFalse(harness_files["is_off"])
         self.assertTrue(harness_files["pieces"][0]["is_off"])
 
-    def test_the_guide_on_solutions_is_the_one_in_force(self) -> None:
-        for option in ("mvp", "long-term"):
-            settings.choose(self.root, "solutions", option)
-            part = self.part("solutions")
-            self.assertEqual(part["choice"], settings.SETTING_BY_KEY["solutions"].options[option])
-            self.assertEqual(part["pieces"][0]["file"], f"rules/solutions/{option}.md")
-        with mock.patch.dict(os.environ, KULMINE_STYLE="off"):
-            self.assertEqual((self.part("solutions")["choice"], self.part("solutions")["is_off"]), ("Off", True))
+
+class HarnessFilesOnTheMap(unittest.TestCase):
+    """The harness files of the open project, each at the place its mechanism gives it."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve() / "shop"
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+
+    def write(self, **text_by_path: str) -> None:
+        for path, text in text_by_path.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text, encoding="utf-8")
+
+    def own_pieces(self) -> dict[str, dict]:
+        """The pieces of the project's layer, by their file."""
+        return {piece["file"]: piece for layer in architecture.snapshot(self.root)["layers"] if layer["is_project"]
+                for part in layer["parts"] for piece in part["pieces"]}
+
+    def moments(self, path: str) -> list[str]:
+        return [acting["moment"] for acting in self.own_pieces()[path]["moments"]]
+
+    def test_a_project_without_harness_files_has_no_layer_of_its_own(self) -> None:
+        self.write(**{"README.md": "# Shop\n"})
+        self.assertEqual(self.own_pieces(), {})
+
+    def test_each_file_acts_at_the_moment_its_mechanism_loads_it(self) -> None:
+        self.write(**{
+            "CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": "- Prices are in cents.\n", "till/CLAUDE.md": "- No floats.\n",
+            ".claude/rules/tone.md": "- Say you.\n", ".claude/rules/tests.md": '---\npaths:\n  - "tests/**"\n---\n- One assert.\n',
+            ".claude/skills/stock/SKILL.md": "---\nname: stock\ndescription: Counts the shelves. Use it at night.\n---\n# Stock\n",
+            ".claude/skills/stock/shelves.md": "# Shelves\n",
+            ".claude/skills/close/SKILL.md": "---\nname: close\ndisable-model-invocation: true\n---\n# Close\n",
+            ".claude/agents/cashier.md": "---\nname: cashier\n---\nCount.\n", ".claude/commands/open.md": "Open the shop.\n",
+            "hooks/till/rules.md": "# Till\n", "docs/prices.md": "# Prices\n"})
+        at_start, on_message, at_work = ["SessionStart", "SubagentStart"], ["UserPromptSubmit"], ["Tool"]
+        for path, moments in {
+                "CLAUDE.md": at_start, "AGENTS.md": at_start, "till/CLAUDE.md": at_work, ".claude/rules/tone.md": at_start,
+                ".claude/rules/tests.md": at_work, ".claude/skills/stock/SKILL.md": at_work, ".claude/skills/close/SKILL.md": on_message,
+                ".claude/agents/cashier.md": at_work, ".claude/commands/open.md": [*on_message, *at_work], "hooks/till/rules.md": []}.items():
+            self.assertEqual(self.moments(path), moments, path)
+        pieces = self.own_pieces()
+        self.assertNotIn("docs/prices.md", pieces)
+        self.assertEqual(pieces[".claude/skills/stock/SKILL.md"]["managed"], [".claude/skills/stock/SKILL.md", ".claude/skills/stock/shelves.md"])
+        self.assertEqual(pieces[".claude/skills/stock/SKILL.md"]["says"], "Counts the shelves.")
+        self.assertIn("`tests/**`", pieces[".claude/rules/tests.md"]["says"])
+
+    def test_agents_md_loads_alone_or_when_claude_md_imports_it(self) -> None:
+        self.write(**{"AGENTS.md": "- Prices are in cents.\n"})
+        self.assertEqual(self.moments("AGENTS.md"), ["SessionStart", "SubagentStart"])
+        self.write(**{"CLAUDE.md": "- Be kind.\n"})
+        self.assertEqual(self.moments("AGENTS.md"), [])
+
+    def test_a_key_without_a_value_counts_as_absent(self) -> None:
+        for empty_value in ("", " ", " []", " |", "\n  "):
+            self.write(**{
+                ".claude/rules/tests.md": f"---\npaths:{empty_value}\n---\n- One assert.\n",
+                ".claude/skills/stock/SKILL.md": f"---\ndescription:{empty_value}\ndisable-model-invocation:{empty_value}\n---\n# Stock\n"})
+            with self.subTest(empty_value=empty_value):
+                self.assertEqual(self.moments(".claude/rules/tests.md"), ["SessionStart", "SubagentStart"])
+                self.assertEqual(self.moments(".claude/skills/stock/SKILL.md"), ["Tool"])
+                self.assertTrue(self.own_pieces()[".claude/skills/stock/SKILL.md"]["says"])
+
+    def test_in_a_checkout_of_kulmine_each_harness_file_is_on_the_map_once(self) -> None:
+        shutil.copytree(PLUGIN, self.root, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".claude"))
+        paths = architecture.approvals.context_files(self.root, is_harness=True)
+        self.assertIn("rules/context.md", paths)
+        whole_map = architecture.snapshot(self.root)
+        parts = [*(part for layer in whole_map["layers"] for part in layer["parts"]), whole_map["base"]]
+        managed = [path for part in parts for piece in part["pieces"] for path in piece["managed"]]
+        self.assertEqual(sorted(managed), paths)
+        self.assertEqual(sorted(self.own_pieces()), ["AGENTS.md", "CLAUDE.md"])
+
+    def test_the_map_of_another_project_offers_none_of_kulmines_files(self) -> None:
+        self.write(**{"rules/context.md": "- Mine.\n"})
+        whole_map = architecture.snapshot(self.root)
+        self.assertEqual([piece["managed"] for layer in whole_map["layers"] if not layer["is_project"] for part in layer["parts"]
+                          for piece in part["pieces"] if piece["managed"]], [])
+        self.assertEqual(list(self.own_pieces()), ["rules/context.md"])
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ The session loads kulmine from its own clone, so it runs the branch it works on.
 
 ## Hooks
 
-Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read `hooks/chat/rules.md`, `hooks/writing/rules.md` and `hooks/instructions/rules.md` each time they run. One more question to a model, whether a change needs the verifier, is in `hooks/verify/require_verification.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py` and `hooks/judge/judge_text.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.
+Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read `hooks/chat/rules.md`, `hooks/writing/rules.md`, `hooks/instructions/rules.md` and `hooks/kb/rules.md` each time they run. One more question to a model, whether a change needs the verifier, is in `hooks/verify/require_verification.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py`, `hooks/judge/judge_text.py` and `hooks/kb/check_agent_notes.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.
 
 Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it. Never block the end of a turn from a hook of its own: add the check to `hooks/stop/end_turn.py`, which caps the attempts per turn.
 
@@ -48,6 +48,8 @@ Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/
 ## The map of kulmine
 
 The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file. A new file needs an entry there, and `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
+
+The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
 
 ## Tests
 

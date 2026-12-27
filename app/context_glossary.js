@@ -1,10 +1,9 @@
 // The glossary on the Context screen: one card for each term of GLOSSARY.md, in alphabetical order or by topic (the heading the
 // term is under). The user approves, edits, adds and deletes terms and comments on them.
-import {escapeHtml, hideTip, post, read, toast} from "/shared.js";
-import {COMMENT_BUTTON, approveAllHTML, changeHTML, changesBetween, decisionHTML, iconButton, isToReview, isWaitingPart, statusHTML, threadHTML} from "/context_card.js";
+import {escapeHtml, hideTip, post, read} from "/shared.js";
+import {GLOSSARY, approveAllHTML, changeHTML, changesBetween, commentButtonHTML, decisionHTML, iconButton, idOfPart, isToReview, isWaitingPart, statusHTML} from "/context_card.js";
 import {BACK, ICON, plural} from "/tree.js";
 
-const GLOSSARY = "GLOSSARY.md";
 const VIEW_KEY = "kulmine.context.glossary-view";
 /** The entry of `editing` that holds the form of a new term, whose name no term can have. */
 const NEW_TERM = "";
@@ -39,7 +38,7 @@ function changeOfTermHTML(term) {
   return changeHTML(changedFields.map(field => `<p class="words"><b>${labelByField[field]}</b>${changedWordsHTML(term.approved[field] || "", term[field])}</p>`).join(""));
 }
 
-/** The glossary's pane. `screen` runs the changes with `make` and gives the user's choices. */
+/** The glossary's pane, with the `screen` of a `FilePane`. */
 export class GlossaryPane {
   constructor(element, screen) {
     Object.assign(this, {element, screen, isOpen: false, terms: [], topics: [], pointedCard: null});
@@ -57,7 +56,7 @@ export class GlossaryPane {
     addEventListener("keydown", event => { if (this.isOpen) this.onKey(event); });
   }
 
-  get isWriting() { return this.editing.size > 0 || Boolean(document.activeElement.closest(".say")?.querySelector("textarea").value.trim()); }
+  get isWriting() { return this.editing.size > 0; }
 
   async open(path, name) {
     this.isOpen = true;
@@ -79,12 +78,13 @@ export class GlossaryPane {
     this.draw();
   }
 
-  /** Writes to the glossary; `onSaved` runs on the saved glossary before the pane shows it. */
+  /** Writes to the glossary and returns the server's response; `onSaved` runs on the saved glossary before the pane shows it. */
   async send(action, body, onSaved = () => {}) {
     const snapshot = await post(`/api/glossary/${action}`, body);
     onSaved();
     this.take(snapshot);
     await this.screen.readFiles();
+    return snapshot;
   }
 
   termOf(name) { return this.terms.find(term => term.name === name); }
@@ -122,8 +122,9 @@ export class GlossaryPane {
       `<div class="paper">${letters}${this.editing.has(NEW_TERM) ? `<article class="card" data-term="">${this.formHTML(NEW_TERM)}</article>` : ""}` +
       `${groups.map(group => this.groupHTML(group)).join("") || (this.editing.has(NEW_TERM) ? "" : `<p class="empty">${emptyReason}</p>`)}</div>`;
     this.element.scrollTop = scrollTop;
+    this.screen.tint();
     if (!focusedField) return;
-    const field = $(focusedField.field ? `[name="${focusedField.field}"]` : ".say textarea", this.cardOf(focusedField.name) || document.createElement("div"));
+    const field = $(`[name="${focusedField.field}"]`, this.cardOf(focusedField.name) || document.createElement("div"));
     field?.focus({preventScroll: true});
     if (focusedField.at !== null) field?.setSelectionRange?.(focusedField.at, focusedField.at);
   }
@@ -136,13 +137,13 @@ export class GlossaryPane {
   }
 
   termHTML(term) {
-    const card = content => `<article class="card${isToReview(term) ? " review" : ""}" data-term="${escapeHtml(term.name)}">${content}</article>`;
+    const card = content => `<article class="card${isToReview(term) ? " review" : ""}" id="${escapeHtml(idOfPart(GLOSSARY, term.name))}" data-k-section data-term="${escapeHtml(term.name)}">${content}</article>`;
     if (this.editing.has(term.name)) return card(this.formHTML(term.name));
     const words = (label, text) => text ? `<p class="words"><b>${label}</b>${inlineHTML(text)}</p>` : "";
-    return card(`<header class="cardhead"><div>${this.hasTopics && !this.isByTopic && term.section ? `<p class="trail">${escapeHtml(term.section)}</p>` : ""}<h3>${inlineHTML(term.name)}${statusHTML(term)}</h3></div>` +
-      `<div class="actions">${COMMENT_BUTTON}${iconButton("edit", ICON.text, "Edit", ' data-key="E"')}${iconButton("delete", ICON.trash, "Delete")}${decisionHTML(term)}</div></header>` +
+    return card(`<header class="cardhead"><div>${this.hasTopics && !this.isByTopic && term.section ? `<p class="trail">${escapeHtml(term.section)}</p>` : ""}<h3><span data-heading>${inlineHTML(term.name)}</span>${statusHTML(term)}</h3></div>` +
+      `<div class="actions">${commentButtonHTML(term)}${iconButton("edit", ICON.text, "Edit", ' data-key="E"')}${iconButton("delete", ICON.trash, "Delete")}${decisionHTML(term)}</div></header>` +
       `${words("Aliases", term.aliases)}${words("Avoid", term.avoid)}<p class="definition">${inlineHTML(term.definition).replace(/\n/g, "<br>")}</p>` +
-      (term.status === "changed" ? changeOfTermHTML(term) : "") + threadHTML(term.comments, this.screen.drafts.textFor(GLOSSARY, term.name)));
+      (term.status === "changed" ? changeOfTermHTML(term) : ""));
   }
 
   formHTML(name) {
@@ -165,7 +166,7 @@ export class GlossaryPane {
     this.cardOf(name).scrollIntoView({block: "start"});
   }
 
-  // ---- Approving and commenting.
+  // ---- Approving.
   approve(terms) {
     return this.screen.make({
       label: terms.length === 1 ? `Approved ${terms[0].name}` : `Approved ${plural(terms.length, "term")}`,
@@ -183,18 +184,6 @@ export class GlossaryPane {
     for (const {name, hash, approved} of terms) snapshot = await post("/api/glossary/approve", {name, base: hash, approved: isApproved, before: approved});
     this.take(snapshot);
     await this.screen.readFiles();
-  }
-
-  async comment(name, text) {
-    if (!text.trim()) return;
-    await this.send("comment", {term: name, text}, () => this.screen.drafts.forget(GLOSSARY, name));
-    toast("The agent reads your comment in its next session");
-  }
-
-  resolve(id) {
-    const {resolved} = this.terms.flatMap(term => term.comments).find(comment => comment.id === id);
-    return this.screen.make({label: resolved ? "Reopened the comment" : "Resolved the comment",
-      run: () => this.send("resolve", {id, resolved: !resolved}), takeBack: () => this.send("resolve", {id, resolved})});
   }
 
   // ---- Editing, adding and deleting.
@@ -217,19 +206,26 @@ export class GlossaryPane {
   save(formName) {
     const {base, texts} = this.editing.get(formName), termBefore = this.termOf(formName), name = texts.name.trim();
     const change = {base};
-    const save = (body, onSaved) => this.send("save", body, onSaved).then(() => { change.base = this.termOf(body.name).hash; });
+    const save = async (body, onSaved) => {
+      const snapshot = await this.send("save", body, onSaved);
+      change.base = this.termOf(body.name).hash;
+      return snapshot;
+    };
     return this.screen.make({
       label: `${termBefore ? "Saved" : "Added"} ${name}`,
+      placeOf: () => $(".definition", this.cardOf(name) || document.createElement("div"))?.getBoundingClientRect() ?? null,
       run: async () => {
         const target = termBefore ? {old_name: formName, base: change.base} : {};
+        let snapshot;
         try {
-          await save({...texts, name, ...target}, () => this.editing.delete(formName));
+          snapshot = await save({...texts, name, ...target}, () => this.editing.delete(formName));
         } catch (error) {
           if (!this.editing.has(formName)) throw error;
           await this.explain(formName, error);
           return false;
         }
         this.cardOf(name)?.scrollIntoView({block: "nearest"});
+        return snapshot;
       },
       takeBack: async () => {
         if (!termBefore) return this.send("delete", {name, base: change.base});
@@ -268,17 +264,11 @@ export class GlossaryPane {
   }
 
   // ---- Clicks and keys.
-  onInput({target}) {
-    const name = this.nameOf(target);
-    if (target.closest(".edit")) this.editing.get(name).texts[target.name] = target.value;
-    else this.screen.drafts.keep(GLOSSARY, name, target.value);
-  }
+  onInput({target}) { this.editing.get(this.nameOf(target)).texts[target.name] = target.value; }
 
   onSubmit(event) {
     event.preventDefault();
-    const name = this.nameOf(event.target);
-    if (event.target.matches(".edit")) this.save(name);
-    else this.comment(name, $("textarea", event.target).value).catch(error => toast(error.message));
+    this.save(this.nameOf(event.target));
   }
 
   onFormKey(event) {
@@ -323,11 +313,11 @@ export class GlossaryPane {
   onClick(event) {
     const control = event.target.closest("button[data-act]");
     if (!control) return;
-    const {act, comment} = control.dataset, name = control.closest("[data-term]")?.dataset.term, group = control.closest("[data-group]")?.dataset.group;
+    const {act} = control.dataset, name = control.closest("[data-term]")?.dataset.term, group = control.closest("[data-group]")?.dataset.group;
     if (act === "approve-all") this.approve(this.terms.filter(isToReview));
     else if (act === "approve") this.approve([this.termOf(name)]);
     else if (act === "unapprove") this.sendBack(this.termOf(name));
-    else if (act === "resolve") this.resolve(comment);
+    else if (act === "comment") this.screen.commentOn($("[data-heading]", this.cardOf(name)));
     else if (act === "edit") this.edit(name);
     else if (act === "add") this.edit(NEW_TERM);
     else if (act === "delete") this.delete(name);
@@ -336,18 +326,5 @@ export class GlossaryPane {
     else if (act === "toggle") this.toggleGroup(group);
     else if (act === "fold") this.toggleEveryGroup();
     else if (act === "go") this.goTo(group);
-    else if (act === "say") this.openCommentForm(name);
-    else if (act === "cancel") this.closeCommentForm(name);
-  }
-
-  openCommentForm(name) {
-    if (this.screen.drafts.textFor(GLOSSARY, name) === undefined) this.screen.drafts.keep(GLOSSARY, name, "");
-    this.draw();
-    $(".say textarea", this.cardOf(name)).focus();
-  }
-
-  closeCommentForm(name) {
-    this.screen.drafts.forget(GLOSSARY, name);
-    this.draw();
   }
 }
