@@ -226,6 +226,17 @@ class StatusTest(unittest.TestCase):
             self.assertIn("run `kulmine linear`", linear.status(root))
             self.assertIn("Load the `kulmine:issue-tracking` skill", linear.status(root))
 
+    def test_a_cloud_session_gets_the_workspace_and_no_command_to_run(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict("os.environ", {"CLAUDE_CODE_REMOTE": "true"}), \
+                mock.patch.object(linear, "stored_keys", return_value={}):
+            status = linear.status(project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"})) or ""
+            self.assertIn("`mcp__linear-acme__*`", status)
+            self.assertIn("Load the `kulmine:issue-tracking` skill", status)
+            self.assertNotIn("run `kulmine linear`", status)
+            guide = Path(linear.CLOUD_GUIDE)
+            self.assertIn(str(guide), status)
+            self.assertIn("## Cloud sessions", guide.read_text(encoding="utf-8"))
+
     def test_silent_without_a_tracker(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(linear.status(project(d, None)))

@@ -103,9 +103,15 @@ class Invalid(ValueError):
     """A choice no setting offers, or a configuration file that can't take it."""
 
 
+def is_cloud_session() -> bool:
+    """Whether Claude Code runs in the cloud, on a computer without the user's files and credentials."""
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
 def project(start: Path) -> Path:
     """The nearest folder, from `start` upwards, with `.kulmine/config.json`; `start` itself when there is none. A git
-    worktree kept inside the project's folder finds the project's file this way."""
+    worktree kept inside the project's folder finds the project's file this way, and so does a cloud session's clone of a
+    repository that keeps the file out of git: the environment's setup script writes it in the folder above."""
     for folder in (start, *start.parents):
         if (folder / CONFIG).is_file():
             return folder

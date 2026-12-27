@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Bring a project's vendored copy of kulmine up to date with kulmine's `main` on GitHub.
 
-Claude Code cloud sessions do not load plugins, so projects that use kulmine keep
-a copy of it as a git subtree in `vendor/kulmine`. The project's GitHub Actions
-workflow (`consumer-workflow.yml`, installed as `.github/workflows/kulmine.yml`)
-runs this script on `main` and pushes the result, so the copy follows every merge
-on GitHub without depending on anyone's clone:
+Claude Code cloud sessions do not load the plugins installed on a computer, so
+projects that use kulmine keep a copy of it as a git subtree in `vendor/kulmine`.
+The project's GitHub Actions workflow (`consumer-workflow.yml`, installed as
+`.github/workflows/kulmine.yml`) runs this script on `main` and pushes the result,
+so the copy follows every merge on GitHub without depending on anyone's clone:
 
 1. pulls kulmine's `main` into `vendor/kulmine` (`git subtree pull --squash`) if
    the copy is behind;

@@ -80,6 +80,14 @@ class ConfigTest(unittest.TestCase):
             (Path(d) / ".kulmine/config.json").write_text('{"language": {"chat": "it"}}')
             self.assertEqual(pages.config(Path(d))["language"], {"tracker": "en", "work": "en", "chat": "it"})
 
+    def test_a_folder_without_the_file_takes_the_one_above(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".kulmine").mkdir()
+            (Path(d) / ".kulmine/config.json").write_text('{"language": {"chat": "it"}}')
+            clone = Path(d) / "clone"
+            (clone / ".kulmine").mkdir(parents=True)
+            self.assertEqual(pages.config(clone)["language"]["chat"], "it")
+
     def test_old_string_language_sets_tracker_and_work(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / ".kulmine").mkdir()

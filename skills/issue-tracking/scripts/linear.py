@@ -192,6 +192,14 @@ SKILL_FIRST = (" Load the `kulmine:issue-tracking` skill before the first Linear
                "their next task.")
 
 
+# The agent proxy of a cloud session adds the credential outside the session, which can't tell whether it is there.
+CLOUD_STATUS = ("The issues of this project are in the Linear workspace `{workspace}`, team {team}. Reach it with the "
+                "`mcp__{server}__*` tools. When this cloud session lacks them, use another Linear server only after "
+                "`GetCurrentUser` with its `organization` selected shows that workspace. When no server reaches it, tell the "
+                "user to follow \"Cloud sessions\" in `{guide}`, and go on only with the work that needs no issue.")
+CLOUD_GUIDE = Path(__file__).resolve().parents[1] / "linear-configuration.md"
+
+
 def status(root: Path) -> str | None:
     """One line for the agent about the project's Linear connection, or None without a Linear tracker."""
     try:
@@ -202,6 +210,9 @@ def status(root: Path) -> str | None:
     if not tracker or tracker["kind"] != "linear":
         return None
     workspace = tracker.get("workspace")
+    if workspace and settings.is_cloud_session():
+        return CLOUD_STATUS.format(workspace=workspace, team=tracker["team"], server=server_name(workspace),
+                                   guide=CLOUD_GUIDE) + SKILL_FIRST
     servers = read_json(root / ".mcp.json").get("mcpServers", {}) if (root / ".mcp.json").is_file() else {}
     if not workspace or server_name(workspace) not in servers or workspace not in keys:
         return (f"Linear is not connected for this project: ask the user to run `kulmine linear` in a terminal in "

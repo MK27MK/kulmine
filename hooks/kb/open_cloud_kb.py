@@ -10,10 +10,11 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2] / "app")]
 import ai_copy  # noqa: E402
 import cloud_kb  # noqa: E402
 import kb  # noqa: E402
+from settings import is_cloud_session  # noqa: E402
 
 ADD_REPO = "__add_repo"
 ATTACH = ("The user's KB is the GitHub repository {repository}, which this cloud session has not attached yet. "
@@ -76,7 +77,7 @@ def main() -> None:
         event = payload.get("hook_event_name", "")
     except (OSError, ValueError, AttributeError):
         return
-    if event not in ("SessionStart", "PostToolUse") or not cloud_kb.is_cloud_session():
+    if event not in ("SessionStart", "PostToolUse") or not is_cloud_session():
         return
     project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd())
     if event == "PostToolUse" and not is_kb_attached(payload, project):

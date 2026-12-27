@@ -946,8 +946,9 @@ def main(argv: list[str]) -> int:
                 return 1
             import ai_copy  # noqa: PLC0415
             import cloud_kb  # noqa: PLC0415
+            from settings import is_cloud_session  # noqa: PLC0415
 
-            if not cloud_kb.is_cloud_session():
+            if not is_cloud_session():
                 print(f"Connected the KB {connect(path)}")
                 return 0
             try:

@@ -12,6 +12,25 @@ A change reaches the next session, or the current one after `/reload-plugins`. K
 
 For the `kulmine` command in the terminal, link the clone's `bin/kulmine` into your `PATH`.
 
+## Working on kulmine in a cloud session
+
+A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Create a cloud environment for this repository at [claude.ai/code](https://claude.ai/code), with this setup script and your own workspace, team and KB:
+
+```bash
+#!/bin/bash
+set -eu
+mkdir -p ~/.claude/skills /home/user/.kulmine
+ln -sfn /home/user/kulmine ~/.claude/skills/kulmine
+cat > /home/user/.kulmine/config.json <<'EOF'
+{"tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"}, "kb": {"repository": "you/notes"}}
+EOF
+cat > /home/user/.mcp.json <<'EOF'
+{"mcpServers": {"linear-acme": {"type": "http", "url": "https://mcp.linear.app/mcp"}}}
+EOF
+```
+
+The session loads kulmine from its own clone, so it runs the branch it works on. The two files go in the folder above the clone, where Claude Code and kulmine look for them after the clone itself. Then add the Linear credential to the environment, as [Cloud sessions](skills/issue-tracking/linear-configuration.md#cloud-sessions) explains.
+
 ## Hooks
 
 Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read `hooks/chat/rules.md`, `hooks/writing/rules.md` and `hooks/instructions/rules.md` each time they run. One more question to a model, whether a change needs the verifier, is in `hooks/verify/require_verification.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py` and `hooks/judge/judge_text.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.

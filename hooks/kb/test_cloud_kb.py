@@ -246,6 +246,15 @@ class CloudKb(unittest.TestCase):
         self.start(env)
         self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
 
+    def test_a_config_above_the_clone_names_the_kb(self):
+        env = self.cloud_session("cloud")
+        config = Path(env["CLAUDE_PROJECT_DIR"]) / ".kulmine" / "config.json"
+        config_above = self.base / "cloud" / ".kulmine" / "config.json"
+        config_above.parent.mkdir()
+        config.rename(config_above)
+        self.start(env)
+        self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
+
     def test_outside_the_cloud_the_projects_kb_is_ignored(self):
         env = self.cloud_session("laptop-without-kb")
         del env["CLAUDE_CODE_REMOTE"]

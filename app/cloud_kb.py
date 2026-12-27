@@ -16,29 +16,26 @@ back to GitHub (`ai_copy.sync`), since the computer of a cloud session is discar
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 import ai_copy  # noqa: E402
 import kb  # noqa: E402
+import settings  # noqa: E402
 
 REPOSITORY = re.compile(r"[\w.-]+/[\w.-]+")
 # The author of the agent's commits when the session's git has none.
 FALLBACK_IDENTITY = {"user.name": "Claude", "user.email": "noreply@anthropic.com"}
 
 
-def is_cloud_session() -> bool:
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-
-
 def configured_repository(project: Path) -> str:
     """The KB's repository, `owner/name`, that the project's config names; "" when it names none."""
     try:
-        config = json.loads((project / ".kulmine" / "config.json").read_text(encoding="utf-8"))
+        config = json.loads((settings.project(project) / settings.CONFIG).read_text(encoding="utf-8"))
         # A project may still name the repository under `vault`, the key of older versions.
         repository = str((config.get("kb") or config["vault"])["repository"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):

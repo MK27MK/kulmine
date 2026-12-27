@@ -104,7 +104,7 @@ Three environment variables turn parts off in every project: `KULMINE_VERIFY=off
 
 ## Cloud sessions
 
-Claude Code sessions in the cloud don't load plugins, so without this they run without kulmine. A project that wants kulmine there keeps a copy of it in `vendor/kulmine`, and a GitHub Actions workflow keeps that copy current and registers its hooks in the project's `.claude/settings.json`, active only in cloud sessions (locally the plugin does the job).
+Claude Code sessions in the cloud don't load the plugins installed on your computer, so without this they run without kulmine. A project that wants kulmine there keeps a copy of it in `vendor/kulmine`, and a GitHub Actions workflow keeps that copy current and registers its hooks in the project's `.claude/settings.json`, active only in cloud sessions (locally the plugin does the job).
 
 ```bash
 git subtree add --prefix vendor/kulmine https://github.com/MK27MK/kulmine.git main --squash

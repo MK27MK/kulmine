@@ -54,8 +54,11 @@ def slug(text: str) -> str:
 
 
 def config(root: Path) -> dict:
-    """The project configuration: `.kulmine/config.json` over the defaults. A broken file raises an error."""
-    file = root / ".kulmine" / "config.json"
+    """The project configuration: the nearest `.kulmine/config.json`, from `root` upwards, over the defaults. A broken file
+    raises an error."""
+    # The same search as `project` in `hooks/settings.py`, which a skill installed without the plugin lacks.
+    files = [folder / ".kulmine" / "config.json" for folder in (root.resolve(), *root.resolve().parents)]
+    file = next((file for file in files if file.is_file()), files[0])
     data = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
     if not isinstance(data, dict):
         raise ValueError(f"{file} must contain a JSON object")
