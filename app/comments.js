@@ -163,7 +163,7 @@ export function startComments({store, button, views = null, findButton = () => b
     const keepFocus = focusKeeper(), readIds = readAnswerIds();
     for (const answerId of comments.map(comment => newAnswerOf(thread(comment), readIds)).filter(Boolean)) markedAnswerIds.add(answerId);
     markObserver.disconnect();
-    list.innerHTML =[...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
+    list.innerHTML = [...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
       || `<p class="k-ui-empty">${isLoaded ? `Select a passage, then press Comment. The agent's answers appear here.` : "Loading…"}</p>`;
     keepFocus();
     for (const mark of list.querySelectorAll(".k-cm-new")) if (!readIds.has(mark.dataset.answer)) markObserver.observe(mark);
@@ -173,7 +173,7 @@ export function startComments({store, button, views = null, findButton = () => b
   const controlOf = (threadElement, action) => threadElement?.querySelector(`[data-act="${action}"]`);
   const threadOf = id => list.querySelector(`.k-cm-thread[data-comment="${id}"]`);
 
-  /** Notes the control in use, and returns a function that focuses it in the list drawn anew: the same control, else the one of
+  /** Notes the control in use, and returns a function that focuses it in the list drawn anew: the same control, else one of
    * the thread that took the place of a deleted thread, else the panel. */
   function focusKeeper() {
     const control = document.activeElement;
@@ -184,7 +184,9 @@ export function startComments({store, button, views = null, findButton = () => b
     const {selectionStart, selectionEnd} = control;
     return () => {
       const sameControl = controlOf(threadOf(id), action);
-      (sameControl || controlOf(list.children[index] || list.lastElementChild, action) || panel).focus({preventScroll: Boolean(sameControl)});
+      // A second press of Enter after a deletion must leave the next thread as it is.
+      const nextAction = action === "delete" ? "show" : action;
+      (sameControl || controlOf(list.children[index] || list.lastElementChild, nextAction) || panel).focus({preventScroll: Boolean(sameControl)});
       if (selectionStart !== undefined) sameControl?.setSelectionRange(selectionStart, selectionEnd);
     };
   }

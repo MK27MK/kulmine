@@ -35,7 +35,8 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .bar, .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .icons { display: flex; margin-right: -10px; }
 .bar h1 { flex: 1 0 auto; }
-.search { position: relative; flex: 1 1 200px; }
+/* The width that decides the rows of the header stays the same while the user types, though a field with text has a smaller padding. */
+.search { position: relative; flex: 1 1 232px; min-width: 232px; }
 /* The matches lie over the map, and the map stays in place while the user types. */
 #matches { position: absolute; z-index: 1; right: 0; top: calc(100% + 8px); width: min(440px, 100vw - 32px); max-height: min(560px, 70vh); display: grid; gap: 16px; padding: 8px; overflow: auto;
   overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }

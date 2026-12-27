@@ -86,6 +86,6 @@ code, .code { font: 13px/20px var(--mono); }
 .narrow.workspace { grid-template-columns: minmax(0, 1fr); } .narrow #side { border-right: 0; } .narrow #resizer { display: none; }
 .narrow:not(.has-open, .is-connecting) #pane, .narrow.has-open #side { display: none; } .narrow .to-list { display: inline-grid; margin-left: -8px; }
 .narrow .panehead { flex-wrap: wrap; padding: 8px 16px; } .narrow .paper { padding: 16px; }
-@media (pointer: coarse) { .folder, .file { min-height: 44px; } .seg button, .btn { height: 44px; } [data-tool] { width: 44px; height: 44px; } .searchbox input { font-size: 16px; } }
+@media (pointer: coarse) { .folder, .file { min-height: 44px; } .seg button, .btn { height: 44px; } [data-tool] { width: 44px; height: 44px; } .searchbox input { height: 44px; font-size: 16px; } .searchbox .icon { top: 14px; } }
 /* Every short transition of the screens takes its time from `--fast`. */
 @media (prefers-reduced-motion: reduce) { :root { --fast: 0s; } }
