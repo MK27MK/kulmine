@@ -186,7 +186,7 @@ def test_brief(project: Project, language: str) -> str:
     checks = ["kulmine: did its rules reach you at the start of this session?"]
     if project.tracker:
         checks.append(LINEAR_CHECK.format(workspace=project.tracker["workspace"], team=project.tracker["team"],
-                                          author=" and the user an app" if project.has_agent_user else ""))
+                                          author=" and the user's role `app`" if project.has_agent_user else ""))
     repository = named_kb_repository(cloud_config(project))
     if repository:
         checks.append(KB_CHECK.format(repository=repository) + (LINEAR_AFTER_KB if project.tracker else ""))
@@ -210,7 +210,8 @@ def steps(project: Project) -> list[Step]:
     if not project.has_agent_user:
         return [Step("Paste the key into the form the cloud session opened, then save it.", project.credential, True)]
     return [
-        Step(f"In the browser, open the environment `{project.name}` for editing, then Network secrets, then Add secret."),
+        Step(f"In the browser, open the environment menu and click the settings icon beside `{project.name}`."),
+        Step(f"Open Network secrets, delete an old secret for {MCP_HOST} if there is one, then press Add secret."),
         Step("Secret type: choose OAuth 2.0 client credentials."),
         Step("Client ID: paste.", project.credential["client_id"]),
         Step("Client secret: paste.", project.credential["client_secret"], True),

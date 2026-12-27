@@ -215,10 +215,17 @@ def note_index(kb: Path, every_folder: bool = False) -> dict[str, list[str]]:
     return notes_by_name
 
 
+def folders_and_name(note: str) -> list[str]:
+    """The note's folders and its name without the extension. Python 3.13 raises an error on `with_suffix("")` for a
+    note named `..md`, so the folders and the name split here."""
+    note_path = Path(note)
+    return [*note_path.parent.parts, note_path.stem]
+
+
 def breadcrumb(kb: Path, note: str) -> list[str]:
     """The note's folders and name inside the KB, as Obsidian shows them, in Unicode's normalization form C (NFC):
     the KB's own name stays out, since a top folder can share it."""
-    return list(Path(unicodedata.normalize("NFC", note)).with_suffix("").parts)
+    return folders_and_name(unicodedata.normalize("NFC", note))
 
 
 def shown_note(kb: Path, note: str, exists: bool) -> dict:
@@ -471,7 +478,7 @@ def words(text: str) -> list[str]:
 
 def title_words(note: str) -> list[str]:
     """The words of the note's name and folders."""
-    return words(" ".join(Path(note).with_suffix("").parts))
+    return words(" ".join(folders_and_name(note)))
 
 
 def unquote(value: str) -> str:

@@ -32,7 +32,7 @@ The user saves the credential in the environment's network secrets. Anthropic's 
   ```
 
 - Leave the command to the user: it needs their keyboard.
-- Ask the user to delete the environment's old secret for `mcp.linear.app` first: the proxy sends one secret per host.
+- In a project with the user's personal key, ask the user to delete the environment's old secret for `mcp.linear.app` first: the proxy sends one secret per host.
 - Keep tokens out of the setup script and of the session's files: every command of the session could read them.
 
 ## 3. The check
