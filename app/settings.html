@@ -75,9 +75,8 @@ a { color: inherit; text-underline-offset: 3px; }
   </div>
 </main>
 <script type="module">
-import { ACTIONS, escapeHtml } from "/actions.js";
-import { rich } from "/architecture_rows.js";
-import { Changes } from "/context_changes.js";
+import { ACTIONS, escapeHtml, rich } from "/actions.js";
+import { Changes } from "/changes.js";
 import { hideToast, post, read, toast } from "/shared.js";
 const $ = selector => document.querySelector(selector);
 const settingByKey = new Map();

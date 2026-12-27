@@ -2,9 +2,9 @@
 // session from the side, with the panel under it and the story of one message. A narrow window has the list of the layers, with
 // their files by name, in place of the stack and the plans.
 import {FROM_THE_SIDE, SKEW, corners, endOfName, fromAnAngle, placeOn, planWidth, rectangle} from "/architecture_plates.js";
-import {kindOf, markHTML, markPath, nameAndFile, pieceMarkup, rich, toolWords} from "/architecture_rows.js";
+import {kindOf, markHTML, markPath, nameAndFile, pieceMarkup, toolWords} from "/architecture_rows.js";
 import {$, all, clamp, drawing, foot, index, isWide, momentOrder, session, stage, state, sum, waitingList} from "/architecture_state.js";
-import {escapeHtml} from "/actions.js";
+import {escapeHtml, rich} from "/actions.js";
 
 // ---- The stack. A plate rises by LIFT when its layer is pointed at.
 export const LIFT = 8;

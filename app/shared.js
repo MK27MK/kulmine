@@ -1,7 +1,7 @@
 // The pieces kulmine's scripts share on every page and on the home page: styles that hold inside any page, a request to
 // the web app, one side panel, one toast, one tooltip and one order in which Esc closes them. The icons and the names of the
 // actions are in actions.js.
-import {drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
+import {ACTIONS, drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
 export {escapeHtml};
 
 /** Adds the styles of kulmine's own elements: `rules` nest in `.k-ui`, with the weight of an id, so that a page's rules
@@ -16,9 +16,9 @@ export function addStyle(rules, others = "") {
 const TOOL_STYLE = `
   .k-tool { position: relative; flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
     border-radius: 8px; background: none; color: var(--k-tool-ink, inherit); text-decoration: none; cursor: pointer; }
-  .k-tool svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: round;
-    stroke-linejoin: round; }
-  .k-tool svg * { fill: inherit; stroke: inherit; vector-effect: non-scaling-stroke; }
+  .k-tool svg { display: block; width: 20px; height: 20px; max-width: none; margin: 0; fill: none; stroke: currentColor; stroke-width: 1.5px;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .k-tool svg * { fill: inherit; stroke: inherit; stroke-width: inherit; vector-effect: non-scaling-stroke; }
   .k-tool svg.k-solid { fill: currentColor; stroke: none; }
   .k-tool:disabled { opacity: .4; cursor: default; }
   .k-tool:active:not(:disabled) { transform: scale(.96); }
@@ -27,6 +27,9 @@ const TOOL_STYLE = `
   @media (hover: hover) and (pointer: fine) {
     .k-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; transition: background-color 120ms; } }
   @media (pointer: coarse) { .k-tool { width: 44px; height: 44px; } }`;
+
+/** A window where the side panel leaves no useful room beside it, so the panel covers the page. */
+const NARROW_WINDOW = "(max-width: 480px)";
 
 // The colours are the page's own tokens, else neutral ones that follow its light or dark scheme.
 addStyle(`
@@ -37,19 +40,20 @@ addStyle(`
   :where(h2, h3, p, ul, li, a, button, input, textarea, section, header, div, span, kbd) {
     all: revert; box-sizing: border-box; margin: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; }
   :where(ul) { list-style: none; }
-  svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: round;
-    stroke-linejoin: round; }
+  svg { display: block; width: 20px; height: 20px; max-width: none; margin: 0; fill: none; stroke: currentColor; stroke-width: 1.5px;
+    stroke-linecap: round; stroke-linejoin: round; }
   svg.k-solid { fill: currentColor; stroke: none; }
-  svg * { fill: inherit; stroke: inherit; vector-effect: non-scaling-stroke; }
+  svg * { fill: inherit; stroke: inherit; stroke-width: inherit; vector-effect: non-scaling-stroke; }
   &:focus-visible, :focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
   ::placeholder { color: var(--k-muted); opacity: 1; }
 
   ${TOOL_STYLE}
 
   /* 9999 is the highest layer in common use: above it a page's own header leaves the panel's Close button free. */
-  &.k-ui-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10060; width: min(400px, 100vw); display: flex;
+  &.k-ui-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10060; width: 400px; display: flex;
     flex-direction: column; background: var(--k-bg); border-left: 1px solid var(--k-line); box-shadow: -12px 0 32px rgb(0 0 0 / .16);
     -webkit-user-select: text; user-select: text; }
+  @media ${NARROW_WINDOW} { &.k-ui-panel { width: 100vw; border-left: 0; } }
   .k-ui-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px;
     border-bottom: 1px solid var(--k-line); }
   .k-ui-head h2 { font-size: 16px; font-weight: 600; text-wrap: balance; }
@@ -119,9 +123,10 @@ export const post = (path, body, options = {}) => answerTo(path, {method: "POST"
 // ---- The mark for later.
 /** Shows on the clock button of a passage whether the passage is marked for later. */
 export function showMark(button, isMarked) {
+  const actionName = ACTIONS[isMarked ? "read" : "later"].name;
   button.innerHTML = iconHTML(isMarked ? "marked" : "later");
-  button.setAttribute("aria-pressed", String(isMarked));
-  button.dataset.tip = isMarked ? "Mark as read" : "Mark for later";
+  button.setAttribute("aria-label", actionName);
+  button.dataset.tip = actionName;
 }
 
 // ---- Esc closes the surface opened last.
@@ -166,27 +171,36 @@ export function takenAt(edge) {
 // ---- The side panel: one at a time, opened by the button `opener`.
 let panel = null;
 
+// The keys and a screen reader skip a page the panel covers.
+const narrowWindow = matchMedia(NARROW_WINDOW);
+const disableCoveredPage = () => { document.body.inert = Boolean(panel) && narrowWindow.matches; };
+narrowWindow.addEventListener("change", disableCoveredPage);
+
 /** Opens the panel under `title` and returns its element; `onClose` runs when it closes, for any reason. */
 export function openPanel({title, opener, onClose}) {
   closePanel();
+  const focusedBefore = document.activeElement;
   const element = uiElement("aside", "k-ui-panel", {"aria-label": title});
   element.innerHTML = `<header class="k-ui-head"><h2>${escapeHtml(title)}</h2>${toolHTML("close")}</header>`;
   const closeAndReturn = () => closePanel({isFocusReturned: true});
   element.querySelector("button").addEventListener("click", closeAndReturn);
   attach(element);
   opener.setAttribute("aria-expanded", "true");
-  panel = {element, opener, onClose, forgetEscape: closeOnEscape(closeAndReturn)};
+  panel = {element, opener, focusedBefore, onClose, forgetEscape: closeOnEscape(closeAndReturn)};
+  disableCoveredPage();
   return element;
 }
 
 export function closePanel({isFocusReturned = false} = {}) {
   if (!panel) return;
-  const {element, opener, onClose, forgetEscape} = panel;
+  const {element, opener, focusedBefore, onClose, forgetEscape} = panel;
   panel = null;
+  disableCoveredPage();
   forgetEscape();
   element.remove();
   opener.setAttribute("aria-expanded", "false");
-  if (isFocusReturned) opener.focus({preventScroll: true});
+  // A narrow window hides some openers with the list they belong to.
+  if (isFocusReturned) (opener.checkVisibility() ? opener : focusedBefore)?.focus({preventScroll: true});
   onClose?.();
 }
 
@@ -252,7 +266,9 @@ const tipBarOf = control => control.closest("[data-tip-bar]");
 
 function showTip(control, isAnimated = false) {
   clearTimeout(tipTimer);
-  if (!control.isConnected || !control.dataset.tip) return;
+  // The menu or the window the control has opened takes the place of its tooltip.
+  const isOpen = control.matches('[aria-haspopup][aria-expanded="true"]');
+  if (!control.isConnected || !control.dataset.tip || isOpen) return;
   tip.classList.toggle("k-ui-first", isAnimated);
   tipOwner = control;
   tip.innerHTML = escapeHtml(control.dataset.tip) + (control.dataset.key ? `<kbd>${escapeHtml(control.dataset.key)}</kbd>` : "");

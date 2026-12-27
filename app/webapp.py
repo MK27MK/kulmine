@@ -68,7 +68,7 @@ SCREENS = {"/": HERE / "home.html", "/context": HERE / "context.html", "/kb": HE
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow"}
 SCRIPTS = ("/nav.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
-           "/context_pane.js", "/context_changes.js", "/context_search.js", "/context_comments.js",
+           "/context_pane.js", "/changes.js", "/context_search.js", "/context_comments.js",
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_plates.js",
            "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",

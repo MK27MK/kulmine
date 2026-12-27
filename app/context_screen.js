@@ -3,7 +3,7 @@
 // reads the project again when it changes. The files that instruct the agent are on the Architecture screen.
 import {CHEVRON, escapeHtml, iconHTML} from "/actions.js";
 import {GLOSSARY, countWaiting, isWaitingFile, marksHTML, partOfId} from "/context_part.js";
-import {Changes, watchReview} from "/context_changes.js";
+import {Changes, watchReview} from "/changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
 import {GlossaryPane} from "/context_glossary.js";

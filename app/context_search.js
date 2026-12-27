@@ -61,7 +61,7 @@ export class Search {
     if (event.isComposing || event.defaultPrevented) return;
     const {field, list} = this, isCommand = event.metaKey || event.ctrlKey, pressedKey = event.key.toLowerCase();
     const isInText = event.target.closest?.("input:not([type=checkbox]), textarea");
-    if (isCommand && pressedKey === "p" && !event.shiftKey || pressedKey === "/" && !isInText) {
+    if (isCommand && pressedKey === "k" && !event.shiftKey || pressedKey === "/" && !isInText) {
       event.preventDefault();
       field.focus();
       field.select();

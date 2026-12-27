@@ -1,6 +1,7 @@
 // The words and the marks of the Architecture screen: the shape of each kind of file, the name of a piece with its file, and the
 // HTML of a row, a layer's label and a room.
 import {escapeHtml} from "/actions.js";
+import {shortPath} from "/tree.js";
 
 // ---- The kinds of files. Each has a colour (`architecture.css`) and a shape, so that a mark is told without its colour.
 const circle = radius => scale => `M${-radius * scale} 0a${radius * scale} ${radius * scale} 0 1 0 ${2 * radius * scale} 0a${radius * scale} ${radius * scale} 0 1 0 ${-2 * radius * scale} 0z`;
@@ -28,8 +29,6 @@ export const markHTML = (kind, isOff = false) => `<span class="kind-mark" data-k
 const WORDS_BY_TOOL = {Edit: "edits", Write: "edits", NotebookEdit: "edits", Bash: "commands", Read: "reads", WebFetch: "web pages", Agent: "subagents",
   AskUserQuestion: "questions", "kulmine:verifier": "the verifier", "claude-code-guide": "the docs guide"};
 export const toolWords = tools => [...new Set(tools.map(tool => WORDS_BY_TOOL[tool] ?? tool))].join(", ");
-/** The HTML of a text with its `code`. */
-export const rich = text => escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 
 // ---- The plain name of a piece and its file.
 export function plainName({name, kind, isOwn}) {
@@ -41,21 +40,15 @@ export function plainName({name, kind, isOwn}) {
 }
 const nameWithState = piece => `${plainName(piece)}${piece.is_off ? ", off" : ""}`;
 
-// The files of several folders have these names, so each shows its folder.
-const SHARED_NAMES = ["SKILL.md", "rules.md"];
-export function shortPath({file, name, isOwn}) {
-  if (isOwn) return file;
-  const folders = file.split("/"), fileName = folders.pop();
-  return SHARED_NAMES.includes(fileName) || fileName === name ? `${folders.pop()}/${fileName}` : fileName;
-}
 export const breakable = path => escapeHtml(path).replace(/[_/]/g, "$&<wbr>");
-export const nameAndFile = piece => `<span>${escapeHtml(nameWithState(piece))}</span> <code class="unbroken">${breakable(shortPath(piece))}</code>`;
+const pathOf = ({file, name, isOwn}) => isOwn ? file : shortPath(file, name);
+export const nameAndFile = piece => `<span>${escapeHtml(nameWithState(piece))}</span> <code class="unbroken">${breakable(pathOf(piece))}</code>`;
 export const commaSeparated = names => names.map((name, order) => `<span class="unbroken">${name}${order < names.length - 1 ? "," : ""}</span>`).join(" ");
 
 /** The row of a piece, with a room that `drawMarks` fills beside the files the user manages. */
 export const pieceMarkup = (piece, wordsMarkup) => `<button type="button" class="piece${piece.is_off ? " is-off" : ""}" data-piece="${escapeHtml(piece.id)}"
   aria-expanded="false">${markHTML(kindOf(piece), piece.is_off)}${wordsMarkup}${piece.managed.length ? '<span class="to-review"></span>' : ""}</button>`;
-export const namedPiece = piece => pieceMarkup(piece, `<span class="title">${escapeHtml(nameWithState(piece))}</span><span class="path">${breakable(shortPath(piece))}</span>`);
+export const namedPiece = piece => pieceMarkup(piece, `<span class="title">${escapeHtml(nameWithState(piece))}</span><span class="path">${breakable(pathOf(piece))}</span>`);
 
 // ---- The layers and their rooms.
 export const labelMarkup = layer => `<section class="layer" id="layer-${layer.slug}" data-k-section><h2 id="name-${layer.slug}"><a class="layer-name" href="#${layer.slug}">${escapeHtml(layer.name)}</a><span class="to-review"></span></h2>

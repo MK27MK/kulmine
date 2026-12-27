@@ -1,5 +1,5 @@
-// The changes to the files under review, on the Context and the Architecture screens: the user's, one after the other with the
-// way back from each and the question about its reason, and the agent's, read as they happen.
+// Undo and Redo of the user's changes on Home, Context, Architecture and Settings, with the question about the reason of each
+// change, and the watch that shows the agent's changes to the files under review as they happen.
 import {askReason} from "/reason_menu.js";
 import {read, tellFailure, toast} from "/shared.js";
 
@@ -53,11 +53,17 @@ export class Changes {
     this.running = this.running.then(step).catch(async error => {
       tellFailure(error);
       await this.refresh().catch(() => { /* The toast has told the reason. */ });
-    }).then(() => {
-      this.undoButton.disabled = !this.done.length;
-      this.redoButton.disabled = !this.undone.length;
-    });
+    }).then(() => this.drawButtons());
     return this.running;
+  }
+
+  /** Disables Undo and Redo when their stack is empty. The focus moves to the other button, since a disabled one loses it. */
+  drawButtons() {
+    const {undoButton, redoButton, done, undone} = this, focused = document.activeElement;
+    undoButton.disabled = !done.length;
+    redoButton.disabled = !undone.length;
+    if (focused === undoButton && undoButton.disabled) redoButton.focus();
+    else if (focused === redoButton && redoButton.disabled) undoButton.focus();
   }
 
   onKey(event) {

@@ -9,6 +9,9 @@
 export const escapeHtml = text => String(text ?? "").replace(/[&<>"']/g,
   character => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[character]);
 
+/** The HTML of a text with its `code`. */
+export const rich = text => escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+
 const BUBBLE = '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>';
 const PAGE = '<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/>';
 const FOLDER = '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>';
@@ -72,9 +75,9 @@ export const ACTIONS = {
   move: {icon: "move", name: "Move to…"},
   private: {icon: "lock", name: "Private"},
   later: {icon: "later", name: "Mark for later"},
-  marks: {icon: "list", name: "All marks"},
+  marks: {icon: "list", name: "For later"},
   read: {icon: "check", name: "Mark as read", key: "⌫"},
-  save: {icon: "save", name: "Save to KB", key: "⌘S"},
+  save: {icon: "save", name: "Save to My KB", key: "⌘S"},
   toMine: {icon: "toMine", name: "Copy to My KB"},
   toAi: {icon: "toAi", name: "Copy to AI KB"},
   close: {icon: "close", name: "Close", key: "Esc"},

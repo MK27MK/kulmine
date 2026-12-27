@@ -7,7 +7,14 @@ export const BACK = toolHTML("back", {act: "close", className: "to-list", label:
 
 export const folderOf = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 export const nameOf = path => path.slice(path.lastIndexOf("/") + 1);
-export const byName = (first, second) => first.localeCompare(second, undefined, {numeric: true, sensitivity: "base"});
+// The files of several folders have these names.
+const REPEATED_NAMES = ["SKILL.md", "rules.md"];
+/** The name of the file at `path`, after its folder when the name alone is ambiguous or repeats `title`. */
+export function shortPath(path, title) {
+  const fileName = nameOf(path), isAmbiguous = REPEATED_NAMES.includes(fileName) || fileName === title;
+  return isAmbiguous && folderOf(path) ? `${nameOf(folderOf(path))}/${fileName}` : fileName;
+}
+export const byName =(first, second) => first.localeCompare(second, undefined, {numeric: true, sensitivity: "base"});
 /** A text in the form in which two names or a search match, whatever their case and accents. */
 export const comparable = text => text.normalize("NFC").toLowerCase();
 export const plural = (n_of_things, word) => `${n_of_things} ${word}${n_of_things === 1 ? "" : "s"}`;

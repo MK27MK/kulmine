@@ -1,9 +1,10 @@
 // The explanation of a piece of the map, or of a way back between two moments: it shows on hover and on focus, and a click keeps it
 // open.
 import {isStill} from "/architecture_motion.js";
-import {KINDS, breakable, commaSeparated, kindOf, markHTML, plainName, rich, shortPath, toolWords} from "/architecture_rows.js";
+import {KINDS, breakable, commaSeparated, kindOf, markHTML, plainName, toolWords} from "/architecture_rows.js";
 import {$, clamp, momentOrder, pane, state, tip} from "/architecture_state.js";
-import {escapeHtml, toolHTML} from "/actions.js";
+import {escapeHtml, rich, toolHTML} from "/actions.js";
+import {shortPath} from "/tree.js";
 
 /** The explained element, and whether a click keeps its explanation open. */
 export const explained = {anchor: null, isPinned: false};
@@ -22,7 +23,7 @@ function explanation({dataset}) {
   }
   const {piece, part} = state.placeById.get(dataset.piece), pointedMoment = piece.moments.find(({moment}) => moment === dataset.moment);
   const stateNote = piece.is_off ? ", off in this project" : part?.is_off ? ", still on" : "", momentNames = momentWords(piece, pointedMoment?.moment);
-  const [mainFile, ...otherFiles] = piece.files, paths = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(shortPath({file})))];
+  const [mainFile, ...otherFiles] = piece.files, paths = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(shortPath(file)))];
   const kind = kindOf(piece), name = plainName(piece);
   return `<div class="tip-head"><strong>${escapeHtml(name)}</strong>${toolHTML("comment", {label: `Comment on ${name}`})}</div><p class="kind">${markHTML(kind, piece.is_off)}<span>${KINDS[kind].name}${stateNote}</span></p>
     <p>${rich(pointedMoment?.says ?? piece.says)}</p><dl>${momentNames.length ? `<dt>Runs on</dt><dd>${commaSeparated(momentNames)}</dd>` : ""}<dt>${otherFiles.length ? "Files" : "File"}</dt>

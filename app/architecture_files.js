@@ -2,16 +2,16 @@
 // the list of those to review, the pane of the open file, the search, the comments and the user's changes.
 import {markCurrent} from "/architecture_drawings.js";
 import {hideExplanation} from "/architecture_tip.js";
-import {KINDS, breakable, kindOf, markHTML, plainName, rich, shortPath} from "/architecture_rows.js";
+import {KINDS, breakable, kindOf, markHTML, plainName} from "/architecture_rows.js";
 import {$, all, page, pane, state, sum, tip, waitingList} from "/architecture_state.js";
-import {escapeHtml, toolHTML} from "/actions.js";
+import {escapeHtml, rich, toolHTML} from "/actions.js";
 import {countWaiting, isWaitingFile, marksHTML} from "/context_part.js";
-import {Changes, watchReview} from "/context_changes.js";
+import {Changes, watchReview} from "/changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
 import {Search, fileRowHTML, matchGroupHTML, smallHTML} from "/context_search.js";
 import {hideTip, read, toast} from "/shared.js";
-import {folderOf} from "/tree.js";
+import {folderOf, shortPath} from "/tree.js";
 
 const CHOICES_KEY = "kulmine.architecture.choices";
 const matchesBox = $("#matches");
@@ -226,7 +226,7 @@ export class HarnessFiles {
   aboutHTML(path) {
     const {piece} = state.placeByPath.get(path), kind = kindOf(piece);
     const tabs = piece.managed.map(managedPath => `<button type="button" class="btn" data-file="${escapeHtml(managedPath)}" aria-current="${managedPath === path}">` +
-      `${breakable(shortPath({file: managedPath}))}${marksHTML(this.fileByPath.get(managedPath) || {new: 0, changed: 0, comments: 0})}</button>`);
+      `${breakable(shortPath(managedPath))}${marksHTML(this.fileByPath.get(managedPath) || {new: 0, changed: 0, comments: 0})}</button>`);
     return `<section class="about-file"><p>${markHTML(kind)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}</span></p>` +
       `${tabs.length > 1 ? `<nav class="file-tabs" aria-label="Files of ${escapeHtml(plainName(piece))}">${tabs.join("")}</nav>` : ""}</section>`;
   }

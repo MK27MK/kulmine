@@ -93,13 +93,12 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 </main>
 <script type="module">
 import { escapeHtml, toolHTML } from "/actions.js";
-import { shortPath } from "/architecture_rows.js";
-import { Changes } from "/context_changes.js";
+import { Changes } from "/changes.js";
 import { GLOSSARY, countWaiting } from "/context_part.js";
 import { DEFAULT_KINDS, KBModel, titleOf } from "/kb_tree.js";
 import { openFinder, saveMark } from "/later.js";
 import { hideToast, post, read } from "/shared.js";
-import { byName, plural } from "/tree.js";
+import { byName, plural, shortPath } from "/tree.js";
 const $ = (selector, element = document) => element.querySelector(selector);
 const main = $("main"), heading = $("h1"), grid = $("#pages");
 
@@ -128,7 +127,7 @@ function showFilesToReview(tile, files, { addressOf, stateWithoutFiles }) {
   const count = files.reduce((total, reviewedFile) => total + countWaiting(reviewedFile), 0), ending = count === 1 ? "" : "s";
   const kinds = [count > n_of_terms && `section${ending}`, n_of_terms && `term${ending}`].filter(Boolean);
   showWork(tile, { count, unit: `${kinds.join(" and ")} to review`, href: addressOf(encodeURIComponent(file.path)),
-    next: `Start with ${file.path === GLOSSARY ? "the glossary" : shortPath({ file: file.path })}` });
+    next: `Start with ${file.path === GLOSSARY ? "the glossary" : shortPath(file.path)}` });
 }
 
 function showReview({ project, files }) {
