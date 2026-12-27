@@ -81,6 +81,8 @@ h2 { font: 600 20px/28px var(--sans); margin: 0; }
   <h1 id="project">kulmine</h1>
   <div class="summary">
     <a class="tile" href="/context"><h3>Context</h3><span class="big" id="n-to-review">–</span><p class="what">sections and terms to review</p></a>
+    <a class="tile" href="/architecture"><h3>Architecture</h3><span class="big" id="n-of-harness-sections">–</span>
+      <p class="what">sections of harness files to review</p></a>
     <a class="tile" href="/kb"><h3><abbr title="Knowledge base: your notes and the agent's">KB</abbr></h3><span class="big" id="n-of-differences">–</span>
       <p class="what" id="kb-state">differences between My KB and AI KB</p></a>
     <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong><span class="big" id="later-n"></span>
@@ -267,7 +269,10 @@ get("/api/review/files").then(({ project, files }) => {
   $("#project").textContent = project;
   document.title = `kulmine · ${project}`;
   // The terms of the glossary count among the parts of its file.
-  $("#n-to-review").textContent = files.reduce((total, file) => total + file.new + file.changed, 0);
+  const countToReview = isHarness => files.filter(file => file.is_harness === isHarness)
+    .reduce((total, file) => total + file.new + file.changed, 0);
+  $("#n-to-review").textContent = countToReview(false);
+  $("#n-of-harness-sections").textContent = countToReview(true);
 });
 // The tile of the marks takes its place first, so the pages under it never move.
 Promise.all([get("/api/pages"), showLater()]).then(([answer]) => { pages = answer.pages; showPages(); });

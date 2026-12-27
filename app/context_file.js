@@ -1,15 +1,14 @@
-// The open markdown file of the Context screen: one card for each section, which the user approves, compares with the text they
-// approved before and comments on. The user also disables parts of a section: each leaves the file and waits in
-// `.kulmine/disabled.json` until it is enabled again.
-import {closeOnEscape, escapeHtml, hideTip, post, read, toast} from "/shared.js";
-import {COMMENT_BUTTON, approveAllHTML, changeHTML, changesBetween, decisionHTML, iconButton, isToReview, isWaitingPart, statusHTML, threadHTML} from "/context_card.js";
+// An open markdown file under review, on the Context screen and on the map of the Architecture screen: one card for each section,
+// which the user approves, compares with the text they approved before and comments on. The user also disables parts of a
+// section: each leaves the file and waits in `.kulmine/disabled.json` until it is enabled again.
+import {closeOnEscape, escapeHtml, hideTip, post, read} from "/shared.js";
+import {approveAllHTML, changeHTML, changesBetween, commentButtonHTML, decisionHTML, iconButton, idOfPart, isToReview, isWaitingPart, statusHTML} from "/context_card.js";
 import {BACK, ICON, folderOf, nameOf, plural} from "/tree.js";
 
 const BULLET = /^(\s*)([-*+]|\d+[.)])\s/, FENCE = /^\s*(```|~~~)/;
 const TOP_OF_FILE = "(top of the file)";
 
 const $ = (selector, element = document) => element.querySelector(selector);
-const disableButton = $("#disable-at"), placingBar = $("#placing-bar");
 const indentOf = text => text.match(/^\s*/)[0].length;
 
 const changedLinesHTML = (approvedText, currentText) => changesBetween(approvedText.split("\n"), currentText.split("\n"))
@@ -66,38 +65,37 @@ function linesHTML({lines, disabled: parts}) {
   return html ? `<div class="lines" tabindex="-1">${html}</div>` : '<p class="label">No text under this heading</p>';
 }
 
-function sectionHTML(section, draft) {
+function sectionHTML(path, section) {
   const headingsAbove = section.key.split(" › ").slice(0, -1);
-  return `<article class="card${isToReview(section) ? " review" : ""}" data-section="${escapeHtml(section.key)}"><header class="cardhead"><div>` +
-    `${headingsAbove.length ? `<p class="trail">${escapeHtml(headingsAbove.join(" › "))}</p>` : ""}<h3>${escapeHtml(section.key === TOP_OF_FILE ? "Top of the file" : section.heading)}${statusHTML(section)}</h3></div>` +
-    `<div class="actions"><span class="count">Line ${section.line}</span>${COMMENT_BUTTON}${decisionHTML(section)}</div></header>` +
+  return `<article class="card${isToReview(section) ? " review" : ""}" id="${escapeHtml(idOfPart(path, section.key))}" data-k-section data-section="${escapeHtml(section.key)}"><header class="cardhead"><div>` +
+    `${headingsAbove.length ? `<p class="trail">${escapeHtml(headingsAbove.join(" › "))}</p>` : ""}<h3><span data-heading>${escapeHtml(section.key === TOP_OF_FILE ? "Top of the file" : section.heading)}</span>${statusHTML(section)}</h3></div>` +
+    `<div class="actions"><span class="count">Line ${section.line}</span>${commentButtonHTML(section)}${decisionHTML(section)}</div></header>` +
     // A changed section shows its text like any other, to disable or place parts in, with the change since the approval under it.
-    linesHTML(section) + (section.status === "changed" ? changeHTML(`<div class="changed-lines">${changedLinesHTML(section.approved, section.text)}</div>`) : "") +
-    `${threadHTML(section.comments, draft)}</article>`;
+    `${linesHTML(section)}${section.status === "changed" ? changeHTML(`<div class="changed-lines">${changedLinesHTML(section.approved, section.text)}</div>`) : ""}</article>`;
 }
 
-/** The pane of the open file. `screen` runs the changes with `make` and gives the user's choices. */
+/** The bar that shows while the user picks the line a part goes after. */
+function createPlacingBar() {
+  const placingBar = document.createElement("div");
+  Object.assign(placingBar, {className: "placing-bar", role: "status", hidden: true});
+  placingBar.innerHTML = '<span>Click the line above its new place.</span><button type="button" class="btn" data-act="top">Top of the file</button>' +
+    '<button type="button" class="btn" data-act="cancel">Cancel<kbd>Esc</kbd></button>';
+  document.body.append(placingBar);
+  return placingBar;
+}
+
+/** The pane of the open file. `screen` runs the changes with `make`, gives the user's choices, writes a comment on an element of
+ * the pane with `commentOn` and tints the commented passages with `tint` after a redraw. A screen with more to say about a file
+ * gives `closeButton`, in place of the way back to the list, and `aboutHTML(path)`, shown above the sections. */
 export class FilePane {
   constructor(element, screen) {
-    Object.assign(this, {element, screen, path: "", sections: [], lostParts: [], placedPart: ""});
+    Object.assign(this, {element, screen: {closeButton: BACK, aboutHTML: () => "", ...screen}, path: "", sections: [], lostParts: [], placedPart: "", selectedPart: null,
+      placingBar: createPlacingBar()});
     element.addEventListener("click", event => { if (this.path) this.onClick(event); });
     element.addEventListener("change", ({target}) => { if (this.path && target.dataset.act) this.onTick(target); });
-    element.addEventListener("input", ({target}) => { if (this.path && target.closest(".say")) screen.drafts.keep(this.path, this.keyOf(target), target.value); });
-    element.addEventListener("submit", event => { if (this.path) this.onComment(event); });
-    document.addEventListener("selectionchange", () => this.offerDisable());
-    addEventListener("scroll", () => { if (!disableButton.hidden) this.offerDisable(); }, true);
-    // The button keeps the selection: a press on it must not clear it before the click.
-    disableButton.addEventListener("mousedown", event => event.preventDefault());
-    disableButton.addEventListener("click", () => {
-      const {start, end} = this.selectedPart;
-      getSelection().removeAllRanges();
-      this.disable(start, end, "the selection");
-    });
-    $("#placing-top").addEventListener("click", () => this.enable(this.placedPart, {after_line: 0, line_text: ""}));
-    $("#placing-cancel").addEventListener("click", () => this.stopPlacing());
+    $("[data-act=top]", this.placingBar).addEventListener("click", () => this.enable(this.placedPart, {after_line: 0, line_text: ""}));
+    $("[data-act=cancel]", this.placingBar).addEventListener("click", () => this.stopPlacing());
   }
-
-  get isWriting() { return Boolean(document.activeElement.closest(".say")?.querySelector("textarea").value.trim()); }
 
   async open(path, key) {
     this.path = path;
@@ -108,7 +106,6 @@ export class FilePane {
   close() {
     this.stopPlacing();
     this.path = "";
-    disableButton.hidden = true;
   }
 
   async refresh() {
@@ -136,11 +133,12 @@ export class FilePane {
     const {scrollTop} = this.element;
     const shownSections = this.screen.isOnlyWaiting() ? this.sections.filter(isWaitingPart) : this.sections;
     const folder = folderOf(this.path);
-    const cards = shownSections.map(section => sectionHTML(section, this.screen.drafts.textFor(this.path, section.key))).join("") || `<p class="empty">${this.sections.length ? "You approved every section of this file." : "This file is empty."}</p>`;
-    this.element.innerHTML = `<header class="panehead">${BACK}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${escapeHtml(nameOf(this.path))}</h2>` +
+    const cards = shownSections.map(section => sectionHTML(this.path, section)).join("") || `<p class="empty">${this.sections.length ? "You approved every section of this file." : "This file is empty."}</p>`;
+    this.element.innerHTML = `<header class="panehead">${this.screen.closeButton}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${escapeHtml(nameOf(this.path))}</h2>` +
       `${iconButton("delete", ICON.trash, "Delete this file")}${approveAllHTML(this.sections.filter(isToReview))}</header>` +
-      `<div class="paper">${this.lostPartsHTML()}<div class="cards">${cards}</div></div>`;
+      `<div class="paper">${this.screen.aboutHTML(this.path)}${this.lostPartsHTML()}<div class="cards">${cards}</div></div>`;
     this.element.scrollTop = scrollTop;
+    this.screen.tint();
   }
 
   /** The parts whose place in the file is gone: the user puts each back after a line they pick. */
@@ -150,8 +148,6 @@ export class FilePane {
     return `<section class="lost"><h3>${lostParts.length === 1 ? "A disabled part lost its place" : `${lostParts.length} disabled parts lost their place`}</h3>${
       lostParts.map(part => `<div class="lost-part"><span>${escapeHtml(part.text)}</span><button type="button" class="btn" data-act="place" data-part="${escapeHtml(part.id)}">Put back…</button></div>`).join("")}</section>`;
   }
-
-  keyOf(element) { return element.closest("[data-section]").dataset.section; }
 
   cardOf(key) { return $(`[data-section="${CSS.escape(key)}"]`, this.element); }
 
@@ -163,7 +159,7 @@ export class FilePane {
     card?.scrollIntoView({block: "start"});
   }
 
-  // ---- Approving and commenting.
+  // ---- Approving and deleting.
   sectionOf(key) { return this.sections.find(section => section.key === key); }
 
   approve(sections) {
@@ -182,39 +178,6 @@ export class FilePane {
   sendBack({key, text, heading}) {
     return this.screen.make({label: `${heading} is back to review`,
       run: () => this.send("approve", {key, text, approved: false}), takeBack: () => this.send("approve", {key, text, approved: true})});
-  }
-
-  openCommentForm(key) {
-    if (this.screen.drafts.textFor(this.path, key) === undefined) {
-      this.screen.drafts.keep(this.path, key, "");
-      this.draw();
-    }
-    $(".say textarea", this.cardOf(key)).focus();
-  }
-
-  closeCommentForm(key) {
-    this.screen.drafts.forget(this.path, key);
-    this.draw();
-  }
-
-  async onComment(event) {
-    event.preventDefault();
-    const key = this.keyOf(event.target), text = $("textarea", event.target).value.trim();
-    if (!text) return;
-    const {path} = this;
-    try {
-      const answer = await post("/api/review/comment", {path, key, text});
-      this.screen.drafts.forget(path, key);
-      if (this.path === path) this.take(answer);
-      toast("The agent reads your comment in its next session");
-      await this.screen.readFiles();
-    } catch (error) { toast(error.message); }
-  }
-
-  resolve(id) {
-    const comment = this.sections.flatMap(section => section.comments).find(candidate => candidate.id === id), {resolved} = comment;
-    return this.screen.make({label: resolved ? "Reopened the comment" : "Resolved the comment",
-      run: () => this.send("resolve", {id, resolved: !resolved}), takeBack: () => this.send("resolve", {id, resolved})});
   }
 
   /** The file waits in the app's trash, out of the project, until an undo puts it back. */
@@ -284,7 +247,7 @@ export class FilePane {
     this.wasOnlyWaiting = this.screen.isOnlyWaiting();
     this.screen.showOnlyWaiting(false);
     document.body.classList.add("placing");
-    placingBar.hidden = false;
+    this.placingBar.hidden = false;
     this.forgetEscape = closeOnEscape(() => this.stopPlacing());
   }
 
@@ -293,7 +256,7 @@ export class FilePane {
     this.placedPart = "";
     this.forgetEscape();
     document.body.classList.remove("placing");
-    placingBar.hidden = true;
+    this.placingBar.hidden = true;
     this.screen.showOnlyWaiting(this.wasOnlyWaiting);
   }
 
@@ -326,18 +289,16 @@ export class FilePane {
     if (!this.textBetween(start, end).trim()) return null;
     // A selection that runs to the end of its last line takes that line's break too: whole lines leave no blank line.
     const isWholeLines = start.column === 0 && end.column === this.lineAt(end.line).length;
-    return {start, end: isWholeLines ? {line: end.line + 1, column: 0} : end, box: range.getBoundingClientRect()};
+    return {start, end: isWholeLines ? {line: end.line + 1, column: 0} : end};
   }
 
-  /** Shows the Disable button by the selected text. */
-  offerDisable() {
+  /** Keeps the part of the file the user has selected, for `disableSelection`. Returns whether there is one. */
+  takeSelection() {
     this.selectedPart = this.readSelection();
-    disableButton.hidden = !this.selectedPart;
-    if (disableButton.hidden) return;
-    const {top, bottom, left, width} = this.selectedPart.box, above = top - disableButton.offsetHeight - 8;
-    disableButton.style.top = `${above < 8 ? bottom + 8 : above}px`;
-    disableButton.style.left = `${Math.max(8, Math.min(innerWidth - disableButton.offsetWidth - 8, left + width / 2 - disableButton.offsetWidth / 2))}px`;
+    return Boolean(this.selectedPart);
   }
+
+  disableSelection() { return this.disable(this.selectedPart.start, this.selectedPart.end, "the selection"); }
 
   // ---- Clicks.
   onTick({dataset}) {
@@ -355,14 +316,12 @@ export class FilePane {
     }
     const control = event.target.closest("button[data-act]");
     if (!control) return;
-    const {act, part, comment} = control.dataset;
+    const {act, part} = control.dataset;
     if (act === "approve-all") this.approve(this.sections.filter(isToReview));
     else if (act === "delete") this.deleteFile();
     else if (act === "approve") this.approve([section]);
     else if (act === "unapprove") this.sendBack(section);
-    else if (act === "resolve") this.resolve(comment);
-    else if (act === "say") this.openCommentForm(section.key);
-    else if (act === "cancel") this.closeCommentForm(section.key);
+    else if (act === "comment") this.screen.commentOn($("[data-heading]", card));
     else if (act === "enable") this.enable(part);
     else if (act === "place") this.startPlacing(part);
   }

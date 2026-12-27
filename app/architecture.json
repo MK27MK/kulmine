@@ -296,13 +296,13 @@
           "pieces": [
             {
               "file": "skills/context-review/SKILL.md",
-              "says": "Opens the Context screen, where you approve, compare and comment section by section, and answers your comments."
+              "says": "Opens the file you name for you to approve, compare and comment section by section, and answers your comments."
             },
             {
               "file": "app/context.html",
               "name": "Context screen",
-              "says": "Shows the project's markdown files in a tree and the open one section by section, the glossary term by term.",
-              "files": ["app/context_screen.js", "app/context_file.js", "app/context_glossary.js", "app/context_card.js"]
+              "says": "Shows the project's docs and decisions in a tree and the open one section by section, the glossary term by term.",
+              "files": ["app/context.css", "app/context_screen.js", "app/context_file.js", "app/context_glossary.js", "app/context_card.js", "app/context_changes.js", "app/context_search.js", "app/context_comments.js"]
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
@@ -340,7 +340,13 @@
               "file": "app/webapp.py",
               "name": "kulmine open",
               "says": "Serves the screens from your computer and stops when you leave them.",
-              "files": ["app/home.html", "app/settings.html", "app/architecture.html", "app/architecture.py", "app/architecture.json"]
+              "files": ["app/home.html", "app/settings.html"]
+            },
+            {
+              "file": "app/architecture.html",
+              "name": "Architecture screen",
+              "says": "Draws this map. A file that instructs the agent opens here, for you to approve, comment on or disable.",
+              "files": ["app/architecture.py", "app/architecture.json", "app/architecture.css", "app/architecture_screen.js", "app/architecture_state.js", "app/architecture_rows.js", "app/architecture_plates.js", "app/architecture_drawings.js", "app/architecture_motion.js", "app/architecture_tip.js", "app/architecture_files.js"]
             },
             {
               "file": "app/nav.js",
@@ -573,6 +579,32 @@
       ]
     }
   ],
+  "project": {
+    "name": "Your project",
+    "summary": "What your project's own files tell the agent.",
+    "parts": [
+      { "mechanism": "instructions", "name": "Instructions", "summary": "What the agent must know about the project, or about one folder of it." },
+      { "mechanism": "rule", "name": "Rules", "summary": "What holds in the whole project, or only for some of its files." },
+      { "mechanism": "skill", "name": "Skills", "summary": "How to do one kind of work, read when that work comes." },
+      { "mechanism": "subagent", "name": "Subagents", "summary": "Other agents, each with its own instructions." },
+      { "mechanism": "command", "name": "Commands", "summary": "Requests written once, to send by name." },
+      { "mechanism": "output style", "name": "Output styles", "summary": "The way the agent writes to you." },
+      { "mechanism": "hook rules", "name": "Hook rules", "summary": "What the project's hooks check, in words the agent reads." }
+    ],
+    "loads": {
+      "always": { "at": ["SessionStart", "SubagentStart"], "says": "Loads whole when a session starts, and for most subagents." },
+      "imported": { "at": ["SessionStart", "SubagentStart"], "says": "Loads with the `CLAUDE.md` that imports it." },
+      "folder": { "at": ["Tool"], "says": "Loads when the agent works on a file in `{folder}`." },
+      "skipped": { "at": [], "says": "Claude Code reads the `CLAUDE.md` instead and leaves this file out, unless your settings ask for both." },
+      "paths": { "at": ["Tool"], "says": "Loads when the agent works on a file that matches `{paths}`." },
+      "unloaded": { "at": [], "says": "Claude Code doesn't load this folder by itself: something in the project hands it to the agent." },
+      "skill": { "at": ["Tool"], "says": "The agent reads it when its description fits the work." },
+      "typed": { "at": ["UserPromptSubmit"], "says": "Loads when you send `/{name}`." },
+      "command": { "at": ["UserPromptSubmit", "Tool"], "says": "Loads when you send `/{name}`, or when the agent picks it." },
+      "subagent": { "at": ["Tool"], "says": "The agent starts another one with these instructions." },
+      "style": { "at": ["SessionStart"], "says": "Once you choose it, it shapes every reply." }
+    }
+  },
   "base": {
     "name": "Under every layer",
     "summary": "The plugin that brings the four layers into Claude Code.",

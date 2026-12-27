@@ -96,9 +96,13 @@ class WebApp(AppCase):
             self.assertIn(f"<title>{title}</title>", page)
             self.assertIn('<script src="/nav.js">', page)
         for script in webapp.SCRIPTS:
-            self.assertEqual(self.get(script)[0], 200, script)
-        with urllib.request.urlopen(self.url + "/workspace.css") as response:
-            self.assertEqual(response.headers.get_content_type(), "text/css")
+            status, script_source = self.get(script)
+            self.assertEqual(status, 200, script)
+            for imported in re.findall(r'\b(?:from|import\()\s*"(/[a-z_]+\.js)"', script_source):
+                self.assertIn(imported, webapp.SCRIPTS, script)
+        for style in webapp.STYLES:
+            with urllib.request.urlopen(self.url + style) as response:
+                self.assertEqual(response.headers.get_content_type(), "text/css", style)
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
@@ -215,6 +219,29 @@ class WebApp(AppCase):
         self.assertEqual([entry["path"] for entry in response_body["pages"]], ["plan/checkout.html"])
         self.assertTrue(page.exists())
 
+    def commented_places(self, side: str) -> list[tuple[str, str]]:
+        return [(thread["path"], thread["key"])
+                for thread in json.loads(self.get(f"/api/review/comments?side={side}")[1])["threads"]]
+
+    def test_each_review_screen_gets_the_comments_on_its_own_files_and_takes_a_deleted_one_back(self) -> None:
+        (self.root / "README.md").write_text("# Shop\n\nSells shoes.\n")
+        (self.root / "CLAUDE.md").write_text("# Rules\n\nPrices are in cents.\n")
+        (self.root / "GLOSSARY.md").write_text("# Shop\n\n## Language\n\n**Order**:\nA paid basket.\n")
+        for path, key in [("README.md", "Shop"), ("CLAUDE.md", "Rules")]:
+            self.assertEqual(self.post("/api/review/comment", {"path": path, "key": key, "text": "Why?"})[0], 200)
+        self.assertEqual(self.post("/api/glossary/comment", {"term": "Order", "text": "Why?"})[0], 200)
+        for side, api, place in [("harness", "review", ("CLAUDE.md", "Rules")), ("context", "review", ("README.md", "Shop")),
+                                 ("context", "glossary", ("GLOSSARY.md", "Order"))]:
+            places = self.commented_places(side)
+            self.assertIn(place, places)
+            comment = next(thread for thread in json.loads(self.get(f"/api/review/comments?side={side}")[1])["threads"]
+                           if (thread["path"], thread["key"]) == place)
+            self.assertEqual(self.post(f"/api/{api}/resolve", {"id": comment["id"], "delete": True})[0], 200)
+            self.assertEqual(self.commented_places(side), [other for other in places if other != place])
+            self.assertEqual(self.post(f"/api/{api}/restore-comment", {"comment": comment})[0], 200)
+            self.assertCountEqual(self.commented_places(side), places)
+        self.assertEqual(self.commented_places("harness"), [("CLAUDE.md", "Rules")])
+
     def test_the_context_screen_deletes_and_restores_a_markdown_file(self) -> None:
         notes = self.root / "docs" / "notes.md"
         notes.parent.mkdir()
@@ -322,13 +349,7 @@ class WebApp(AppCase):
         self.assertEqual([comment["occurrence"] for comment in waiting()], [1, 3])
 
     def test_the_comments_on_the_architecture_screen_reach_the_agent_and_survive_an_update(self) -> None:
-        architecture_page = self.get("/architecture")[1]
-        imported_scripts = set(re.findall(r'import\("(/[a-z_]+\.js)"\)', architecture_page))
-        self.assertIn("/comments.js", imported_scripts)
-        for script in imported_scripts:
-            self.assertEqual(self.get(script)[0], 200, script)
-
-        address = re.search(r'createStore\("([^"]+)"\)', architecture_page)[1]
+        address = re.search(r'createStore\("([^"]+)"\)', self.get("/architecture_screen.js")[1])[1]
         status, added_comment = self.post("/api/page-data", {
             "page": address, "collection": "comments", "operation": "add",
             "doc": {"quote": "Comments", "section": "plan-self-improvement", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})

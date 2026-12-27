@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""The review status of a project's context: which parts of its markdown files and glossary a person has approved.
+"""The review status of a project's markdown files and glossary: which parts of them a person has approved.
 
-Context is every markdown file git tracks or would track (untracked files that `.gitignore` does not exclude), outside
-`vendor/`, `node_modules/` and `.kulmine/`. Each file is split into sections, one per heading, plus the text before
+The files under review are every markdown file git tracks or would track (untracked files that `.gitignore` does not
+exclude), outside `vendor/`, `node_modules/` and `.kulmine/`. They have two sides: the harness files, which instruct the
+agent (`hooks/instructions/harness_files.py`) and which the user manages on the Architecture screen, and the project
+context, all the others, on the Context screen. Each file is split into sections, one per heading, plus the text before
 the first heading; a section's key is the path of headings that leads to it, such as `Rules › Before committing`. The
 root `GLOSSARY.md` is reviewed term by term by `skills/domain-modeling/scripts/glossary.py` instead.
 
@@ -10,6 +12,10 @@ An approval holds the exact text the person approved, so a section the agent cha
 the approved text beside it, until the person approves it again. Approvals and comments live in
 `.kulmine/approvals.json`, committed with the project so every clone and cloud session sees them. The older glossary
 state files, `.glossary.json` and `.kulmine/glossary.json`, are read into it once and removed at the next write.
+
+A comment is `{id, path, key, by, text, at, resolved}`, with `quote` and `nth` when it stands on a passage of its section
+(the passage's words, and how many times the section holds them before it) and `answers`, the id of the comment that opened
+its thread, when it answers one. A comment on a term has `term` in place of `path` and `key`.
 
 Status of a section: `approved` (its text is the approved text), `changed` (approved once, the text differs since),
 `new` (never approved). Standard library only, Python 3.9 or later.
@@ -33,6 +39,9 @@ from types import ModuleType
 
 import disabled
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks" / "instructions"))
+import harness_files  # noqa: E402
+
 STORE = Path(".kulmine") / "approvals.json"
 OLD_GLOSSARY_STATES = (Path(".glossary.json"), Path(".kulmine") / "glossary.json")
 GLOSSARY = "GLOSSARY.md"
@@ -41,6 +50,8 @@ HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 SEPARATOR = " › "
 TOP = "(top of the file)"
+# The words the screen shows for the text before the first heading.
+SHOWN_TOP = "Top of the file"
 # The most matches a search answers with.
 N_OF_SHOWN_MATCHES = 60
 
@@ -125,14 +136,16 @@ def is_context(path: str) -> bool:
             and path != GLOSSARY)
 
 
-def context_files(root: Path) -> list[str]:
-    """The markdown files of the project, relative to its root, the root GLOSSARY.md left out."""
+def context_files(root: Path, is_harness: bool | None = None) -> list[str]:
+    """The markdown files under review, relative to the project's root, the root GLOSSARY.md left out: all of them, or with
+    `is_harness` only the harness files (true) or only the project context (false)."""
     try:
         listed = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", "*.md"],
                                 capture_output=True, text=True, check=True, timeout=20).stdout
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return []
-    return sorted({path for path in listed.splitlines() if is_context(path) and (root / path).is_file()})
+    return sorted({path for path in listed.splitlines() if is_context(path) and (root / path).is_file()
+                   and is_harness in (None, harness_files.is_harness_path(path))})
 
 
 def glossary_parser() -> ModuleType:
@@ -185,6 +198,83 @@ class Conflict(Exception):
 
 class LostPlace(Conflict):
     """A disabled part's place in its file is gone: the person picks a line for it."""
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Comments, on sections and on terms: `comments` is the list of either in the state.
+
+def find_comment(comments: list[dict], comment_id: str | None) -> dict:
+    comment = next((comment for comment in comments if comment["id"] == comment_id), None)
+    if comment is None:
+        raise Invalid(f"no comment {comment_id}")
+    return comment
+
+
+def add_comment(comments: list[dict], place: dict, body: dict, by: str) -> dict:
+    """Add the comment of `body` on `place`: the `path` and the `key` of a section, or a `term`."""
+    text, quote = (body.get("text") or "").strip(), (body.get("quote") or "").strip()
+    if not text:
+        raise Invalid("a comment needs text")
+    comment = {"id": uuid.uuid4().hex[:8], **place, "by": by, "text": text, "at": now(), "resolved": False}
+    if quote:
+        comment.update(quote=quote, nth=int(body.get("nth") or 0))
+    if body.get("answers"):
+        comment["answers"] = body["answers"]
+    comments.append(comment)
+    return comment
+
+
+def settle_comment(comments: list[dict], body: dict) -> None:
+    """Resolve, reopen or delete the comment `id` of `body`."""
+    comment = find_comment(comments, body.get("id"))
+    if body.get("delete"):
+        comments.remove(comment)
+    else:
+        comment["resolved"] = bool(body.get("resolved", True))
+
+
+def restore_comment(comments: list[dict], comment: dict) -> None:
+    """Put a deleted comment back, in its place by time: the undo of a delete."""
+    if not comment.get("id") or any(other["id"] == comment["id"] for other in comments):
+        raise Invalid("no deleted comment to put back")
+    comments.append(comment)
+    comments.sort(key=lambda other: other["at"])
+
+
+def threads(comments: list[dict]) -> list[dict]:
+    """The open conversations, each as the comment that opens it with the answers to it in `replies`. A thread is closed when
+    each of its comments is resolved. An answer saved without `answers` belongs to the user's comment before it on the same
+    part."""
+    thread_by_id: dict[str, dict] = {}
+    last_by_part: dict[tuple, dict] = {}
+    for comment in comments:
+        part = (comment.get("path"), comment.get("key"), comment.get("term"))
+        thread = thread_by_id.get(comment.get("answers") or "")
+        if thread is None and comment["by"] == "agent":
+            thread = last_by_part.get(part)
+            if thread is None:
+                continue
+        if thread is None:
+            thread_by_id[comment["id"]] = last_by_part[part] = {**comment, "replies": []}
+        else:
+            thread["replies"].append(comment)
+    return [thread for thread in thread_by_id.values()
+            if not all(comment["resolved"] for comment in (thread, *thread["replies"]))]
+
+
+def waiting_comments(comments: list[dict]) -> list[dict]:
+    """The user's open comments, for the agent. One that goes on with a thread brings what came `before` it."""
+    thread_by_id = {thread["id"]: thread for thread in threads(comments)}
+    waiting = []
+    for comment in comments:
+        if comment["by"] != "user" or comment["resolved"]:
+            continue
+        thread = thread_by_id.get(comment.get("answers") or "")
+        said = [thread, *thread["replies"]] if thread else []
+        before = [{"by": other["by"], "text": other["text"]} for other in said[:next(
+            (order for order, other in enumerate(said) if other["id"] == comment["id"]), 0)]]
+        waiting.append({**comment, "before": before} if before else comment)
+    return waiting
 
 
 class Store:
@@ -270,7 +360,7 @@ class Store:
         return disabled.layout(self.root, path, source)[1]
 
     def summary(self) -> list[dict]:
-        """Every context file with its count of sections in each status, and the glossary as `GLOSSARY.md`."""
+        """Every file under review with its side and its count of sections in each status, and the glossary as `GLOSSARY.md`."""
         state = self.read()
         files = []
         for path in context_files(self.root):
@@ -279,10 +369,10 @@ class Store:
                 counts[section["status"]] += 1
             open_comments = sum(1 for c in state["comments"] if c["path"] == path and c["by"] == "user"
                                 and not c["resolved"])
-            files.append({"path": path, **counts, "comments": open_comments})
+            files.append({"path": path, "is_harness": harness_files.is_harness_path(path), **counts, "comments": open_comments})
         glossary = self.glossary_counts(state)
         if glossary is not None:
-            files.append({"path": GLOSSARY, **glossary})
+            files.append({"path": GLOSSARY, "is_harness": False, **glossary})
         return files
 
     def glossary_counts(self, state: dict) -> dict | None:
@@ -317,12 +407,12 @@ class Store:
                                   before["name"], before["definition"], before["avoid"], before.get("aliases", ""))})
         return found
 
-    def search(self, query: str) -> list[dict]:
-        """The sections and glossary terms that hold every word of `query`, those with the words in their heading first:
-        each with its `path`, its `key`, its `heading` and the line that holds the first word."""
+    def search(self, query: str, is_harness: bool) -> list[dict]:
+        """The sections and glossary terms of one side that hold every word of `query`, those with the words in their heading
+        first: each with its `path`, its `key`, its `heading` and the line that holds the first word."""
         words = query.casefold().split()
         matches_in_heading, matches_in_text = [], []
-        for path, key, heading, section_text in self.searched_parts() if words else []:
+        for path, key, heading, section_text in self.searched_parts(is_harness) if words else []:
             if not all(word in f"{key}\n{section_text}".casefold() for word in words):
                 continue
             line = next((line.strip() for line in section_text.splitlines() if words[0] in line.casefold()), "")
@@ -331,23 +421,24 @@ class Store:
                 {"path": path, "key": key, "heading": heading, "line": line[:200]})
         return (matches_in_heading + matches_in_text)[:N_OF_SHOWN_MATCHES]
 
-    def searched_parts(self) -> Iterator[tuple[str, str, str, str]]:
-        """Each glossary term and each section as its path, its key, its heading and the text under it."""
-        if (self.root / GLOSSARY).is_file():
+    def searched_parts(self, is_harness: bool) -> Iterator[tuple[str, str, str, str]]:
+        """Each section of the harness files, or each glossary term and each section of the project context, as its path, its
+        key, its heading and the text under it."""
+        if not is_harness and (self.root / GLOSSARY).is_file():
             glossary = glossary_parser()
             for term in glossary.terms(glossary.parse((self.root / GLOSSARY).read_text(encoding="utf-8"))):
                 yield GLOSSARY, term.name, term.name, f"{term.definition}\n{term.aliases}\n{term.avoid}"
-        for path in context_files(self.root):
+        for path in context_files(self.root, is_harness):
             for key, text in text_by_key(self.root, path).items():
                 yield path, key, key.rsplit(SEPARATOR, 1)[-1], text if key == TOP else text.partition("\n")[2]
 
     # -----------------------------------------------------------------------------------------------------------------
-    # Changes the person made on the Context screen
+    # Changes the person made on the screens
 
     def current(self, path: str, key: str, text: str | None) -> Section:
         """The section `key` of `path` as the file holds it now; Conflict if its text is no longer `text`."""
         if not is_context(path) or path not in context_files(self.root):
-            raise Invalid(f"{path} is not a context file of this project")
+            raise Invalid(f"{path} is not a markdown file under review in this project")
         section = next((s for s in sections((self.root / path).read_text(encoding="utf-8")) if s.key == key), None)
         if section is None or (text is not None and normal(text) != section.text):
             raise Conflict(f"{key} changed in {path} since the page loaded it")
@@ -391,10 +482,10 @@ class Store:
             state["files"][path] = {k: v for k, v in state["files"][path].items() if k in keys}
 
     def disable(self, body: dict) -> dict:
-        """Cut a part out of a context file and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
+        """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
         path = body.get("path") or ""
         if path not in context_files(self.root):
-            raise Invalid(f"{path} is not a context file of this project")
+            raise Invalid(f"{path} is not a markdown file under review in this project")
         part = self.keeping_approvals(path, lambda: disabled.disable(
             self.root, path, body.get("start") or {}, body.get("end") or {}, body.get("text") or "", atomic))
         return {"id": part["id"]}
@@ -429,38 +520,49 @@ class Store:
             self.write(state)
             return result
 
+    def threads(self, is_harness: bool) -> list[dict]:
+        """The open threads on one side, the earliest first. Each has the `path` and the `key` of its part, also for a term, and
+        the `quote` it stands on: without one of its own, the part's heading."""
+        state = self.read()
+        found = [thread for thread in threads(state["comments"]) if harness_files.is_harness_path(thread["path"]) == is_harness]
+        if not is_harness:
+            found += [{**thread, "path": GLOSSARY, "key": thread["term"]} for thread in threads(state["glossary"]["comments"])]
+        for thread in found:
+            heading = thread["key"] if thread["path"] == GLOSSARY else thread["key"].rsplit(SEPARATOR, 1)[-1]
+            thread["quote"] = thread.get("quote") or (SHOWN_TOP if heading == TOP else heading)
+        return sorted(found, key=lambda thread: thread["at"])
+
     def comment(self, body: dict, by: str = "user") -> dict:
-        text, path, key = (body.get("text") or "").strip(), body.get("path") or "", body.get("key") or ""
-        if not text:
-            raise Invalid("a comment needs text")
         with self.lock:
             state = self.read()
-            self.current(path, key, None)
-            comment = {"id": uuid.uuid4().hex[:8], "path": path, "key": key, "by": by, "text": text, "at": now(),
-                       "resolved": False}
-            state["comments"].append(comment)
+            if body.get("answers"):
+                # The section may have changed name since the thread began.
+                opener = find_comment(state["comments"], body["answers"])
+                place = {"path": opener["path"], "key": opener["key"]}
+            else:
+                place = {"path": body.get("path") or "", "key": body.get("key") or ""}
+                self.current(**place, text=None)
+            comment = add_comment(state["comments"], place, body, by)
             self.write(state)
             return comment
 
     def resolve(self, body: dict) -> None:
         with self.lock:
             state = self.read()
-            comment = next((c for c in state["comments"] if c["id"] == body.get("id")), None)
-            if comment is None:
-                raise Invalid("no such comment")
-            if body.get("delete"):
-                state["comments"].remove(comment)
-            else:
-                comment["resolved"] = bool(body.get("resolved", True))
+            settle_comment(state["comments"], body)
+            self.write(state)
+
+    def restore_comment(self, body: dict) -> None:
+        with self.lock:
+            state = self.read()
+            restore_comment(state["comments"], body.get("comment") or {})
             self.write(state)
 
     def reply(self, comment_id: str, text: str) -> dict:
-        target = next((c for c in self.read()["comments"] if c["id"] == comment_id), None)
-        if target is None:
-            raise Invalid(f"no comment {comment_id}")
-        answer = self.comment({"path": target["path"], "key": target["key"], "text": text}, by="agent")
+        target = find_comment(self.read()["comments"], comment_id)
+        answer = self.comment({"text": text, "answers": target.get("answers") or target["id"]}, by="agent")
         self.resolve({"id": comment_id})
         return answer
 
     def open_comments(self) -> list[dict]:
-        return [c for c in self.read()["comments"] if c["by"] == "user" and not c["resolved"]]
+        return waiting_comments(self.read()["comments"])

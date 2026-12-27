@@ -3,7 +3,8 @@
 
 A harness file, by its path inside its git repository: a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `SKILL.md`
 anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` file at any depth in `rules/`,
-`agents/`, `output-styles/` or `commands/` at the root or under `.claude/`; a hook's `hooks/<hook>/rules.md`.
+`agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder; a hook's
+`hooks/<hook>/rules.md`. `mechanism` also names the way each one reaches the agent.
 
 `harness_files.py [list] [--root DIR]` (`kulmine harness`) prints the harness files of the repository around DIR, one path a line, for the
 review of the `instructing-agents` skill.
@@ -17,8 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-HARNESS_NAMES = {"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "SKILL.md"}
-HARNESS_FOLDERS = {"rules", "agents", "output-styles", "commands"}
+MECHANISM_BY_NAME = {"CLAUDE.md": "instructions", "CLAUDE.local.md": "instructions", "AGENTS.md": "instructions", "SKILL.md": "skill"}
+MECHANISM_BY_FOLDER = {"rules": "rule", "agents": "subagent", "output-styles": "output style", "commands": "command"}
 
 
 def git_root(folder: Path) -> Path:
@@ -30,21 +31,27 @@ def git_root(folder: Path) -> Path:
         return folder.resolve()
 
 
-def is_harness_path(relative: str) -> bool:
-    """Whether a path relative to its repository's root names a harness file."""
+def mechanism(relative: str) -> str | None:
+    """The way the file at `relative`, a path from its repository's root, reaches the agent: "instructions", "rule", "skill",
+    "subagent", "command", "output style" or "hook rules". None for a file that instructs no agent."""
     parts = Path(relative).parts
     if not parts or not parts[-1].endswith(".md"):
-        return False
-    if parts[-1] in HARNESS_NAMES:
-        return True
+        return None
+    if parts[-1] in MECHANISM_BY_NAME:
+        return MECHANISM_BY_NAME[parts[-1]]
     folders = parts[:-1]
-    if folders[:1] == (".claude",):
-        folders = folders[1:]
+    if ".claude" in folders:
+        folders = folders[len(folders) - folders[::-1].index(".claude"):]
     if folders[:1] == ("skills",) and len(folders) >= 2:
-        return parts[-1] != "README.md"
-    if folders and folders[0] in HARNESS_FOLDERS:
-        return True
-    return len(folders) == 2 and folders[0] == "hooks" and parts[-1] == "rules.md"
+        return None if parts[-1] == "README.md" else "skill"
+    if folders and folders[0] in MECHANISM_BY_FOLDER:
+        return MECHANISM_BY_FOLDER[folders[0]]
+    return "hook rules" if len(folders) == 2 and folders[0] == "hooks" and parts[-1] == "rules.md" else None
+
+
+def is_harness_path(relative: str) -> bool:
+    """Whether a path relative to its repository's root names a harness file."""
+    return mechanism(relative) is not None
 
 
 def is_harness_file(file_path: str) -> bool:

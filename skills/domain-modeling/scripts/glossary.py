@@ -26,8 +26,6 @@ import re
 import sys
 import threading
 import time
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -164,16 +162,9 @@ def normal(text: dict) -> dict:
 # ---------------------------------------------------------------------------------------------------------------------
 # The project: the glossary file and the review state beside it.
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-class Conflict(Exception):
-    pass
-
-
-class Invalid(Exception):
-    pass
+atomic = approvals.atomic
+Conflict = approvals.Conflict
+Invalid = approvals.Invalid
 
 
 class Project:
@@ -320,44 +311,35 @@ class Project:
             self.save_state(state)
 
     def comment(self, body: dict, by: str = "user") -> dict:
-        text = (body.get("text") or "").strip()
-        if not text:
-            raise Invalid("a comment needs text")
         with self.lock:
             state = self.state()
-            name = body.get("term") or ""
-            if not any(t.name == name for t in terms(self.read())):
-                raise Invalid(f"{name} is not in the glossary")
-            comment = {"id": uuid.uuid4().hex[:8], "term": name, "by": by, "text": text, "at": now(),
-                       "resolved": False}
-            state["comments"].append(comment)
+            if body.get("answers"):
+                name = approvals.find_comment(state["comments"], body["answers"])["term"]
+            else:
+                name = body.get("term") or ""
+                if not any(term.name == name for term in terms(self.read())):
+                    raise Invalid(f"{name} is not in the glossary")
+            comment = approvals.add_comment(state["comments"], {"term": name}, body, by)
             self.save_state(state)
             return comment
 
     def resolve(self, body: dict) -> None:
         with self.lock:
             state = self.state()
-            comment = next((c for c in state["comments"] if c["id"] == body.get("id")), None)
-            if comment is None:
-                raise Invalid("no such comment")
-            if body.get("delete"):
-                state["comments"].remove(comment)
-            else:
-                comment["resolved"] = bool(body.get("resolved", True))
+            approvals.settle_comment(state["comments"], body)
+            self.save_state(state)
+
+    def restore_comment(self, body: dict) -> None:
+        with self.lock:
+            state = self.state()
+            approvals.restore_comment(state["comments"], body.get("comment") or {})
             self.save_state(state)
 
     def reply(self, comment_id: str, text: str) -> dict:
-        with self.lock:
-            state = self.state()
-            target = next((c for c in state["comments"] if c["id"] == comment_id), None)
-        if target is None:
-            raise Invalid(f"no comment {comment_id}")
-        answer = self.comment({"term": target["term"], "text": text}, by="agent")
+        target = approvals.find_comment(self.state()["comments"], comment_id)
+        answer = self.comment({"text": text, "answers": target.get("answers") or target["id"]}, by="agent")
         self.resolve({"id": comment_id})
         return answer
-
-
-atomic = approvals.atomic
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -414,7 +396,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             action = {"/api/glossary/save": self.project.save, "/api/glossary/delete": self.project.delete,
                       "/api/glossary/restore": self.project.restore, "/api/glossary/approve": self.project.approve,
                       "/api/glossary/comment": self.project.comment,
-                      "/api/glossary/resolve": self.project.resolve}.get(self.path)
+                      "/api/glossary/resolve": self.project.resolve,
+                      "/api/glossary/restore-comment": self.project.restore_comment}.get(self.path)
             if action is None:
                 return self.send(404, b"not found", "text/plain")
             action(body)
@@ -448,11 +431,8 @@ def main(argv: list[str]) -> int:
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
     if options.command == "comments":
-        project = Project(root)
-        state = project.state()
-        for comment in state["comments"]:
-            if comment["by"] == "user" and not comment["resolved"]:
-                print(json.dumps(comment, ensure_ascii=False))
+        for comment in approvals.waiting_comments(Project(root).state()["comments"]):
+            print(json.dumps(comment, ensure_ascii=False))
         return 0
     if options.command == "reply":
         try:

@@ -131,6 +131,53 @@ class Store(unittest.TestCase):
         thread = next(s for s in self.store.file_status("README.md") if s["key"] == "Shop")["comments"]
         self.assertEqual([c["by"] for c in thread], ["user", "agent"])
 
+    def thread(self) -> dict:
+        [thread] = self.store.threads(is_harness=False)
+        return thread
+
+    def test_a_thread_holds_a_comment_and_the_answers_to_it_until_all_are_resolved(self) -> None:
+        opener = self.store.comment({"path": "README.md", "key": "Shop › Opening hours", "text": "Wrong", "quote": "Nine to five.", "nth": 0})
+        self.store.reply(opener["id"], "Fixed the hours")
+        follow_up = self.store.comment({"answers": opener["id"], "text": "Sunday too"})
+        self.assertEqual((self.thread()["quote"], [reply["text"] for reply in self.thread()["replies"]]), ("Nine to five.", ["Fixed the hours", "Sunday too"]))
+        [waiting] = self.store.open_comments()
+        self.assertEqual((waiting["id"], [said["text"] for said in waiting["before"]]), (follow_up["id"], ["Wrong", "Fixed the hours"]))
+        # The agent answers also after the section changed name.
+        (self.root / "README.md").write_text(GUIDE.replace("Opening hours", "Hours"))
+        answer = self.store.reply(follow_up["id"], "Closed on Sunday")
+        self.assertEqual(answer["answers"], opener["id"])
+        for reply in self.thread()["replies"]:
+            self.store.resolve({"id": reply["id"]})
+        self.assertEqual(self.store.threads(is_harness=False), [])
+
+    def test_answers_saved_before_threads_existed_keep_their_question(self) -> None:
+        def saved(comment_id: str, by: str, at: int, resolved: bool, key: str = "Shop") -> dict:
+            return {"id": comment_id, "path": "README.md", "key": key, "by": by, "text": comment_id, "at": f"2026-01-0{at}", "resolved": resolved}
+        state = self.store.read()
+        state["comments"] = [saved("why", "user", 1, True), saved("because", "agent", 2, False), saved("closed", "user", 3, True, "Shop › Opening hours")]
+        self.store.write(state)
+        self.assertEqual((self.thread()["id"], self.thread()["quote"], [reply["id"] for reply in self.thread()["replies"]]), ("why", "Shop", ["because"]))
+
+    def test_the_undo_of_a_delete_puts_a_comment_back_where_it_was(self) -> None:
+        first, second = (self.store.comment({"path": "README.md", "key": "Shop", "text": text}) for text in ("first", "second"))
+        self.store.resolve({"id": first["id"], "delete": True})
+        self.assertEqual([c["id"] for c in self.store.open_comments()], [second["id"]])
+        self.store.restore_comment({"comment": first})
+        self.assertEqual({c["id"] for c in self.store.open_comments()}, {first["id"], second["id"]})
+        with self.assertRaises(approvals.Invalid):
+            self.store.restore_comment({"comment": first})
+
+    def test_each_side_has_its_own_files_threads_and_matches(self) -> None:
+        (self.root / "CLAUDE.md").write_text("# Rules\n\nCount the till.\n")
+        for path, key in (("README.md", "Shop"), ("CLAUDE.md", "Rules")):
+            self.store.comment({"path": path, "key": key, "text": path})
+        self.assertEqual({file["path"]: file["is_harness"] for file in self.store.summary()}, {"CLAUDE.md": True, "README.md": False, "GLOSSARY.md": False})
+        for is_harness, path in ((True, "CLAUDE.md"), (False, "README.md")):
+            self.assertEqual(approvals.context_files(self.root, is_harness), [path])
+            self.assertEqual([thread["path"] for thread in self.store.threads(is_harness)], [path])
+        self.assertEqual([match["path"] for match in self.store.search("till", is_harness=True)], ["CLAUDE.md"])
+        self.assertEqual([match["path"] for match in self.store.search("till", is_harness=False)], ["GLOSSARY.md"])
+
 
 class Server(unittest.TestCase):
     def setUp(self) -> None:
