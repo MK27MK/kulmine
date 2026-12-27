@@ -352,12 +352,14 @@ class Store:
         return found
 
     def lost_parts(self, path: str) -> list[dict]:
-        """The disabled parts of `path` whose place in the file is gone, for the person to place."""
+        """The disabled parts of `path` whose place in the file is gone, for the person to place. An empty file has no section
+        to show a part in: all its parts are lost."""
         try:
             source = (self.root / path).read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             return []
-        return disabled.layout(self.root, path, source)[1]
+        placed_parts, lost_parts = disabled.layout(self.root, path, source)
+        return lost_parts if sections(source) else [*placed_parts, *lost_parts]
 
     def summary(self) -> list[dict]:
         """Every file under review with its side and its count of sections in each status, and the glossary as `GLOSSARY.md`."""
