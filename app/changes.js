@@ -24,27 +24,36 @@ export class Changes {
     return this.runNext(async () => {
       const responseToChange = await run();
       if (responseToChange === false) return;
-      this.done.push(change);
-      this.undone.length = 0;
-      toast(label, () => this.undo());
+      this.keep(change);
       askReason(responseToChange?.correction, placeOf() && placeOf);
     });
+  }
+
+  /** Adds to the history a change the screen has already made, such as a sent comment. */
+  keep(change) {
+    this.done.push(change);
+    this.undone.length = 0;
+    toast(change.label, () => this.undo());
+    this.drawButtons();
   }
 
   undo() { return this.step(this.done, this.undone, change => change.takeBack(), change => `Undone: ${change.label}`); }
 
   redo() { return this.step(this.undone, this.done, change => change.run(), change => `Redone: ${change.label}`); }
 
-  /** Moves the last of `fromChanges` to `toChanges`, once `act` has made it or taken it back. */
+  /** Moves the last of `fromChanges` to `toChanges`, once `act` has made it or taken it back. A change whose `act` returns false
+   * is final and leaves the history: its own toast has told why. */
   step(fromChanges, toChanges, act, labelOf) {
     return this.runNext(async () => {
       const change = fromChanges.at(-1), pressedButton = [this.undoButton, this.redoButton].find(button => button === document.activeElement);
       if (!change) return;
       if (change.path && change.path !== this.openPath()) await this.open(change.path, {key: change.key});
-      await act(change);
+      const isFinal = await act(change) === false;
       // The file that opens takes the focus, and a second press belongs to the same button.
       pressedButton?.focus({preventScroll: true});
-      toChanges.push(fromChanges.pop());
+      fromChanges.pop();
+      if (isFinal) return;
+      toChanges.push(change);
       toast(labelOf(change));
       askReason("");
     });

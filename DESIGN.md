@@ -26,7 +26,7 @@ The user comes to read, approve and correct their own files, so the text of a fi
 - Show a markdown file as one formatted document, never as a card per section.
 - Draw markdown for reading with `@app/note_document.js` and for writing with `@app/note_editor.js`: both follow the same rules.
 - Start each screen from the next thing to do: "To review" comes before "All", and Home names the file to start with.
-- Give each screen a loading, an empty and an error state. An error says the cause and offers "Try again".
+- Give each screen a loading, an empty and an error state. A screen that fails to load says the cause and offers "Try again"; a change that fails says the cause in the toast.
 
 ## Colors
 
@@ -74,5 +74,5 @@ The texts follow `@hooks/writing/rules.md`.
 
 - Keep the focus on the same thing after a redraw, and give it back to the opener when a panel closes.
 - Make every action reachable with the keyboard, and at least 44 px wide on a touch screen.
-- Give an action the same key on every screen: ⌘K and / open the search, ⌘Z takes back the last change.
+- Give each action one key throughout the app: ⌘K and / open the search, ⌘Z takes back the last change.
 - Check a change in light and in dark, at 1440 px and at 390 px.

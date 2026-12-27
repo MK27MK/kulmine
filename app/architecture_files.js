@@ -39,7 +39,7 @@ export class HarnessFiles {
     this.changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => this.openPath, open: (path, options) => this.open(path, options),
       refresh: async () => { if (this.openPath) await this.filePane.refresh(); }});
     this.search = new Search({field: $("#search"), side: "harness", list: matchesBox, draw: () => this.drawMatches()});
-    this.comments = startReviewComments({side: "harness", screenStore, views, filePane: this.filePane, button: $("#comments"), onSaved: () => this.readAgain(),
+    this.comments = startReviewComments({side: "harness", screenStore, views, filePane: this.filePane, button: $("#comments"), onSaved: () => this.readAgain(), keepChange: change => this.changes.keep(change),
       // The words of an explanation leave the screen with it, so its own button comments on the piece.
       isOffered: ({anchor}) => !tip.contains(anchor) && !matchesBox.contains(anchor) && (!pane.contains(anchor) || Boolean(anchor.closest("[data-k-section]")))});
     $("#only-waiting").addEventListener("click", () => this.showOnlyWaiting(true));

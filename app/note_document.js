@@ -10,6 +10,9 @@ const documentTheme = EditorView.theme({
   "&": {display: "block !important"},
   ".cm-scroller": {display: "block !important", overflow: "visible"},
   ".cm-content": {display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere", caretColor: "auto"},
+  // A line without a character has no height, and the paragraphs around it would touch.
+  ".k-md-blank:empty::before": {content: '"\\200b"'},
+  ".k-md-pre": {marginBlock: "4px"},
   ".k-md-link": {cursor: "pointer"},
   ".k-md-code-line": {display: "block", minHeight: "1.5em"},
   ".k-md-task, .k-md-task input": {cursor: "default"},

@@ -155,7 +155,7 @@ const screen = {isOnlyWaiting: () => ui.isOnlyWaiting, showOnlyWaiting, make: ch
   commentOn: element => comments.writeOn(element), tint: () => comments.tint()};
 const filePane = new FilePane(openPane, screen), glossaryPane = new GlossaryPane(openPane, screen);
 const paneOf = path => path === GLOSSARY ? glossaryPane : filePane;
-const comments = startReviewComments({side: "context", button: $("#comments"), filePane, onSaved: readAgain,
+const comments = startReviewComments({side: "context", button: $("#comments"), filePane, onSaved: readAgain, keepChange: change => changes.keep(change),
   isOffered: ({anchor}) => Boolean(anchor.closest("[data-k-section]")),
   views: {now: () => "", open: address => { const {path, key} = partOfId(address); return open(path, {key}); }}});
 

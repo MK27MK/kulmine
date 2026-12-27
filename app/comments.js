@@ -78,11 +78,16 @@ function openWebLink({dataset: {href = ""}}) {
   else toast(`This link opens a file of the project: ${href}`);
 }
 
+function tellChange({label, takeBack}) {
+  toast(label, () => takeBack().then(isTakenBack => { if (isTakenBack !== false) toast(`Undone: ${label}`); }).catch(tellFailure));
+}
+
 /** Starts the comments of the page; `button` opens them, `store` is the page's store. A screen that shows one view at a time
  * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. A comment with a `place`,
  * the name of its file, shows it over the quote. `findButton()` gives the button that opens the panel where `button` is out of
- * reach. `openLink(link)` follows a link of an answer. */
-export function startComments({store, button, views = null, findButton = () => button, openLink = openWebLink}) {
+ * reach. `openLink(link)` follows a link of an answer. `keepChange(change)` puts a sent or deleted comment in the history of
+ * the screen, as `Changes` of changes.js does; a page has no history, so there the toast alone takes it back. */
+export function startComments({store, button, views = null, findButton = () => button, openLink = openWebLink, keepChange = tellChange}) {
   let comments = [];
   let replies = [];
   let isLoaded = false;
@@ -164,7 +169,7 @@ export function startComments({store, button, views = null, findButton = () => b
     for (const answerId of comments.map(comment => newAnswerOf(thread(comment), readIds)).filter(Boolean)) markedAnswerIds.add(answerId);
     markObserver.disconnect();
     list.innerHTML = [...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
-      || `<p class="k-ui-empty">${isLoaded ? `Select a passage, then press Comment. The agent's answers appear here.` : "Loading…"}</p>`;
+      || `<p class="k-ui-empty">${isLoaded ? `Select a passage to comment on it. The agent's answers appear here.` : "Loading…"}</p>`;
     keepFocus();
     for (const mark of list.querySelectorAll(".k-cm-new")) if (!readIds.has(mark.dataset.answer)) markObserver.observe(mark);
     drawAnswers();
@@ -290,16 +295,30 @@ export function startComments({store, button, views = null, findButton = () => b
     } else stopWriting();
     focusThread({id: isReply ? fieldId : id});
     const takeBack = async () => {
-      // The web app refuses once the agent has answered, also when the answer has yet to reach this screen.
-      await store.save(collection, "take_back", id, saved);
+      try {
+        await store.save(collection, "take_back", id, saved);
+      } catch (error) {
+        // The web app refuses for good once the agent has answered, also when the answer has yet to reach this screen.
+        if (!error.answer) throw error;
+        toast(error.message);
+        return false;
+      }
       // A text the user has started since stays.
-      if (textByComment[fieldId]?.trim()) return;
+      if (textByComment[fieldId]?.trim()) return true;
       textByComment[fieldId] = message.text;
       if (!isReply) passage = sentPassage;
       render();
       if (list) controlOf(threadOf(fieldId), "write").focus();
+      return true;
     };
-    toast(isReply ? "Reply sent" : "Comment sent", () => takeBack().catch(error => toast(error.message)));
+    const sendAgain = async () => {
+      await store.save(collection, "set", id, saved);
+      if (textByComment[fieldId] !== message.text) return;
+      delete textByComment[fieldId];
+      if (!isReply) passage = null;
+      render();
+    };
+    keepChange({label: isReply ? "Sent the reply" : "Sent the comment", run: sendAgain, takeBack});
   }
 
   async function remove(comment) {
@@ -307,11 +326,11 @@ export function startComments({store, button, views = null, findButton = () => b
     const saveThread = operation =>
       Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
     await saveThread("delete");
-    toast("Deleted the comment", () => saveThread("set").then(() => {
-      toast("Undone: Deleted the comment");
+    keepChange({label: "Deleted the comment", run: () => saveThread("delete"), takeBack: async () => {
+      await saveThread("set");
       if (list) focusThread(comment);
       else if (document.activeElement === document.body) findButton().focus({preventScroll: true});
-    }).catch(tellFailure));
+    }});
   }
 
   function stopWriting() {

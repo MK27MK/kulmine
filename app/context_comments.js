@@ -71,7 +71,7 @@ class JoinedStore {
  * rest of the screen, when it takes some, and `onSaved` reads the screen again after a write. `isOffered(passage)` tells a text
  * open to comments, and `filePane` disables the text the user selects in the open file. The other options are those of
  * `startComments`. */
-export function startReviewComments({side, screenStore = null, onSaved, isOffered, filePane, button, views}) {
+export function startReviewComments({side, screenStore = null, onSaved, isOffered, filePane, button, views, keepChange}) {
   const store = new JoinedStore({side, screenStore, onSaved});
   const open = address => {
     // In a window without `--comments-room` (`context.css`) the panel covers the commented passage.
@@ -80,7 +80,7 @@ export function startReviewComments({side, screenStore = null, onSaved, isOffere
   };
   // An open file that covers the title row has the button in its own header.
   const findButton = () => [...document.querySelectorAll('[data-repeats="comments"]')].find(repeatedTool => repeatedTool.checkVisibility()) ?? button;
-  const comments = startComments({store, button, views: {...views, open}, findButton,
+  const comments = startComments({store, button, views: {...views, open}, findButton, keepChange,
     // The agent names a file from the root of the project.
     openLink: link => filePane.followLink(link, "")});
   const toolbar = startSelectionToolbar({
