@@ -181,9 +181,10 @@ def project_id(root: Path) -> str:
 
 def remember_project(root: Path) -> None:
     """Add the project to the ones whose pages the KB screen lists."""
-    roots = stored_json("projects.json").get("roots") or []
+    stored_projects = stored_json("projects.json")
+    roots = stored_projects.get("roots") or []
     if str(root) not in roots:
-        store_json("projects.json", {"roots": sorted([*roots, str(root)])})
+        store_json("projects.json", {**stored_projects, "roots": sorted([*roots, str(root)])})
 
 
 def projects() -> list[Path]:

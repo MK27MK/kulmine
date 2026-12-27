@@ -51,7 +51,7 @@ h2 { font: 600 20px/28px var(--sans); margin: 40px 0 12px; }
 
 .error { margin: 32px 0 0; }
 /* The look and the place of the message the other screens show after a change (`toast` in `shared.js`), above the dock. */
-.toast { position: fixed; left: 8px; right: 8px; bottom: var(--dock-room); z-index: 41; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
+.toast { position: fixed; left: calc(var(--projects-width, 0px) + 8px); right: 8px; bottom: var(--dock-room); z-index: 41; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
   min-height: 48px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
 .toast:has(button[hidden]) { padding-right: 16px; }
 .toast button { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: color-mix(in srgb, currentColor 16%, transparent); }
@@ -201,5 +201,6 @@ load();
 }
 </script>
 <script src="/nav.js"></script>
+<script src="/projects.js"></script>
 </body>
 </html>

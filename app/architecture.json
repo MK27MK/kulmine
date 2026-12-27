@@ -348,6 +348,18 @@
               "says": "Takes you from one section of the app to another, from a bar that floats at the bottom of every screen."
             },
             {
+              "file": "app/projects.js",
+              "name": "Projects sidebar",
+              "says": "Takes you from one project to another, and adds and removes them.",
+              "files": ["app/projects.py"]
+            },
+            {
+              "file": "app/desktop.py",
+              "name": "kulmine app",
+              "says": "Gives the web app a window of its own on macOS, with your projects beside it and each page in a tab.",
+              "files": ["app/desktop/main.swift", "app/desktop/Windows.swift", "app/desktop/Kulmine.swift", "app/desktop/icon.svg", "app/desktop/icon.icns"]
+            },
+            {
               "file": "app/workspace.css",
               "name": "Workspace",
               "says": "Gives the screens one look, and Context and KB the list on the left, as wide as you drag it.",

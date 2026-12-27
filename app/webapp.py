@@ -2,12 +2,13 @@
 """Serve kulmine's web app for a project: the home page with the project's pages, the review of the project's glossary and
 markdown files at `/context`, the user's knowledge base (KB) at `/kb` beside the agent's version of it, the layers of
 kulmine and the moments of a session in which each part acts at `/architecture` and the parts the project turns on and
-off at `/settings`. A dock at the bottom of each screen (`nav.js`) leads to the others.
+off at `/settings`. A dock at the bottom of each screen (`nav.js`) leads to the other screens, and a sidebar
+(`projects.js`) to the user's other projects. Each project has its own server.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--open | --no-open]` starts the server of the git repository around DIR (the
 current directory by default) in the background, or finds the one already running, and prints its address. It also opens
-the address in the browser with `--open`, and by default at a terminal. Running servers are recorded
-under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`, and stop after 30 minutes
+the address with `--open`, and by default at a terminal: in kulmine's desktop app when that app is installed
+(`desktop.py`), otherwise in the browser. Running servers are recorded under `$KULMINE_APP_HOME`, by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`, and stop after 30 minutes
 unused. One that loaded other code, as before an update of kulmine, or other environment switches gives its place to a new
 one. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
 The user's saves on a page (its reply, its comments, their marks for later) go through `/api/page-data` into
@@ -44,8 +45,10 @@ for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "s
 import ai_copy  # noqa: E402
 import approvals  # noqa: E402
 import architecture  # noqa: E402
+import desktop  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
+import projects  # noqa: E402
 import review  # noqa: E402
 import settings  # noqa: E402
 import kb  # noqa: E402
@@ -66,7 +69,7 @@ SCREENS = {"/": HERE / "home.html", "/context": HERE / "context.html", "/kb": HE
 # Screens that joined another one or changed name.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow"}
-SCRIPTS = ("/nav.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_card.js",
+SCRIPTS = ("/nav.js", "/projects.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_card.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
            "/passages.js", "/page_markdown.js", "/comments.js", "/later.js",
@@ -101,6 +104,13 @@ def with_tools(html: bytes) -> bytes:
     body_tag = BODY_TAG.search(html, max(0, html.lower().find(b"</head>")))
     start = body_tag.end() if body_tag else len(html)
     return html[:start] + TOOLS_TAG + html[start:]
+
+
+def with_projects(screen: bytes, root: Path) -> bytes:
+    """The screen with the user's projects in its `<head>`, so that the sidebar is there from the first frame."""
+    # A `<` in a folder's name could close the script.
+    projects_json = json.dumps(projects.snapshot(root)).replace("<", "\\u003c")
+    return screen.replace(b"</head>", f"<script>window.kulmineProjects = {projects_json}</script>\n</head>".encode(), 1)
 
 
 def pages(root: Path) -> list[dict]:
@@ -206,7 +216,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
         if path == "/api/ping":
             return self.json(200, {"root": str(self.store.root), "pid": os.getpid(), "version": VERSION})
         if path in SCREENS:
-            return self.send(200, SCREENS[path].read_bytes(), "text/html")
+            return self.send(200, with_projects(SCREENS[path].read_bytes(), self.store.root), "text/html")
         if path in NEW_PATH_BY_OLD_PATH:
             return self.redirect(NEW_PATH_BY_OLD_PATH[path])
         if path == "/favicon.ico":
@@ -217,6 +227,8 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/css")
         if path == "/api/pages":
             return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
+        if path == "/api/projects":
+            return self.json(200, projects.snapshot(self.store.root))
         if path == "/api/marks":
             return self.json(200, {"pages": marked_pages(self.store.root)})
         if path.startswith("/pages/"):
@@ -258,6 +270,8 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.change_page()
         if self.path in ("/api/context/delete", "/api/context/restore"):
             return self.change_context_file()
+        if self.path.startswith("/api/projects/"):
+            return self.change_projects()
         if self.path == "/api/settings":
             return self.change_setting()
         if self.path == "/api/stop":
@@ -361,6 +375,29 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.json(400, {"error": str(error)})
         self.send_settings()
 
+    def change_projects(self) -> None:
+        """Adds the project around `{path}`, or removes or opens the project `{root}`. Answers with the projects, plus the
+        folder of the project it added in `added`, or the address of the project it opened in `url`."""
+        body = self.posted(HEADER)
+        if body is None:
+            return
+        changed_project = {}
+        try:
+            if self.path == "/api/projects/add":
+                changed_project["added"] = str(projects.add(str(body.get("path") or "")))
+            elif self.path == "/api/projects/remove":
+                projects.remove(Path(str(body.get("root") or "")))
+            elif self.path == "/api/projects/open":
+                project = Path(str(body.get("root") or ""))
+                if project not in projects.listed():
+                    raise projects.Invalid(f"{project} is not among the projects")
+                changed_project["url"] = address(project)
+            else:
+                return self.send(404, b"not found", "text/plain")
+        except (projects.Invalid, NotStarted, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.json(200, {**projects.snapshot(self.store.root), **changed_project})
+
     def stop(self) -> None:
         """Ends the server, for the next `open` to start one with the code and the environment of now."""
         if self.posted(HEADER) is not None:
@@ -423,7 +460,7 @@ def preferred_port(root: Path) -> int:
 def serve(root: Path, port: int | None) -> None:
     Handler.project = glossary.Project(root)
     Handler.store = approvals.Store(root)
-    page_data.remember_project(root)
+    projects.remember(root)
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", preferred_port(root) if port is None else port), Handler)
     except OSError:
@@ -475,45 +512,66 @@ SCREEN_NAMES = {"": "kulmine", "context": "Context", "kb": "KB", "architecture":
 SCREEN_BY_OLD_NAME = {"review": "context", "glossary": "context#GLOSSARY.md", "vault": "kb", "flow": "architecture#flow"}
 
 
+class NotStarted(Exception):
+    """The reason why the server of a project gave no address."""
+
+
+def address(root: Path) -> str:
+    """The address of the server of `root`. A new server starts when none runs, or when the one that runs has other code or
+    other switches."""
+    server = running(root)
+    # The version is read again here: a server that opens another project may be older than the code on the disk.
+    if server and server.get("version") != loaded_version():
+        stop(server)
+        server = None
+    if server:
+        return server["url"]
+    try:
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        probe.close()
+    except OSError as error:
+        if os.environ.get("CLAUDECODE"):
+            raise NotStarted(f"binding a local port failed ({error}). Claude Code's sandbox blocks this unless "
+                             "sandbox.network.allowLocalBinding is true; run this command outside the sandbox: "
+                             f"{again(root)}") from error
+        raise NotStarted(f"this machine refused a port on 127.0.0.1 ({error}); a firewall or a security tool may "
+                         "block local servers") from error
+    child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_serve", "--root", str(root)],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                             start_new_session=True, text=True)
+    url = (child.stdout.readline() if child.stdout else "").strip()
+    if not url:
+        reason = (child.stderr.read() if child.stderr else "").strip().splitlines()
+        raise NotStarted(f"the server exited before giving an address ({reason[-1] if reason else 'no output'}); "
+                         f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail")
+    for pipe in (child.stdout, child.stderr):
+        if pipe:
+            pipe.close()
+    return url
+
+
+def show(url: str) -> bool:
+    """Open an address of the app for the user: in the desktop app when that app is installed, otherwise in the browser. A
+    user who sets `$BROWSER` gets that browser."""
+    if not os.environ.get("BROWSER") and desktop.show(url):
+        return True
+    import webbrowser
+    return webbrowser.open(url)
+
+
 def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
     """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, an old one, or a
     page's path."""
     screen = SCREEN_BY_OLD_NAME.get(screen, screen)
-    server = running(root)
-    if server and server.get("version") != VERSION:
-        stop(server)
-        server = None
-    if server:
-        url = server["url"]
-    else:
-        try:
-            probe = socket.socket()
-            probe.bind(("127.0.0.1", 0))
-            probe.close()
-        except OSError as error:
-            if os.environ.get("CLAUDECODE"):
-                return failed(f"binding a local port failed ({error}). Claude Code's sandbox blocks this unless "
-                              "sandbox.network.allowLocalBinding is true; run this command outside the sandbox: "
-                              f"{again(root)}", open_browser)
-            return failed(f"this machine refused a port on 127.0.0.1 ({error}); a firewall or a security tool may "
-                          "block local servers", open_browser)
-        child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_serve", "--root", str(root)],
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                 start_new_session=True, text=True)
-        url = (child.stdout.readline() if child.stdout else "").strip()
-        if not url:
-            reason = (child.stderr.read() if child.stderr else "").strip().splitlines()
-            return failed(f"the server exited before giving an address ({reason[-1] if reason else 'no output'}); "
-                          f"run {again(root)} again, or python3 {Path(__file__).resolve()} _serve --root {root} to see it fail",
-                          open_browser)
-        if child.stderr:
-            child.stderr.close()
+    try:
+        url = address(root)
+    except NotStarted as error:
+        return failed(str(error), open_browser)
     print(f"{SCREEN_NAMES.get(screen.partition('#')[0], 'Page')} of {root.name}: {url}{screen}")
-    if open_browser:
-        import webbrowser
-        if not webbrowser.open(url + screen):
-            print(f"No browser opened. Open this address yourself: {url}{screen}")
-            return 1
+    if open_browser and not show(url + screen):
+        print(f"No browser opened. Open this address yourself: {url}{screen}")
+        return 1
     return 0
 
 
@@ -531,7 +589,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=sys.stdout.isatty(),
-                        help="open the address in the browser too (default: only at a terminal)")
+                        help="open the address too, in the desktop app when that app is installed, otherwise in the "
+                             "browser (default: only at a terminal)")
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
     screen = options.screen
