@@ -7,6 +7,8 @@ The file holds the project's [threat model](https://cheatsheetseries.owasp.org/c
 
 ## Threat model
 
+### Scope
+
 ### Assets
 
 ### Trust boundaries
@@ -16,16 +18,18 @@ The file holds the project's [threat model](https://cheatsheetseries.owasp.org/c
 ### Accepted risks
 ```
 
+- **Scope:** the people who use the project, the place it runs, and the attackers who can reach it. Without a scope the agent assumes a public service under attack and adds protections nobody needs.
 - **Assets:** the data, the money and the abilities an attacker would want, each with the place that holds it.
 - **Trust boundaries:** the points where input from an untrusted person or service enters, and the people and services the code trusts.
 - **Threats:** a table with each threat, its response and the code or the setting behind that response. Find the threats by going through each trust boundary with STRIDE (spoofing, tampering, repudiation, information disclosure, denial of service, elevation of privilege).
-- **Accepted risks:** the threats left without a response, each with the user's reason.
+- **Accepted risks:** the threats left without a response, each with the user's reason and the protection to leave out: "No login: the app runs only on the shop's own computer."
 
 Rules for the content:
 
 - Check each response in the code before you write it: later sessions take the file as proof that the protection exists.
 - Open an issue for each missing protection, in a private place when the repository is public.
 - Propose a risk to accept and wait for the user's answer: the user alone accepts a risk.
+- Review the scope and the accepted risks with the user when the project reaches new people or runs in a new place: a risk accepted on one computer is open to everyone from the day of the launch.
 
 ## Public repository
 
