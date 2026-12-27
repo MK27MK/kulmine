@@ -1,9 +1,9 @@
 // The pieces the screens with a list and an open file share: the names in a path, the arrow keys, the button that leads back to
 // the list, and an open file that loads or fails to load.
-import {escapeHtml, toolHTML} from "/actions.js";
+import {rich, toolHTML} from "/actions.js";
 
 export const LOADING = '<p class="empty loading" role="status">Loading…</p>';
-export const failureHTML = error => `<div class="empty" role="alert"><p>${escapeHtml(error.message)}</p><button type="button" class="btn" data-act="retry">Try again</button></div>`;
+export const failureHTML = error => `<div class="empty" role="alert"><p>${rich(error.message)}</p><button type="button" class="btn" data-act="retry">Try again</button></div>`;
 
 /** The button that leads from the open file back to the list, in a narrow window. */
 export const BACK = toolHTML("back", {act: "close", className: "to-list", label: "Back to the list"});

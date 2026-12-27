@@ -6,7 +6,7 @@ const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
 /** One more package of the editor, `@codemirror/merge@6.12.1`, built on the same copies of the packages below. */
 export const editorPackage = name => import(`${ESM}${name}${PINS}`);
-const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec, RangeSet}, {EditorView, Decoration, WidgetType, keymap, placeholder},
+const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec, RangeSet, Transaction}, {EditorView, Decoration, WidgetType, keymap, placeholder},
   {history, historyKeymap, defaultKeymap}, {parser: markdownParser, GFM}] = await Promise.all([
   import(`${ESM}@codemirror/state@6.7.6`),
   // Pinned to its own dependency alone: with a longer list esm.sh builds a second copy of the view, and the merge view of
@@ -944,6 +944,19 @@ export function noteExtensions({label, onChange, onLink, onAddress, resolveImage
 /** Draw the math of an editor made with `noteExtensions` once KaTeX arrives. */
 export const drawMath = view => loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
 
+/** Brings a text from the knowledge base (KB) into an editor. Only the part that differs changes, so the cursor stays with its
+ * words, and the user's undo skips it. */
+export function putText(view, text) {
+  const shownText = view.state.doc.toString();
+  if (shownText === text) return;
+  let n_of_equal_first = 0, n_of_equal_last = 0;
+  const shortest = Math.min(shownText.length, text.length);
+  while (n_of_equal_first < shortest && shownText[n_of_equal_first] === text[n_of_equal_first]) n_of_equal_first++;
+  while (n_of_equal_last < shortest - n_of_equal_first && shownText.at(-1 - n_of_equal_last) === text.at(-1 - n_of_equal_last)) n_of_equal_last++;
+  view.dispatch({annotations: Transaction.addToHistory.of(false),
+    changes: {from: n_of_equal_first, to: shownText.length - n_of_equal_last, insert: text.slice(n_of_equal_first, text.length - n_of_equal_last)}});
+}
+
 /** Open an editor in `parent`, with the options of `noteExtensions`. */
 export function createNoteEditor({parent, ...options}) {
   const extensions = noteExtensions(options);
@@ -982,9 +995,7 @@ export function createNoteEditor({parent, ...options}) {
     /** Where the shown note is scrolled to, for a later `show`. */
     place: () => view.scrollSnapshot(),
     /** Replace the text of the shown note, as when the KB's copy arrives. */
-    replace(text) {
-      if (view.state.doc.toString() !== text) view.setState(EditorState.create({doc: text, extensions}));
-    },
+    replace: text => putText(view, text),
     /** Find the shown note's images again, as after the note moves to another folder. */
     refresh() {
       view.dispatch({effects: refreshImages.of(null)});

@@ -14,7 +14,7 @@ const MODIFIER_KEYS = ["Shift", "Alt", "Control", "Meta", "CapsLock"];
 
 addStyle(`
   &.k-reason { position: fixed; z-index: 10085; display: flex; align-items: center; gap: 4px; width: min(300px, calc(100vw - 16px));
-    margin: 0 auto; min-height: 50px; padding: 4px; border: 1px solid var(--k-field); border-radius: 12px; background: var(--k-surface);
+    min-height: 50px; padding: 4px; border: 1px solid var(--k-field); border-radius: 12px; background: var(--k-surface);
     box-shadow: 0 8px 28px rgb(0 0 0 / .18); animation: k-ui-rise 160ms var(--k-enter); }
   &.k-reason:has(input:focus-visible) { outline: 2px solid var(--k-ink); outline-offset: -1px; }
   &.k-reason input { flex: 1; min-width: 0; height: 40px; padding: 0 4px 0 12px; border: 0; border-radius: 8px; background: none; }
@@ -74,7 +74,8 @@ function show() {
   closeLater(SHOWN_MS);
 }
 
-/** Puts the menu at the bottom of the window, above the toast and in line with it. A change at that height sends it to the top. */
+/** Puts the menu at the bottom of the window, above the toast and in the column of the change. A change at that height sends it to
+ * the top. */
 function putInPlace() {
   if (!menu.isConnected) return;
   const toastTop = document.querySelector(".k-ui-toast:not(:empty)")?.getBoundingClientRect().top ?? Infinity;
@@ -83,7 +84,10 @@ function putInPlace() {
   const menuFloorPx = Math.min(toastTop, innerHeight - depth, offsetTop + visibleHeight) - GAP_PX;
   const highestPx = menuFloorPx - menu.offsetHeight, place = asked?.placeOf();
   const isOverPlace = place && place.bottom > highestPx && place.top < menuFloorPx;
-  Object.assign(menu.style, {left: `${left + GAP_PX}px`, right: `${right + GAP_PX}px`, top: `${isOverPlace ? UNDER_TITLE_ROW_PX : highestPx}px`});
+  const menuWidth = menu.offsetWidth, roomLeft = left + GAP_PX, roomRight = document.documentElement.clientWidth - right - GAP_PX;
+  const centrePx = place ? (place.left + place.right) / 2 : (roomLeft + roomRight) / 2;
+  const leftPx = Math.max(roomLeft, Math.min(centrePx - menuWidth / 2, roomRight - menuWidth));
+  Object.assign(menu.style, {left: `${leftPx}px`, top: `${isOverPlace ? UNDER_TITLE_ROW_PX : highestPx}px`});
 }
 
 /** Closes the menu after `delay`. A reason in the field keeps it open. */

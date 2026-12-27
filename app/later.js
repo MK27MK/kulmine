@@ -3,7 +3,7 @@
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
 // The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
-import {ACTIONS, iconHTML, toolHTML} from "/actions.js";
+import {ACTIONS, iconHTML, rich, toolHTML} from "/actions.js";
 import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, openPanel, post, read as readFromApp, takenAt, tellFailure, toast, uiElement} from "/shared.js";
 import {byPlaceOnPage, createOutline, describe, findPassages, firstWords, goTo, isInScripts, isPointIn, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
 
@@ -139,9 +139,9 @@ export function openFinder({opener, read = markAsRead}) {
 
   // The message of a list without entries.
   function emptyHtml() {
-    if (failure) return `<div class="k-ui-empty" role="alert">Marked passages failed to load. ${escapeHtml(failure)}<button type="button" data-act="retry">Try again</button></div>`;
+    if (failure) return `<div class="k-ui-empty" role="alert">${rich(failure)}<button type="button" data-act="retry">Try again</button></div>`;
     if (!isLoaded) return '<p class="k-ui-empty k-loading">Loading…</p>';
-    return `<p class="k-ui-empty">${allMarks().length ? "No matches" : "Nothing marked for later. Point at a passage or select text, then press the clock."}</p>`;
+    return `<p class="k-ui-empty">${allMarks().length ? "No matches" : "Nothing marked for later. Select a passage, then press Mark for later."}</p>`;
   }
 
   function show() {

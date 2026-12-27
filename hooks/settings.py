@@ -55,7 +55,7 @@ SETTINGS = (
             default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
             hooks=("verify/require_verification.py", "verify/toggle_verification.tsx")),
     Setting("reply_checks", VERIFICATION, "Reply checks",
-            "Sends back once a final reply that is too long or unclear, or that misquotes you.",
+            "Returns a final reply to the agent once if it is too long, unclear or misquotes you.",
             switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),
     Setting("writing_checks", VERIFICATION, "Writing checks",
             "Sends back files, commits, issues and comments that break the writing rules, and code that breaks the naming "

@@ -5,7 +5,7 @@
 // A note the KB lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the KB as it happens. A passage of the page opens under a title the user can change. When the
 // KB has a note with that title, the passage goes at its end, and there too the user's save writes it.
-import {ACTIONS, iconHTML, toolHTML} from "/actions.js";
+import {iconHTML, rich, toolHTML} from "/actions.js";
 import {addStyle, attach, closeOnEscape, post, showMark, toast} from "/shared.js";
 
 // The editor stays out of `.k-ui`: the reset there would undo the editor's own styles.
@@ -21,9 +21,10 @@ addStyle(`
   .k-note-file { color: var(--k-ink); font-weight: 600; }
   .k-note-new { flex: none; margin-left: 4px; padding: 0 4px; border: 1px solid var(--k-line); border-radius: 4px;
     color: var(--k-muted); font-size: 12px; line-height: 16px; }
-  .k-note-tools { display: flex; margin-left: auto; padding-left: 8px; }
-  .k-note-tools [aria-pressed="true"] { opacity: 1; }
-  .k-note-tools [aria-pressed="true"] svg { fill: currentColor; }
+  .k-note-tools { display: flex; align-items: center; margin-left: auto; padding-left: 8px; }
+  .k-note-save { height: 32px; margin: 0 4px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--k-ink); color: var(--k-bg); cursor: pointer; }
+  .k-note-save:disabled { background: none; color: var(--k-muted); cursor: default; }
+  @media (pointer: coarse) { .k-note-save { height: 44px; } }
   /* Its padding, taken back by the margin, keeps the words in line with the text below. */
   .k-note-title { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 8px;
     background: none; font-size: 16px; font-weight: 600; line-height: 24px; field-sizing: content; resize: none; overflow: hidden; }
@@ -67,7 +68,7 @@ preview.innerHTML = `
     ${toolHTML("back", {key: "⌘["})}
     <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" data-tip></button>
     <span class="k-note-new">new note</span>
-    <div class="k-note-tools">${toolHTML("later")}${toolHTML("save")}${toolHTML("close")}</div>
+    <div class="k-note-tools">${toolHTML("later")}<button type="button" class="k-note-save" data-act="save" data-tip="Save to My KB" data-key="⌘S">Save</button>${toolHTML("close")}</div>
   </div>
   <textarea class="k-note-title" rows="1" maxlength="120" aria-label="Title" placeholder="Title" spellcheck="false"></textarea>
 </div>
@@ -143,7 +144,7 @@ export async function placeNotes(entries) {
     const places = await findInKb(entries.map(({name, aliases, folder}) => ({name, aliases, folder})));
     places.forEach((found, index) => { entries[index].note = settle(entries[index].note, found); });
   } catch {
-    kb.reason = "Open this page with kulmine open to save notes to My KB.";
+    kb.reason = "Open this page with `kulmine open` to save notes to My KB.";
   }
   render();
 }
@@ -357,17 +358,15 @@ function render() {
   // The mark is the term's: a note reached through a link has none.
   laterButton.hidden = !marks || trail.length > 0 || !anchor.matches("a.k-term");
   if (!laterButton.hidden) showMark(laterButton, marks.isMarked(anchor));
-  // A note in the KB stays saved: its edits are written as they happen, so the button never asks for a save again.
-  saveButton.setAttribute("aria-pressed", String(!isHeld));
+  // A note in the KB stays saved, because its edits are written as they happen.
   enable(saveButton, path && isHeld && !current.isWriting && !isNameless(current) && !isWritten(current));
-  Object.assign(saveButton.dataset, isHeld ? {tip: ACTIONS.save.name, key: ACTIONS.save.key} : {tip: "Saved in My KB", key: ""});
-  saveButton.setAttribute("aria-label", saveButton.dataset.tip);
-  status.textContent = notice || stateOf(current);
+  saveButton.hidden = !isHeld;
+  status.innerHTML = rich(notice || stateOf(current));
 }
 
-// A disabled button loses the focus: from the keyboard, the preview takes it.
+// A disabled or hidden button loses the focus: the preview takes it.
 function enable(button, isEnabled) {
-  if (!isEnabled && button.matches(":focus-visible")) preview.focus({preventScroll: true});
+  if (!isEnabled && button === document.activeElement) preview.focus({preventScroll: true});
   button.disabled = !isEnabled;
 }
 
@@ -580,10 +579,15 @@ async function write(note) {
       throw new Error("My KB already has this note. Save again to add the passage at its end.");
     }
     if (!isWritten(note)) {
-      const answer = await post("/api/kb/note", writeRequest(note));
+      const noteRequest = writeRequest(note), answer = await post("/api/kb/note", noteRequest);
       if (movedFrom) noteByPath.delete(movedFrom);
       Object.assign(note, {exists: true, url: answer.url, path: answer.path, breadcrumb: answer.breadcrumb,
         loaded: answer.content, movedFrom: null});
+      // The KB gives a new note its id: the draft takes it too, unless the user typed on during the save.
+      if (note.draft === noteRequest.content) {
+        note.draft = answer.content;
+        if (note === current) editor.replace(note.draft);
+      }
       enterKb(note, answer);
       if (note === current && movedFrom) editor.refresh();
       // A write that goes through clears the error of an earlier one.

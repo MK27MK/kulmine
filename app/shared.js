@@ -1,7 +1,7 @@
 // The pieces kulmine's scripts share on every page and on the home page: styles that hold inside any page, a request to
 // the web app, one side panel, one toast, one tooltip and one order in which Esc closes them. The icons and the names of the
 // actions are in actions.js.
-import {ACTIONS, drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
+import {ACTIONS, drawTools, escapeHtml, iconHTML, rich, toolHTML} from "/actions.js";
 export {escapeHtml};
 
 /** Adds the styles of kulmine's own elements: `rules` nest in `.k-ui`, with the weight of an id, so that a page's rules
@@ -22,7 +22,7 @@ const TOOL_STYLE = `
   .k-tool svg.k-solid { fill: currentColor; stroke: none; }
   .k-tool:disabled { opacity: .4; cursor: default; }
   .k-tool:active:not(:disabled) { transform: scale(.96); }
-  .k-tool[data-count]::after { content: attr(data-count); position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px;
+  .k-tool[data-count]::after { content: attr(data-count); position: absolute; top: 2px; right: 0; box-sizing: border-box; min-width: 16px; padding: 0 4px;
     border-radius: 8px; background: var(--k-ink); color: var(--k-bg); font: 500 11px/16px system-ui, sans-serif; text-align: center; }
   @media (hover: hover) and (pointer: fine) {
     .k-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; transition: background-color 120ms; } }
@@ -65,6 +65,7 @@ addStyle(`
     font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
   &.k-ui-tip.k-ui-first { animation: k-ui-appear 125ms var(--k-enter); }
   kbd { margin-left: 8px; font: 12px/1 system-ui, sans-serif; opacity: .7; }
+  code { font: 13px/20px ui-monospace, Menlo, monospace; }
 
   &.k-ui-toast { position: fixed; z-index: 10075; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
     max-width: calc(100vw - 16px); }
@@ -104,9 +105,10 @@ export function uiElement(tag, className, attributes = {}) {
 export const attach = (...elements) => document.documentElement.append(...elements);
 
 /** The answer of the web app to a request. A failure carries the reason the app gives, with its whole `answer`, or that the
- * app is not running. An answer without content, for a version the screen already has, is null. */
+ * app is not running. A message may hold `code`, which `rich` draws. An answer without content, for a version the screen already
+ * has, is null. */
 async function answerTo(path, options) {
-  const response = await fetch(path, options).catch(() => { throw new Error("kulmine's web app is not running. Run kulmine open."); });
+  const response = await fetch(path, options).catch(() => { throw new Error("kulmine's web app is not running. Run `kulmine open` in a terminal."); });
   if (response.status === 204) return null;
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(answer.error || `kulmine's web app failed with error ${response.status}.`), {answer});
@@ -155,7 +157,9 @@ export function takenAt(edge) {
   const taken = {left: 0, right: 0, depth: 0};
   // The box with the page's news, `.k-news`, rises above kulmine's strip by itself.
   for (const pageBar of document.body.querySelectorAll(":not(.k-news)")) {
-    if (getComputedStyle(pageBar).position !== "fixed" || !pageBar.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+    // A row of buttons can stick to the bottom of a scrolled text, as the decisions on a note do.
+    const {position} = getComputedStyle(pageBar), isBar = position === "fixed" || edge === "bottom" && position === "sticky";
+    if (!isBar || !pageBar.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
     const {left, top, right, bottom, width} = pageBar.getBoundingClientRect();
     const [nearEdgeOffset, farEdgeOffset] = edge === "top" ? [top, bottom] : [innerHeight - bottom, innerHeight - top];
     if (nearEdgeOffset >= BAR_PX || farEdgeOffset <= 0 || !width) continue;
@@ -215,7 +219,7 @@ let undoOfToast = null;
  * a function that hides this toast. */
 export function toast(text, undo = null) {
   const message = document.createElement("span");
-  message.textContent = text;
+  message.innerHTML = rich(text);
   toastBox.replaceChildren(message);
   undoOfToast = undo;
   if (undo) {
@@ -248,7 +252,7 @@ function undoToast() {
 document.addEventListener("keydown", event => {
   const isUndo = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z";
   // The undo of a text field, and the page's own undo, come first.
-  if (!isUndo || !undoOfToast || event.defaultPrevented || event.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (!isUndo || !undoOfToast || event.defaultPrevented || event.target.closest?.("input:not([type=radio], [type=checkbox]), textarea, [contenteditable]")) return;
   event.preventDefault();
   undoToast();
 });
@@ -287,16 +291,27 @@ export function hideTip() {
   tip.remove();
 }
 
+// The point of the last click: a control drawn there after the click stays without its tooltip until the pointer moves.
+let clickedPoint = null;
+let isLastInputKey = false;
+
 document.addEventListener("pointerover", event => {
   const control = event.pointerType === "touch" ? null : event.target.closest?.("[data-tip]");
   if (!control) return hideTip();
+  if (clickedPoint?.x === event.clientX && clickedPoint.y === event.clientY) return;
   if (control === tipOwner && tip.isConnected) return;
   clearTimeout(tipTimer);
   const isFirst = isFirstTip();
   tipTimer = setTimeout(() => showTip(control, isFirst), isFirst && !tipBarOf(control) ? TIP_DELAY_MS : 0);
 });
-document.addEventListener("pointerdown", hideTip);
-document.addEventListener("focusin", event => { if (event.target.matches("[data-tip]:focus-visible")) showTip(event.target); });
+document.addEventListener("pointerdown", event => {
+  clickedPoint = {x: event.clientX, y: event.clientY};
+  isLastInputKey = false;
+  hideTip();
+}, true);
+document.addEventListener("keydown", () => { isLastInputKey = true; }, true);
+// A control that a screen focuses by itself, as when it opens a file, says its name to a screen reader alone.
+document.addEventListener("focusin", event => { if (isLastInputKey && event.target.matches("[data-tip]:focus-visible")) showTip(event.target); });
 document.addEventListener("focusout", hideTip);
 document.addEventListener("scroll", hideTip, {passive: true, capture: true});
 

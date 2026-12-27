@@ -72,7 +72,7 @@ code, .code { font: 13px/20px var(--mono); }
 .matches small:last-child:not(:first-child) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .chev { transition: transform var(--fast); } [aria-expanded="true"] > .chev { transform: rotate(90deg); }
 .file[aria-current="true"], .folder[aria-current="true"] { background: var(--surface); border-color: var(--line); color: var(--fg); }
-.marks { display: flex; align-items: center; gap: 4px; } .mark { display: grid; color: var(--muted); }
+.marks { display: flex; align-items: center; gap: 4px; margin-left: 8px; } .mark { display: grid; color: var(--muted); }
 @media (hover: hover) and (pointer: fine) { .folder:hover, .file:hover { background: var(--soft); } }
 .notice { display: grid; gap: 8px; justify-items: start; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); } .notice p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 32px 8px; margin: 0; text-align: center; text-wrap: balance; }

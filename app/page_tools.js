@@ -89,7 +89,7 @@ async function openNote(passage, isByKey) {
   if (shown && isSamePassage(shown.passage, passage)) return noteFunctions.hideNote();
   await loadNotes();
   // Chrome never asks again for a script it failed to load.
-  if (!noteFunctions) return toast("The note failed to open. Run kulmine open, then reload the page.");
+  if (!noteFunctions) return toast("The note failed to open. Run `kulmine open` in a terminal, then reload the page.");
   const {passageNote, noteFrom, showNote} = noteFunctions;
   let proposal = proposals.find(({passage: proposed}) => isSamePassage(proposed, passage));
   if (!proposal) {
@@ -169,6 +169,9 @@ const selectionToolbar = startSelectionToolbar({
   // A second click on the mark takes it away; a comment and a note go on in a field.
   isKept: tool => tool === "later",
 });
+
+// On a phone the panel the bar opens covers the page: the toolbar of the page would lie over it.
+bar.addEventListener("click", () => selectionToolbar.hide());
 
 // ---- The control beside the passage under the pointer. The keyboard reaches it after the bar: ↑ and ↓ take it from
 // passage to passage.
@@ -292,8 +295,8 @@ control.addEventListener("click", event => {
   const tool = event.target.closest("button")?.dataset.act;
   if (!tool) return;
   use(tool, pointed, event.detail === 0);
-  // The same button takes the mark away, or closes the note.
-  showControl(pointed);
+  // The same button takes the mark away, or closes the note. A comment has hidden the control.
+  if (pointed) showControl(pointed);
 });
 control.addEventListener("pointerenter", () => {
   outline.show(pointed);
