@@ -65,6 +65,7 @@ class State(NamedTuple):
     n_of_open_questions: int = 0
     # The sections or the terms of the part's file no person approved.
     n_of_unapproved: int = 0
+    is_skipped: bool = False
 
 
 class Action(NamedTuple):
@@ -309,8 +310,8 @@ PART_BY_KEY = {part.key: part for part in PARTS}
 def state_of(part: Part, project: Project, skipped_keys: set[str]) -> State:
     if part.owner == USER and settings.is_cloud_session():
         return State(NOT_NEEDED, "It is on your computer, out of a cloud session's reach")
-    state = part.find_state(project)
-    return state._replace(status=SKIPPED) if state.status == MISSING and part.key in skipped_keys else state
+    state = part.find_state(project)._replace(is_skipped=part.key in skipped_keys)
+    return state._replace(status=SKIPPED) if state.is_skipped and state.status == MISSING else state
 
 
 def states(project: Project) -> dict[str, State]:
@@ -319,11 +320,12 @@ def states(project: Project) -> dict[str, State]:
     return {part.key: state_of(part, project, skipped_keys) for part in PARTS}
 
 
-def next_part(project: Project, state_by_key: dict[str, State]) -> Part | None:
+def next_part(state_by_key: dict[str, State]) -> Part | None:
     """The part to propose now, or None when the first ones are set up or skipped."""
-    skipped_keys = skipped_parts(project)
-    return next((part for part in PARTS if part.is_first and part.key not in skipped_keys
-                 and (state_by_key[part.key].status == MISSING or state_by_key[part.key].n_of_open_questions)), None)
+    def is_left(state: State) -> bool:
+        return not state.is_skipped and (state.status == MISSING or state.n_of_open_questions > 0)
+
+    return next((part for part in PARTS if part.is_first and is_left(state_by_key[part.key])), None)
 
 
 def waiting_items(state: State) -> str:
@@ -345,7 +347,7 @@ def action_of(part: Part, state: State) -> Action:
 def snapshot(project: Project) -> dict:
     """The parts with their states, for the places that guide the user."""
     state_by_key = states(project)
-    proposed_part = next_part(project, state_by_key)
+    proposed_part = next_part(state_by_key)
     return {"project": project.main.name, "next": proposed_part.key if proposed_part else None, "parts": [
         {"key": part.key, "owner": part.owner, "name": part.name, "benefit": part.benefit, "is_first": part.is_first,
          "action": action_of(part, state_by_key[part.key])._asdict(), **state_by_key[part.key]._asdict()}
@@ -415,9 +417,9 @@ def described(state: State) -> str:
     """The state in words, for a line of the list."""
     if state.status == SKIPPED:
         return "Skipped"
-    if state.status == WRITTEN:
-        return f"{state.detail}, {waiting_items(state)} to {'answer' if state.n_of_open_questions else 'review'}"
-    return state.detail
+    if state.n_of_open_questions:
+        return f"{state.detail}, {waiting_items(state)} to answer{', skipped' if state.is_skipped else ''}"
+    return f"{state.detail}, {waiting_items(state)} to review" if state.status == WRITTEN else state.detail
 
 
 def way_to(action: Action) -> str:
@@ -439,7 +441,7 @@ def listing(project: Project, is_every_part: bool) -> str:
         lines += ["", title] if shown_parts else []
         lines += [f"  {MARK_BY_STATUS[state_by_key[part.key].status]} {part.name:<{width}}  {described(state_by_key[part.key])}"
                   for part in shown_parts]
-    proposed_part = next_part(project, state_by_key)
+    proposed_part = next_part(state_by_key)
     if proposed_part:
         action = action_of(proposed_part, state_by_key[proposed_part.key])
         lines += ["", f"Next: {action.words}. {proposed_part.benefit}",

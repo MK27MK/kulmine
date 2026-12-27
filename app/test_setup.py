@@ -256,6 +256,7 @@ class SkippedParts(OnAThrowawayComputer):
         self.run_command("skip", "product")
         self.write("PRODUCT.md", "# Product\n\n[NEEDS CLARIFICATION: Who buys?]\n")
         self.assertEqual((self.states()["product"].status, self.next_key()), (WRITTEN, "design"))
+        self.assertIn("PRODUCT.md, 1 question to answer, skipped", self.run_command()[1])
 
     def test_a_configuration_with_a_syntax_error_stays_as_it_is(self) -> None:
         for file, key in ((self.root / ".kulmine" / "config.json", "product"), (kb.CONFIG, "kb")):
