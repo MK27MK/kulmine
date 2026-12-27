@@ -214,7 +214,9 @@ class SolutionsTest(Project):
 
     def test_a_scale_heading_that_holds_no_rules_replaces_nothing(self) -> None:
         for source in ("# Product\n\n## Scale\n\n## Notes\n\nNone.\n", "# Product\n\n```\n## Scale\n\nOne shop.\n```\n",
-                       "# Product\n\n## Scale\n\n<!-- to\ndecide -->\n", "# Scale\n\n## Vision\n\nWeigh every parcel.\n"):
+                       "# Product\n\n## Scale\n\n<!-- to\ndecide -->\n",
+                       "# Product\n\n## Scale\n\n[NEEDS CLARIFICATION: How many shops? Recommended: [one](README.md)]\n",
+                       "# Scale\n\n## Vision\n\nWeigh every parcel.\n"):
             with self.subTest(source=source):
                 (self.root / "PRODUCT.md").write_text(source)
                 self.assertIn(LONG_TERM, inject_guides.rules(self.root))

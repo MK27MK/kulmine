@@ -24,7 +24,8 @@ Three files at the project's root hold the user's direction, so each session dec
 - Take the facts from the code.
 - Ask the user with `kulmine:interviewing` for each decision the sources leave open, with your recommended answer: the vision, the order of the priorities and the scale belong to the user.
 - Write the user's answers in the user's words.
-- Leave out a section the user has left open, and name it in your report: a guess in these files steers every later session.
+- Mark each decision that waits for the user in its section, as `[NEEDS CLARIFICATION: Who is the first customer? Recommended: the shop's owner]`: a guess in these files steers every later session, and `kulmine setup` counts the marks.
+- Put the user's answer in the place of its mark.
 - In an update, change only the lines the user's words change.
 - Tell the user when a new line contradicts another line of the three files or a decision record, and ask for the line to keep.
 

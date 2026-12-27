@@ -17,14 +17,16 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import setup  # noqa: E402
-from setup import MISSING, NOT_NEEDED, READY, SKIPPED  # noqa: E402
+from setup import MISSING, NOT_NEEDED, READY, SKIPPED, WRITTEN  # noqa: E402
 
+import approvals  # noqa: E402
 import kb  # noqa: E402
 import linear_headers  # noqa: E402
 import settings  # noqa: E402
 
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.com",
                 "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.com"}
+VERIFY_SKILL = ".claude/skills/verify/SKILL.md"
 LINEAR_CONFIG = {"tracker": {"kind": "linear", "team": "SHOP", "workspace": "shop"}}
 LINEAR_SERVERS = {"mcpServers": {"linear-shop": {"type": "http", "url": "https://mcp.linear.app/mcp"}}}
 
@@ -64,13 +66,18 @@ class OnAThrowawayComputer(unittest.TestCase):
         for file in ("PRODUCT.md", "DESIGN.md", "SECURITY.md"):
             self.write(file, f"# {file}\n\n## Vision\n\nLamps made by hand.\n")
         self.write("GLOSSARY.md", "# Glossary\n")
-        self.write(".claude/skills/verify/SKILL.md", "---\nname: verify\n---\n")
+        self.write(VERIFY_SKILL, "---\nname: verify\n---\n")
         self.write(".kulmine/config.json", LINEAR_CONFIG)
         self.write(".mcp.json", LINEAR_SERVERS)
         self.write("vendor/kulmine/README.md", "kulmine")
         self.git("remote", "add", "origin", "https://github.com/example/shop.git")
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "Shop")
+
+    def approve(self, *files: str) -> None:
+        store = approvals.Store(self.root)
+        for file in files:
+            store.approve_file({"path": file, "sections": {section["key"]: section["text"] for section in store.file_status(file)}})
 
     def set_up_computer(self) -> None:
         """Give the user every part they can have on this computer."""
@@ -91,6 +98,10 @@ class OnAThrowawayComputer(unittest.TestCase):
     def next_key(self, root: Path | None = None) -> str | None:
         return setup.snapshot(setup.Project(root or self.root))["next"]
 
+    def action(self, key: str) -> dict:
+        parts = setup.snapshot(setup.Project(self.root))["parts"]
+        return next(part["action"] for part in parts if part["key"] == key)
+
     def run_command(self, *arguments: str) -> tuple[int, str]:
         """The exit code of the command and its text, errors included."""
         terminal = io.StringIO()
@@ -110,6 +121,7 @@ class States(OnAThrowawayComputer):
     def test_a_project_with_every_part_has_no_next_one(self) -> None:
         self.set_up_project()
         self.set_up_computer()
+        self.approve("PRODUCT.md", "DESIGN.md", "SECURITY.md", VERIFY_SKILL)
         self.assertEqual(set(self.statuses().values()), {READY})
         self.assertIsNone(self.next_key())
 
@@ -129,11 +141,11 @@ class States(OnAThrowawayComputer):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "Shop")
         self.write("PRODUCT.md", "# Product\n")
-        self.write(".claude/skills/verify/SKILL.md", "---\nname: verify\n---\n")
+        self.write(VERIFY_SKILL, "---\nname: verify\n---\n")
         worktree = self.folder / "worktree"
         self.git("worktree", "add", "-q", "-b", "cart", str(worktree))
         state_by_key = self.statuses(worktree)
-        self.assertEqual((state_by_key["product"], state_by_key["verify"]), (READY, READY))
+        self.assertEqual((state_by_key["product"], state_by_key["verify"]), (WRITTEN, WRITTEN))
 
     def test_a_project_without_interface_needs_no_design_rules(self) -> None:
         (self.root / "web" / "index.html").unlink()
@@ -143,12 +155,45 @@ class States(OnAThrowawayComputer):
         self.write("app/Cart.tsx", "export const Cart = () => null")
         self.assertEqual(self.states()["design"].status, MISSING)
 
-    def test_a_file_tells_how_many_sections_wait_for_an_approval(self) -> None:
-        self.write("PRODUCT.md", "# Product\n\n## Vision\n\nLamps.\n\n## Users\n\nReaders.\n")
-        product_state = self.states()["product"]
-        # The title counts too: a person approves it as they do the two sections under it.
-        self.assertEqual((product_state.status, product_state.n_of_unapproved), (READY, 3))
-        self.assertIn("PRODUCT.md, 3 to review", self.run_command()[1])
+    def test_a_written_file_waits_for_a_review_that_holds_nothing_back(self) -> None:
+        self.set_up_project()
+        self.set_up_computer()
+        written_keys = [key for key, status in self.statuses().items() if status == WRITTEN]
+        self.assertEqual(written_keys, ["product", "design", "verify", "security"])
+        self.assertIsNone(self.next_key())
+        # The title counts too: a person approves it as they do the section under it.
+        self.assertEqual(self.states()["product"].n_of_unapproved, 2)
+        self.assertEqual(self.action("product"), {"words": "Review 2 sections of PRODUCT.md", "actor": setup.USER,
+                                                  "screen": "/context#PRODUCT.md"})
+        printed_list = self.run_command()[1]
+        self.assertIn("PRODUCT.md, 2 sections to review", printed_list)
+        self.assertIn("To review a file: kulmine review PRODUCT.md", printed_list)
+        self.assertNotIn("Next:", printed_list)
+
+    def test_a_new_term_of_the_glossary_waits_for_a_review(self) -> None:
+        self.write("GLOSSARY.md", "# Glossary\n\n**Cart**: the lamps a buyer chose.\n")
+        self.assertEqual(self.states()["glossary"].status, WRITTEN)
+        self.assertIn("GLOSSARY.md, 1 term to review", self.run_command()[1])
+
+    def test_the_next_part_waits_for_the_answers_to_the_open_questions(self) -> None:
+        self.write("PRODUCT.md", "# Product\n\n## Users\n\n[NEEDS CLARIFICATION: Who buys? Recommended: hotels]\n\n"
+                                 "## Scale\n\n[NEEDS CLARIFICATION: How many orders a day?]\n")
+        self.assertEqual((self.states()["product"].status, self.next_key()), (WRITTEN, "product"))
+        self.assertEqual(self.action("product"), {"words": "Answer 2 questions in PRODUCT.md", "actor": setup.USER, "screen": ""})
+        printed_list = self.run_command()[1]
+        self.assertIn("PRODUCT.md, 2 questions to answer", printed_list)
+        self.assertIn('Ask the agent: "Help me answer 2 questions in PRODUCT.md"', printed_list)
+        self.write("PRODUCT.md", "# Product\n\n## Users\n\nHotels.\n\n## Scale\n\nTen orders a day.\n")
+        self.assertEqual((self.states()["product"].status, self.next_key()), (WRITTEN, "design"))
+        self.approve("PRODUCT.md")
+        self.assertEqual(self.states()["product"].status, READY)
+
+    def test_a_file_that_quotes_the_mark_of_a_question_asks_none(self) -> None:
+        self.write("PRODUCT.md", "# Product\n\nThe mark is `[NEEDS CLARIFICATION: …]`.\n\n```\n[NEEDS CLARIFICATION: Who?]\n```\n")
+        self.assertEqual(self.states()["product"].n_of_open_questions, 0)
+
+    def test_the_skill_that_writes_the_files_uses_the_mark_the_list_counts(self) -> None:
+        self.assertRegex((setup.PLUGIN / "skills/project-files/SKILL.md").read_text(encoding="utf-8"), approvals.OPEN_QUESTION)
 
     def test_the_languages_have_their_names(self) -> None:
         self.write(".kulmine/config.json", {"language": {"tracker": "it", "work": "sw"}})
@@ -171,11 +216,11 @@ class States(OnAThrowawayComputer):
         kb.save_config({"kb": str(self.notes)})
         self.assertIn("not under git", self.states()["kb_backup"].detail)
         self.git("init", "-q", "-b", "main", str(self.notes), root=self.folder)
-        self.assertEqual(self.states()["kb_backup"], (MISSING, "Off", 0))
+        self.assertEqual(self.states()["kb_backup"], setup.State(MISSING, "Off"))
         kb.save_config({"kb": str(self.notes), "backup_minutes": 1})
         self.assertIn("stay on this computer", self.states()["kb_backup"].detail)
         self.git("remote", "add", "origin", "https://github.com/example/notes.git", root=self.notes)
-        self.assertEqual(self.states()["kb_backup"], (READY, "Every 1 minute, to GitHub", 0))
+        self.assertEqual(self.states()["kb_backup"], setup.State(READY, "Every 1 minute, to GitHub"))
 
     def test_a_cloud_session_leaves_out_the_parts_on_the_users_computer(self) -> None:
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
@@ -207,10 +252,10 @@ class SkippedParts(OnAThrowawayComputer):
         self.assertEqual(proposed_keys, ["product", "design", "verify", "kb", "linear"])
         self.assertNotIn("Next:", self.run_command()[1])
 
-    def test_a_part_the_user_set_up_after_skipping_it_is_ready(self) -> None:
+    def test_a_part_the_user_set_up_after_skipping_it_has_its_own_state(self) -> None:
         self.run_command("skip", "product")
-        self.write("PRODUCT.md", "# Product\n")
-        self.assertEqual(self.states()["product"].status, READY)
+        self.write("PRODUCT.md", "# Product\n\n[NEEDS CLARIFICATION: Who buys?]\n")
+        self.assertEqual((self.states()["product"].status, self.next_key()), (WRITTEN, "design"))
 
     def test_a_configuration_with_a_syntax_error_stays_as_it_is(self) -> None:
         for file, key in ((self.root / ".kulmine" / "config.json", "product"), (kb.CONFIG, "kb")):
@@ -231,11 +276,16 @@ class Command(OnAThrowawayComputer):
         self.assertIn('Ask the agent: "Write PRODUCT.md"', short_list)
         self.assertIn("KB backup", self.run_command("--all")[1])
 
+    def test_each_part_of_the_users_has_a_way_to_do_it(self) -> None:
+        for key, way in (("kb", "Do it in the web app: kulmine open kb"), ("linear", 'Ask the agent: "Help me connect Linear"')):
+            with self.subTest(key):
+                self.assertEqual(setup.way_to(setup.action_of(setup.PART_BY_KEY[key], self.states()[key])), way)
+
     def test_a_program_reads_every_part_with_its_state(self) -> None:
         listed_parts = json.loads(self.run_command("--json")[1])["parts"]
         self.assertEqual([part["key"] for part in listed_parts], [part.key for part in setup.PARTS])
         for part in listed_parts:
-            self.assertTrue(part["detail"] and part["benefit"].endswith(".") and part["action"], part["key"])
+            self.assertTrue(part["detail"] and part["benefit"].endswith(".") and part["action"]["words"], part["key"])
 
     def test_a_wrong_request_changes_nothing_and_says_why(self) -> None:
         exit_code, refusal = self.run_command("skip", "sales")

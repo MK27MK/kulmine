@@ -61,7 +61,7 @@ def text(guide: Path) -> str:
 
 def scale_section(folder: Path) -> str:
     """The Scale section of the `PRODUCT.md` of the project around `folder`, which says how much to build ahead of growth,
-    with the headings under it, or "" when it has no words."""
+    with the headings under it, or "" when it holds only questions the user has still to answer, or nothing."""
     # Every message of the user starts this script too, and none of them needs the module.
     import approvals
     root = checkout(str(folder)) or settings.project(folder)
@@ -75,7 +75,7 @@ def scale_section(folder: Path) -> str:
                 if section.heading.casefold() == "scale" and section.text.startswith("##")), None)
     texts = [section.text for section in sections
              if key and (section.key == key or section.key.startswith(key + approvals.SEPARATOR))]
-    has_words = any("\n" in COMMENT.sub("", text).strip() for text in texts)
+    has_words = any("\n" in approvals.OPEN_QUESTION.sub("", COMMENT.sub("", text)).strip() for text in texts)
     return "\n\n".join(texts) if has_words else ""
 
 

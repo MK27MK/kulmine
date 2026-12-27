@@ -9,6 +9,9 @@
 state of a part comes from the files and the credentials themselves, so it is right also after a change made by hand or in
 another program. The list never asks a service: a credential that Linear revoked still counts as there.
 
+A file the agent wrote is ready once the user has answered the questions in it and approved its text. The next part waits
+for the answers and never for the approval.
+
 A part belongs to the project, whose files are in git for everyone who works on it, or to the user, who has it on this
 computer alone. The only thing to save is a skipped part, in the place the part belongs to: `setup.skipped` in the project's
 `.kulmine/config.json`, or in the user's `~/.config/kulmine/config.json`. Standard library only, Python 3.9 or later.
@@ -25,6 +28,7 @@ from collections.abc import Callable
 from functools import cached_property
 from pathlib import Path
 from typing import NamedTuple
+from urllib.parse import quote
 
 PLUGIN = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/verify", "skills/context-review/scripts",
@@ -37,7 +41,9 @@ import settings  # noqa: E402
 PROJECT, USER = "project", "user"
 # The user carries out the actions with a choice or a sign-in, and the agent all the others.
 AGENT = "agent"
-READY, MISSING, SKIPPED, NOT_NEEDED = "ready", "missing", "skipped", "not needed"
+# A written part is a file that waits for the user's answers or approval.
+READY, WRITTEN, MISSING, SKIPPED, NOT_NEEDED = "ready", "written", "missing", "skipped", "not needed"
+GLOSSARY = "GLOSSARY.md"
 # The files a user interface is made of, as git pathspecs. A copied library and the docs have their own.
 INTERFACE_FILES = (*(f"*.{suffix}" for suffix in ("html", "css", "scss", "less", "tsx", "jsx", "vue", "svelte", "astro",
                                                   "storyboard", "xib", "xaml", "qml")), "*.xcassets/*",
@@ -56,8 +62,17 @@ class State(NamedTuple):
     status: str
     # One phrase on the state: the folder, the workspace, the file that is missing.
     detail: str
+    n_of_open_questions: int = 0
     # The sections or the terms of the part's file no person approved.
     n_of_unapproved: int = 0
+
+
+class Action(NamedTuple):
+    # The words of the button and of the request to the agent.
+    words: str
+    actor: str
+    # The address in the web app where the user does it, beside asking the agent.
+    screen: str = ""
 
 
 class Project:
@@ -98,14 +113,16 @@ class Project:
 # ---------------------------------------------------------------------------------------------------------------------
 # The state of each part.
 
-def file_state(project: Project, file: str) -> State:
-    """The state of a part that is one markdown file under review."""
+def file_state(project: Project, file: str, detail_without_file: str = "") -> State:
+    """The state of a part that is one markdown file: the agent writes it, and the user answers its questions and approves it."""
     import approvals  # noqa: PLC0415
 
     root = project.holder_of(file)
     if root is None:
-        return State(MISSING, f"No {file} yet")
-    return State(READY, file, len(approvals.Store(root).unreviewed(file)))
+        return State(MISSING, detail_without_file or f"No {file} yet")
+    n_of_open_questions = len(approvals.open_questions((root / file).read_text(encoding="utf-8", errors="replace")))
+    n_of_unapproved = len(approvals.Store(root).unreviewed(file))
+    return State(WRITTEN if n_of_open_questions or n_of_unapproved else READY, file, n_of_open_questions, n_of_unapproved)
 
 
 def product_state(project: Project) -> State:
@@ -123,7 +140,7 @@ def security_state(project: Project) -> State:
 
 
 def glossary_state(project: Project) -> State:
-    return file_state(project, "GLOSSARY.md")
+    return file_state(project, GLOSSARY)
 
 
 def verify_state(project: Project) -> State:
@@ -131,9 +148,7 @@ def verify_state(project: Project) -> State:
 
     if not settings.is_on("verification", project.root):
         return State(NOT_NEEDED, "The verifier is off in this project")
-    if verify_skill.has_verify_skill(project.root, project.root):
-        return State(READY, str(verify_skill.SKILL))
-    return State(MISSING, "The verifier looks for the app's start command at each check")
+    return file_state(project, verify_skill.SKILL.as_posix(), "The verifier looks for the app's start command at each check")
 
 
 def linear_state(project: Project) -> State:
@@ -235,11 +250,10 @@ class Part(NamedTuple):
     name: str
     # The gain for the user, in one sentence that starts with a verb.
     benefit: str
+    # The action that sets the part up, as in `Action`.
     actor: str
-    # The words of the button and of the request to the agent.
     action: str
     find_state: Callable[[Project], State]
-    # The screen of the web app where the user does it, beside asking the agent.
     screen: str = ""
     # Whether kulmine proposes the part at the start. The user meets the others in the list, or when they would help.
     is_first: bool = False
@@ -305,18 +319,36 @@ def states(project: Project) -> dict[str, State]:
     return {part.key: state_of(part, project, skipped_keys) for part in PARTS}
 
 
-def next_part(state_by_key: dict[str, State]) -> Part | None:
+def next_part(project: Project, state_by_key: dict[str, State]) -> Part | None:
     """The part to propose now, or None when the first ones are set up or skipped."""
-    return next((part for part in PARTS if part.is_first and state_by_key[part.key].status == MISSING), None)
+    skipped_keys = skipped_parts(project)
+    return next((part for part in PARTS if part.is_first and part.key not in skipped_keys
+                 and (state_by_key[part.key].status == MISSING or state_by_key[part.key].n_of_open_questions)), None)
+
+
+def waiting_items(state: State) -> str:
+    """What a written part waits for, counted: the user answers the questions first, because an answer changes the text."""
+    if state.n_of_open_questions:
+        return counted(state.n_of_open_questions, "question")
+    return counted(state.n_of_unapproved, "term" if state.detail == GLOSSARY else "section")
+
+
+def action_of(part: Part, state: State) -> Action:
+    """The action the part needs now: the one that sets it up, or the user's on the text the agent wrote."""
+    if state.status != WRITTEN:
+        return Action(part.action, part.actor, part.screen)
+    if state.n_of_open_questions:
+        return Action(f"Answer {waiting_items(state)} in {state.detail}", USER)
+    return Action(f"Review {waiting_items(state)} of {state.detail}", USER, f"/context#{quote(state.detail)}")
 
 
 def snapshot(project: Project) -> dict:
     """The parts with their states, for the places that guide the user."""
     state_by_key = states(project)
-    proposed_part = next_part(state_by_key)
+    proposed_part = next_part(project, state_by_key)
     return {"project": project.main.name, "next": proposed_part.key if proposed_part else None, "parts": [
-        {"key": part.key, "owner": part.owner, "name": part.name, "benefit": part.benefit, "actor": part.actor,
-         "action": part.action, "screen": part.screen, "is_first": part.is_first, **state_by_key[part.key]._asdict()}
+        {"key": part.key, "owner": part.owner, "name": part.name, "benefit": part.benefit, "is_first": part.is_first,
+         "action": action_of(part, state_by_key[part.key])._asdict(), **state_by_key[part.key]._asdict()}
         for part in PARTS]}
 
 
@@ -371,7 +403,7 @@ def set_skipped(project: Project, key: str, is_skipped: bool) -> None:
 # ---------------------------------------------------------------------------------------------------------------------
 # The command.
 
-MARK_BY_STATUS = {READY: "✓", MISSING: "○", SKIPPED: "–", NOT_NEEDED: "·"}
+MARK_BY_STATUS = {READY: "✓", WRITTEN: "◐", MISSING: "○", SKIPPED: "–", NOT_NEEDED: "·"}
 TITLE_BY_OWNER = {PROJECT: "The project's, for everyone who works on it", USER: "Yours, on this computer"}
 
 
@@ -383,7 +415,18 @@ def described(state: State) -> str:
     """The state in words, for a line of the list."""
     if state.status == SKIPPED:
         return "Skipped"
-    return f"{state.detail}, {state.n_of_unapproved} to review" if state.n_of_unapproved else state.detail
+    if state.status == WRITTEN:
+        return f"{state.detail}, {waiting_items(state)} to {'answer' if state.n_of_open_questions else 'review'}"
+    return state.detail
+
+
+def way_to(action: Action) -> str:
+    """The command or the request that carries the action out, for someone at a terminal."""
+    if action.actor == AGENT:
+        return f'Ask the agent: "{action.words}"'
+    if action.screen:
+        return f"Do it in the web app: kulmine open {action.screen.strip('/')}"
+    return f'Ask the agent: "Help me {action.words[0].lower()}{action.words[1:]}"'
 
 
 def listing(project: Project, is_every_part: bool) -> str:
@@ -396,10 +439,15 @@ def listing(project: Project, is_every_part: bool) -> str:
         lines += ["", title] if shown_parts else []
         lines += [f"  {MARK_BY_STATUS[state_by_key[part.key].status]} {part.name:<{width}}  {described(state_by_key[part.key])}"
                   for part in shown_parts]
-    proposed_part = next_part(state_by_key)
+    proposed_part = next_part(project, state_by_key)
     if proposed_part:
-        lines += ["", f"Next: {proposed_part.action}. {proposed_part.benefit}",
-                  f'Ask the agent: "{proposed_part.action}". To leave it out: kulmine setup skip {proposed_part.key}']
+        action = action_of(proposed_part, state_by_key[proposed_part.key])
+        lines += ["", f"Next: {action.words}. {proposed_part.benefit}",
+                  f"{way_to(action)}. To leave it out: kulmine setup skip {proposed_part.key}"]
+    file_to_review = next((state.detail for state in state_by_key.values()
+                           if state.status == WRITTEN and not state.n_of_open_questions), None)
+    if file_to_review:
+        lines += ["", f"To review a file: kulmine review {file_to_review}"]
     return "\n".join(lines)
 
 

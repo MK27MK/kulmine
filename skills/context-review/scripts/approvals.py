@@ -48,6 +48,9 @@ GLOSSARY = "GLOSSARY.md"
 EXCLUDED_DIRS = {"vendor", "node_modules", ".kulmine"}
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
+CODE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
+# A decision the user has still to make, as `kulmine:project-files` marks it in a file. GitHub's Spec Kit has the same mark.
+OPEN_QUESTION = re.compile(r"\[NEEDS CLARIFICATION:(?:[^\[\]]|\[[^\[\]]*\])*\]?")
 SEPARATOR = " › "
 TOP = "(top of the file)"
 # The words the screen shows for the text before the first heading.
@@ -66,6 +69,11 @@ class Section:
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def open_questions(source: str) -> list[str]:
+    """The decisions the file leaves to the user, outside the code that quotes the mark."""
+    return OPEN_QUESTION.findall(CODE.sub("", source))
 
 
 def normal(text: str) -> str:
