@@ -181,6 +181,11 @@ def choose(folder: Path, key: str, option: str) -> None:
         del choice_by_key[key]
     if choice_by_key:
         config["settings"] = choice_by_key
+    write_config(folder, config)
+
+
+def write_config(folder: Path, config: dict) -> None:
+    """Write the whole configuration file that `read_config` reads."""
     file = (folder_of_choices(folder) / CONFIG).resolve()
     file.parent.mkdir(parents=True, exist_ok=True)
     # The file changes in one step: a hook may read it at any moment.

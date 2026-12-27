@@ -383,6 +383,11 @@
               "files": ["app/workspace.js", "app/tree.js"]
             },
             {
+              "file": "app/setup.py",
+              "name": "kulmine setup",
+              "says": "Shows the parts you can set up, the state of each and the next one."
+            },
+            {
               "file": "bin/kulmine",
               "name": "kulmine",
               "says": "Every command of kulmine, for you in a terminal and for the agent.",

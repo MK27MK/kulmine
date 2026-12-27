@@ -69,6 +69,14 @@ def read_config() -> dict:
 
 
 def save_config(config: dict) -> None:
+    """Write the user's configuration. A file with a syntax error stays: `read_config` finds nothing in it, so a write would
+    erase every choice the user made."""
+    try:
+        json.loads(CONFIG.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except ValueError as error:
+        raise Invalid(f"{CONFIG} is not valid JSON, so nothing was saved: {error}") from error
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 

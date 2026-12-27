@@ -12,6 +12,12 @@
                                         settings (the parts of kulmine the project turns on and off), and each page:
                                         SCREEN can be a page's file in .kulmine/pages
 
+  kulmine setup [--all | --json]        prints the parts of kulmine you can set up, like the project's direction, your
+                                        KB and Linear, each with its state here, and the next one to set up. --all
+                                        prints also the parts this project has no use for, --json every part for a
+                                        program
+  kulmine setup skip PART               stops proposing PART; restore PART proposes it again
+
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
                                         comments, your marks for later) as JSON
   kulmine page put FILE COLLECTION ID JSON
@@ -84,6 +90,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
 COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
+            "setup": PLUGIN / "app" / "setup.py",
             "page": PLUGIN / "app" / "page_data.py",
             "corrections": PLUGIN / "app" / "corrections.py",
             "kb": PLUGIN / "app" / "kb.py",
