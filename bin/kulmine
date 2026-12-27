@@ -17,9 +17,15 @@
   kulmine page put FILE COLLECTION ID JSON
                                         writes a document into the page's store as the agent; ID - makes a new one,
                                         JSON null deletes it
-  kulmine page comments [--all]         prints the comment threads waiting for the agent on every page of every
-                                        project, one JSON line each; --all prints the answered ones too
-  kulmine page reply FILE COMMENT TEXT  answers comment COMMENT on page FILE, as the agent, in its thread
+
+  kulmine corrections [--waiting | --all] [--everywhere]
+                                        prints your open corrections of the agent's work, one JSON line each: your
+                                        comments, your changes with their reasons and your chat messages. --waiting
+                                        prints only the comments without an answer, --all the closed ones too,
+                                        --everywhere those of every project
+  kulmine corrections answer ID TEXT    answers comment ID in its thread, as the agent
+  kulmine corrections done [ID...]      marks changes and chat messages as treated, those named or those listed on
+                                        the standard input
 
   kulmine review [open] [--no-open]     opens the web app's context screen, where you approve, compare and comment
                                         on each section of the project's markdown files
@@ -28,9 +34,6 @@
 
   kulmine glossary [open] [--no-open]   opens the glossary on the web app's context screen, which writes your edits
                                         straight into GLOSSARY.md
-  kulmine glossary comments             prints the comments you left on terms that are still open, one JSON line
-                                        each, with the id that reply accepts
-  kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
   kulmine kb                            prints your connected KB, the folders kulmine skips, the
                                         folders the lint skips and the number of notes kulmine reads
@@ -69,7 +72,7 @@
                                         workspace for the OAuth app the agent signs with and writes the project's
                                         MCP server; --me takes your personal API key, and the agent writes as you
 
-Every open, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
+Every open, corrections, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
 
 from __future__ import annotations
@@ -81,6 +84,7 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parents[1]
 COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "page": PLUGIN / "app" / "page_data.py",
+            "corrections": PLUGIN / "app" / "corrections.py",
             "kb": PLUGIN / "app" / "kb.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",

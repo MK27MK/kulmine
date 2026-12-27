@@ -289,39 +289,7 @@ class WebApp(AppCase):
                                  check=True)
         self.assertEqual(json.loads(printed.stdout), {put.stdout.strip(): {"role": "agent", "text": "Done."}})
 
-    def test_the_agent_lists_the_comments_waiting_on_every_page_and_answers_them(self) -> None:
-        env = {**os.environ, "KULMINE_APP_HOME": str(webapp.page_data.HOME)}
-        command = [sys.executable, str(HERE / "page_data.py")]
-
-        def waiting(*flags: str) -> list[dict]:
-            listing = subprocess.run([*command, "comments", *flags], env=env, capture_output=True, text=True, check=True)
-            return [json.loads(line) for line in listing.stdout.splitlines()]
-
-        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "replies", "id": "latest",
-                                     "operation": "set", "doc": {"text": "- Payment: keep"}})
-        _, added_comment = self.post("/api/page-data", {
-            "page": "plan/checkout.html", "collection": "comments", "operation": "add",
-            "doc": {"quote": "pay later", "section": "payment", "nth": 2, "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
-        comment_id = added_comment["id"]
-        self.assertEqual(waiting(), [{"page": str((self.root / ".kulmine/pages/plan/checkout.html").resolve()),
-                                      "comment": comment_id, "quote": "pay later", "occurrence": 3, "section": "payment",
-                                      "thread": [{"role": "user", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}]}])
-        page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
-        subprocess.run([*command, "reply", str(page), comment_id, "Rewritten with the fee."], env=env, check=True,
-                       capture_output=True)
-        self.assertEqual(waiting(), [])
-        self.assertEqual([turn["role"] for turn in waiting("--all")[0]["thread"]], ["user", "agent"])
-        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "replies", "operation": "add",
-                                     "doc": {"comment": comment_id, "role": "user", "text": "Better", "at": "9"}})
-        self.assertEqual(waiting()[0]["thread"][-1]["text"], "Better")
-        refused = subprocess.run([*command, "reply", str(page), "missing", "x"], env=env, capture_output=True)
-        self.assertNotEqual(refused.returncode, 0)
-        # An older comment, stored without `nth`, stands on the first occurrence of its quote.
-        self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "operation": "add",
-                                     "doc": {"quote": "fee", "text": "Which fee?", "at": "2026-12-01T10:00:00Z"}})
-        self.assertEqual([comment["occurrence"] for comment in waiting()], [1, 3])
-
-    def test_the_comments_on_the_architecture_screen_reach_the_agent_and_survive_an_update(self) -> None:
+    def test_the_architecture_screen_takes_comments(self) -> None:
         architecture_page = self.get("/architecture")[1]
         imported_scripts = set(re.findall(r'import\("(/[a-z_]+\.js)"\)', architecture_page))
         self.assertIn("/comments.js", imported_scripts)
@@ -333,15 +301,8 @@ class WebApp(AppCase):
             "page": address, "collection": "comments", "operation": "add",
             "doc": {"quote": "Comments", "section": "plan-self-improvement", "text": "Unclear", "at": "2026-12-20T10:00:00Z"}})
         self.assertEqual(status, 200)
-        # An update moves kulmine's files: the store recorded the screen where it was before.
-        store_file = page_data.store_file(address)
-        store_file.write_text(json.dumps({**json.loads(store_file.read_text()), "page": "/old/version/app/architecture.html"}))
         [thread] = page_data.comment_threads()
         self.assertEqual((thread["page"], thread["comment"]), (str(HERE / "architecture.html"), added_comment["id"]))
-        self.assertEqual(page_data.main(["reply", thread["page"], thread["comment"], "Reworded."]), 0)
-        self.assertEqual(page_data.comment_threads(), [])
-        [answer] = json.loads(self.get(f"/api/page-data?page={address}")[1])["collections"]["replies"].values()
-        self.assertEqual(answer["text"], "Reworded.")
         # The address opens the comments only: a screen is no page to rename, delete or show under /pages/.
         self.assertEqual(self.post("/api/pages/rename", {"path": address, "title": "Mine"})[0], 404)
         self.assertEqual(self.get(f"/pages/{address}")[0], 404)

@@ -2,6 +2,7 @@
 // part of a note (name, summary, aliases, other properties, body) is edited here and saves itself while the user types.
 import {EditorSelection, EditorState, EditorView, drawMath, editorPackage, keymap, noteExtensions, partPosition, refreshImages}
   from "/note_editor.js";
+import {askReason} from "/reason_menu.js";
 import {escapeHtml, post, toast} from "/shared.js";
 import {BACK, ICON, folderOf, nameOf} from "/tree.js";
 import {NAME, isImage, isNote, isPage, otherSide, rowHTML, titleOf} from "/kb_tree.js";
@@ -43,12 +44,12 @@ class Part {
     const sent = this.content;
     this.n_of_saves++;
     try {
-      const {saved} = await post("/api/kb/change", {operation: "edit", key: this.key, side: this.side, part: this.part,
+      const {saved, correction} = await post("/api/kb/change", {operation: "edit", key: this.key, side: this.side, part: this.part,
         text: sent, base: this.base}, options);
       // The KB may have joined the text with an edit made elsewhere meanwhile.
       this.base = isSame(this.content, sent) ? saved : sent;
       if (!this.isPending && !isSame(saved, sent)) this.show(this.content = saved);
-      this.onSaved();
+      this.onSaved(correction);
     } catch (error) {
       toast(`Not saved yet: ${error.message}`);
       this.timer = setTimeout(() => this.save(), RETRY_DELAY_MS);
@@ -241,9 +242,21 @@ export class NotePane {
 
   // ---- The parts of the note, each tied to its place on the screen.
   addPart(side, name, show) {
-    const part = new Part({key: this.entry.key, side, part: name, content: this.note[side][name], show, onSaved: () => this.screen.onSaved()});
+    const onSaved = correctionId => {
+      // A note closed while it was saving has no place on the screen for the question.
+      if (this.parts.includes(part)) askReason(correctionId, () => this.placeOf(side, name));
+      this.screen.onSaved();
+    };
+    const part = new Part({key: this.entry.key, side, part: name, content: this.note[side][name], show, onSaved});
     this.parts.push(part);
     return part;
+  }
+
+  /** The box of the point the user edits in a part: the cursor in the body, else the whole field. */
+  placeOf(side, name) {
+    if (name !== "body") return this.element.querySelector(`[data-field="${name}"][data-side="${side}"]`)?.getBoundingClientRect();
+    const sideEditor = this.editors[side] || this.editors.alone;
+    return sideEditor?.coordsAtPos(sideEditor.state.selection.main.head);
   }
 
   partOf(side, name) { return this.parts.find(part => part.side === side && part.part === name); }

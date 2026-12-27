@@ -44,6 +44,7 @@ for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "s
 import ai_copy  # noqa: E402
 import approvals  # noqa: E402
 import architecture  # noqa: E402
+import corrections  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
 import review  # noqa: E402
@@ -69,7 +70,7 @@ NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.m
 SCRIPTS = ("/nav.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_card.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
-           "/passages.js", "/page_markdown.js", "/comments.js", "/later.js",
+           "/passages.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js")
 STYLES = ("/workspace.css",)
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
@@ -177,8 +178,8 @@ def restore_context_file(root: Path, relative: str) -> None:
     shutil.move(trashed_file, context_file)
 
 
-def restore_page(root: Path, relative: str) -> None:
-    """Put a deleted page back where it was."""
+def restore_page(root: Path, relative: str) -> Path:
+    """Put a deleted page back where it was and return its path."""
     trash = trash_folder(root).resolve()
     trashed_page = (trash / relative).resolve()
     page = (root / PAGES / relative).resolve()
@@ -188,6 +189,7 @@ def restore_page(root: Path, relative: str) -> None:
         raise ValueError("a page with this path exists again")
     page.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_page, page)
+    return page
 
 
 class Handler(kb_api.KBRoutes, review.Handler):
@@ -258,6 +260,8 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.change_page()
         if self.path in ("/api/context/delete", "/api/context/restore"):
             return self.change_context_file()
+        if self.path == "/api/corrections/explain":
+            return self.explain_correction()
         if self.path == "/api/settings":
             return self.change_setting()
         if self.path == "/api/stop":
@@ -300,28 +304,44 @@ class Handler(kb_api.KBRoutes, review.Handler):
         self.json(200, kb.snapshot())
 
     def change_page(self) -> None:
-        """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages."""
+        """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages and
+        the id of the correction the change makes."""
         body = self.posted(HEADER)
         if body is None:
             return
-        root = self.store.root
+        root, correction_id = self.store.root, ""
         try:
             relative = str(body.get("path") or "")
             if self.path == "/api/pages/restore":
-                restore_page(root, relative)
+                page = restore_page(root, relative)
+                corrections.record(root, page, corrections.TITLE, "", page_data.title_of(page))
             else:
                 page = page_data.page_file(root, relative)
                 if page is None:
                     return self.json(404, {"error": "no such page"})
+                old_title, new_title = page_data.title_of(page), ""
                 if self.path == "/api/pages/rename":
                     rename_page(page, str(body.get("title") or ""))
+                    new_title = page_data.title_of(page)
                 elif self.path == "/api/pages/delete":
                     delete_page(root, page)
                 else:
                     return self.send(404, b"not found", "text/plain")
+                correction_id = corrections.record(root, page, corrections.TITLE, old_title, new_title)
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        self.json(200, {"project": root.name, "pages": pages(root)})
+        self.json(200, {"project": root.name, "pages": pages(root), "correction": correction_id})
+
+    def explain_correction(self) -> None:
+        """Keeps the user's reason for a change they made to the agent's work: `{id, reason}`."""
+        body = self.posted(HEADER)
+        if body is None:
+            return
+        try:
+            corrections.explain(str(body.get("id") or ""), str(body.get("reason") or ""))
+        except (ValueError, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.json(200, {})
 
     def change_context_file(self) -> None:
         """Deletes or restores a markdown file of the Context screen: `{path}`, answered with the files to review."""

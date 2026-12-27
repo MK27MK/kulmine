@@ -1,0 +1,54 @@
+# Corrections
+
+A correction is a comment or a change of the user on the agent's work: evidence of a defect in the agent's instructions. Fix that cause, so the user never makes the same correction twice.
+
+`kulmine corrections` prints the open ones of the project, of the knowledge base (KB) and of the web app's screens, oldest first, one JSON line each:
+
+- **Comment**: its `quote` and its `thread`, where the user waits for an answer.
+- **Change**: its lines with `-` and `+` in `change`, and the `reason` when the user gave one.
+- **Chat message**: the `user`'s words, after the `agent`'s message they reply to.
+
+`--waiting` prints the comments alone, `--everywhere` the corrections of every project on this computer, `--all` the answered and treated ones too.
+
+## The cause
+
+- Read the comments with `--waiting --everywhere` when the user asks for an answer to them.
+- Read the text around each correction (`place`, `section`) before you judge it.
+- Skip a chat message that asks for new work or answers a question.
+- Look for the instruction whose fault or absence led to the corrected text.
+- Give the corrections with the same cause one fix.
+- Fix the cause of a comment, or of a change with a `reason`, on its evidence alone.
+- Look among `--all` for others with the same cause before you fix the cause of a chat message or of a change without a `reason`: alone, it may be about that text only.
+
+## The fix
+
+- Correct the instruction at fault before you add a new one.
+- Put the fix at the highest level able to prevent the defect: a hook, or else the harness file every case of it passes through.
+- Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points), on a branch of its own by that checkout's `AGENTS.md`, for the user to review and merge.
+- Fix a defect only one project would meet in that project's harness files.
+- Put a better way to carry out a kind of work, such as the choice of the facts a note keeps, in your know-how in the KB ([notes.md](notes.md)).
+- Correct the other notes with the same defect in your branch of the KB.
+- Leave the text the user changed as they left it.
+- Describe the defect by its class in harness files, commits and issues: other people read them, and a note or a message may be private.
+
+## The answer to a comment
+
+- Answer each comment in one or two sentences, with the change or the reason for none: `kulmine corrections answer <id> "<answer>"`.
+- Give a question its answer alone, and leave the text as it is.
+- Correct the section or the glossary term a comment is on.
+- Leave a page of a project as it is: it records its session's work.
+- Correct a page the user keeps in their KB (`place` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
+- Read a comment on a screen of the app (`place` ends with `app/<screen>.html`) as a correction of kulmine itself, for any user.
+- Look up the part of kulmine a comment on the Architecture screen means in `app/architecture.json`, the source of the screen's words.
+
+## The treated ones
+
+- Mark every change and chat message you read as treated, also the ones without a fix: `kulmine corrections done <id> …`. The next run skips them, and `--all` keeps them as evidence.
+
+## The daily task
+
+The comments wait on this computer, out of reach of a cloud routine.
+
+- When the user asks to have their comments answered every day and `list_scheduled_tasks` shows no task that does it, create a local scheduled task with `create_scheduled_task`.
+- Schedule the task once a day, in kulmine's checkout.
+- Set the task's prompt to `/kulmine:self-improvement Answer the comments I left in every project.`

@@ -3,8 +3,8 @@
 // Comments live in the page's store as `comments` (kind: "selection", quote: the selected passage, section: the id of its
 // section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
 // at: the ISO time it was saved, view: on a screen with several views, the address of the commented one) and `replies`
-// (comment: the id it answers, role: "user" or "agent", text, at). The agent reads them with `kulmine page comments` and
-// answers with `kulmine page reply`.
+// (comment: the id it answers, role: "user" or "agent", text, at). The agent reads and answers them with
+// `kulmine corrections`.
 import {addStyle, closePanel, escapeHtml, hideToast, openPanel, tellFailure, toast} from "/shared.js";
 import {describe, findPassages, goTo, rangeOf} from "/passages.js";
 

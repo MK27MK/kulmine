@@ -2,6 +2,7 @@
 // right (`kb_note.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
 import {closeOnEscape, escapeHtml, hideTip, post, read, toast} from "/shared.js";
+import {askReason} from "/reason_menu.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {ICON, comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
 import {DEFAULT_KINDS, KBModel, NAME, isUnder, listHTML, titleOf} from "/kb_tree.js";
@@ -189,6 +190,7 @@ async function runChange(operation, parameters) {
     await refresh({isRedrawn: true});
     return null;
   }
+  askReason(isHistory ? "" : answer.correction);
   // A note without an id takes a new key with its new place.
   if (operation === "place" && openNote === parameters.key && answer.note && answer.note !== openNote) takeKey(answer.note);
   await refresh({isRedrawn: !(openNote && TEXT_KEEPING_OPERATIONS.includes(operation))});

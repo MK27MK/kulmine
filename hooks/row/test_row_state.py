@@ -45,7 +45,7 @@ class RowState(unittest.TestCase):
         self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 0, "glossary": 0})
         comment_id = self.comment_on(self.page)
         self.assertEqual(self.row_state()["nOfComments"]["pages"], 1)
-        self.run_python("app/page_data.py", "reply", str(self.page), comment_id, "Because.")
+        self.run_python("app/corrections.py", "answer", f"page:{comment_id}", "Because.")
         self.assertEqual(self.row_state()["nOfComments"]["pages"], 0)
 
     def test_a_comment_on_another_project_does_not_count(self) -> None:
