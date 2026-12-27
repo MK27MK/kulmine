@@ -103,6 +103,13 @@
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect your KB",
               "says": "Stops the agent from writing in your KB."
+            },
+            {
+              "file": "hooks/kb/check_agent_notes.py",
+              "name": "Check the agent's notes",
+              "says": "Sends back a note the agent wrote for itself when it is too long, and a model sends back what holds for one job alone.",
+              "has_model": true,
+              "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
           ]
         },

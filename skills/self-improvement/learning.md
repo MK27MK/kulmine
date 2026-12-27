@@ -41,6 +41,9 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 
 ## The know-how
 
-- Write each criterion in the KB as soon as study or practice proves it ([notes.md](notes.md)).
+- Write a criterion in the KB once a primary source or finished works for other clients prove it too ([notes.md](notes.md)).
+- Keep on the page, as a hypothesis, each discovery only this job proves.
+- Leave the job's measurements, defects and story on the page and in the project.
+- Close the page with the criteria you wrote in the KB and the link to their note, `/kb#<the note's path in the KB, percent-encoded>`: the user learns the change without asking.
 - Update the `0-resources` note with each resource that helped.
 - Remove each misleading resource from that note.
