@@ -1,6 +1,6 @@
-// The menu that asks the user the reason for a change they made to the agent's work: one small field under the changed
-// point, the same on every screen. The focus stays in the user's work, and the menu leaves as soon as they carry on. The
-// reason goes to the collection of the user's corrections (`corrections.py`), and maintenance reads that collection.
+// The menu that asks the user the reason for a change they made to the agent's work: one small field above the toast, the same
+// on every screen. The focus stays in the user's work, and an empty field leaves as soon as they carry on. The reason goes to the
+// collection of the user's corrections (`corrections.py`), and maintenance reads that collection.
 import {addStyle, attach, closeOnEscape, post, takenAt, tellFailure, uiElement} from "/shared.js";
 
 // The menu shows once the user's hands rest, for longer when they ignored it for the same correction.
@@ -9,11 +9,12 @@ const LONG_REST_MS = 3000;
 const SHOWN_MS = 10000;
 const CONFIRMED_MS = 1500;
 const GAP_PX = 8;
+const UNDER_TITLE_ROW_PX = 64;
 const MODIFIER_KEYS = ["Shift", "Alt", "Control", "Meta", "CapsLock"];
 
 addStyle(`
   &.k-reason { position: fixed; z-index: 10085; display: flex; align-items: center; gap: 4px; width: min(300px, calc(100vw - 16px));
-    min-height: 50px; padding: 4px; border: 1px solid var(--k-field); border-radius: 12px; background: var(--k-surface);
+    margin: 0 auto; min-height: 50px; padding: 4px; border: 1px solid var(--k-field); border-radius: 12px; background: var(--k-surface);
     box-shadow: 0 8px 28px rgb(0 0 0 / .18); animation: k-ui-rise 160ms var(--k-enter); }
   &.k-reason:has(input:focus-visible) { outline: 2px solid var(--k-ink); outline-offset: -1px; }
   &.k-reason input { flex: 1; min-width: 0; height: 40px; padding: 0 4px 0 12px; border: 0; border-radius: 8px; background: none; }
@@ -32,15 +33,12 @@ const menu = uiElement("form", "k-reason", {"aria-label": "The reason for your c
 menu.innerHTML = `<input type="text" placeholder="Why? (optional)" aria-label="Why did you change it? Optional" autocomplete="off">
   <kbd>⌘J</kbd><button type="submit">Save</button><p role="status"></p>`;
 const [field, shortcut, saveButton, confirmation] = menu.children;
-const touchScreen = matchMedia("(pointer: coarse)");
 
 let asked = null;
 let timer = 0;
 let lastKeyAt = 0;
 // The box of the control the user pressed last or of the point they clicked, null after a key without a focused control.
 let lastActionBox = null;
-// The lowest line of the window open to the menu: above the toast, and above the bars at the bottom of the window.
-let menuFloorPx = 0;
 let focusedBefore = null;
 let forgetEscape = () => {};
 // The last correction whose menu the user ignored, and the last one whose menu they closed with Esc: the second never asks
@@ -49,12 +47,15 @@ let ignoredId = "", refusedId = "";
 
 /** Asks the reason for the change with this id in the collection of corrections; an empty id takes the question away, as
  * after an undo. `placeOf()` gives the box of the changed point, null once it is off the screen; by default it is the box of the
- * user's action, the control they pressed or the point they clicked. The menu shows under it, or above it without room below. */
-export function askReason(correctionId, placeOf = null) {
+ * user's action, the control they pressed or the point they clicked. The menu leaves that point in sight. */
+export async function askReason(correctionId, placeOf = null) {
   if (menu.contains(document.activeElement)) return;
-  if (!correctionId || correctionId === refusedId) return close();
   const actionBox = lastActionBox;
-  asked = {correctionId, placeOf: placeOf || actionBox && (() => actionBox)};
+  await saveWritten();
+  // The save failed: the reason stays in the field, beside its change.
+  if (field.value.trim()) return;
+  if (!correctionId || correctionId === refusedId) return close();
+  asked = {correctionId, placeOf: placeOf || (() => actionBox)};
   clearTimeout(timer);
   const rest = correctionId === ignoredId ? LONG_REST_MS : REST_MS;
   timer = setTimeout(show, Math.max(0, lastKeyAt + rest - performance.now()));
@@ -69,39 +70,31 @@ function show() {
       close({isFocusReturned: true});
     });
   }
-  measureFloor();
+  putInPlace();
   closeLater(SHOWN_MS);
 }
 
-function measureFloor() {
+/** Puts the menu at the bottom of the window, above the toast and in line with it. A change at that height sends it to the top. */
+function putInPlace() {
   if (!menu.isConnected) return;
   const toastTop = document.querySelector(".k-ui-toast:not(:empty)")?.getBoundingClientRect().top ?? Infinity;
   // The keyboard of a touch screen covers the bottom of the window.
-  const {offsetTop, height} = visualViewport;
-  menuFloorPx = Math.min(toastTop, innerHeight - takenAt("bottom").depth, offsetTop + height) - GAP_PX;
-  putInPlace();
+  const {offsetTop, height: visibleHeight} = visualViewport, {left, right, depth} = takenAt("bottom");
+  const menuFloorPx = Math.min(toastTop, innerHeight - depth, offsetTop + visibleHeight) - GAP_PX;
+  const highestPx = menuFloorPx - menu.offsetHeight, place = asked?.placeOf();
+  const isOverPlace = place && place.bottom > highestPx && place.top < menuFloorPx;
+  Object.assign(menu.style, {left: `${left + GAP_PX}px`, right: `${right + GAP_PX}px`, top: `${isOverPlace ? UNDER_TITLE_ROW_PX : highestPx}px`});
 }
 
-function putInPlace() {
-  if (!menu.isConnected || !asked) return;
-  const place = asked.placeOf?.();
-  if (asked.placeOf && (!place || place.bottom < 0 || place.top > innerHeight)) {
-    // The user is writing the reason: the menu stays while its point scrolls away.
-    if (!menu.contains(document.activeElement)) close();
-    return;
-  }
-  const {offsetWidth: width, offsetHeight: height} = menu, windowWidth = document.documentElement.clientWidth;
-  const below = place && place.bottom + GAP_PX, above = place && place.top - height - GAP_PX;
-  const hasRoomBelow = place && below + height <= menuFloorPx, hasRoomAbove = place && above >= GAP_PX;
-  // At the bottom on a touch screen, where it would cover the text around the change, and for a change as tall as the window.
-  const isAtBottom = touchScreen.matches || !hasRoomBelow && !hasRoomAbove;
-  const left = isAtBottom ? (windowWidth - width) / 2 : Math.max(GAP_PX, Math.min(place.left, windowWidth - width - GAP_PX));
-  Object.assign(menu.style, {left: `${left}px`, top: `${isAtBottom ? menuFloorPx - height : hasRoomBelow ? below : above}px`});
-}
-
+/** Closes the menu after `delay`. A reason in the field keeps it open. */
 function closeLater(delay) {
   clearTimeout(timer);
-  timer = setTimeout(close, delay);
+  timer = setTimeout(() => { if (!field.value.trim()) close(); }, delay);
+}
+
+/** Saves the reason in the field, when there is one, for the change asked about. */
+async function saveWritten() {
+  if (asked && field.value.trim() && !isConfirmed()) await save();
 }
 
 function close({isFocusReturned = false} = {}) {
@@ -131,7 +124,7 @@ async function save({isFocusReturned = false} = {}) {
   if (!reason || !asked) return close({isFocusReturned});
   const {correctionId} = asked;
   clearTimeout(timer);
-  try { await post("/api/corrections/explain", {id: correctionId, reason}); }
+  try { await post("/api/corrections/explain", {id: correctionId, reason}, {keepalive: true}); }
   catch (error) { return tellFailure(error); }
   if (asked?.correctionId !== correctionId) return;
   field.value = "";
@@ -178,8 +171,10 @@ document.addEventListener("keydown", event => {
   const focused = document.activeElement;
   lastActionBox = focused && focused !== document.body ? focused.getBoundingClientRect() : null;
   lastKeyAt = performance.now();
-  // The user carries on. A key that changes the text asks again at its save.
-  if (!isCommand) ignore();
+  // The user carries on: a written reason is saved. A key that changes the text asks again at its save.
+  if (!isCommand && field.value.trim()) saveWritten();
+  else if (!isCommand) ignore();
 }, true);
-addEventListener("scroll", putInPlace, {passive: true, capture: true});
-for (const view of [window, visualViewport]) view.addEventListener("resize", measureFloor);
+for (const view of [window, visualViewport]) view.addEventListener("resize", putInPlace);
+// A closed or reloaded page takes its reason along.
+addEventListener("pagehide", saveWritten);

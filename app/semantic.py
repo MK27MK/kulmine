@@ -291,7 +291,8 @@ def main(argv: list[str]) -> int:
     index = Index(connected, embed)
     n_of_notes_updated = index.update()
     if command == "index":
-        print(f"Embedded {n_of_notes_updated} notes; {len(index.vectors)} sections in {index_path(connected)}.")
+        note_ending, section_ending = ("" if count == 1 else "s" for count in (n_of_notes_updated, len(index.vectors)))
+        print(f"Embedded {n_of_notes_updated} note{note_ending}; {len(index.vectors)} section{section_ending} in {index_path(connected)}.")
         return 0
     if command == "search" and len(argv) > 1:
         for match in index.search(" ".join(argv[1:]), 5):
