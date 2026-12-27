@@ -551,6 +551,27 @@
           ]
         },
         {
+          "setting": "push_check",
+          "pieces": [
+            {
+              "file": "hooks/git/install_push_check.py",
+              "name": "Install the push check",
+              "says": "Adds the check for personal data to the repository's `pre-push` hook, which git runs before each push."
+            },
+            {
+              "file": "hooks/git/check_push.py",
+              "name": "Push check",
+              "says": "Reads the files, messages and authors of the commits a push would publish, and stops it at personal data.",
+              "files": ["hooks/git/personal_data.py"]
+            },
+            {
+              "file": "hooks/git/privacy.py",
+              "name": "kulmine privacy",
+              "says": "Keeps your list of private names, and lets a false alarm through."
+            }
+          ]
+        },
+        {
           "name": "Maintenance",
           "summary": "On your schedule, the docs, the harness files and the issues match the code again, and your KB gets easier to search.",
           "pieces": [

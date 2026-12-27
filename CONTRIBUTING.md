@@ -41,6 +41,8 @@ Claude Code shows the agent only the beginning of a hook's text past 10,000 char
 
 Take the files a session changed from `written_by_session` in `hooks/transcript.py` (the module that reads the session's transcripts), as the verifier and the commit check (`hooks/git/require_commit.py`) do. `hooks/git/note_commits.py` runs after every shell command, so it starts git only when a reflog changed while the command ran: `hooks/repository.py` finds the checkouts and their reflogs without git.
 
+`hooks/git/check_push.py` is a git hook, not a Claude Code hook: git runs it before each push, through the lines `hooks/git/install_push_check.py` writes into the repository's `pre-push` hook at `SessionStart`. It checks kulmine's own pushes too, so put the invented addresses and secrets of a test together at run time (`"@".join(...)`), or use `example.com`.
+
 Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/settings.py`, which the Settings screen lists. Name there the hook scripts and the guides (`rules/`) that serve only that part. While it is off, `run_hook.py` skips the scripts and the hook that injects the guides, `hooks/guides/inject_guides.py`, leaves them out.
 
 ## The map of kulmine
