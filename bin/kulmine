@@ -6,11 +6,11 @@
                                         is a terminal, opens it in the browser (--no-open: only print the address;
                                         --open: open it in the browser from a script too).
                                         Its screens: the home page with the project's pages, context (the review of
-                                        the markdown files and the glossary), kb (My KB, your notes, beside AI KB,
-                                        the agent's notes), architecture (the layers of kulmine and the moments
-                                        of a session in which each part acts), settings (the parts of kulmine the
-                                        project turns on and off), and each page: SCREEN can be a page's file in
-                                        .kulmine/pages
+                                        the docs, the decisions and the glossary), kb (My KB, your notes, beside AI
+                                        KB, the agent's notes), architecture (the harness files, to review on the
+                                        map of kulmine's layers and of the moments of a session),
+                                        settings (the parts of kulmine the project turns on and off), and each page:
+                                        SCREEN can be a page's file in .kulmine/pages
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
                                         comments, your marks for later) as JSON
@@ -21,8 +21,11 @@
                                         project, one JSON line each; --all prints the answered ones too
   kulmine page reply FILE COMMENT TEXT  answers comment COMMENT on page FILE, as the agent, in its thread
 
-  kulmine review [open] [--no-open]     opens the web app's context screen, where you approve, compare and comment
-                                        on each section of the project's markdown files
+  kulmine review [open] [FILE] [--no-open]
+                                        opens the markdown file FILE in the web app, where you approve, compare and
+                                        comment on each section: on the architecture screen for a harness file, on
+                                        the context screen for any other. Without FILE, opens the context screen
+                                        and prints the address of both
   kulmine review comments               prints the comments you left on sections that are still open
   kulmine review reply ID TEXT          replies to comment ID under it, as the agent, and resolves it
 
