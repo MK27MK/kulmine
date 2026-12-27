@@ -664,11 +664,15 @@ function showConnection(kbState) {
   pane.close();
   openNote = model = null;
   document.body.classList.add("is-connecting");
-  drawConnection(notePane, kbState, async () => {
+  drawConnection(notePane, kbState, async isConnected => {
     document.body.classList.remove("is-connecting");
-    history.replaceState(null, "", location.pathname);
-    ui.lastHash = "";
+    // Another KB has other notes: the address of the open one leads nowhere there.
+    if (isConnected) {
+      history.replaceState(null, "", location.pathname);
+      ui.lastHash = "";
+    }
     await start();
+    keepFocusOnScreen();
   });
 }
 

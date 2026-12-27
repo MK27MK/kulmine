@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ai_copy  # noqa: E402
 import kb  # noqa: E402
+import kb_history  # noqa: E402
 import kb_ids  # noqa: E402
 import note_text  # noqa: E402
 import page_data  # noqa: E402
@@ -178,6 +179,18 @@ class Editing(TwoSides):
         edit_reply = self.sides.edit(key, MINE, "body", old_body + "\n\nHalf of it.", old_body)
         self.assertIn("From the edge you have.", edit_reply["saved"])
         self.assertTrue(self.body(self.kb, KELLY).endswith("Half of it."))
+
+    def test_an_edit_made_elsewhere_during_the_save_joins_the_users(self) -> None:
+        run_change = self.sides._run
+
+        def run_after_another_edit(change: kb_history.Change) -> dict:
+            self.sides._run = run_change
+            self.rewrite(self.kb, SHARPE, "Return", "Mean return")
+            return run_change(change)
+
+        old_body, self.sides._run = self.body(self.kb, SHARPE), run_after_another_edit
+        self.sides.edit(self.key(SHARPE), MINE, "body", old_body + " Typed", old_body)
+        self.assertEqual(self.body(self.kb, SHARPE), old_body.replace("Return", "Mean return") + " Typed")
 
     def test_an_undo_never_covers_an_edit_made_in_another_program(self) -> None:
         self.sides.edit(self.key(SHARPE), MINE, "body", "Return per risk", "Return over volatility.")

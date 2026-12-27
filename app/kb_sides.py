@@ -47,6 +47,7 @@ SUFFIX_BY_PASTED_TYPE = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif":
 MAX_MATCHES = 40
 SNIPPET_CHARS = 160
 LOCK_TRIES = 15
+N_OF_SAVES_BEFORE_REFUSAL = 3
 
 
 def stem_of(path: str) -> str:
@@ -354,7 +355,16 @@ class KBSides:
     # ---- One note.
     def edit(self, key: str, side: str, part: str, typed: object, base: object) -> dict:
         """Save one part of a note as the user types. `base` is the text the typing started from: when the note changed
-        meanwhile, the two texts merge and the user's lines win."""
+        meanwhile, the two texts merge and the user's words win."""
+        for _ in range(N_OF_SAVES_BEFORE_REFUSAL - 1):
+            try:
+                return self._save_typed(key, side, part, typed, base)
+            except kb_module.Changed:
+                # Another program wrote the file between its reading and its writing here: the new reading has its text.
+                continue
+        return self._save_typed(key, side, part, typed, base)
+
+    def _save_typed(self, key: str, side: str, part: str, typed: object, base: object) -> dict:
         with self.lock:
             comparison = self.comparison()
             path = self._pair(comparison, key).path(side)
@@ -364,7 +374,7 @@ class KBSides:
             text = draft.text(path)
             current = note_text.part_of(path, text, part)
             if part == "body" and current != base:
-                typed = kb_merge.merged_lines(str(base), str(typed), str(current))
+                typed = kb_merge.merged_typing(str(base), str(typed), str(current))
             draft.write(path, note_text.with_part(path, text, part, typed))
             answer = self._run(Change(f"Edited {stem_of(path)}", draft.steps, key, f"{side}:{key}:{part}"))
             return {**answer, "saved": typed}

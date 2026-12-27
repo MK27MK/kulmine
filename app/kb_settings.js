@@ -20,8 +20,8 @@ async function request(path, body) {
   catch (error) { toast(error.message); return null; }
 }
 
-/** Asks for the folder of the KB. `onConnected` runs once kulmine reads it, or when the user keeps the KB they have. */
-export function drawConnection(element, {obsidian_folders: knownFolders, connected_name: connectedName = ""}, onConnected) {
+/** Asks for the folder of the KB. `onLeave(isConnected)` runs once kulmine reads it, or when the user keeps the KB they have. */
+export function drawConnection(element, {obsidian_folders: knownFolders, connected_name: connectedName = ""}, onLeave) {
   const knownFolderRows = knownFolders.map(path => `<li><div class="line"><button type="button" class="file" data-connect="${escapeHtml(path)}">${iconHTML("folder")}` +
     `<span class="name">${escapeHtml(path.split("/").pop())}<small>${escapeHtml(path)}</small></span></button></div></li>`).join("");
   element.innerHTML = `<div class="paper settings"><section><h1>${NAME.mine}</h1><p>Choose the folder of markdown notes to use as ${NAME.mine}, your knowledge base. ` +
@@ -29,10 +29,10 @@ export function drawConnection(element, {obsidian_folders: knownFolders, connect
     `<form class="row-form"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Folder path" required autocomplete="off" spellcheck="false">` +
     `<button type="submit" class="btn primary">Connect</button></form>` +
     `${connectedName ? '<button type="button" class="btn" data-cancel>Cancel</button>' : ""}</section></div>`;
-  const cancelButton = element.querySelector("[data-cancel]"), forgetEscape = cancelButton ? closeOnEscape(() => leave()) : () => {};
-  const leave = () => { forgetEscape(); return onConnected(); };
-  const connect = async path => { if (await request("/api/kb/connect", {path})) await leave(); };
-  cancelButton?.addEventListener("click", leave);
+  const cancelButton = element.querySelector("[data-cancel]"), forgetEscape = cancelButton ? closeOnEscape(() => leave(false)) : () => {};
+  const leave = isConnected => { forgetEscape(); return onLeave(isConnected); };
+  const connect = async path => { if (await request("/api/kb/connect", {path})) await leave(true); };
+  cancelButton?.addEventListener("click", () => leave(false));
   element.querySelector("form").addEventListener("submit", event => {
     event.preventDefault();
     connect(event.target.path.value.trim());

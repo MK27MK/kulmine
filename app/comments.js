@@ -289,14 +289,22 @@ export function startComments({store, button, views = null, findButton = () => b
       render();
     } else stopWriting();
     focusThread({id: isReply ? fieldId : id});
-    toast(isReply ? "Reply sent" : "Comment sent", () => store.save(collection, "delete", id, saved).then(() => {
+    const takeBack = async () => {
+      const comment = comments.find(({id: commentId}) => commentId === (isReply ? fieldId : id));
+      // An answer of the agent stays, and so does the message it answers.
+      if (comment && thread(comment).at(-1).role === "agent") {
+        toast(`The agent has answered, so your ${isReply ? "reply" : "comment"} stays`);
+        return;
+      }
+      await store.save(collection, "delete", id, saved);
       // A text the user has started since stays.
       if (textByComment[fieldId]?.trim()) return;
       textByComment[fieldId] = message.text;
       if (!isReply) passage = sentPassage;
       render();
       if (list) controlOf(threadOf(fieldId), "write").focus();
-    }).catch(tellFailure));
+    };
+    toast(isReply ? "Reply sent" : "Comment sent", () => takeBack().catch(tellFailure));
   }
 
   async function remove(comment) {
@@ -305,6 +313,7 @@ export function startComments({store, button, views = null, findButton = () => b
       Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
     await saveThread("delete");
     toast("Deleted the comment", () => saveThread("set").then(() => {
+      toast("Undone: Deleted the comment");
       if (list) focusThread(comment);
       else if (document.activeElement === document.body) findButton().focus({preventScroll: true});
     }).catch(tellFailure));

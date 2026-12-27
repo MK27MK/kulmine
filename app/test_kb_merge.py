@@ -70,6 +70,15 @@ class MergedLines(unittest.TestCase):
         self.assert_merged("Intro\nLast\nEnd", "Intro\nEnd", "Intro\nTheirs\nEnd", "Intro\nEnd")
 
 
+    def test_typing_joins_an_edit_of_the_same_line_word_by_word(self) -> None:
+        for base, typed, on_disk, expected in (
+                ("One\nMiddle line.\nEnd", "One\nMiddle line. typed\nEnd", "One\nCentral line.\nEnd", "One\nCentral line. typed\nEnd"),
+                ("A red  car", "A red  car, new", "A blue  car", "A blue  car, new"),
+                ("A red car", "A green car", "A blue car", "A green car"),
+                ("A red car\n\nEnd", "A red car, new\n\nEnd", "A blue car\nMore\n\nEnd", "A blue car, new\nMore\n\nEnd")):
+            self.assertEqual(kb_merge.merged_typing(base, typed, on_disk), expected)
+
+
 class NoteByNote(KBWithGit):
     def setUp(self) -> None:
         super().setUp()

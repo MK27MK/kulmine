@@ -12,7 +12,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional
 
 import kb
 import kb_version
@@ -184,9 +184,30 @@ def merged_text(path: str, base: str, user: str, agent: str) -> str:
     return note_text.join_fields(fields, merged_lines(*(body for _, body in split_notes)))
 
 
-def merged_lines(base: str, user: str, agent: str) -> str:
-    """git's three-way merge of a text. Where both sides changed the same lines the user's win, and the lines one side
-    only added stay."""
+def merged_words(base: str, user: str, agent: str) -> str:
+    """The three-way merge of `merged_lines` on the words of a text, each on a line of its own."""
+    # A line break becomes an empty line.
+    word_lines = ["".join("\n" if word == "\n" else word + "\n" for word in WORD.findall(text)) for text in (base, user, agent)]
+    return "".join(word or "\n" for word in merged_lines(*word_lines).split("\n")[:-1])
+
+
+# A word, a space, a line break or a sign.
+WORD = re.compile(r"\w+|\W")
+
+
+def merged_typing(base: str, typed: str, on_disk: str) -> str:
+    """A text the user is typing, with the edits another program made to its file meanwhile. The two edits of one line join
+    word by word, and the user's word wins where both changed the same one."""
+    return merged_lines(base, typed, on_disk, join_changes=merged_words)
+
+
+def users_lines(base: str, user: str, agent: str) -> str:
+    return user
+
+
+def merged_lines(base: str, user: str, agent: str, join_changes: Callable[[str, str, str], str] = users_lines) -> str:
+    """git's three-way merge of a text. The lines one side only added stay, and `join_changes` gives the lines both sides
+    changed: the user's by default."""
     if user in (agent, base):
         return agent
     if agent == base:
@@ -200,7 +221,8 @@ def merged_lines(base: str, user: str, agent: str) -> str:
                                    capture_output=True)
     if not 0 <= completed.returncode <= 127:
         raise kb.Invalid("git failed to merge the two versions.")
-    text = CONFLICT.sub(lambda conflict: settled_lines(*conflict.group("base", "user", "agent")), completed.stdout.decode())
+    text = CONFLICT.sub(lambda conflict: settled_lines(*conflict.group("base", "user", "agent"), join_changes),
+                        completed.stdout.decode())
     return text if user.endswith("\n") else text.removesuffix("\n")
 
 
@@ -210,7 +232,7 @@ CONFLICT = re.compile("^<{%d}[^\n]*\n(?P<user>.*?)^\\|{%d}[^\n]*\n(?P<base>.*?)^
                       % ((MARKER_SIZE,) * 4), re.MULTILINE | re.DOTALL)
 
 
-def settled_lines(base: str, user: str, agent: str) -> str:
+def settled_lines(base: str, user: str, agent: str, join_changes: Callable[[str, str, str], str]) -> str:
     """The lines of a conflict: the changed lines of one side, with the lines the other side added before or after."""
     if user.startswith(agent) or user.endswith(agent):
         return user
@@ -221,7 +243,7 @@ def settled_lines(base: str, user: str, agent: str) -> str:
             return changed + extended[len(base):]
         if extended.endswith(base):
             return extended[:len(extended) - len(base)] + changed
-    return user
+    return join_changes(base, user, agent)
 
 
 def with_ids(merged_version: Merged, user: Version, agent: Version) -> None:
