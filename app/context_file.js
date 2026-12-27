@@ -1,121 +1,92 @@
-// An open markdown file under review, on the Context screen and on the map of the Architecture screen: one card for each section,
-// which the user approves, compares with the text they approved before and comments on. The user also disables parts of a
-// section: each leaves the file and waits in `.kulmine/disabled.json` until it is enabled again.
-import {closeOnEscape, escapeHtml, hideTip, post, read} from "/shared.js";
-import {approveAllHTML, changeHTML, changesBetween, commentButtonHTML, decisionHTML, iconButton, idOfPart, isToReview, isWaitingPart, statusHTML} from "/context_card.js";
-import {BACK, ICON, folderOf, nameOf, plural} from "/tree.js";
+// An open markdown file under review, on the Context screen and on the map of the Architecture screen: one formatted document, in
+// which the user approves each section beside its heading, sees the changes since their approval and comments. The user also
+// disables parts of a section: each leaves the file and waits in `.kulmine/disabled.json` until it is enabled again.
+import {escapeHtml, toolHTML} from "/actions.js";
+import {$, $$, ReviewPane} from "/context_pane.js";
+import {approveAllHTML, changedHTML, commentToolHTML, idOfPart, isToReview, isWaitingPart, ringHTML} from "/context_part.js";
+import {mergeLines} from "/note_changes.js";
+import {create, insertAt, sourceRange, withMarks} from "/note_lines.js";
+import {closeOnEscape, post, read} from "/shared.js";
+import {nameOf, plural} from "/tree.js";
 
-const BULLET = /^(\s*)([-*+]|\d+[.)])\s/, FENCE = /^\s*(```|~~~)/;
+const BULLET = /^\s*([-*+]|\d+[.)])\s/;
 const TOP_OF_FILE = "(top of the file)";
+/** The fewest headings that make an outline of the file worth its room. */
+const FEWEST_OUTLINED = 4;
 
-const $ = (selector, element = document) => element.querySelector(selector);
 const indentOf = text => text.match(/^\s*/)[0].length;
+const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of the file" : heading;
+/** The address GitHub gives a heading: `shipping-costs`. */
+const slugOf = heading => heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
 
-const changedLinesHTML = (approvedText, currentText) => changesBetween(approvedText.split("\n"), currentText.split("\n"))
-  .map(({tag, part}) => `<${tag || "div"}>${escapeHtml(part) || " "}</${tag || "div"}>`).join("");
-
-// ---- A section's lines, with their checkboxes and their disabled parts.
-/** The index of the last line of the instruction that starts at `index`: the lines below it indented deeper, blank lines
+/** The number of the last line of the list item that starts at line `number`: the lines below it indented deeper, blank lines
  * included when a deeper line follows them. */
-function lastLineOfItem(lines, index) {
-  const depth = indentOf(lines[index].text);
-  let last = index;
-  for (let next = index + 1; next < lines.length; next++) {
-    if (!lines[next].text.trim()) continue;
-    if (indentOf(lines[next].text) <= depth) break;
-    last = next;
+function lastLineOfItem(lines, number) {
+  const index = lines.findIndex(line => line.number === number), depth = indentOf(lines[index].text);
+  let lastNumber = number;
+  for (const {number: nextNumber, text} of lines.slice(index + 1)) {
+    if (!text.trim()) continue;
+    if (indentOf(text) <= depth) break;
+    lastNumber = nextNumber;
   }
-  return last;
-}
-
-const disabledBlockHTML = part => `<div class="ghost">${part.text.split("\n").map((text, index) =>
-  `<div class="ln">${index ? "" : `<label class="tick" data-ui-ignore="hit"><input type="checkbox" data-act="enable" data-part="${escapeHtml(part.id)}" aria-label="Enable this part"></label>`}` +
-  `${escapeHtml(text) || " "}</div>`).join("")}</div>`;
-
-/** A line's text with the disabled parts inside it, struck through at their column. */
-function lineTextHTML(text, parts) {
-  let html = "", drawnTo = 0;
-  for (const part of parts.sort((firstPart, secondPart) => firstPart.column - secondPart.column)) {
-    const column = Math.min(part.column, text.length);
-    html += `${escapeHtml(text.slice(drawnTo, column))}<button type="button" class="off" data-act="enable" data-part="${escapeHtml(part.id)}" data-tip="Enable" ` +
-      `aria-label="Enable ${escapeHtml(part.text)}">${escapeHtml(part.text)}</button>`;
-    drawnTo = column;
-  }
-  return html + escapeHtml(text.slice(drawnTo));
-}
-
-function linesHTML({lines, disabled: parts}) {
-  const blocks = parts.filter(part => part.whole_line), inlineParts = parts.filter(part => !part.whole_line);
-  let html = blocks.filter(part => !lines.some(line => line.number <= part.after_line)).map(disabledBlockHTML).join(""), isInCode = false;
-  lines.forEach((line, index) => {
-    const isFence = FENCE.test(line.text), bullet = !isInCode && !isFence && BULLET.exec(line.text);
-    if (isFence) isInCode = !isInCode;
-    const partsOfLine = inlineParts.filter(part => part.line === line.number);
-    let text = lineTextHTML(line.text, partsOfLine);
-    if (bullet) {
-      const indent = bullet[1].length;
-      text = `${escapeHtml(line.text.slice(0, indent))}<label class="tick" data-ui-ignore="hit"><input type="checkbox" checked data-act="disable" data-first="${line.number}" ` +
-        `data-last="${lines[lastLineOfItem(lines, index)].number}" aria-label="Disable this instruction"></label>` +
-        lineTextHTML(line.text.slice(indent), partsOfLine.map(part => ({...part, column: part.column - indent})));
-    }
-    html += `<div class="ln" data-line="${line.number}"><span class="t">${text || " "}</span></div>`;
-    const nextLine = lines[index + 1];
-    html += blocks.filter(part => part.after_line >= line.number && (!nextLine || part.after_line < nextLine.number)).map(disabledBlockHTML).join("");
-  });
-  return html ? `<div class="lines" tabindex="-1">${html}</div>` : '<p class="label">No text under this heading</p>';
-}
-
-function sectionHTML(path, section) {
-  const headingsAbove = section.key.split(" › ").slice(0, -1);
-  return `<article class="card${isToReview(section) ? " review" : ""}" id="${escapeHtml(idOfPart(path, section.key))}" data-k-section data-section="${escapeHtml(section.key)}"><header class="cardhead"><div>` +
-    `${headingsAbove.length ? `<p class="trail">${escapeHtml(headingsAbove.join(" › "))}</p>` : ""}<h3><span data-heading>${escapeHtml(section.key === TOP_OF_FILE ? "Top of the file" : section.heading)}</span>${statusHTML(section)}</h3></div>` +
-    `<div class="actions"><span class="count">Line ${section.line}</span>${commentButtonHTML(section)}${decisionHTML(section)}</div></header>` +
-    // A changed section shows its text like any other, to disable or place parts in, with the change since the approval under it.
-    `${linesHTML(section)}${section.status === "changed" ? changeHTML(`<div class="changed-lines">${changedLinesHTML(section.approved, section.text)}</div>`) : ""}</article>`;
+  return lastNumber;
 }
 
 /** The bar that shows while the user picks the line a part goes after. */
 function createPlacingBar() {
-  const placingBar = document.createElement("div");
-  Object.assign(placingBar, {className: "placing-bar", role: "status", hidden: true});
-  placingBar.innerHTML = '<span>Click the line above its new place.</span><button type="button" class="btn" data-act="top">Top of the file</button>' +
+  const placingBar = create("div", "placing-bar");
+  Object.assign(placingBar, {role: "status", hidden: true});
+  placingBar.innerHTML = '<span>Click the line to put it after.</span><button type="button" class="btn" data-act="top">Top of the file</button>' +
     '<button type="button" class="btn" data-act="cancel">Cancel<kbd>Esc</kbd></button>';
   document.body.append(placingBar);
   return placingBar;
 }
 
-/** The pane of the open file. `screen` runs the changes with `make`, gives the user's choices, writes a comment on an element of
- * the pane with `commentOn` and tints the commented passages with `tint` after a redraw. A screen with more to say about a file
- * gives `closeButton`, in place of the way back to the list, and `aboutHTML(path)`, shown above the sections. */
-export class FilePane {
+/** The switch beside a disabled part or a list item, named after its text. */
+function createSwitch(isOn, partText, dataset) {
+  const switchElement = create("button", "switch");
+  Object.assign(switchElement, {type: "button", role: "switch", ariaChecked: String(isOn), ariaLabel: partText});
+  Object.assign(switchElement.dataset, {act: isOn ? "disable" : "enable", tip: isOn ? "Disable" : "Enable"}, dataset);
+  return switchElement;
+}
+
+/** The pane of the open markdown file. Beside the options of a `ReviewPane`, a screen of instruction files sets `hasSwitches`, for
+ * a switch beside each list item. */
+export class FilePane extends ReviewPane {
   constructor(element, screen) {
-    Object.assign(this, {element, screen: {closeButton: BACK, aboutHTML: () => "", ...screen}, path: "", sections: [], lostParts: [], placedPart: "", selectedPart: null,
-      placingBar: createPlacingBar()});
-    element.addEventListener("click", event => { if (this.path) this.onClick(event); });
-    element.addEventListener("change", ({target}) => { if (this.path && target.dataset.act) this.onTick(target); });
+    super(element, screen);
+    Object.assign(this, {lostParts: [], placedPart: "", selectedPart: null, source: "", lineStarts: [], placingBar: createPlacingBar()});
     $("[data-act=top]", this.placingBar).addEventListener("click", () => this.enable(this.placedPart, {after_line: 0, line_text: ""}));
     $("[data-act=cancel]", this.placingBar).addEventListener("click", () => this.stopPlacing());
   }
 
-  async open(path, key) {
-    this.path = path;
-    await this.refresh();
-    if (key && this.path === path) this.reveal(key);
-  }
-
   close() {
     this.stopPlacing();
-    this.path = "";
+    super.close();
   }
 
   async refresh() {
     const {path} = this, answer = await read(`/api/review/file?path=${encodeURIComponent(path)}`);
+    await this.loadDrawing(answer.sections.map(({text}) => text));
     if (this.path === path) this.take(answer);
   }
 
   take({sections, lost}) {
-    Object.assign(this, {sections, lostParts: lost || []});
+    Object.assign(this, {parts: sections, lostParts: lost || []});
+    this.readSource();
     this.draw();
+  }
+
+  /** Keeps the file's text, whose lines the server gives by section, with the offset of each line. */
+  readSource() {
+    const lineTexts = [];
+    for (const {key, line, text, lines} of this.parts) {
+      if (key !== TOP_OF_FILE) lineTexts[line - 1] = text.split("\n", 1)[0];
+      for (const {number, text: lineText} of lines) lineTexts[number - 1] = lineText;
+    }
+    this.source = Array.from(lineTexts, lineText => lineText ?? "").join("\n");
+    this.lineStarts = [0];
+    for (const lineText of this.source.split("\n").slice(0, -1)) this.lineStarts.push(this.lineStarts.at(-1) + lineText.length + 1);
   }
 
   /** Writes to the review and shows the file as the answer has it. */
@@ -127,18 +98,18 @@ export class FilePane {
   }
 
   // ---- Drawing.
-  draw() {
-    // The control under a tooltip may be gone after the redraw: the tooltip goes with it.
-    hideTip();
-    const {scrollTop} = this.element;
-    const shownSections = this.screen.isOnlyWaiting() ? this.sections.filter(isWaitingPart) : this.sections;
-    const folder = folderOf(this.path);
-    const cards = shownSections.map(section => sectionHTML(this.path, section)).join("") || `<p class="empty">${this.sections.length ? "You approved every section of this file." : "This file is empty."}</p>`;
-    this.element.innerHTML = `<header class="panehead">${this.screen.closeButton}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${escapeHtml(nameOf(this.path))}</h2>` +
-      `${iconButton("delete", ICON.trash, "Delete this file")}${approveAllHTML(this.sections.filter(isToReview))}</header>` +
-      `<div class="paper">${this.screen.aboutHTML(this.path)}${this.lostPartsHTML()}<div class="cards">${cards}</div></div>`;
-    this.element.scrollTop = scrollTop;
-    this.screen.tint();
+  drawContent() {
+    const {box, content} = this.noteDocument.createNoteBox(), linesBySection = this.linesBySection(), sectionsToReview = this.parts.filter(isToReview);
+    const headings = this.parts.filter(({key}) => key !== TOP_OF_FILE);
+    box.classList.add("document");
+    content.append(...this.parts.map((section, index) => this.sectionElement(section, linesBySection[index])));
+    this.element.innerHTML = this.headHTML(`${sectionsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("delete", {name: "Delete file"})}${approveAllHTML(sectionsToReview)}`) +
+      `<div class="paper"><div class="reading">${this.screen.aboutHTML(this.path)}${this.lostPartsHTML()}${this.parts.length ? "" : '<p class="empty">This file is empty.</p>'}</div>` +
+      `${headings.length < FEWEST_OUTLINED ? "" : this.outlineHTML(headings.map(section =>
+        ({key: section.key, name: section.heading, level: section.text.match(/^#+/)[0].length, isWaiting: isToReview(section)})))}</div>`;
+    const readingColumn = $(".reading", this.element);
+    readingColumn.append(box);
+    readingColumn.insertAdjacentHTML("beforeend", this.endHTML());
   }
 
   /** The parts whose place in the file is gone: the user puts each back after a line they pick. */
@@ -146,28 +117,88 @@ export class FilePane {
     const {lostParts} = this;
     if (!lostParts.length) return "";
     return `<section class="lost"><h3>${lostParts.length === 1 ? "A disabled part lost its place" : `${lostParts.length} disabled parts lost their place`}</h3>${
-      lostParts.map(part => `<div class="lost-part"><span>${escapeHtml(part.text)}</span><button type="button" class="btn" data-act="place" data-part="${escapeHtml(part.id)}">Put back…</button></div>`).join("")}</section>`;
+      lostParts.map(part => `<div class="lost-part"><span>${escapeHtml(part.text)}</span><button type="button" class="btn" data-act="place" data-part="${escapeHtml(part.id)}">Enable…</button></div>`).join("")}</section>`;
   }
 
-  cardOf(key) { return $(`[data-section="${CSS.escape(key)}"]`, this.element); }
+  /** The drawn lines of each section, its heading first, without the blank lines at the end. */
+  linesBySection() {
+    const drawnLines = this.noteDocument.noteLines(this.source);
+    return this.parts.map(({key, line}, index) => {
+      const firstNumber = key === TOP_OF_FILE ? 1 : line, endNumber = this.parts[index + 1]?.line ?? Infinity;
+      const sectionLines = drawnLines.filter(({dataset}) => Number(dataset.line) >= firstNumber && Number(dataset.line) < endNumber);
+      while (sectionLines.at(-1)?.matches(".k-md-blank")) sectionLines.pop();
+      return sectionLines;
+    });
+  }
 
-  /** Scrolls to a section the user searched for, which the filter may hide. */
-  reveal(key) {
-    if (!this.cardOf(key)) this.screen.showOnlyWaiting(false);
-    const card = this.cardOf(key);
-    card?.classList.add("is-found");
-    card?.scrollIntoView({block: "start"});
+  sectionElement(section, lines) {
+    const {key, status} = section, name = nameOfSection(section), element = create("section", "part");
+    const isShowingChanges = !this.keysWithoutChanges.has(key), isFolded = this.isFolded(section);
+    const canFold = this.isFiltered && !isWaitingPart(section) && this.parts.some(isWaitingPart);
+    const foldTool = canFold ? toolHTML("fold", {name: isFolded ? "Show the text" : "Hide the text", label: `Text of ${name}`, attributes: {"aria-expanded": String(!isFolded)}}) : "";
+    element.id = idOfPart(this.path, key);
+    Object.assign(element.dataset, {kSection: "", section: key});
+    element.classList.toggle("is-waiting", isToReview(section));
+    element.classList.toggle("is-without-changes", !isShowingChanges);
+    element.innerHTML = `<div class="part-head">${ringHTML(section, name)}<span class="part-tools">${changedHTML(section, isShowingChanges)}${commentToolHTML(section, name)}${foldTool}</span></div>` +
+      '<div class="part-text"></div>';
+    const textElement = $(".part-text", element), heading = key === TOP_OF_FILE ? Object.assign(create("p", "part-label"), {textContent: name}) : lines[0];
+    const shownLines = status === "changed" ? mergeLines(this.noteDocument.noteLines(section.approved), lines) : lines;
+    heading.dataset.heading = "";
+    $(".ring", element).after(heading);
+    textElement.append(...shownLines.filter(line => line !== heading));
+    while (textElement.firstElementChild?.matches(".k-md-blank")) textElement.firstElementChild.remove();
+    this.addSwitches(section, textElement);
+    this.addDisabledParts(section, element);
+    textElement.hidden = isFolded;
+    return element;
+  }
+
+  /** Puts beside each list item the switch that takes it out of the file. */
+  addSwitches({lines}, textElement) {
+    if (!this.screen.hasSwitches) return;
+    for (const line of $$(".cm-line[data-line]", textElement)) {
+      const number = Number(line.dataset.line), lineText = this.lineAt(number);
+      const isItem = BULLET.test(lineText) && line.matches(".k-md-item, .is-plain *") && !line.matches(".k-gone");
+      if (isItem) line.prepend(createSwitch(true, lineText.replace(BULLET, ""), {first: number, last: lastLineOfItem(lines, number)}));
+    }
+  }
+
+  /** Shows the disabled parts struck through at their place. */
+  addDisabledParts({disabled}, element) {
+    const textElement = $(".part-text", element);
+    for (const part of [...disabled].sort((firstPart, secondPart) => (firstPart.column ?? 0) - (secondPart.column ?? 0))) {
+      const line = !part.whole_line && $$(`[data-line="${part.line}"]`, element).findLast(drawnLine => !drawnLine.closest(".k-gone"));
+      if (line) {
+        const partButton = Object.assign(create("button", "k-disabled"), {type: "button", textContent: part.text, ariaLabel: `Enable ${part.text}`});
+        Object.assign(partButton.dataset, {act: "enable", part: part.id, tip: "Enable"});
+        insertAt(line, this.lineStarts[part.line - 1] + part.column, partButton);
+        continue;
+      }
+      const block = create("div", "k-disabled"), numberAbove = part.after_line ?? part.line;
+      block.append(createSwitch(false, part.text, {part: part.id}), ...this.noteDocument.noteLines(part.text));
+      // The lines of the part are out of the file: they have no number in it.
+      for (const drawnLine of $$("[data-line]", block)) delete drawnLine.dataset.line;
+      let lineAbove = [...textElement.children].findLast(({dataset}) => dataset.line && Number(dataset.line) <= numberAbove);
+      // Several parts after one line keep the file's order.
+      while (lineAbove?.nextElementSibling?.matches(".k-disabled")) lineAbove = lineAbove.nextElementSibling;
+      if (lineAbove) lineAbove.after(block);
+      else textElement.prepend(block);
+    }
+  }
+
+  goToHeading(slug) {
+    const linkedSection = this.parts.find(({heading}) => slugOf(heading) === slug);
+    if (linkedSection) this.reveal(linkedSection.key);
   }
 
   // ---- Approving and deleting.
-  sectionOf(key) { return this.sections.find(section => section.key === key); }
-
   approve(sections) {
     const textByKey = Object.fromEntries(sections.map(section => [section.key, section.text]));
     // A section that had an approved text gets it back on an undo, to compare with again.
     const approvedTextByKey = Object.fromEntries(sections.map(section => [section.key, section.approved]));
     return this.screen.make({
-      label: sections.length === 1 ? `Approved ${sections[0].heading}` : `Approved ${plural(sections.length, "section")}`,
+      label: `Approved ${sections.length === 1 ? nameOfSection(sections[0]) : plural(sections.length, "section")}`,
       run: () => this.send("approve-file", {sections: textByKey}),
       takeBack: async () => {
         for (const [key, text] of Object.entries(textByKey)) await this.send("approve", {key, text, approved: false, before: approvedTextByKey[key]});
@@ -175,8 +206,9 @@ export class FilePane {
     });
   }
 
-  sendBack({key, text, heading}) {
-    return this.screen.make({label: `${heading} is back to review`,
+  sendBack(section) {
+    const {key, text} = section;
+    return this.screen.make({label: `Moved ${nameOfSection(section)} back to review`,
       run: () => this.send("approve", {key, text, approved: false}), takeBack: () => this.send("approve", {key, text, approved: true})});
   }
 
@@ -199,29 +231,30 @@ export class FilePane {
   }
 
   // ---- Disabling and enabling parts.
-  lineAt(number) { return this.sections.flatMap(section => section.lines).find(line => line.number === number)?.text ?? ""; }
+  lineAt(number) { return this.textBetween({line: number, column: 0}, {line: number + 1, column: 0}).replace(/\n$/, ""); }
 
-  /** The text the file holds from `start` to `end` ({line, column}), as the pane shows it. */
-  textBetween(start, end) {
-    const lineTexts = [];
-    for (let number = start.line; number <= end.line; number++) {
-      lineTexts.push(this.lineAt(number).slice(number === start.line ? start.column : 0, number === end.line ? end.column : undefined));
-    }
-    return lineTexts.join("\n");
+  /** The `{line, column}` of an offset in the file's text. */
+  positionOf(offset) {
+    const line = this.lineStarts.findLastIndex(start => start <= offset) + 1;
+    return {line, column: offset - this.lineStarts[line - 1]};
   }
 
-  disable(start, end, name) {
+  offsetOf({line, column}) { return line > this.lineStarts.length ? this.source.length : this.lineStarts[line - 1] + column; }
+
+  textBetween(start, end) { return this.source.slice(this.offsetOf(start), this.offsetOf(end)); }
+
+  disable(start, end) {
     // The part's id while it is out of the file, and its place while it is in.
     const part = {id: "", start, end};
-    return this.screen.make({label: `Disabled ${name}`, run: () => this.takeOut(part), takeBack: () => this.putBack(part), placeOf: () => this.placeOf(part.id)});
+    return this.screen.make({label: "Disabled a part", run: () => this.takeOut(part), takeBack: () => this.putBack(part), placeOf: () => this.placeOf(part.id)});
   }
 
   /** The box of a disabled part, null once the pane stops showing it. */
-  placeOf(id) { return $(`[data-part="${CSS.escape(id)}"]`, this.element)?.closest(".ghost, .off, .lost-part").getBoundingClientRect() ?? null; }
+  placeOf(id) { return $(`[data-part="${CSS.escape(id)}"]`, this.element)?.closest(".k-disabled, .lost-part").getBoundingClientRect() ?? null; }
 
   enable(id, place) {
     const part = {id};
-    return this.screen.make({label: "Enabled it again", run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
+    return this.screen.make({label: "Enabled a part", run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
   }
 
   async takeOut(part) {
@@ -249,7 +282,7 @@ export class FilePane {
   startPlacing(id) {
     this.stopPlacing();
     this.placedPart = id;
-    // The line can be in an approved section, so every one shows until the part has its place.
+    // The line can be in a folded section, so every one shows its text until the part has its place.
     this.wasOnlyWaiting = this.screen.isOnlyWaiting();
     this.screen.showOnlyWaiting(false);
     document.body.classList.add("placing");
@@ -266,34 +299,16 @@ export class FilePane {
     this.screen.showOnlyWaiting(this.wasOnlyWaiting);
   }
 
-  /** The column of a selection's end inside a line, counted on the file's text, which lacks the struck parts. */
-  columnAt(lineElement, node, offset) {
-    const textElement = $(".t", lineElement), whole = document.createRange();
-    whole.selectNodeContents(textElement);
-    const lengthOf = range => {
-      const copy = range.cloneContents();
-      for (const struck of copy.querySelectorAll(".off")) struck.remove();
-      return copy.textContent.length;
-    };
-    const side = whole.comparePoint(node, offset);
-    if (side) return side < 0 ? 0 : lengthOf(whole);
-    const before = document.createRange();
-    before.setStart(textElement, 0);
-    before.setEnd(node, offset);
-    return lengthOf(before);
-  }
-
+  /** The part of the file the user has selected, `{start, end}`: words inside the text of one section, null for any others. */
   readSelection() {
     const selection = getSelection();
     if (!this.path || this.placedPart || !selection.rangeCount || selection.isCollapsed) return null;
-    const range = selection.getRangeAt(0);
-    const lineOf = node => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement).closest(".ln[data-line]");
-    const firstLine = lineOf(range.startContainer), lastLine = lineOf(range.endContainer);
-    if (!firstLine || !lastLine || firstLine.closest("article") !== lastLine.closest("article")) return null;
-    const start = {line: Number(firstLine.dataset.line), column: this.columnAt(firstLine, range.startContainer, range.startOffset)};
-    const end = {line: Number(lastLine.dataset.line), column: this.columnAt(lastLine, range.endContainer, range.endOffset)};
-    if (!this.textBetween(start, end).trim()) return null;
-    // A selection that runs to the end of its last line takes that line's break too: whole lines leave no blank line.
+    const range = selection.getRangeAt(0), rangesIn = selector => $$(selector, this.element).map(element => sourceRange(range, element)).filter(Boolean);
+    const textRanges = rangesIn(".part-text");
+    if (textRanges.length !== 1 || rangesIn("[data-heading]").length) return null;
+    const {from: selectedFrom, to: selectedTo} = withMarks(this.source, textRanges[0]), start = this.positionOf(selectedFrom), end = this.positionOf(selectedTo);
+    if (!this.source.slice(selectedFrom, selectedTo).trim()) return null;
+    // A part that runs to the end of its last line takes that line's break too: whole lines leave no blank line.
     const isWholeLines = start.column === 0 && end.column === this.lineAt(end.line).length;
     return {start, end: isWholeLines ? {line: end.line + 1, column: 0} : end};
   }
@@ -304,31 +319,26 @@ export class FilePane {
     return Boolean(this.selectedPart);
   }
 
-  disableSelection() { return this.disable(this.selectedPart.start, this.selectedPart.end, "the selection"); }
+  disableSelection() { return this.disable(this.selectedPart.start, this.selectedPart.end); }
 
-  // ---- Clicks.
-  onTick({dataset}) {
-    if (dataset.act === "enable") this.enable(dataset.part);
-    else if (dataset.act === "disable") this.disable({line: Number(dataset.first), column: 0}, {line: Number(dataset.last) + 1, column: 0}, "the instruction");
-  }
-
+  // ---- Clicks and keys.
   onClick(event) {
-    const card = event.target.closest("[data-section]"), section = card && this.sectionOf(card.dataset.section);
-    if (this.placedPart && section) {
-      const line = event.target.closest(".ln[data-line]"), isHeading = event.target.closest("h3");
-      const place = line ? {after_line: Number(line.dataset.line), line_text: this.lineAt(Number(line.dataset.line))}
-        : isHeading ? {after_line: section.line, line_text: section.text.split("\n")[0]} : null;
-      if (place) return this.enable(this.placedPart, place);
+    const line = event.target.closest("[data-line]");
+    if (this.placedPart && line) {
+      const number = Number(line.dataset.last ?? line.dataset.line);
+      return this.enable(this.placedPart, {after_line: number, line_text: this.lineAt(number)});
     }
+    if (super.onClick(event)) return true;
     const control = event.target.closest("button[data-act]");
-    if (!control) return;
-    const {act, part} = control.dataset;
-    if (act === "approve-all") this.approve(this.sections.filter(isToReview));
-    else if (act === "delete") this.deleteFile();
-    else if (act === "approve") this.approve([section]);
-    else if (act === "unapprove") this.sendBack(section);
-    else if (act === "comment") this.screen.commentOn($("[data-heading]", card));
+    if (!control) return false;
+    const {act, part, first, last} = control.dataset;
+    if (act === "delete") this.deleteFile();
+    else if (act === "disable") this.disable({line: Number(first), column: 0}, {line: Number(last) + 1, column: 0});
     else if (act === "enable") this.enable(part);
     else if (act === "place") this.startPlacing(part);
+    else if (act === "fold") this.toggle(this.openKeys, control.closest(".part").dataset.section);
+    return true;
   }
+
+  onKey(event) { return !this.placedPart && super.onKey(event); }
 }

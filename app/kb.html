@@ -12,8 +12,8 @@
   --mine-bg: color-mix(in srgb, var(--mine) 12%, transparent); --ai-bg: color-mix(in srgb, var(--ai) 13%, transparent);
   --mine-text: color-mix(in srgb, var(--mine) 28%, transparent); --ai-text: color-mix(in srgb, var(--ai) 30%, transparent); }
 code, .code { font: 13px/20px var(--mono) !important; }
-.ibtn.take, .btn.take .icon { color: var(--mine); } .ibtn.send, .btn.send .icon { color: var(--ai); }
-@media (hover: hover) and (pointer: fine) { .ibtn.take:hover:not(:disabled) { background: var(--mine-bg); color: var(--mine); } .ibtn.send:hover:not(:disabled) { background: var(--ai-bg); color: var(--ai); } }
+.k-tool.take, .btn.take .icon { color: var(--mine); } .k-tool.send, .btn.send .icon { color: var(--ai); }
+@media (hover: hover) and (pointer: fine) { .k-tool.take:hover:not(:disabled) { background: var(--mine-bg); color: var(--mine); } .k-tool.send:hover:not(:disabled) { background: var(--ai-bg); color: var(--ai); } }
 .is-connecting.workspace { grid-template-columns: minmax(0, 1fr); } .is-connecting #side { display: none; }
 
 /* ---- The tree. */
@@ -33,7 +33,7 @@ code, .code { font: 13px/20px var(--mono) !important; }
 .tag { font-weight: 500; border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); }
 .decisions { display: flex; gap: 4px; } .panehead:has(> .decisions) { flex-wrap: wrap; } .panehead:has(> .decisions) > .what { flex-basis: max-content; }
 .three { display: grid; grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr); align-items: start; } .mid { display: flex; justify-content: center; align-items: center; gap: 4px; padding-top: 20px; } .mid.is-same > * { visibility: hidden; }
-.titlebar { display: flex; align-items: flex-start; gap: 4px; } .titlebar h2 { flex: 1; } .titlebar .ibtn { margin: -4px 0; }
+.titlebar { display: flex; align-items: flex-start; gap: 4px; } .titlebar h2 { flex: 1; } .titlebar .k-tool { margin: -4px 0; }
 .head h2 { font: 600 20px/28px var(--sans); margin: 4px 0 0; overflow-wrap: anywhere; } .head h2.gone { color: var(--muted); }
 .head h2 textarea { display: block; width: 100%; resize: none; overflow: hidden; border: 0; border-radius: 4px; margin: 0; padding: 0; background: transparent; }
 .head h2.renamed textarea { width: auto; max-width: 100%; field-sizing: content; } .three > :first-child .renamed textarea { background: var(--mine-text); } .three > :last-child .renamed textarea { background: var(--ai-text); }
@@ -51,7 +51,7 @@ mark { color: inherit; border-radius: 3px; } .three > :first-child mark { backgr
 
 /* The merge view: a passage only one KB has takes that KB's colour, on either side. */
 .cm-mergeView { overflow: visible !important; } .cm-merge-revert { width: 80px !important; } .passage { position: absolute; left: 0; width: 80px; display: flex; justify-content: center; gap: 4px; }
-.passage .ibtn, .mid .ibtn, .cm-merge-revert .passage button { position: relative; width: 36px; border: 0; } .passage .ibtn { margin-top: -8px; background: transparent; } .passage .ibtn::after, .mid .ibtn::after { content: ""; position: absolute; inset: 0 -2px; }
+.passage .k-tool, .mid .k-tool, .cm-merge-revert .passage button { position: relative; width: 36px; border: 0; } .passage .k-tool { margin-top: -8px; background: transparent; } .passage .k-tool::after, .mid .k-tool::after { content: ""; position: absolute; inset: 0 -2px; }
 .cm-merge-a .cm-changedLine, .cm-merge-a .cm-insertedLine, .cm-merge-a .cm-deletedLine { background: var(--mine-bg) !important; } .cm-merge-b .cm-changedLine, .cm-merge-b .cm-insertedLine { background: var(--ai-bg) !important; }
 .cm-merge-a .cm-changedText { background: var(--mine-text) !important; border-radius: 3px; } .cm-merge-b .cm-changedText { background: var(--ai-text) !important; border-radius: 3px; }
 .cm-collapsedLines { background: var(--soft) !important; color: var(--muted) !important; border-radius: 6px; font-size: 12px; padding: 4px 8px !important; } .cm-mergeSpacer { background: transparent !important; }
@@ -84,11 +84,11 @@ mark { color: inherit; border-radius: 3px; } .three > :first-child mark { backgr
 <aside id="side" aria-label="Notes">
   <header class="sidehead">
     <div class="titlerow"><h1><abbr title="Knowledge base: your notes and the agent's">KB</abbr><small id="kb-name">&nbsp;</small></h1>
-      <button type="button" class="ibtn" id="new-note" aria-label="New note" data-tip="New note"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button type="button" class="ibtn" id="undo" aria-label="Undo" data-tip="Undo" data-key="⌘Z" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-      <button type="button" class="ibtn" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
-      <button type="button" class="ibtn" id="settings" aria-label="KB settings" data-tip="KB settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>
-    <label class="searchbox"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" type="search" placeholder="Search notes and pages" aria-label="Search notes and pages" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
+      <button type="button" id="new-note" data-tool="add" data-tip="New note"></button>
+      <button type="button" id="undo" data-tool="undo" disabled></button>
+      <button type="button" id="redo" data-tool="redo" disabled></button>
+      <button type="button" id="settings" data-tool="settings"></button></div>
+    <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search notes and pages" aria-label="Search notes and pages" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
     <div class="seg" id="show" role="group" aria-label="Show"><button type="button" id="only-differences" aria-pressed="true">Differences<span class="count" id="n-of-differences"></span></button><button type="button" id="all-notes" aria-pressed="false">All notes</button></div>
   </header>
   <!-- A row follows its text: a long name, or the place of the note in the other KB, makes it taller. -->

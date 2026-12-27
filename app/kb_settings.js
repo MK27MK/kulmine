@@ -2,7 +2,8 @@
 // folders, the LaTeX snippets of the editor. Without a connected KB, the screen asks for its folder first.
 import {escapeHtml, post, toast} from "/shared.js";
 import {isUnder} from "/kb_tree.js";
-import {BACK, ICON} from "/tree.js";
+import {iconHTML} from "/actions.js";
+import {BACK} from "/tree.js";
 
 const MINUTES = [0, 5, 10, 30, 60];
 const ORIGIN = {
@@ -19,7 +20,7 @@ async function request(path, body) {
 
 /** Asks for the folder of the KB. `onConnected` runs once kulmine reads it, or when the user keeps the KB they have. */
 export function drawConnection(element, {obsidian_folders: knownFolders, connected_name: connectedName = ""}, onConnected) {
-  const knownFolderRows = knownFolders.map(path => `<li><div class="line"><button type="button" class="file" data-connect="${escapeHtml(path)}">${ICON.folder}` +
+  const knownFolderRows = knownFolders.map(path => `<li><div class="line"><button type="button" class="file" data-connect="${escapeHtml(path)}">${iconHTML("folder")}` +
     `<span class="name">${escapeHtml(path.split("/").pop())}<small>${escapeHtml(path)}</small></span></button></div></li>`).join("");
   element.innerHTML = `<div class="paper settings"><section><h2>My KB</h2><p>Pick your knowledge base (KB), a folder of markdown notes on this computer. kulmine shows it here as My KB, ` +
     `next to AI KB, the version the agent keeps for itself.</p>${knownFolderRows ? `<ul class="tree">${knownFolderRows}</ul>` : ""}` +
@@ -53,9 +54,9 @@ function backupHTML({is_repository: isRepository, backup}) {
 }
 
 function privateHTML({private: folders, folders: {mine}}) {
-  const chips = folders.map(folder => `<li class="folder-chip">${ICON.lock}<span>${escapeHtml(folder)}</span>` +
-    `<button type="button" class="ibtn" data-open-folder="${escapeHtml(folder)}" data-tip="Let the agent read it" aria-label="Let the agent read ${escapeHtml(folder)}">` +
-    `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></li>`).join("");
+  const chips = folders.map(folder => `<li class="folder-chip">${iconHTML("lock")}<span>${escapeHtml(folder)}</span>` +
+    `<button type="button" class="k-tool" data-open-folder="${escapeHtml(folder)}" data-tip="Let the agent read it" aria-label="Let the agent read ${escapeHtml(folder)}">` +
+    `${iconHTML("close")}</button></li>`).join("");
   const foldersToMakePrivate = mine.filter(folder => !folders.some(skipped => isUnder(folder, skipped)));
   return `<section><h2>Private folders</h2><p>You read and edit these folders here. Sessions and searches of the agent skip them.</p>` +
     `${chips ? `<ul class="folder-chips">${chips}</ul>` : ""}<form class="row-form" data-private><select aria-label="Folder to make private">` +

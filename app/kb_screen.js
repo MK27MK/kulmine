@@ -4,7 +4,8 @@
 import {closeOnEscape, escapeHtml, hideTip, post, read, toast} from "/shared.js";
 import {askReason} from "/reason_menu.js";
 import {openFolderPicker} from "/folder_picker.js";
-import {ICON, comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
+import {iconHTML} from "/actions.js";
+import {comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
 import {DEFAULT_KINDS, KBModel, NAME, isUnder, listHTML, titleOf} from "/kb_tree.js";
 import {NotePane, folderPaneHTML, pagePaneHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
@@ -284,11 +285,11 @@ function openActions(button) {
   menuTarget = {key, path, side};
   const isPrivate = model.state.private.includes(path), isInsidePrivate = model.state.private.some(folder => isUnder(path, folder));
   const items = kind === "folder"
-    ? [menuItem("new-note", ICON.note, "New note"), menuItem("new-folder", ICON.folder, "New folder"), menuItem("rename", ICON.text, "Rename"),
-      menuItem("move", ICON.place, "Move to…"),
-      side === "mine" && (isPrivate || !isInsidePrivate) ? menuItem("private", ICON.lock, isPrivate ? "Let the agent read it" : "Make private") : "",
-      menuItem("delete", ICON.trash, `Delete from ${NAME[side]}`)]
-    : [menuItem("rename", ICON.text, "Rename"), menuItem("move", ICON.place, "Move to…"), menuItem("delete", ICON.trash, `Delete from ${NAME[side]}`)];
+    ? [menuItem("new-note", iconHTML("note"), "New note"), menuItem("new-folder", iconHTML("folder"), "New folder"), menuItem("rename", iconHTML("pencil"), "Rename"),
+      menuItem("move", iconHTML("move"), "Move to…"),
+      side === "mine" && (isPrivate || !isInsidePrivate) ? menuItem("private", iconHTML("lock"), isPrivate ? "Let the agent read it" : "Make private") : "",
+      menuItem("delete", iconHTML("trash"), `Delete from ${NAME[side]}`)]
+    : [menuItem("rename", iconHTML("pencil"), "Rename"), menuItem("move", iconHTML("move"), "Move to…"), menuItem("delete", iconHTML("trash"), `Delete from ${NAME[side]}`)];
   openMenu(button, `<div role="menu">${items.join("")}</div>`);
 }
 

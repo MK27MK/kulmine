@@ -2,7 +2,8 @@
 // the agent's, the search matches and the pages of every project. `KBModel` answers the questions of the tree and of the note
 // about the KB's files; `kb_screen.js` puts the HTML on the screen and follows its clicks.
 import {escapeHtml} from "/shared.js";
-import {ICON, byName, comparable, folderOf, nameOf, plural} from "/tree.js";
+import {CHEVRON, iconHTML} from "/actions.js";
+import {byName, comparable, folderOf, nameOf, plural} from "/tree.js";
 
 export const NAME = {mine: "My KB", ai: "AI KB"};
 export const otherSide = side => side === "mine" ? "ai" : "mine";
@@ -18,7 +19,8 @@ export const KINDS = {
   links: {label: "Links", hint: "Same words, different [[links]]"},
   index: {label: "Index", hint: "Summary, aliases and other properties, used by the search"},
 };
-const iconOfKind = kind => ICON[kind === "single" ? "plus" : kind];
+const ICON_BY_KIND = {text: "pencil", place: "move", links: "links", index: "properties", single: "plus"};
+const iconOfKind = kind => iconHTML(ICON_BY_KIND[kind]);
 const IS_COPIED_IN_BULK = {links: true, index: true};
 const WHO = {mine: "changed by you", ai: "changed by the agent", both: "changed by both"};
 
@@ -30,7 +32,7 @@ export const isImage = path => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path
 export const titleOf = path => isNote(path) || isPage(path) ? nameOf(path).replace(/\.[^.]+$/, "") : nameOf(path);
 export const isUnder = (path, folder) => path === folder || path.startsWith(`${folder}/`);
 
-const iconOf = path => ICON[isNote(path) ? "note" : isPage(path) ? "html" : isImage(path) ? "image" : "file"];
+const iconOf = path => iconHTML(isNote(path) ? "note" : isPage(path) ? "html" : isImage(path) ? "image" : "file");
 
 /** The end of a path, from the first folder where it leaves the other one. */
 export function tailOf(path, against) {
@@ -96,12 +98,12 @@ export function rowHTML(entry, {side, kinds, selectedKey = "", details = "", isG
   const path = entry[side] || entry[otherSide(side)];
   return `<li><div class="line" data-side="${side}"><button type="button" class="file${isGhost ? " ghost" : ""}" data-entry="${escapeHtml(entry.key)}" data-side="${side}" ` +
     `aria-current="${selectedKey === entry.key}">${iconOf(path)}<span class="name">${escapeHtml(titleOf(path))}${details}</span>` +
-    `${entry.private ? `<span class="mark" data-tip="Private: no session reads it">${ICON.lock}</span>` : ""}${entry.left ? "" : marksHTML(entry, kinds)}</button>${more}</div></li>`;
+    `${entry.private ? `<span class="mark" data-tip="Private: no session reads it">${iconHTML("lock")}</span>` : ""}${entry.left ? "" : marksHTML(entry, kinds)}</button>${more}</div></li>`;
 }
 
 const moreButton = (menu, {side, path = "", key = ""}, title) =>
-  `<button type="button" class="ibtn more" data-menu="${menu}" data-entry="${escapeHtml(key)}" data-path="${escapeHtml(path)}" data-side="${side}" ` +
-  `aria-haspopup="menu" aria-label="Actions on ${escapeHtml(title)}">${ICON.more}</button>`;
+  `<button type="button" class="k-tool more" data-menu="${menu}" data-entry="${escapeHtml(key)}" data-path="${escapeHtml(path)}" data-side="${side}" ` +
+  `aria-haspopup="menu" aria-label="Actions on ${escapeHtml(title)}">${iconHTML("more")}</button>`;
 
 // ---- The tree.
 function folderNode() { return {folders: new Map(), rows: []}; }
@@ -148,8 +150,8 @@ function treeHTML(model, ui) {
     const isOpen = ui.isOpen(path, {isMoved: Boolean(move), holdsSelected: isUnder(selectedPath, path) && selectedPath !== path});
     const elsewhere = move ? `<small>${NAME[there]}: ${escapeHtml(tailOf(move[there], move[side]))}</small>` : "";
     return `<li><div class="line" data-folder="${escapeHtml(path)}" data-side="${side}"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" ` +
-      `aria-expanded="${isOpen}"${move ? ` data-entry="${escapeHtml(move.key)}" aria-current="${ui.selected?.key === move.key}"` : ""}>${ICON.chevron}` +
-      `<span class="name">${escapeHtml(label)}${elsewhere}</span>${isPrivate ? `<span class="mark" data-tip="Private: no session reads it">${ICON.lock}</span>` : ""}` +
+      `aria-expanded="${isOpen}"${move ? ` data-entry="${escapeHtml(move.key)}" aria-current="${ui.selected?.key === move.key}"` : ""}>${CHEVRON}` +
+      `<span class="name">${escapeHtml(label)}${elsewhere}</span>${isPrivate ? `<span class="mark" data-tip="Private: no session reads it">${iconHTML("lock")}</span>` : ""}` +
       `${move ? marksHTML(move, ui.kinds) : `<span class="count">${count(child)}</span>`}</button>${moreButton("folder", {side, path}, label)}</div>` +
       `${isOpen ? nodeHTML(child, `${path}/`) : ""}</li>`;
   };
@@ -173,8 +175,8 @@ function kindsHTML(model, ui) {
   const rows = Object.entries(KINDS).map(([kind, {label, hint}]) => {
     const n_of_differences = model.differences.filter(entry => entry.kinds[kind]).length;
     const copyAll = IS_COPIED_IN_BULK[kind]
-      ? `<button type="button" class="ibtn take" data-bulk="${kind}"${n_of_differences ? "" : " disabled"} data-tip="Copy ${n_of_differences === 1 ? "it" : `all ${n_of_differences}`} to ${NAME.mine}" ` +
-        `aria-label="Copy the ${label.toLowerCase()} differences to ${NAME.mine}">${ICON.left}</button>` : "";
+      ? `<button type="button" class="k-tool take" data-bulk="${kind}"${n_of_differences ? "" : " disabled"} data-tip="Copy ${n_of_differences === 1 ? "it" : `all ${n_of_differences}`} to ${NAME.mine}" ` +
+        `aria-label="Copy the ${label.toLowerCase()} differences to ${NAME.mine}">${iconHTML("toMine")}</button>` : "";
     return `<div class="kind"><label data-tip="${hint}"><input type="checkbox" data-kind="${kind}"${ui.kinds.has(kind) ? " checked" : ""}>${iconOfKind(kind)}` +
       `<span>${label}</span><span class="count">${n_of_differences}</span></label>${copyAll}</div>`;
   });
@@ -182,7 +184,7 @@ function kindsHTML(model, ui) {
   return `<fieldset class="kinds"><legend>Show the differences in</legend>${rows.join("")}</fieldset>` +
     (n_of_left ? `<button type="button" class="btn quiet" data-act="show-left">Show again ${n_of_left} left different</button>` : "") +
     (n_of_changes ? `<button type="button" class="btn" data-act="copy-all" data-tip="${plural(n_of_changes, "change")} of the agent, in one step you can undo">` +
-      `${ICON.left}<span>Copy all to ${NAME.mine}</span></button>` : "");
+      `${iconHTML("toMine")}<span>Copy all to ${NAME.mine}</span></button>` : "");
 }
 
 const arrangeHTML = ui => `<div class="arrange"><span>Folders of</span><div class="seg" role="group" aria-label="Folders of">${
@@ -221,10 +223,10 @@ function pagesHTML(projects, ui) {
   const words = comparable(ui.query).split(/\s+/).filter(Boolean);
   const matching = ({title}) => words.every(word => comparable(title).includes(word));
   const pageRow = page => `<li><div class="line"><button type="button" class="file" data-page="${escapeHtml(page.address)}" ` +
-    `aria-current="${ui.selected?.page === page.address}">${ICON.html}<span class="name">${escapeHtml(page.title)}</span></button></div></li>`;
+    `aria-current="${ui.selected?.page === page.address}">${iconHTML("html")}<span class="name">${escapeHtml(page.title)}</span></button></div></li>`;
   const folderRow = (path, label, n_of_pages, content) => {
     const isOpen = Boolean(words.length) || ui.isOpen(path, {isMoved: true});
-    return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${ICON.chevron}` +
+    return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${CHEVRON}` +
       `<span class="name">${escapeHtml(label)}</span><span class="count">${n_of_pages}</span></button></div>${isOpen ? content() : ""}</li>`;
   };
   const rows = projects.map(project => ({...project, pages: project.pages.filter(matching)})).filter(({pages}) => pages.length)

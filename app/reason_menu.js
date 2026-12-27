@@ -1,7 +1,8 @@
 // The menu that asks the user the reason for a change they made to the agent's work: one small field beside the changed
 // point, the same on every screen. The focus stays in the user's work, and the menu leaves as soon as they carry on. The
 // reason goes to the collection of the user's corrections (`corrections.py`), and maintenance reads that collection.
-import {addStyle, attach, closeOnEscape, hideTip, icon, iconButton, post, tellFailure, uiElement} from "/shared.js";
+import {iconHTML, toolHTML} from "/actions.js";
+import {addStyle, attach, closeOnEscape, hideTip, post, tellFailure, uiElement} from "/shared.js";
 
 // The menu shows once the user's hands rest, for longer when they ignored it for the same correction.
 const REST_MS = 600;
@@ -27,7 +28,7 @@ addStyle(`
 
 const menu = uiElement("form", "k-reason", {"aria-label": "The reason for your change"});
 menu.innerHTML = `<input type="text" placeholder="Why? (optional)" aria-label="Why did you change it? Optional" autocomplete="off">
-  <kbd>⌘J</kbd>${iconButton("read", "Save the reason", {shortcut: "Enter"})}<p role="status" hidden></p>`;
+  <kbd>⌘J</kbd>${toolHTML("read", {name: "Save the reason", key: "Enter"})}<p role="status" hidden></p>`;
 const [field, shortcut, saveButton, confirmation] = menu.children;
 
 let asked = null;
@@ -105,7 +106,7 @@ function ignore() {
 
 function showConfirmation(text) {
   confirmation.hidden = !text;
-  confirmation.innerHTML = text && icon("read") + text;
+  confirmation.innerHTML = text && iconHTML("check") + text;
   for (const control of [field, shortcut, saveButton]) control.hidden = Boolean(text);
 }
 

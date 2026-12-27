@@ -6,7 +6,7 @@ const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
 /** One more package of the editor, `@codemirror/merge@6.12.1`, built on the same copies of the packages below. */
 export const editorPackage = name => import(`${ESM}${name}${PINS}`);
-const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec}, {EditorView, Decoration, WidgetType, keymap, placeholder},
+const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec, RangeSet}, {EditorView, Decoration, WidgetType, keymap, placeholder},
   {history, historyKeymap, defaultKeymap, indentWithTab}, {parser: markdownParser, GFM}] = await Promise.all([
   import(`${ESM}@codemirror/state@6.7.6`),
   // Pinned to its own dependency alone: with a longer list esm.sh builds a second copy of the view, and the merge view of
@@ -15,7 +15,7 @@ const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec}, {Ed
   editorPackage("@codemirror/commands@6.11.2"),
   editorPackage("@lezer/markdown@1.8.3"),
 ]);
-export {EditorSelection, EditorState, EditorView, Prec, StateEffect, StateField, keymap};
+export {EditorSelection, EditorState, EditorView, Prec, RangeSet, StateEffect, StateField, keymap};
 
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/";
 const parser = markdownParser.configure(GFM);
@@ -24,7 +24,7 @@ const parser = markdownParser.configure(GFM);
 // formula, so there the math shows as written.
 const canRenderMath = document.compatMode === "CSS1Compat";
 let katexReady = null;
-function loadKatex() {
+export function loadKatex() {
   if (window.katex || !canRenderMath) return Promise.resolve();
   if (katexReady) return katexReady;
   katexReady = new Promise((resolve, reject) => {
@@ -128,12 +128,13 @@ function noteLinkOf(url) {
   const [note, ...names] = url.replace(/^<|>$/g, "").replace(/%[\da-f]{2}/gi, code => {
     try { return decodeURIComponent(code); } catch { return code; }
   }).split("#");
-  return {target: note.replace(/\.md$/i, ""), part: names.join("#")};
+  return {target: note.replace(/\.md$/i, ""), part: names.join("#"), address: url.replace(/^<|>$/g, "")};
 }
 
-// The attributes that let the click handler open a link, and name its note when the text says something else.
-const linkAttributes = ({target, part}) =>
-  ({"data-target": target, "data-part": part, title: `Open ${[target, part.replaceAll("#", " > ")].filter(Boolean).join(" > ")}`});
+// The attributes that let the click handler open a link, and name its note when the text says something else. A markdown link
+// keeps its address too: in a project's file it is a path from the file's folder.
+const linkAttributes = ({target, part, address}) =>
+  ({"data-target": target, "data-part": part, ...(address && {"data-href": address}), title: `Open ${[target, part.replaceAll("#", " > ")].filter(Boolean).join(" > ")}`});
 
 function wikilinkElement(link) {
   const element = document.createElement("span");
@@ -331,6 +332,11 @@ class BlockWidget extends WidgetType {
   constructor(kind, data) { super(); Object.assign(this, {kind, data, key: JSON.stringify(data)}); }
   eq(other) { return other.kind === this.kind && other.key === this.key; }
   toDOM() {
+    const block = this.draw();
+    if (this.data.depth) block.style.marginLeft = `${this.data.depth * 24}px`;
+    return block;
+  }
+  draw() {
     if (this.kind === "code") {
       const pre = document.createElement("pre");
       pre.className = "k-md-pre";
@@ -404,15 +410,22 @@ const katexLoaded = StateEffect.define();
 export const refreshImages = StateEffect.define();
 
 // The address of an image a note embeds, from the embed's target; empty when the image cannot be shown.
-const imageResolver = Facet.define({combine: resolvers => resolvers[0] || (() => "")});
+export const imageResolver = Facet.define({combine: resolvers => resolvers[0] || (() => "")});
 
-const focused = StateField.define({
+export const focused = StateField.define({
   create: () => false,
   update: (hasFocus, transaction) => {
     for (const effect of transaction.effects) if (effect.is(setFocus)) hasFocus = effect.value;
     return hasFocus;
   },
 });
+
+// How many list items an item is inside, itself included.
+function depthOfItem(item) {
+  let depth = 0;
+  for (let around = item; around; around = around.parent) if (around.name === "ListItem") depth++;
+  return depth;
+}
 
 function buildDecorations(state) {
   const text = state.doc.toString();
@@ -459,6 +472,12 @@ function buildDecorations(state) {
   if (propertiesTo && !editing(0, propertiesTo)) replace(0, propertiesTo, {block: true});
   for (let line = 1; propertiesTo && line <= lineOf(propertiesTo); line++) lineClass(state.doc.line(line).from, "k-md-syntax");
 
+  for (let line = 1; line <= state.doc.lines; line++) {
+    const {from, length} = state.doc.line(line);
+    if (!length) lineClass(from, "k-md-blank");
+  }
+
+  const depthByLine = new Map();
   tree.iterate({enter: node => {
     const {name, from, to} = node;
     if (to <= propertiesTo) return false;
@@ -478,10 +497,13 @@ function buildDecorations(state) {
         }
         return false;
       }
-      const source = state.doc.sliceString(from, to);
-      const widget = name === "Table" ? new BlockWidget("table", tableData(source))
-        : new BlockWidget("code", {code: source.split("\n").slice(1, /^\s*(`{3,}|~{3,})\s*$/.test(source.split("\n").at(-1)) ? -1 : undefined).join("\n")});
-      if (wholeLines(from, to)) blockReplace(from, to, widget);
+      // A block inside a list item starts after the item's indentation, which each of its lines repeats.
+      const {from: blockFrom} = state.doc.lineAt(from), indentation = text.slice(blockFrom, from);
+      if (indentation.trim() || !wholeLines(blockFrom, to)) return false;
+      const sourceLines = text.slice(blockFrom, to).split("\n").map(line => line.startsWith(indentation) ? line.slice(indentation.length) : line.trimStart());
+      const isClosed = /^\s*(`{3,}|~{3,})\s*$/.test(sourceLines.at(-1)), depth = depthOfItem(node.node);
+      blockReplace(blockFrom, to, name === "Table" ? new BlockWidget("table", {...tableData(sourceLines.join("\n")), depth})
+        : new BlockWidget("code", {code: sourceLines.slice(1, isClosed ? -1 : undefined).join("\n"), depth}));
       return false;
     }
     if (name === "Blockquote") {
@@ -507,13 +529,23 @@ function buildDecorations(state) {
       if (!editing(from, to)) replace(from, to, {widget: new RuleWidget()});
       return;
     }
+    if (name === "ListItem") {
+      const depth = depthOfItem(node.node);
+      for (let line = lineOf(from); line <= lineOf(to); line++) depthByLine.set(line, depth);
+      return;
+    }
     if (name === "ListMark") {
-      const item = node.node.parent;
-      const task = item && item.getChild("Task");
-      if (editing(from, to)) { mark(from, to, "k-md-syntax"); return; }
-      if (task) hide(from, after(to, " "));
-      else if (/^[-*+]$/.test(state.doc.sliceString(from, to))) {
-        replace(from, to, {widget: new BulletWidget()});
+      // The marker takes the item's indentation and the space after it, and hangs in the room `k-md-item` leaves.
+      const {from: lineFrom, text: lineText} = state.doc.lineAt(from), indented = lineText.slice(0, from - lineFrom);
+      const markerFrom = from - /\s*$/.exec(indented)[0].length, markerTo = after(to, " ");
+      if (editing(from, to)) {
+        mark(markerFrom, markerTo, "k-md-marker");
+        mark(from, to, "k-md-syntax");
+      } else if (node.node.parent.getChild("Task")) hide(markerFrom, markerTo);
+      else if (/^[-*+]$/.test(state.doc.sliceString(from, to))) replace(markerFrom, markerTo, {widget: new BulletWidget()});
+      else {
+        hide(markerFrom, from);
+        mark(from, markerTo, "k-md-marker");
       }
       return;
     }
@@ -585,6 +617,13 @@ function buildDecorations(state) {
     if (name === "Escape" && !editing(from, to)) hide(from, from + 1);
   }});
 
+  for (const [line, depth] of depthByLine) {
+    const {from, text: lineText} = state.doc.line(line);
+    ranges.push(Decoration.line({class: "k-md-item", attributes: {style: `--depth: ${depth}`}}).range(from));
+    // A further line of an item starts under its first word. The first line's own indentation is in its marker.
+    if (!active.has(line) && !LIST_START.test(lineText)) hide(from, from + /^\s*/.exec(lineText)[0].length);
+  }
+
   for (const formula of math) {
     if (editing(formula.from, formula.to)) {
       mark(formula.from, formula.to, "k-md-math-source");
@@ -639,7 +678,7 @@ function outermost(replacements) {
   return kept;
 }
 
-const livePreview = StateField.define({
+export const livePreview = StateField.define({
   create: state => buildDecorations(state),
   update: (decorations, transaction) =>
     transaction.docChanged || transaction.selection || transaction.effects.some(e => e.is(setFocus) || e.is(katexLoaded) || e.is(refreshImages))
@@ -649,21 +688,26 @@ const livePreview = StateField.define({
 
 // ---- The look: the colours every part of kulmine on a page shares, the text in the page's font like Obsidian, not
 // monospace.
-const theme = EditorView.theme({
-  "&": {fontSize: "14px", color: "inherit", backgroundColor: "transparent"},
+export const theme = EditorView.theme({
+  // A screen that shows notes to read sets a larger text than the preview beside a passage.
+  "&": {fontSize: "var(--k-note-size, 14px)", color: "inherit", backgroundColor: "transparent"},
   "&.cm-focused": {outline: "none"},
-  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.55", overflow: "auto", overscrollBehavior: "contain"},
+  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.5", overflow: "auto", overscrollBehavior: "contain"},
   ".cm-placeholder": {color: "var(--k-muted)"},
   // A long line of code scrolls in its own box, and the text around it stays.
   ".cm-content": {minWidth: "0", padding: "0", caretColor: "currentColor"},
   ".cm-line": {padding: "0"},
   ".cm-cursor": {borderLeftColor: "currentColor"},
-  ".k-md-h": {fontWeight: "650", lineHeight: "1.3"},
-  ".k-md-h1": {fontSize: "1.4em", paddingBottom: "4px"},
-  ".k-md-h2": {fontSize: "1.2em", paddingBottom: "2px"},
+  // A blank line only sets two blocks apart, at one height with the cursor on it or without.
+  ".k-md-blank": {lineHeight: "1em"},
+  // A heading stands closer to its own text than to the text above it.
+  ".k-md-h": {fontWeight: "600", lineHeight: "1.4", paddingTop: "8px !important"},
+  ".k-md-h:first-child": {paddingTop: "0 !important"},
+  ".k-md-h1": {fontSize: "1.75em", lineHeight: "1.3"},
+  ".k-md-h2": {fontSize: "1.25em"},
   ".k-md-syntax": {color: "var(--k-muted)"},
   ".k-md-em": {fontStyle: "italic"},
-  ".k-md-strong": {fontWeight: "650"},
+  ".k-md-strong": {fontWeight: "600"},
   ".k-md-strike, .k-md-done": {textDecoration: "line-through", color: "var(--k-muted)"},
   ".k-md-hl": {backgroundColor: "color-mix(in srgb, #facc15 35%, transparent)", borderRadius: "2px"},
   ".k-md-code": {fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px",
@@ -671,8 +715,9 @@ const theme = EditorView.theme({
   ".k-md-link": {color: "var(--k-accent)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
   ".k-md-wikilink": {textDecoration: "none", cursor: "pointer"},
   ".k-md-footnote": {fontSize: "12px", lineHeight: "1", verticalAlign: "super", color: "var(--k-muted)"},
-  ".k-md-bullet": {display: "inline-block", width: "1ch", color: "var(--k-muted)"},
-  ".k-md-task": {position: "relative", display: "inline-grid", placeItems: "center", marginRight: "8px",
+  ".k-md-item": {paddingLeft: "calc(var(--depth) * 24px) !important"},
+  ".k-md-bullet, .k-md-marker": {display: "inline-block", minWidth: "24px", marginLeft: "-24px", color: "var(--k-muted)"},
+  ".k-md-task": {position: "relative", display: "inline-grid", placeItems: "center start", width: "24px", marginLeft: "-24px",
     verticalAlign: "-3px", cursor: "pointer"},
   ".k-md-task::before": {content: '""', position: "absolute", left: "50%", top: "50%", width: "24px", height: "24px",
     transform: "translate(-50%, -50%)"},
@@ -695,13 +740,13 @@ const theme = EditorView.theme({
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px"},
   ".k-md-math-display": {display: "block", overflowX: "auto", overflowY: "hidden", padding: "4px 0"},
   ".k-md-math .katex-display": {margin: "0"},
-  ".k-md-pre": {margin: "0", padding: "8px", borderRadius: "6px", overflowX: "auto",
+  ".k-md-pre": {margin: "0", padding: "12px 16px", borderRadius: "8px", overflowX: "auto",
     backgroundColor: "color-mix(in srgb, currentColor 6%, transparent)",
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px", lineHeight: "1.5"},
   ".k-md-table-wrap": {overflowX: "auto", padding: "4px 0"},
-  ".k-md-table": {borderCollapse: "collapse", fontSize: "13px"},
+  ".k-md-table": {borderCollapse: "collapse", fontSize: "14px", lineHeight: "20px"},
   // The editor breaks words anywhere, which would shrink a column to a few letters.
-  ".k-md-table th, .k-md-table td": {border: "1px solid var(--k-line)", padding: "4px 8px", textAlign: "left",
+  ".k-md-table th, .k-md-table td": {borderBottom: "1px solid var(--k-line)", padding: "8px 24px 8px 0", textAlign: "left", verticalAlign: "top",
     overflowWrap: "break-word", wordBreak: "normal"},
 });
 

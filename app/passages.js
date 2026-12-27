@@ -4,6 +4,7 @@
 // section), `elements` are the ones the passage covers, `range` is the text of a selection or a term.
 // `describe` turns a passage into the words kept in the page's store, `findPassages` turns them back into the passages
 // after an agent rewrote the page, and `placeBeside` finds the free place next to a passage for a control of kulmine's.
+import {ABSENT} from "/note_lines.js";
 import {addStyle, attach, uiElement} from "/shared.js";
 
 export const HEADINGS = "h1, h2, h3, h4, h5, h6";
@@ -15,7 +16,7 @@ const KULMINE = ".k-ui, .k-note";
 export const WORKED = `${CONTROLS}, nav, [data-k-reply], .k-news, .k-hint`;
 export const UNREAD = `script, style, template, noscript, ${KULMINE}`;
 // KaTeX repeats each formula in MathML for screen readers.
-const UNSEEN = `${UNREAD}, .katex-mathml`;
+const UNSEEN = `${UNREAD}, ${ABSENT}, .katex-mathml`;
 export const BLOCKS = "address, article, aside, blockquote, caption, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, "
   + "h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, td, th, tr, ul";
 export const SMALLEST_FIGURE = 64;

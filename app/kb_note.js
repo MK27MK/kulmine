@@ -4,7 +4,8 @@ import {EditorSelection, EditorState, EditorView, drawMath, editorPackage, keyma
   from "/note_editor.js";
 import {askReason} from "/reason_menu.js";
 import {escapeHtml, post, toast} from "/shared.js";
-import {BACK, ICON, folderOf, nameOf} from "/tree.js";
+import {iconHTML} from "/actions.js";
+import {BACK, folderOf, nameOf} from "/tree.js";
 import {NAME, isImage, isNote, isPage, otherSide, rowHTML, titleOf} from "/kb_tree.js";
 
 const [{MergeView}, {autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap}, {search, searchKeymap}] = await Promise.all([
@@ -185,8 +186,8 @@ export class NotePane {
     const isDifferent = Boolean(entry.kinds);
     const status = entry.private ? "Private: no session reads it" : !views ? "" : !isDifferent ? "Same in both" : entry.left ? "Left different" : view === "compare" ? "" : storyOf(note, entry);
     const path = note[view === "ai" ? "ai" : "mine"]?.path || note.ai?.path;
-    const openLink = isNote(path) ? "" : `<a class="ibtn" href="${escapeHtml(this.addressOf(note.mine && view !== "ai" ? "mine" : "ai"))}" target="_blank" rel="noopener" ` +
-      `data-tip="Open in its own tab" aria-label="Open in its own tab">${ICON.open}</a>`;
+    const openLink = isNote(path) ? "" : `<a class="k-tool" href="${escapeHtml(this.addressOf(note.mine && view !== "ai" ? "mine" : "ai"))}" target="_blank" rel="noopener" ` +
+      `data-tip="Open in its own tab" aria-label="Open in its own tab">${iconHTML("open")}</a>`;
     const head = BACK + views + `<span class="what">${status}</span>${openLink}${isDifferent && !entry.left ? decisionsHTML(note, entry.kinds.single) : ""}`;
     const element = this.element.querySelector(".panehead");
     if (element.dataset.drawn === head) return;
@@ -229,7 +230,7 @@ export class NotePane {
     const title = titleOf(here.path), isRenamed = isCompared && there && titleOf(there.path) !== title;
     const folderThere = isCompared && there ? this.screen.model().translated(folderOf(there.path), otherSide(side)) : "";
     return `<div class="cell head">${who}<div class="titlebar"><h2${isRenamed ? ' class="renamed"' : ""}><textarea rows="1" data-title="${side}" spellcheck="false" aria-label="Name, ${NAME[side]}">${escapeHtml(title)}</textarea></h2>` +
-      `<button type="button" class="ibtn" data-menu="note" data-entry="${escapeHtml(entry.key)}" data-path="" data-side="${side}" aria-haspopup="menu" aria-label="Actions on ${escapeHtml(title)}">${ICON.more}</button></div>` +
+      `<button type="button" class="k-tool" data-menu="note" data-entry="${escapeHtml(entry.key)}" data-path="" data-side="${side}" aria-haspopup="menu" aria-label="Actions on ${escapeHtml(title)}">${iconHTML("more")}</button></div>` +
       `<p class="path">${pathHTML(folderOf(here.path), folderThere)}</p></div>`;
   }
 
@@ -412,8 +413,8 @@ function fit(area) {
 }
 
 const copyButton = (source, attribute, what) => {
-  const [className, target, icon] = source === "ai" ? ["take", NAME.mine, ICON.left] : ["send", NAME.ai, ICON.right];
-  return `<button type="button" class="ibtn ${className}" ${attribute} data-tip="Copy to ${target}" aria-label="Copy the ${what} to ${target}">${icon}</button>`;
+  const [className, target, icon] = source === "ai" ? ["take", NAME.mine, iconHTML("toMine")] : ["send", NAME.ai, iconHTML("toAi")];
+  return `<button type="button" class="k-tool ${className}" ${attribute} data-tip="Copy to ${target}" aria-label="Copy the ${what} to ${target}">${icon}</button>`;
 };
 
 const middleHTML = (name, isDifferent) => `<div class="mid" data-copied="${name}">${isDifferent
@@ -439,9 +440,9 @@ function decisionsHTML(note, author) {
   // The label of the button that makes one KB match the other.
   const labelFor = side => !note[otherSide(side)] ? `Delete from ${NAME[side]}${author === otherSide(side) ? " too" : ""}`
     : note[side] ? `Copy to ${NAME[side]}` : `Add to ${NAME[side]}`;
-  return `<div class="decisions"><button type="button" class="btn take" data-decide="ai">${ICON.left}${labelFor("mine")}</button>` +
+  return `<div class="decisions"><button type="button" class="btn take" data-decide="ai">${iconHTML("toMine")}${labelFor("mine")}</button>` +
     `<button type="button" class="btn quiet" data-decide="leave">Leave different</button>` +
-    `<button type="button" class="btn send" data-decide="mine">${labelFor("ai")}${ICON.right}</button></div>`;
+    `<button type="button" class="btn send" data-decide="mine">${labelFor("ai")}${iconHTML("toAi")}</button></div>`;
 }
 
 /** A path with its folders that differ from the other one's marked. */
@@ -463,8 +464,8 @@ export function folderPaneHTML(model, entry, kinds) {
 /** The pane of a page of a project. */
 export function pagePaneHTML({title, type, address}, project) {
   const source = `/pages/${address.split("/").map(encodeURIComponent).join("/")}`;
-  return `<div class="panehead">${BACK}<span class="what">Page of ${escapeHtml(project.name)}</span><a class="ibtn" href="${escapeHtml(source)}" target="_blank" rel="noopener" ` +
-    `data-tip="Open in its own tab" aria-label="Open in its own tab">${ICON.open}</a><button type="button" class="btn primary" data-act="keep">${ICON.keep}Keep in ${NAME.mine}</button></div>` +
+  return `<div class="panehead">${BACK}<span class="what">Page of ${escapeHtml(project.name)}</span><a class="k-tool" href="${escapeHtml(source)}" target="_blank" rel="noopener" ` +
+    `data-tip="Open in its own tab" aria-label="Open in its own tab">${iconHTML("open")}</a><button type="button" class="btn primary" data-act="keep">${iconHTML("toMine")}Keep in ${NAME.mine}</button></div>` +
     `<div class="paper"><div class="cell head"><h2>${escapeHtml(title)}</h2><p class="path">${escapeHtml(project.name)}<span class="slash">/</span>${escapeHtml(type)}</p></div>` +
     `<iframe class="frame" title="${escapeHtml(title)}" src="${escapeHtml(source)}"></iframe></div>`;
 }

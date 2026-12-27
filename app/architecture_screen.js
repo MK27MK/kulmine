@@ -8,7 +8,7 @@ import {setPose, traceAll} from "/architecture_plates.js";
 import {LABEL_BY_KIND, labelMarkup, namedPiece, roomMarkup} from "/architecture_rows.js";
 import {$, all, drawing, foot, index, isWide, momentOrder, others, page, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
 import {explain, explainLater, explained, hideExplanation} from "/architecture_tip.js";
-import {partOfId} from "/context_card.js";
+import {partOfId} from "/context_part.js";
 import {createStore} from "/page_store.js";
 import {escapeHtml, read, toast} from "/shared.js";
 

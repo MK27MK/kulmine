@@ -3,8 +3,8 @@
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
 // The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
-import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, icon, iconButton, openPanel, post, takenAt, tellFailure, toast,
-  uiElement} from "/shared.js";
+import {iconHTML, toolHTML} from "/actions.js";
+import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, openPanel, post, takenAt, tellFailure, toast, uiElement} from "/shared.js";
 import {byPlaceOnPage, createOutline, describe, findPassages, goTo, isInScripts, isSamePassage, lookUp, pin, placeBeside} from "/passages.js";
 
 const COLLECTION = "later";
@@ -22,11 +22,11 @@ addStyle(`
     border-radius: 8px; text-decoration: none; }
   .k-mark a span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .k-mark a small { font-size: 12px; color: var(--k-muted); }
-  .k-mark .k-ui-icon { color: var(--k-muted); }
+  .k-mark .k-tool { color: var(--k-muted); }
   .k-mark :focus-visible { outline-offset: -2px; }
   @media (hover: hover) and (pointer: fine) {
     .k-mark:hover { background: color-mix(in srgb, var(--k-ink) 6%, transparent); }
-    .k-mark .k-ui-icon:hover { color: var(--k-ink); }
+    .k-mark .k-tool:hover { color: var(--k-ink); }
   }
 
   &.k-clock { position: absolute; display: grid; place-items: center; width: 28px; height: 28px; opacity: .6; }
@@ -119,7 +119,7 @@ export function openFinder({opener, read = markAsRead}) {
 
   const entryHtml = mark => `<li class="k-mark" data-id="${mark.id}">
     <a href="${urlOf(mark.path)}?later=${mark.id}"${here ? "" : ' target="_blank" rel="noopener"'}><span>${escapeHtml(mark.quote || NAME_BY_KIND[mark.kind] || "Passage")}</span>
-      ${mark.state && `<small>${REASON_BY_STATE[mark.state]}</small>`}</a>${iconButton("read", "Mark as read", {shortcut: "⌫"})}</li>`;
+      ${mark.state && `<small>${REASON_BY_STATE[mark.state]}</small>`}</a>${toolHTML("read")}</li>`;
 
   function show() {
     const words = search.value.toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -205,9 +205,9 @@ async function openNote(link) {
 
 function createStepper() {
   const element = uiElement("div", "k-step", {role: "group", tabindex: "-1"});
-  element.innerHTML = `<p></p><div><div>${iconButton("previous", "Previous", {shortcut: "←"})}<span class="k-step-place" role="status"></span>
-    ${iconButton("next", "Next", {shortcut: "→"})}</div><div>${iconButton("read", "Mark as read", {shortcut: "⌫"})}
-    ${iconButton("list", "All marks")}${iconButton("close", "Close", {shortcut: "Esc"})}</div></div>`;
+  element.innerHTML = `<p></p><div><div>${toolHTML("previous")}<span class="k-step-place" role="status"></span>
+    ${toolHTML("next")}</div><div>${toolHTML("read")}
+    ${toolHTML("marks", {act: "list"})}${toolHTML("close")}</div></div>`;
   attach(element);
   const root = document.documentElement;
   const rootPaddingBottom = getComputedStyle(root).paddingBottom;
@@ -316,7 +316,7 @@ export function startMarks({store, button}) {
       const place = passage && !passage.range && placeBeside(passage, clocks.map(({element}) => element.getBoundingClientRect()));
       if (!place) continue;
       const element = uiElement("span", `k-clock${place.shape === "slim" ? " k-slim" : ""}`, {role: "img", "aria-label": "Marked for later"});
-      element.innerHTML = icon("marked");
+      element.innerHTML = iconHTML("marked");
       element.style.color = place.ink;
       pin(element, place);
       attach(element);

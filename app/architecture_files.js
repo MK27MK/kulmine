@@ -4,13 +4,13 @@ import {markCurrent} from "/architecture_drawings.js";
 import {hideExplanation, kindMarkup, momentWords} from "/architecture_tip.js";
 import {breakable, plainName, rich, shortPath} from "/architecture_rows.js";
 import {$, all, momentOrder, page, pane, state, sum, tip} from "/architecture_state.js";
-import {countWaiting, iconButton, isWaitingFile, marksHTML} from "/context_card.js";
+import {escapeHtml, toolHTML} from "/actions.js";
+import {countWaiting, isWaitingFile, marksHTML} from "/context_part.js";
 import {Changes, watchReview} from "/context_changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
 import {Search, matchGroupHTML, smallHTML} from "/context_search.js";
-import {escapeHtml, hideTip, read, toast} from "/shared.js";
-import {ICON} from "/tree.js";
+import {hideTip, read, toast} from "/shared.js";
 
 const CHOICES_KEY = "kulmine.architecture.choices";
 const matchesBox = $("#matches");
@@ -28,7 +28,8 @@ export class HarnessFiles {
       isOnlyWaiting: () => this.isOnlyWaiting, showOnlyWaiting: isOnlyWaiting => this.showOnlyWaiting(isOnlyWaiting), make: change => this.changes.make(change),
       open: path => this.open(path), readFiles: () => this.readFiles(), takeFiles: answer => this.takeFiles(answer),
       commentOn: element => this.comments.writeOn(element), tint: () => this.comments.tint(),
-      closeButton: iconButton("close", ICON.close, "Close the file", ' data-key="Esc"'), aboutHTML: path => this.aboutHTML(path)});
+      openLink: (path, partKey) => this.openLink(path, partKey), nextPath: () => this.nextPath(), hasSwitches: true,
+      closeButton: toolHTML("close"), aboutHTML: path => this.aboutHTML(path)});
     this.changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => this.openPath, open: path => this.open(path),
       refresh: async () => { if (this.openPath) await this.filePane.refresh(); }});
     this.search = new Search({field: $("#search"), side: "harness", list: matchesBox, draw: () => this.drawMatches()});
@@ -147,6 +148,20 @@ export class HarnessFiles {
     if (path === pathBefore) return;
     pane.focus({preventScroll: true});
     if (!isPaneOverMap()) all(".piece[aria-current]", page).find(row => row.checkVisibility())?.scrollIntoView({block: "nearest"});
+  }
+
+  /** Follows a link of the open file to the file at `path`, on the screen of that file. */
+  openLink(path, partKey) {
+    if (this.fileByPath.has(path)) this.openWithLayer(path, partKey);
+    else if (path.endsWith(".md")) location.href = `/context#${encodeURIComponent(path)}`;
+    else toast(`${path} is outside the files to review.`);
+  }
+
+  /** The path of the first file to review after the open file, "" when every other file is approved. */
+  nextPath() {
+    const waitingPaths = this.files.filter(file => file.path === this.openPath || countWaiting(file)).map(({path}) => path);
+    const openIndex = waitingPaths.indexOf(this.openPath);
+    return [...waitingPaths.slice(openIndex + 1), ...waitingPaths.slice(0, openIndex)][0] || "";
   }
 
   /** Opens a file from outside the map, as a match or a comment: its layer shows too. */

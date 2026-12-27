@@ -5,7 +5,8 @@
 // A note the KB lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the KB as it happens. A passage of the page opens under a title the user can change. When the
 // KB has a note with that title, the passage goes at its end, and there too the user's save writes it.
-import {addStyle, attach, closeOnEscape, iconButton, post, showMark, toast} from "/shared.js";
+import {toolHTML} from "/actions.js";
+import {addStyle, attach, closeOnEscape, post, showMark, toast} from "/shared.js";
 
 // The editor stays out of `.k-ui`: the reset there would undo the editor's own styles.
 addStyle(`
@@ -61,10 +62,10 @@ preview.setAttribute("role", "dialog");
 preview.innerHTML = `
 <div class="k-ui">
   <div class="k-note-head">
-    ${iconButton("back", "Back", {shortcut: "⌘["})}
+    ${toolHTML("back", {key: "⌘["})}
     <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" data-tip></button>
     <span class="k-note-new">new note</span>
-    <div class="k-note-tools">${iconButton("later", "Mark for later")}${iconButton("save", "Save to KB")}</div>
+    <div class="k-note-tools">${toolHTML("later")}${toolHTML("save")}</div>
   </div>
   <textarea class="k-note-title" rows="1" maxlength="120" aria-label="Title" placeholder="Title" spellcheck="false"></textarea>
 </div>

@@ -2,14 +2,11 @@
 // (`comments.js`, `selection_toolbar.js`). The panel reads one store. The one of this file joins the comments on sections and
 // terms, kept with the approvals in `.kulmine/approvals.json`, with those on the rest of the screen, kept in the screen's own store.
 import {startComments} from "/comments.js";
-import {GLOSSARY, idOfPart, partOfId} from "/context_card.js";
+import {toolHTML} from "/actions.js";
+import {GLOSSARY, idOfPart, partOfId} from "/context_part.js";
 import {passageOfText} from "/passages.js";
 import {startSelectionToolbar} from "/selection_toolbar.js";
-import {addStyle, closePanel, iconButton, post, read} from "/shared.js";
-
-addStyle(`
-  &.k-toolbar .k-word { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; cursor: pointer; }
-  @media (hover: hover) and (pointer: fine) { &.k-toolbar .k-word:hover { background: color-mix(in srgb, currentColor 10%, transparent); } }`);
+import {closePanel, post, read} from "/shared.js";
 
 /** A comment of a thread in the server's stored form: a comment on a term names the term alone. */
 function storedForm({replies, ...comment}) {
@@ -82,7 +79,7 @@ export function startReviewComments({side, screenStore = null, onSaved, isOffere
   };
   const comments = startComments({store, button, views: {...views, open}, howToComment});
   const toolbar = startSelectionToolbar({
-    buttons: `${iconButton("comment", "Comment for the agent")}<button type="button" class="k-word" data-act="disable">Disable</button>`,
+    buttons: toolHTML("comment") + toolHTML("disable"),
     isOffered,
     onShow: () => { toolbar.element.querySelector('[data-act="disable"]').hidden = !filePane.takeSelection(); },
     use: (tool, passage) => { if (tool === "disable") filePane.disableSelection(); else comments.write(passage); },

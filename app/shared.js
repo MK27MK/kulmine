@@ -1,5 +1,8 @@
 // The pieces kulmine's scripts share on every page and on the home page: styles that hold inside any page, a request to
-// the web app, the icons, one side panel, one toast, one tooltip and one order in which Esc closes them.
+// the web app, one side panel, one toast, one tooltip and one order in which Esc closes them. The icons and the names of the
+// actions are in actions.js.
+import {drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
+export {escapeHtml};
 
 /** Adds the styles of kulmine's own elements: `rules` nest in `.k-ui`, with the weight of an id, so that a page's rules
  * for its buttons and links stay out of them. `others` are the rules that cannot nest, like `@keyframes`. */
@@ -9,29 +12,39 @@ export function addStyle(rules, others = "") {
   document.head.append(style);
 }
 
+/** The look of a tool, an icon alone: 40 px to press, 44 on a touch screen, around an icon of 20. */
+const TOOL_STYLE = `
+  .k-tool { position: relative; flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0;
+    border-radius: 8px; background: none; color: var(--k-tool-ink, inherit); text-decoration: none; cursor: pointer; }
+  .k-tool svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: round;
+    stroke-linejoin: round; }
+  .k-tool svg * { fill: inherit; stroke: inherit; vector-effect: non-scaling-stroke; }
+  .k-tool svg.k-solid { fill: currentColor; stroke: none; }
+  .k-tool:disabled { opacity: .4; cursor: default; }
+  .k-tool:active:not(:disabled) { transform: scale(.96); }
+  .k-tool[data-count]::after { content: attr(data-count); position: absolute; top: 2px; right: 0; min-width: 16px; padding: 0 4px;
+    border-radius: 8px; background: var(--k-ink); color: var(--k-bg); font: 500 11px/16px system-ui, sans-serif; text-align: center; }
+  @media (hover: hover) and (pointer: fine) {
+    .k-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; transition: background-color 120ms; } }
+  @media (pointer: coarse) { .k-tool { width: 44px; height: 44px; } }`;
+
 // The colours are the page's own tokens, else neutral ones that follow its light or dark scheme.
 addStyle(`
-  all: revert; box-sizing: border-box; letter-spacing: normal; text-align: left;
+  all: revert; box-sizing: border-box; letter-spacing: normal; text-align: left; --k-tool-ink: currentColor;
   color: var(--k-ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Select All takes the words of the page alone: at kulmine's before the body it would even stop. */
   -webkit-user-select: none; user-select: none;
   :where(h2, h3, p, ul, li, a, button, input, textarea, section, header, div, span, kbd) {
     all: revert; box-sizing: border-box; margin: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; }
   :where(ul) { list-style: none; }
-  svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round;
+  svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: round;
     stroke-linejoin: round; }
-  svg.k-ui-solid { fill: currentColor; stroke: none; }
-  svg * { fill: inherit; stroke: inherit; }
+  svg.k-solid { fill: currentColor; stroke: none; }
+  svg * { fill: inherit; stroke: inherit; vector-effect: non-scaling-stroke; }
   &:focus-visible, :focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
   ::placeholder { color: var(--k-muted); opacity: 1; }
 
-  .k-ui-icon { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0;
-    border-radius: 8px; background: none; cursor: pointer; }
-  .k-ui-icon:disabled { opacity: .4; cursor: default; }
-  .k-ui-icon:active:not(:disabled) { transform: scale(.96); }
-  @media (hover: hover) and (pointer: fine) {
-    .k-ui-icon:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); transition: background-color 120ms; }
-  }
+  ${TOOL_STYLE}
 
   /* 9999 is the highest layer in common use: above it a page's own header leaves the panel's Close button free. */
   &.k-ui-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10060; width: min(400px, 100vw); display: flex;
@@ -58,7 +71,6 @@ addStyle(`
     background: color-mix(in srgb, currentColor 16%, transparent); }
   &.k-ui-toast button:focus-visible { outline-color: var(--k-bg); outline-offset: -4px; }
 
-  @media (pointer: coarse) { .k-ui-icon { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { &.k-ui-tip.k-ui-first, &.k-ui-toast { animation: none; } }
   [hidden] { display: none !important; }
   @media print { & { display: none !important; } }`, `
@@ -66,11 +78,9 @@ addStyle(`
     --k-ink: var(--ink, var(--fg, light-dark(#161a22, #ecebe6))); --k-muted: var(--muted, light-dark(#5b6372, #a4a6ab));
     --k-line: var(--line, light-dark(#d9dde4, #35373c)); --k-accent: var(--accent, light-dark(#2563eb, #8ab4f8));
     --k-enter: cubic-bezier(0.32, 0.72, 0, 1); }
+  ${TOOL_STYLE}
   @keyframes k-ui-appear { from { opacity: 0; } }
   @keyframes k-ui-rise { from { opacity: 0; transform: translateY(8px); } }`);
-
-export const escapeHtml = text => String(text ?? "").replace(/[&<>"']/g,
-  character => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[character]);
 
 /** An element of kulmine's on the page, out of reach of the page's styles. */
 export function uiElement(tag, className, attributes = {}) {
@@ -103,32 +113,10 @@ export const read = path => answerTo(path, {cache: "no-store"});
 export const post = (path, body, options = {}) => answerTo(path, {method: "POST",
   headers: {"Content-Type": "application/json", "X-Kulmine-App": "1"}, body: JSON.stringify(body), ...options});
 
-// ---- Icons.
-const PATHS = {
-  comment: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z",
-  later: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2",
-  marked: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 5h2v4.5l3 2-1.1 1.7-3.9-2.6z",
-  note: "M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8zM14 3v5h5M12 11.5v6M9 14.5h6",
-  read: "m5 12.5 4.5 4.5L19 7.5",
-  save: "M6 3.5h12v17l-6-4.6-6 4.6z",
-  back: "M19 12H5m6-6-6 6 6 6",
-  previous: "m15 18-6-6 6-6",
-  next: "m9 18 6-6-6-6",
-  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
-  close: "M6 6l12 12M18 6 6 18",
-};
-export const icon = name =>
-  `<svg viewBox="0 0 24 24" aria-hidden="true"${name === "marked" ? ' class="k-ui-solid"' : ""}><path fill-rule="evenodd" d="${PATHS[name]}"/></svg>`;
-
-/** The HTML of an icon button: `label` is its tooltip and its name for a screen reader, `shortcut` its key, `popup` its
- * `aria-haspopup`. */
-export const iconButton = (name, label, {shortcut = "", popup = ""} = {}) =>
-  `<button type="button" class="k-ui-icon" data-act="${name}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"`
-  + `${shortcut && ` data-key="${escapeHtml(shortcut)}"`}${popup && ` aria-haspopup="${popup}"`}>${icon(name)}</button>`;
-
+// ---- The mark for later.
 /** Shows on the clock button of a passage whether the passage is marked for later. */
 export function showMark(button, isMarked) {
-  button.innerHTML = icon(isMarked ? "marked" : "later");
+  button.innerHTML = iconHTML(isMarked ? "marked" : "later");
   button.setAttribute("aria-pressed", String(isMarked));
   button.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
 }
@@ -179,7 +167,7 @@ let panel = null;
 export function openPanel({title, opener, onClose}) {
   closePanel();
   const element = uiElement("aside", "k-ui-panel", {"aria-label": title});
-  element.innerHTML = `<header class="k-ui-head"><h2>${escapeHtml(title)}</h2>${iconButton("close", "Close", {shortcut: "Esc"})}</header>`;
+  element.innerHTML = `<header class="k-ui-head"><h2>${escapeHtml(title)}</h2>${toolHTML("close")}</header>`;
   const closeAndReturn = () => closePanel({isFocusReturned: true});
   element.querySelector("button").addEventListener("click", closeAndReturn);
   attach(element);
@@ -292,3 +280,5 @@ document.addEventListener("pointerdown", hideTip);
 document.addEventListener("focusin", event => { if (event.target.matches("[data-tip]:focus-visible")) showTip(event.target); });
 document.addEventListener("focusout", hideTip);
 document.addEventListener("scroll", hideTip, {passive: true, capture: true});
+
+drawTools(document);

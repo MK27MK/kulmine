@@ -1,14 +1,15 @@
 // The Context screen: the project's glossary and its docs and decisions on the left, the open one on the right
 // (`context_glossary.js` for the glossary, `context_file.js` for a file). This file keeps the user's choices, draws the list and
 // reads the project again when it changes. The files that instruct the agent are on the Architecture screen.
-import {escapeHtml, hideTip, read} from "/shared.js";
-import {GLOSSARY, countWaiting, isWaitingFile, marksHTML, partOfId} from "/context_card.js";
+import {CHEVRON, escapeHtml, iconHTML} from "/actions.js";
+import {GLOSSARY, countWaiting, isWaitingFile, marksHTML, partOfId} from "/context_part.js";
 import {Changes, watchReview} from "/context_changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
 import {GlossaryPane} from "/context_glossary.js";
 import {Search, fileRowHTML} from "/context_search.js";
-import {ICON, byName, folderOf} from "/tree.js";
+import {hideTip, read, toast} from "/shared.js";
+import {byName, folderOf} from "/tree.js";
 
 const CHOICES_KEY = "kulmine.context.choices";
 
@@ -52,7 +53,7 @@ function treeHTML(shownFiles) {
     const filesInside = filesIn(folder), n_of_waiting = filesInside.reduce((total, file) => total + countWaiting(file), 0);
     // Until the user opens or closes it, a folder is open when it holds something to review or the open file.
     const isOpen = ui.isOpenByFolder[path] ?? (n_of_waiting > 0 || filesInside.some(file => file.path === openPath));
-    return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${ICON.chevron}` +
+    return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${CHEVRON}` +
       `<span class="name">${escapeHtml(label)}</span>${n_of_waiting ? `<span class="count">${n_of_waiting}</span>` : ""}</button></div>${isOpen ? nodeHTML(folder, `${path}/`) : ""}</li>`;
   };
   const nodeHTML = (folder, prefix) => `<ul class="tree">${[...folder.folders].sort(([firstName], [secondName]) => byName(firstName, secondName)).map(child => folderHTML(child, prefix)).join("")}` +
@@ -65,10 +66,10 @@ function drawList() {
   const glossary = files.find(({path}) => path === GLOSSARY), markdownFiles = files.filter(({path}) => path !== GLOSSARY);
   const shownFiles = markdownFiles.filter(file => !ui.isOnlyWaiting || isWaitingFile(file) || file.path === openPath);
   const treeOrReason = shownFiles.length ? treeHTML(shownFiles)
-    : `<p class="empty">${markdownFiles.length ? "You approved every file as it reads now." : "No doc or decision in this project yet."}</p>`;
+    : `<p class="empty">${markdownFiles.length ? "Nothing to review." : "No docs yet."}</p>`;
   // The glossary keeps its row also before its first term, which creates the file.
   listPane.innerHTML = search.query.trim() ? search.matchesHTML(files)
-    : `<ul class="tree">${fileRowHTML(GLOSSARY, {icon: ICON.glossary, label: "Glossary", marks: glossary ? marksHTML(glossary) : "", isOpen: openPath === GLOSSARY})}</ul><div class="group"><h3>Files</h3>${treeOrReason}</div>`;
+    : `<ul class="tree">${fileRowHTML(GLOSSARY, {icon: iconHTML("glossary"), label: "Glossary", marks: glossary ? marksHTML(glossary) : "", isOpen: openPath === GLOSSARY})}</ul><div class="group"><h3>Files</h3>${treeOrReason}</div>`;
   listPane.scrollTop = scrollTop;
   if (focused) [...listPane.querySelectorAll("button")].find(({dataset}) => JSON.stringify({...dataset}) === focused)?.focus({preventScroll: true});
   $("#n-waiting").textContent = files.reduce((total, file) => total + countWaiting(file), 0);
@@ -101,7 +102,7 @@ async function open(path, {key = "", isPushed = true} = {}) {
   drawList();
   listPane.querySelector('[aria-current="true"]')?.scrollIntoView({block: "nearest"});
   if (!path) {
-    openPane.innerHTML = '<p class="empty">Pick a file on the left.</p>';
+    openPane.innerHTML = '<p class="empty">Select a file.</p>';
     return;
   }
   if (!key) openPane.scrollTop = 0;
@@ -114,8 +115,23 @@ function takeFiles({files: reviewedFiles, version, project}) {
   harnessPaths = reviewedFiles.filter(file => file.is_harness).map(({path}) => path);
   projectVersion = version;
   $("#project").textContent = project;
-  document.title = `Context · ${project}`;
+  document.title = `Context | ${project}`;
   drawList();
+}
+
+/** Follows a link of the open file to the file at `path`, on the screen of that file. */
+function openLink(path, partKey) {
+  if (harnessPaths.includes(path)) location.href = `/architecture?file=${encodeURIComponent(path)}`;
+  else if (path === GLOSSARY || files.some(file => file.path === path)) open(path, {key: partKey});
+  else toast(`${path} is outside the files to review.`);
+}
+
+/** The path of the first file to review after the open file, "" when every other file is approved. */
+function nextPath() {
+  const waitingPaths = [GLOSSARY, ...files.map(({path}) => path).filter(path => path !== GLOSSARY).sort(byName)]
+    .filter(path => path === openPath || files.some(file => file.path === path && countWaiting(file)));
+  const openIndex = waitingPaths.indexOf(openPath);
+  return [...waitingPaths.slice(openIndex + 1), ...waitingPaths.slice(0, openIndex)][0] || "";
 }
 
 async function readFiles() {
@@ -130,14 +146,14 @@ async function readAgain() {
 
 const search = new Search({field: $("#search"), side: "context", list: listPane, draw: drawList, toggle: toggleFolder});
 const changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => openPath, open, refresh: async () => { if (openPath) await paneOf(openPath).refresh(); }});
-const screen = {isOnlyWaiting: () => ui.isOnlyWaiting, showOnlyWaiting, make: change => changes.make(change), open, readFiles, takeFiles,
+const screen = {isOnlyWaiting: () => ui.isOnlyWaiting, showOnlyWaiting, make: change => changes.make(change), open, openLink, nextPath, readFiles, takeFiles,
   commentOn: element => comments.writeOn(element), tint: () => comments.tint()};
 const filePane = new FilePane(openPane, screen), glossaryPane = new GlossaryPane(openPane, screen);
 const paneOf = path => path === GLOSSARY ? glossaryPane : filePane;
 const comments = startReviewComments({side: "context", button: $("#comments"), filePane, onSaved: readAgain,
   isOffered: ({anchor}) => Boolean(anchor.closest("[data-k-section]")),
   views: {now: () => "", open: address => { const {path, key} = partOfId(address); return open(path, {key}); }},
-  howToComment: "Select a passage of a file and press Comment, or press the comment button of a section or a term"});
+  howToComment: "Select a passage and press Comment, or press the comment button of a section or a term"});
 
 // ---- Clicks and keys.
 listPane.addEventListener("click", event => {

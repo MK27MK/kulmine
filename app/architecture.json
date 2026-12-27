@@ -308,8 +308,8 @@
             {
               "file": "app/context.html",
               "name": "Context screen",
-              "says": "Shows the project's docs and decisions in a tree and the open one section by section, the glossary term by term.",
-              "files": ["app/context.css", "app/context_screen.js", "app/context_file.js", "app/context_glossary.js", "app/context_card.js", "app/context_changes.js", "app/context_search.js", "app/context_comments.js"]
+              "says": "Lists the project's docs, decisions and glossary. You read each as a formatted document and approve its sections.",
+              "files": ["app/context.css", "app/context_screen.js", "app/context_pane.js", "app/context_file.js", "app/context_glossary.js", "app/context_part.js", "app/note_document.js", "app/note_changes.js", "app/note_lines.js", "app/context_changes.js", "app/context_search.js", "app/context_comments.js"]
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
@@ -363,8 +363,8 @@
             {
               "file": "app/workspace.css",
               "name": "Workspace",
-              "says": "Gives the screens one look, and Context and KB the list on the left, as wide as you drag it.",
-              "files": ["app/workspace.js", "app/tree.js"]
+              "says": "Gives the screens one look, with the icon and the name of each action in one list.",
+              "files": ["app/workspace.js", "app/tree.js", "app/actions.js"]
             },
             {
               "file": "bin/kulmine",

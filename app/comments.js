@@ -63,7 +63,10 @@ export function startComments({store, button, views = null, howToComment = "Sele
 
   function render() {
     const n_of_waiting = comments.filter(isWaiting).length;
-    button.querySelector(".k-count").textContent = n_of_waiting || "";
+    const countElement = button.querySelector(".k-count");
+    if (countElement) countElement.textContent = n_of_waiting || "";
+    else if (n_of_waiting) button.dataset.count = n_of_waiting;
+    else delete button.dataset.count;
     button.setAttribute("aria-label", n_of_waiting ? `Comments, ${n_of_waiting} waiting for the agent` : "Comments");
     tint();
     if (!list) return;

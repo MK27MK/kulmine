@@ -5,7 +5,7 @@
   --bg: light-dark(#f7f7f7, #0b0b0b); --surface: light-dark(#ffffff, #141414); --fg: light-dark(#141414, #ebebeb); --muted: light-dark(#666666, #969696);
   --faint: light-dark(#a6a6a6, #575757); --line: light-dark(#e2e2e2, #262626); --soft: light-dark(#efefef, #1d1d1d);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, Menlo, monospace;
-  --fast: 120ms; }
+  --k-tool-ink: var(--muted); --fast: 120ms; }
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(--sans); }
@@ -17,14 +17,14 @@ code, .code { font: 13px/20px var(--mono); }
 ::placeholder { color: var(--muted); opacity: 1; }
 
 /* ---- Controls. */
-.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; } .icon * { vector-effect: non-scaling-stroke; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; height: 40px; padding: 0 12px; white-space: nowrap; }
 .btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); } .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); }
 .btn:disabled { opacity: .45; cursor: default; }
-.ibtn { position: relative; display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); text-decoration: none; }
-.ibtn:disabled { opacity: .35; cursor: default; }
-.btn:active:not(:disabled), .ibtn:active:not(:disabled) { transform: scale(.96); }
-@media (hover: hover) and (pointer: fine) { .btn:hover:not(:disabled) { border-color: var(--faint); } .btn.primary:hover:not(:disabled) { opacity: .88; } .ibtn:hover:not(:disabled) { background: var(--soft); color: var(--fg); } }
+/* A tool, an icon alone, takes its look from shared.js; this keeps its room until the script draws it. */
+[data-tool] { flex: none; width: 40px; height: 40px; padding: 0; border: 0; background: none; }
+.btn:active:not(:disabled) { transform: scale(.96); }
+@media (hover: hover) and (pointer: fine) { .btn:hover:not(:disabled) { border-color: var(--faint); } .btn.primary:hover:not(:disabled) { opacity: .88; } }
 .seg { display: inline-flex; flex: none; position: relative; border-radius: 8px; overflow: hidden; background: var(--surface); }
 .seg button { display: flex; flex: 1 0 auto; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0 12px; height: 40px; color: var(--muted); white-space: nowrap; }
 .seg::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; pointer-events: none; }
@@ -75,5 +75,5 @@ code, .code { font: 13px/20px var(--mono); }
 .narrow.workspace { grid-template-columns: minmax(0, 1fr); } .narrow #side { border-right: 0; } .narrow #resizer { display: none; }
 .narrow:not(.has-open, .is-connecting) #pane, .narrow.has-open #side { display: none; } .narrow .to-list { display: inline-grid; margin-left: -8px; }
 .narrow .panehead { flex-wrap: wrap; padding: 8px 16px; } .narrow .paper { padding: 16px; }
-@media (pointer: coarse) { .folder, .file { min-height: 44px; } .seg button, .btn { height: 44px; } .ibtn { width: 44px; height: 44px; } .searchbox input { font-size: 16px; } }
+@media (pointer: coarse) { .folder, .file { min-height: 44px; } .seg button, .btn { height: 44px; } [data-tool] { width: 44px; height: 44px; } .searchbox input { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }

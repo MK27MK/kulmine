@@ -3,7 +3,8 @@
 // of the shared component, or none.
 // The bar at the top of the page opens the comments and the marks. A selection shows a toolbar with the three tools, and
 // the pointer over a passage shows the last two beside it, where they cover nothing of the page.
-import {addStyle, hideTip, icon, iconButton, showMark, takenAt, toast, uiElement} from "/shared.js";
+import {iconHTML, toolHTML} from "/actions.js";
+import {addStyle, hideTip, showMark, takenAt, toast, uiElement} from "/shared.js";
 import {allPassages, boxOfPassage, createOutline, isSamePassage, passageAt, passageOfTerm, pin, placeBeside,
   wordsOf} from "/passages.js";
 import {createStore} from "/page_store.js";
@@ -25,14 +26,14 @@ addStyle(`
   &.k-beside { position: fixed; left: 0; top: 0; display: flex; opacity: 0; pointer-events: none; }
   &.k-beside.k-on { position: absolute; opacity: 1; pointer-events: auto; }
   &.k-beside.k-column, &.k-beside.k-slim { flex-direction: column; }
-  &.k-beside .k-ui-icon { width: 28px; height: 28px; opacity: .6; }
-  &.k-beside.k-slim .k-ui-icon { width: 16px; height: 24px; border-radius: 4px; }
-  &.k-beside .k-ui-icon:focus-visible { opacity: 1; outline-color: currentColor; outline-offset: 0; }
+  &.k-beside .k-tool { width: 28px; height: 28px; opacity: .6; }
+  &.k-beside.k-slim .k-tool { width: 16px; height: 24px; border-radius: 4px; }
+  &.k-beside .k-tool:focus-visible { opacity: 1; outline-color: currentColor; outline-offset: 0; }
   &.k-beside svg { width: 16px; height: 16px; }
   &.k-beside.k-slim svg { width: 14px; height: 14px; }
   @media (hover: hover) and (pointer: fine) {
     &.k-bar button:hover { background: color-mix(in srgb, var(--k-ink) 6%, var(--k-surface)); transition: background-color 120ms; }
-    &.k-beside .k-ui-icon:hover { opacity: 1; }
+    &.k-beside .k-tool:hover { opacity: 1; }
   }
   @media (pointer: coarse) { &.k-bar { padding-top: 4px; } &.k-bar button { height: 44px; } }
   @media (max-width: 359px) { &.k-bar button span:not(.k-count) { display: none; } }`, `
@@ -40,8 +41,8 @@ addStyle(`
 
 // ---- The bar.
 const bar = uiElement("div", "k-bar");
-bar.innerHTML = [["comment", "Comments"], ["later", "For later"]].map(([name, label]) =>
-  `<button type="button" aria-expanded="false">${icon(name)}<span>${label}</span><span class="k-count"></span></button>`).join("");
+bar.innerHTML = [["comments", "Comments"], ["later", "For later"]].map(([name, label]) =>
+  `<button type="button" aria-expanded="false">${iconHTML(name)}<span>${label}</span><span class="k-count"></span></button>`).join("");
 // It lies in the room the web app keeps above the page's body, and comes first on the way of the Tab key.
 document.body.before(bar);
 const [commentsButton, laterButton] = bar.children;
@@ -62,7 +63,7 @@ const marks = startMarks({store, button: laterButton});
 store.start();
 
 // ---- The tools of a passage, the same in the toolbar and beside the passage.
-const PASSAGE_BUTTONS = iconButton("later", "Mark for later") + iconButton("note", "Save as note", {popup: "dialog"});
+const PASSAGE_BUTTONS = toolHTML("later") + toolHTML("note", {attributes: {"aria-haspopup": "dialog"}});
 
 const showMarkIn = (tools, passage) => showMark(tools.querySelector('[data-act="later"]'), marks.isMarked(passage));
 
@@ -151,7 +152,7 @@ if (document.querySelector("a.k-term")) {
 
 // ---- The toolbar of a selection.
 const selectionToolbar =startSelectionToolbar({
-  buttons: iconButton("comment", "Comment") + PASSAGE_BUTTONS,
+  buttons: toolHTML("comment") + PASSAGE_BUTTONS,
   use,
   onShow(passage) {
     hideControl();

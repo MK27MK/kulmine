@@ -1,0 +1,101 @@
+// The way back from a drawn note to its markdown. A drawing (note_document.js) records the place in the source of each piece of
+// text it draws, and the functions here turn a selection on the page into positions in the source, or put an element at a
+// position. `plainLines` draws the markdown as written, for a computer where the parser fails to load.
+
+/** The offset in the source of each drawn text node, and `{from, to}` for an element drawn in place of a piece of markdown. */
+const placeByNode = new WeakMap();
+
+/** The elements that show a text the file has no more: a removed word, a removed line, a disabled part. */
+export const ABSENT = ".k-gone, .k-disabled";
+
+export const create = (tag, className) => Object.assign(document.createElement(tag), {className});
+
+export const keepPlace = (node, place) => { placeByNode.set(node, place); };
+
+/** A text node with its place in the source. */
+export function placedText(text, offset) {
+  const node = document.createTextNode(text);
+  keepPlace(node, offset);
+  return node;
+}
+
+/** Splits a text node, and gives the second half its own place. Returns that half, or the whole node for a split at its start. */
+export function splitText(node, at) {
+  if (!at) return node;
+  const secondHalf = node.splitText(at), offset = placeByNode.get(node);
+  if (offset !== undefined) keepPlace(secondHalf, offset + at);
+  return secondHalf;
+}
+
+/** The place `{from, to}` in the source of the element drawn around a node, null for text drawn as it is written. */
+function placeAround(node) {
+  for (let around = node.parentElement; around; around = around.parentElement) {
+    const place = placeByNode.get(around);
+    if (place) return place;
+  }
+  return null;
+}
+
+function* presentTexts(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) if (walker.currentNode.data && !walker.currentNode.parentElement.closest(ABSENT)) yield walker.currentNode;
+}
+
+/** The positions `{from, to}` in the source of the text a range covers inside `root`, null when the range covers none of it. A
+ * formula, a link to a note or a row of a table counts as a whole. */
+export function sourceRange(range, root) {
+  const placedNodes = [];
+  for (const node of presentTexts(root)) {
+    if (!range.intersectsNode(node)) continue;
+    const start = node === range.startContainer ? range.startOffset : 0, end = node === range.endContainer ? range.endOffset : node.length;
+    if (end <= start) continue;
+    const place = placeAround(node), offset = placeByNode.get(node);
+    if (place) placedNodes.push(place);
+    else if (offset !== undefined) placedNodes.push({from: offset + start, to: offset + end});
+  }
+  return placedNodes.length ? {from: Math.min(...placedNodes.map(({from}) => from)), to: Math.max(...placedNodes.map(({to}) => to))} : null;
+}
+
+const PAIRED_MARKS = ["**", "__", "~~", "==", "*", "_", "`"];
+
+/** The positions that also take the marks left empty by a removal: the asterisks around a bold text, the address of a link, and
+ * the bullet of an item whose whole text goes. */
+export function withMarks(source, {from, to}) {
+  let isWider = true;
+  while (isWider) {
+    const mark = PAIRED_MARKS.find(pair => source.endsWith(pair, from) && source.startsWith(pair, to));
+    const address = source[from - 1] === "[" && /^\]\([^)\n]*\)/.exec(source.slice(to));
+    isWider = Boolean(mark || address);
+    if (mark) [from, to] = [from - mark.length, to + mark.length];
+    else if (address) [from, to] = [from - 1, to + address[0].length];
+  }
+  const lineFrom = source.lastIndexOf("\n", from - 1) + 1, isAtLineEnd = to === source.length || source[to] === "\n";
+  if (isAtLineEnd && /^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?$/.test(source.slice(lineFrom, from))) from = lineFrom;
+  return {from, to};
+}
+
+/** Puts an element at a position of the source, in the text drawn there, or beside a formula or a link that covers it. */
+export function insertAt(root, position, element) {
+  let lastText = null;
+  for (const node of presentTexts(root)) {
+    const place = placeAround(node), offset = placeByNode.get(node);
+    if (place ? place.from >= position : offset >= position) return (place ? node.parentElement : node).before(element);
+    if (!place && position < offset + node.length) return splitText(node, position - offset).before(element);
+    if (!place && position === offset + node.length) return node.after(element);
+    lastText = node;
+  }
+  if (lastText) lastText.after(element);
+  else root.append(element);
+}
+
+/** The markdown as written, one element for each line, with the interface of `noteLines` in note_document.js. */
+export function plainLines(source) {
+  let offset = 0;
+  return source.split("\n").map((text, index) => {
+    const line = create("div", `cm-line${text ? "" : " k-md-blank"}`);
+    line.dataset.line = index + 1;
+    line.append(placedText(text, offset));
+    offset += text.length + 1;
+    return line;
+  });
+}
