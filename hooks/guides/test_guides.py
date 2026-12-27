@@ -18,7 +18,7 @@ import inject_guides  # noqa: E402
 import inject_languages  # noqa: E402
 from settings import choose  # noqa: E402
 
-LONG_TERM, MVP = (inject_guides.text(inject_guides.solutions_guide(solutions)) for solutions in ("long-term", "mvp"))
+LONG_TERM, MVP = map(inject_guides.text, (inject_guides.SOLUTIONS, inject_guides.MVP))
 HOOKS_BY_EVENT = json.loads((inject_guides.ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
 # Claude Code keeps a longer text of a hook in a file and shows the agent only its first 2,000 characters
 # (https://code.claude.com/docs/en/hooks.md#json-output).
@@ -96,6 +96,13 @@ class GuidesTest(Project):
         (self.root / ".git").rmdir()
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
+    def test_a_session_whose_choice_cannot_be_remembered_hears_no_switch(self) -> None:
+        (self.root / ".git").mkdir()
+        blocked = self.root / "blocked"
+        blocked.write_text("a file where the plugin's data folder should be")
+        choose(self.root, "commits", "off")
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root, data_folder=blocked), "")
+
     def test_judged_rules_are_the_ones_the_judges_read(self) -> None:
         sys.path.insert(0, str(inject_guides.ROOT / "hooks" / "judge"))
         import judges
@@ -146,7 +153,7 @@ class StartTextsTest(Project):
         return texts
 
     def test_each_agent_gets_its_rules_whole(self) -> None:
-        guides = [*inject_guides.RULES.glob("*.md"), inject_guides.solutions_guide("mvp")]
+        guides = [*(guide for guide in inject_guides.RULES.glob("*.md") if guide != inject_guides.SOLUTIONS), inject_guides.MVP]
         commits, chat, judged = inject_guides.COMMITS, inject_guides.CHAT, inject_guides.JUDGED
         for event, is_cloud, rule_files in (("SessionStart", False, [*guides, commits, chat]),
                                             ("SessionStart", True, [*guides, commits, *judged]),
@@ -176,27 +183,38 @@ class StartTextsTest(Project):
 
 
 class SolutionsTest(Project):
-    def test_each_kind_of_solution_has_its_own_guide(self) -> None:
+    def choose_mvp(self) -> None:
+        (self.root / ".kulmine").mkdir()
+        (self.root / ".kulmine/config.json").write_text(json.dumps({"settings": {"solutions": "mvp"}}))
+
+    def test_a_project_without_words_of_its_own_gets_long_term_solutions(self) -> None:
         self.assertIn(LONG_TERM, inject_guides.rules(self.root))
-        choose(self.root, "solutions", "mvp")
-        guides = inject_guides.rules(self.root)
-        self.assertIn(MVP, guides)
+        (self.root / "PRODUCT.md").write_text("# Product\n\n## Vision\n\nScale is for later.\n")
+        self.assertIn(LONG_TERM, inject_guides.rules(self.root))
+
+    def test_the_scale_section_of_the_product_file_replaces_the_guide(self) -> None:
+        self.choose_mvp()
+        (self.root / "PRODUCT.md").write_text("# Product\n\n## Scale\n\nBuild for one shop, with room for ten.\n")
+        (self.root / ".git").mkdir()
+        (self.root / "src").mkdir()
+        for folder in (self.root, self.root / "src"):
+            guides = inject_guides.rules(folder, is_main_session=True)
+            for rules in (LONG_TERM, MVP, inject_guides.MVP_ORIGIN):
+                self.assertNotIn(rules, guides)
+
+    def test_an_earlier_choice_of_mvp_holds_and_the_user_hears_where_it_goes(self) -> None:
+        self.choose_mvp()
+        guides = context("inject_guides.py", "SessionStart", self.root)
+        self.assertIn(f"{MVP}\n\n{inject_guides.MVP_ORIGIN}", guides)
         self.assertNotIn(LONG_TERM, guides)
+        subagent_guides = context("inject_guides.py", "SubagentStart", self.root)
+        self.assertIn(MVP, subagent_guides)
+        self.assertNotIn(inject_guides.MVP_ORIGIN, subagent_guides)
 
-    def test_a_switch_reaches_an_open_session_once(self) -> None:
-        context("inject_guides.py", "SessionStart", self.root)
-        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
-        choose(self.root, "solutions", "mvp")
-        self.assertIn(MVP, context("inject_guides.py", "UserPromptSubmit", self.root))
-        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
-        choose(self.root, "solutions", "long-term")
-        self.assertIn(LONG_TERM, context("inject_guides.py", "UserPromptSubmit", self.root))
-
-    def test_a_session_whose_choice_cannot_be_remembered_hears_no_switch(self) -> None:
-        blocked = self.root / "blocked"
-        blocked.write_text("a file where the plugin's data folder should be")
-        choose(self.root, "solutions", "mvp")
-        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root, data_folder=blocked), "")
+    def test_a_choice_in_the_settings_keeps_the_earlier_one_of_mvp(self) -> None:
+        self.choose_mvp()
+        choose(self.root, "commits", "off")
+        self.assertIn(MVP, inject_guides.rules(self.root))
 
 
 if __name__ == "__main__":

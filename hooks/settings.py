@@ -65,11 +65,6 @@ SETTINGS = (
     Setting("source_checks", VERIFICATION, "Source checks",
             "The agent stops when a link or a file you gave it doesn't open.",
             switch="KULMINE_STYLE", hooks=("sources/require_user_sources.py",)),
-    Setting("solutions", INTERACTION, "Solutions",
-            "Long-term builds what will hold as the project grows. MVP builds the least that solves the problem and names "
-            "what it left out.",
-            default="long-term", options={"long-term": "Long-term", "mvp": "MVP"}, switch="KULMINE_STYLE",
-            guides=("solutions/long-term.md", "solutions/mvp.md")),
     Setting("context_marks", INTERACTION, "Unreviewed context",
             "The agent hears which docs, decisions and glossary terms nobody approved, and checks them before it builds on "
             "them. Issues it wrote as its own Linear user count too.",
@@ -96,7 +91,7 @@ SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.
 FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/guides/inject_guides.py", "hooks/guides/inject_languages.py",
                                      "hooks/guides/inject_tracker.py", "rules/behavior.md", "rules/common-errors.md",
-                                     "rules/context.md")}
+                                     "rules/context.md", "rules/solutions.md")}
 
 
 class Invalid(ValueError):

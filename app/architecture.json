@@ -266,13 +266,17 @@
           ]
         },
         {
-          "setting": "solutions",
+          "name": "Project files",
+          "summary": "Your direction for the project in three files: PRODUCT.md, DESIGN.md and SECURITY.md.",
           "pieces": [
             {
-              "file": "rules/solutions/long-term.md",
-              "name": "Long-term or MVP",
-              "says": "The guide of the choice in force: a solution that lasts, or the least that solves the problem.",
-              "files": ["rules/solutions/mvp.md"]
+              "file": "skills/project-files/SKILL.md",
+              "says": "Writes and updates the three files with you: vision and priorities, look of the interface, threats."
+            },
+            {
+              "file": "rules/solutions.md",
+              "name": "Solutions",
+              "says": "Asks for solutions that last, in a project whose PRODUCT.md has no Scale section."
             },
             {
               "file": "rules/behavior.md",
