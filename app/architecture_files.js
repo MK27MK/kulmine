@@ -146,6 +146,13 @@ export class HarnessFiles {
     if (!isPaneOverMap()) all(".piece[aria-current]", page).find(row => row.checkVisibility())?.scrollIntoView({block: "nearest"});
   }
 
+  /** Opens a file from outside the map, as a match or a comment: its layer shows too. */
+  openWithLayer(path, key) {
+    const place = state.placeByPath.get(path);
+    if (place) this.map.showLayerOf(place.piece.id);
+    return this.open(path, {key});
+  }
+
   /** Empties the pane and gives the focus back to the row of the closed file. */
   leavePane(closedPath) {
     pane.innerHTML = "";
@@ -191,7 +198,6 @@ export class HarnessFiles {
     matchesBox.hidden = true;
     const {found, file, key} = control.dataset;
     if (found) return this.map.showPiece(found);
-    this.map.showLayerOf(state.placeByPath.get(file).piece.id);
-    this.open(file, {key});
+    this.openWithLayer(file, key);
   }
 }

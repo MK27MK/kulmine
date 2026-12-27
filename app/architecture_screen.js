@@ -335,7 +335,7 @@ function showPiece(id) {
 /** Shows the commented view: a section of a file opens the file, and any other address a view of the map. */
 async function openCommented(address) {
   const part = partOfId(address);
-  if (part) return harnessFiles.open(part.path, {key: part.key});
+  if (part) return harnessFiles.openWithLayer(part.path, part.key);
   if (isPaneOverMap()) await harnessFiles.open("");
   if (address !== addressNow()) visit(address, true);
 }
