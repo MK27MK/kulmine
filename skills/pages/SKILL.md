@@ -33,6 +33,6 @@ A page is worth its effect on the reader divided by the effort it asks of them. 
 6. **Open.** Before every update run `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" stamp <file>`: it copies the component in and records which version last changed each section. Then run `kulmine open <file> --no-open` and give the user the address it prints; the same file keeps the same address.
 7. **Read the reply.** When the user writes "done", read the `latest` document of `kulmine page data <file> replies`; if it's missing, ask them to paste the copied reply. When the user asks what a passage means, the passage failed: answer, and rewrite it in the page with the field's term and its consequence.
 
-- Answer with `kulmine:page-comments` the comments the user leaves on any passage of a page the web app serves.
+- Answer with `kulmine:self-improvement` the comments the user leaves on any passage of a page the web app serves.
 - A later round on the same question (the next questions of an interview, a revised plan) updates the same page: same file, same link.
 - A report of work done is a new page, type `report`, under a new name, holding only what this turn did and found, with a link to the page it follows up: never update an earlier report with the new work added.

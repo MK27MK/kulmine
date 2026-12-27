@@ -55,9 +55,9 @@ class Choices(Project):
             "language": "it", "tracker": {"kind": "linear", "team": "SHOP"}, "settings": {"verification": "off"}})
 
     def test_the_default_leaves_the_file(self) -> None:
-        settings.choose(self.root, "solutions", "mvp")
+        settings.choose(self.root, "verification", "always")
         settings.choose(self.root, "reply_checks", "off")
-        settings.choose(self.root, "solutions", "long-term")
+        settings.choose(self.root, "verification", "auto")
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {"settings": {"reply_checks": "off"}})
         settings.choose(self.root, "reply_checks", "on")
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {})

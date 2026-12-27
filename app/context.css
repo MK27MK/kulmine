@@ -1,0 +1,72 @@
+/* A file under review, on the Context and the Architecture screens: one card for each section or term. A card the user has yet to
+   approve carries a bar on its left. */
+:root { --del-fg: light-dark(#b42318, #ff8a80); --del-bg: light-dark(#fde8e7, #3a1614); --ins-fg: light-dark(#067647, #6fdc9a); --ins-bg: light-dark(#e3f6ea, #0f2e1c); }
+/* The comments open at the right of the window, and the open file moves aside to stay in sight. */
+@media (min-width: 860px) { :root:has(> .k-ui-panel) { --comments-room: 400px; } }
+.workspace { padding-right: var(--comments-room, 0px); }
+#pane .paper { grid-template-columns: minmax(0, 880px); }
+.panehead h2 { flex: 1; margin: 0; padding-bottom: 1.5px; font: 600 16px/20px var(--sans); overflow-wrap: anywhere; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
+
+/* ---- The marks of a row and of a card. A number drawn from `data-count` stays out of the page's text, and so of a comment's quote. */
+[data-count]::after { content: attr(data-count); }
+/* The number of parts a row still holds for the user to approve. */
+.waiting { display: inline-block; min-width: 20px; padding: 0 4px; border-radius: 10px; background: var(--soft); color: var(--fg); font: 500 12px/20px var(--sans); font-variant-numeric: tabular-nums; text-align: center; }
+.file[aria-current="true"] .waiting { background: var(--fg); color: var(--bg); }
+.mark.comments { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+/* The number of open comments, on the corner of the button that opens them or adds one. */
+.k-count:empty { display: none; }
+.ibtn[data-count]::after, .ibtn .k-count:not(:empty) { position: absolute; top: 4px; right: 2px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--fg); color: var(--bg); font: 500 11px/16px var(--sans); text-align: center; }
+
+/* ---- A card. */
+.cards { display: grid; gap: 12px; }
+.card { position: relative; display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 16px 16px 16px 20px; scroll-margin: 72px 0 var(--dock-room); }
+.card.review::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 4px; background: var(--fg); border-radius: 12px 0 0 12px; }
+.card.is-found { border-color: var(--fg); }
+.cardhead { display: flex; align-items: flex-start; gap: 8px; } .cardhead > div:first-child { flex: 1; }
+.cardhead h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font: 600 16px/24px var(--sans); overflow-wrap: anywhere; } .cardhead h3 code { font-size: inherit; }
+.trail, .words { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.cardhead .actions { flex: none; display: flex; align-items: center; margin: -8px -8px -8px 0; } .cardhead .actions .count { margin-right: 8px; }
+.tag { font: 500 12px/20px var(--sans); border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); white-space: nowrap; }
+.review .tag.status { background: var(--fg); color: var(--bg); } .card h3 > .icon { align-self: center; color: var(--muted); }
+.card p { margin: 0; } .card p code { background: var(--soft); border-radius: 4px; padding: 0 4px; } .card a { color: inherit; }
+.label { font: 500 12px/16px var(--sans); color: var(--muted); }
+
+/* ---- A section's text, line by line: each instruction (a list item) has a checkbox that disables it; a disabled part stays
+   in its place, struck through, until it is enabled again. */
+.lines { padding: 4px 0; font: 13px/20px var(--mono); max-height: 440px; overflow: auto; }
+.ln { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 20px; }
+/* The box is 16 px; its padding makes a 24 px target (the 4 px padding of .lines holds it, so a short text never scrolls),
+   the most a line of text leaves, and the negative margin keeps the line's height and the 8 px gap to the text. */
+.tick { display: inline-grid; place-items: center; padding: 4px; margin: -4px 4px -4px -4px; vertical-align: -3px; cursor: pointer; }
+.tick input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--fg); }
+.ghost .ln, .off { color: var(--muted); text-decoration: line-through; }
+.off { border: 0; background: none; padding: 0; font: inherit; }
+.lost { border: 1px dashed var(--faint); border-radius: 12px; padding: 16px; display: grid; gap: 8px; } .lost h3 { margin: 0; font: 600 14px/20px var(--sans); }
+.lost-part { display: flex; align-items: center; gap: 12px; } .lost-part span { flex: 1; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); text-decoration: line-through; }
+/* While the user picks a line, a click on a line only places the part: the checkboxes and struck parts rest. */
+.placing .tick, .placing .off { pointer-events: none; } .placing :is(.ln[data-line], .card h3) { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .off:hover { color: var(--fg); } .placing :is(.ln[data-line], .card h3):hover { background: var(--soft); box-shadow: inset 0 -2px 0 var(--fg); } }
+.placing-bar { position: fixed; z-index: 50; left: calc(50% + var(--projects-width, 0px) / 2); bottom: var(--dock-room); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
+.placing-bar span { flex: 1; } .placing-bar .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 40%, transparent); } .placing-bar kbd { font: 12px/16px var(--mono); opacity: .7; }
+
+/* ---- The change since the approval. */
+.diff { padding: 12px; border: 1px dashed var(--faint); border-radius: 8px; overflow-x: auto; } .diff summary { cursor: pointer; } .diff .changed-lines { font: 13px/20px var(--mono); }
+.diff .changed-lines :is(div, del, ins) { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff del { color: var(--del-fg); background: var(--del-bg); text-decoration: none; } .diff ins { color: var(--ins-fg); background: var(--ins-bg); text-decoration: none; } .diff p del { text-decoration: line-through; }
+
+/* ---- The form of a term. */
+.card :is(textarea, input:not([type="checkbox"])) { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); } .card textarea { min-height: 80px; resize: vertical; }
+.edit { display: grid; gap: 12px; } .edit label { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); } .edit :is(input, textarea) { font-size: 14px; line-height: 20px; color: var(--fg); }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; } .buttons .hint { flex: 1 1 200px; color: var(--muted); }
+.edit .error { color: var(--del-fg); } .edit .error:empty { display: none; }
+
+/* ---- The glossary. */
+.letters { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -8px; } .letters button { position: relative; display: grid; place-items: center; min-width: 40px; height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: none; }
+.letters .is-waiting::after { content: ""; position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--fg); }
+.letter { display: grid; gap: 12px; scroll-margin-top: 72px; }
+.letter > button { display: flex; align-items: baseline; gap: 8px; height: 40px; padding: 8px 0 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; } .letter > button .word { font: 600 16px/24px var(--sans); }
+.letter > button .count { flex: 1; top: 0; } .letter > button .icon { align-self: center; color: var(--muted); }
+.words { font-size: 14px; line-height: 20px; } .words b { font: 500 12px/16px var(--sans); margin-right: 8px; } .definition { max-width: 75ch; text-wrap: pretty; }
+@media (hover: hover) and (pointer: fine) { .letters button:hover { background: var(--soft); } }
+.narrow .panehead .seg { order: 1; }
+@media (pointer: coarse) { .card :is(textarea, input:not([type="checkbox"])) { font-size: 16px; } .letters button { min-width: 44px; height: 44px; } .letter > button { height: 44px; padding-top: 10px; } }

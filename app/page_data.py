@@ -18,11 +18,9 @@ shows kulmine itself. The store goes by that address, so comments survive an upd
                                              COLLECTION's {id: document}
     page_data.py put FILE COLLECTION ID JSON  write a document as the agent; ID `-` makes a new one, JSON `null`
                                              deletes it
-    page_data.py comments [--all]             print the comment threads waiting for the agent on every page of every
-                                             project, one JSON line each; with --all the answered ones too
-    page_data.py reply FILE COMMENT TEXT      answer a comment's thread as the agent
 
-FILE is the page's file, in `.kulmine/pages/` of a project or in the KB, or the screen's file, as `comments` prints it.
+FILE is the page's file, in `.kulmine/pages/` of a project or in the KB, or the screen's file. The comments that wait for
+the agent are part of the user's corrections (`corrections.py`), and their answers too.
 Standard library only, Python 3.9 or later.
 """
 
@@ -37,8 +35,14 @@ import re
 import sys
 import threading
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows has no file locks of this kind: there two programs may save at once.
+    fcntl = None  # type: ignore[assignment]
 
 HOME = Path(os.environ.get("KULMINE_APP_HOME")
             or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "kulmine-app")
@@ -69,6 +73,19 @@ def store_json(name: str, content: dict) -> None:
     temporary = (HOME / name).with_suffix(".tmp")
     temporary.write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
     temporary.replace(HOME / name)
+
+
+@contextmanager
+def changed_json(name: str, completed: Callable[[dict], dict] = dict) -> Iterator[dict]:
+    """The content of a file of the app's own folder, `completed` with its missing parts, to change in place: the end of
+    the block saves it. Every web app and command of this computer waits for its turn."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    with (HOME / name).with_suffix(".lock").open("w") as lock:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        content = completed(stored_json(name))
+        yield content
+        store_json(name, content)
 
 
 def is_project_page(page: Path) -> bool:
@@ -271,17 +288,7 @@ def main(argv: list[str]) -> int:
     put.add_argument("collection")
     put.add_argument("id")
     put.add_argument("json")
-    listing = commands.add_parser("comments", help="print the comment threads waiting for the agent, on every page")
-    listing.add_argument("--all", action="store_true", help="the answered threads too")
-    answering = commands.add_parser("reply", help="answer a comment's thread as the agent")
-    answering.add_argument("file", type=Path)
-    answering.add_argument("comment")
-    answering.add_argument("text")
     options = parser.parse_args(argv)
-    if options.command == "comments":
-        for found in comment_threads(options.all):
-            print(json.dumps(found, ensure_ascii=False))
-        return 0
     page = options.file.resolve()
     if page.suffix != ".html" or not page.is_file():
         parser.error(f"{options.file} is not a page file")
@@ -289,12 +296,6 @@ def main(argv: list[str]) -> int:
         collections = read(page)
         print(json.dumps(collections.get(options.collection, {}) if options.collection else collections,
                          ensure_ascii=False, indent=1))
-        return 0
-    if options.command == "reply":
-        if options.comment not in (read(page).get("comments") or {}):
-            parser.error(f"{options.file} has no comment {options.comment}")
-        print(write(page, "replies", None, "add", {"comment": options.comment, "role": "agent", "text": options.text,
-                                                   "at": datetime.now(timezone.utc).isoformat()}))
         return 0
     try:
         doc = json.loads(options.json)

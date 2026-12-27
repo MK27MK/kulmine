@@ -17,6 +17,8 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, rangeAt 
   toolbar.innerHTML = buttons;
   let selected = null;
   let forgetEscape = null;
+  // The browser stays silent when the selected text leaves the page: `selectionchange` is for the user's changes.
+  const removalObserver = new MutationObserver(() => { if (getSelection().isCollapsed) hide(); });
 
   function show(passage) {
     if (!passage || !isOffered(passage)) return hide();
@@ -25,6 +27,7 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, rangeAt 
     if (!toolbar.isConnected) {
       attach(toolbar);
       forgetEscape = closeOnEscape(hide);
+      removalObserver.observe(document.body, {childList: true, subtree: true});
     }
     const {top, bottom} = passage.range.getBoundingClientRect();
     const {right} = [...passage.range.getClientRects()].at(-1);
@@ -40,6 +43,7 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, rangeAt 
   function hide() {
     if (!selected) return;
     selected = null;
+    removalObserver.disconnect();
     toolbar.remove();
     forgetEscape();
   }

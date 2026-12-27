@@ -103,6 +103,13 @@
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect your KB",
               "says": "Stops the agent from writing in your KB."
+            },
+            {
+              "file": "hooks/kb/check_agent_notes.py",
+              "name": "Check the agent's notes",
+              "says": "Sends back a note the agent wrote for itself when it is too long, and a model sends back what holds for one job alone.",
+              "has_model": true,
+              "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
           ]
         },
@@ -155,7 +162,7 @@
         },
         {
           "name": "Your corrections",
-          "summary": "A comment you leave on a page fixes the cause, for the next pages too.",
+          "summary": "Each comment or change you make on the agent's work fixes the instruction behind it, for the next work too.",
           "pieces": [
             {
               "file": "app/comments.js",
@@ -163,8 +170,15 @@
               "says": "Lets you comment on any passage of a page and of this map."
             },
             {
-              "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause in kulmine, on a branch for you to merge."
+              "file": "app/reason_menu.js",
+              "name": "Reason for a change",
+              "says": "Asks you why after you change the agent's work, in a small field you may ignore."
+            },
+            {
+              "file": "app/corrections.py",
+              "name": "Collection of your corrections",
+              "says": "Lists your comments, for the agent to answer, and your changes and chat messages, for maintenance to fix their cause.",
+              "files": ["app/kb_edits.py"]
             }
           ]
         }
@@ -266,13 +280,17 @@
           ]
         },
         {
-          "setting": "solutions",
+          "name": "Project files",
+          "summary": "Your direction for the project in three files: PRODUCT.md, DESIGN.md and SECURITY.md.",
           "pieces": [
             {
-              "file": "rules/solutions/long-term.md",
-              "name": "Long-term or MVP",
-              "says": "The guide of the choice in force: a solution that lasts, or the least that solves the problem.",
-              "files": ["rules/solutions/mvp.md"]
+              "file": "skills/project-files/SKILL.md",
+              "says": "Writes and updates the three files with you: vision and priorities, look of the interface, threats."
+            },
+            {
+              "file": "rules/solutions.md",
+              "name": "Solutions",
+              "says": "Asks for solutions that last, until the project's PRODUCT.md has a Scale section to give the agent instead."
             },
             {
               "file": "rules/behavior.md",
@@ -296,18 +314,23 @@
           "pieces": [
             {
               "file": "skills/context-review/SKILL.md",
-              "says": "Opens the Context screen, where you approve, compare and comment section by section, and answers your comments."
+              "says": "Opens the file you name for you to approve, compare and comment section by section."
             },
             {
               "file": "app/context.html",
               "name": "Context screen",
-              "says": "Shows the project's markdown files in a tree and the open one section by section, the glossary term by term.",
-              "files": ["app/context_screen.js", "app/context_file.js", "app/context_glossary.js", "app/context_card.js"]
+              "says": "Shows the project's docs and decisions in a tree and the open one section by section, the glossary term by term.",
+              "files": ["app/context.css", "app/context_screen.js", "app/context_file.js", "app/context_glossary.js", "app/context_card.js", "app/context_changes.js", "app/context_search.js", "app/context_comments.js"]
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
               "name": "Mark unapproved sections",
-              "says": "Names the sections the agent just read that nobody approved, so it checks them first."
+              "says": "Names the context nobody approved, so the agent checks it before building on it.",
+              "at": {
+                "SessionStart": "Names the sections of PRODUCT.md that nobody approved: the agent gets the file without reading it.",
+                "SubagentStart": "Names them to every subagent too.",
+                "PostToolUse": "Names the sections the agent just read that nobody approved."
+              }
             },
             {
               "file": "rules/context.md",
@@ -340,7 +363,13 @@
               "file": "app/webapp.py",
               "name": "kulmine open",
               "says": "Serves the screens from your computer and stops when you leave them.",
-              "files": ["app/home.html", "app/settings.html", "app/architecture.html", "app/architecture.py", "app/architecture.json"]
+              "files": ["app/home.html", "app/settings.html"]
+            },
+            {
+              "file": "app/architecture.html",
+              "name": "Architecture screen",
+              "says": "Draws this map. A file that instructs the agent opens here, for you to approve, comment on or disable.",
+              "files": ["app/architecture.py", "app/architecture.json", "app/architecture.css", "app/architecture_screen.js", "app/architecture_state.js", "app/architecture_rows.js", "app/architecture_plates.js", "app/architecture_drawings.js", "app/architecture_motion.js", "app/architecture_tip.js", "app/architecture_files.js"]
             },
             {
               "file": "app/nav.js",
@@ -577,14 +606,40 @@
             },
             {
               "file": "skills/maintenance/scripts/user_messages.py",
-              "name": "Your corrections",
-              "says": "Lists the messages you typed in the project's sessions since the last run, each after the reply it answers."
+              "name": "Your chat messages",
+              "says": "Reads the messages you typed in the project's sessions since the last run, each after the reply it answers, for the collection of your corrections."
             }
           ]
         }
       ]
     }
   ],
+  "project": {
+    "name": "Your project",
+    "summary": "What your project's own files tell the agent.",
+    "parts": [
+      { "mechanism": "instructions", "name": "Instructions", "summary": "What the agent must know about the project, or about one folder of it." },
+      { "mechanism": "rule", "name": "Rules", "summary": "What holds in the whole project, or only for some of its files." },
+      { "mechanism": "skill", "name": "Skills", "summary": "How to do one kind of work, read when that work comes." },
+      { "mechanism": "subagent", "name": "Subagents", "summary": "Other agents, each with its own instructions." },
+      { "mechanism": "command", "name": "Commands", "summary": "Requests written once, to send by name." },
+      { "mechanism": "output style", "name": "Output styles", "summary": "The way the agent writes to you." },
+      { "mechanism": "hook rules", "name": "Hook rules", "summary": "What the project's hooks check, in words the agent reads." }
+    ],
+    "loads": {
+      "always": { "at": ["SessionStart", "SubagentStart"], "says": "Loads whole when a session starts, and for most subagents." },
+      "imported": { "at": ["SessionStart", "SubagentStart"], "says": "Loads with the `CLAUDE.md` that imports it." },
+      "folder": { "at": ["Tool"], "says": "Loads when the agent works on a file in `{folder}`." },
+      "skipped": { "at": [], "says": "Claude Code reads the `CLAUDE.md` instead and leaves this file out, unless your settings ask for both." },
+      "paths": { "at": ["Tool"], "says": "Loads when the agent works on a file that matches `{paths}`." },
+      "unloaded": { "at": [], "says": "Claude Code doesn't load this folder by itself: something in the project hands it to the agent." },
+      "skill": { "at": ["Tool"], "says": "The agent reads it when its description fits the work." },
+      "typed": { "at": ["UserPromptSubmit"], "says": "Loads when you send `/{name}`." },
+      "command": { "at": ["UserPromptSubmit", "Tool"], "says": "Loads when you send `/{name}`, or when the agent picks it." },
+      "subagent": { "at": ["Tool"], "says": "The agent starts another one with these instructions." },
+      "style": { "at": ["SessionStart"], "says": "Once you choose it, it shapes every reply." }
+    }
+  },
   "base": {
     "name": "Under every layer",
     "summary": "The plugin that brings the four layers into Claude Code.",

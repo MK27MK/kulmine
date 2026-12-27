@@ -3,8 +3,8 @@
 // Comments live in the page's store as `comments` (kind: "selection", quote: the selected passage, section: the id of its
 // section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
 // at: the ISO time it was saved, view: on a screen with several views, the address of the commented one) and `replies`
-// (comment: the id it answers, role: "user" or "agent", text, at). The agent reads them with `kulmine page comments` and
-// answers with `kulmine page reply`.
+// (comment: the id it answers, role: "user" or "agent", text, at). The agent reads and answers them with
+// `kulmine corrections`.
 import {addStyle, closePanel, escapeHtml, hideToast, openPanel, tellFailure, toast} from "/shared.js";
 import {describe, findPassages, goTo, rangeOf} from "/passages.js";
 
@@ -32,8 +32,8 @@ const byTime = (earlier, later) => String(earlier.at).localeCompare(String(later
 const documents = collection => Object.entries(collection || {}).map(([id, saved]) => ({...saved, id}));
 
 /** Starts the comments of the page; `button` opens them, `store` is the page's store. A screen that shows one view at a time
- * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. `howToComment` starts
- * the hint of the empty panel. */
+ * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. A comment with a `place`,
+ * the name of its file, shows it over the quote. `howToComment` starts the hint of the empty panel. */
 export function startComments({store, button, views = null, howToComment = "Select a passage of the page and press Comment"}) {
   let comments = [];
   let replies = [];
@@ -55,7 +55,9 @@ export function startComments({store, button, views = null, howToComment = "Sele
 
   function tint() {
     if (!window.Highlight) return;
-    const ranges = [...comments, ...(passage ? [passage] : [])].map(({quote, section, nth}) => rangeOf(quote, section, nth)).filter(Boolean);
+    // A section missing from the page is in another view of the screen, so this view skips its comments.
+    const isInOtherView = ({view, section}) => Boolean(view && section) && !document.getElementById(section);
+    const ranges = [...comments, ...(passage ? [passage] : [])].filter(comment => !isInOtherView(comment)).map(({quote, section, nth}) => rangeOf(quote, section, nth)).filter(Boolean);
     CSS.highlights.set("k-comment", new Highlight(...ranges));
   }
 
@@ -81,6 +83,7 @@ export function startComments({store, button, views = null, howToComment = "Sele
       <button type="button" class="k-cm-button k-cm-primary" data-act="send">Save</button></div></div>`;
 
   const threadHtml = comment => `<div class="k-cm-thread${isWaiting(comment) ? "" : " k-cm-answered"}" data-comment="${comment.id}">
+    ${comment.place ? `<span class="k-cm-state">${escapeHtml(comment.place)}</span>` : ""}
     <button type="button" class="k-cm-quote" data-act="show">${escapeHtml(comment.quote)}</button>
     ${thread(comment).map(({role, text}) => `<div class="k-cm-message k-cm-${role === "agent" ? "agent" : "user"}">${escapeHtml(text)}</div>`).join("")}
     <span class="k-cm-state">${isWaiting(comment) ? "Waiting for the agent" : "The agent answered"}</span>
@@ -111,7 +114,7 @@ export function startComments({store, button, views = null, howToComment = "Sele
     const text = (textByComment[id] || "").trim();
     const action = pressed.dataset.act;
     if (action === "show") {
-      if (comment.view) views?.open(comment.view);
+      if (comment.view) await views?.open(comment.view);
       const [found] = findPassages([{kind: "selection", ...comment}]);
       if (!found || !await goTo(found)) toast("The page doesn't show this passage any more");
       return;

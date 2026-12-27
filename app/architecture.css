@@ -1,0 +1,344 @@
+/* The Architecture screen: the map of the layers in `#map`, the explanation of a file in `#tip` and the open file in `#pane`. The
+   colours, the buttons and the look of an open file come from `workspace.css` and `context.css`. */
+:root {
+  /* The one meaning of colour on this screen: the kind of a file. */
+  --hook: light-dark(#2f6fdf, #6f9cf0); --model: light-dark(#8a4fd8, #ad86ec); --guide: light-dark(#2f9e6a, #5cc193); --skill: light-dark(#c7811d, #e2a64a);
+  --subagent: light-dark(#148f8f, #4cc4c4); --module: light-dark(#d0487f, #ea7aa6); --program: light-dark(#7d7d7d, #9a9a9a);
+  --edge: light-dark(#c4c4c4, #3a3a3a);
+  --enter: cubic-bezier(0.32, 0.72, 0, 1); --move: cubic-bezier(0.77, 0, 0.175, 1);
+  /* The names of the layers beside an open one, and the words of the foot under them. */
+  --key-width: 224px;
+  /* The open file leaves the map the 800 px of its wide drawings, where the window has them. */
+  --pane-width: clamp(440px, 100vw - 800px - var(--projects-width, 0px) - var(--comments-room, 0px), 760px);
+}
+/* On a phone a turning plate is wider than the window for a moment: the page stays still under it. */
+#map { max-width: 1120px; margin: 0 auto; padding: 32px 16px 24px; overflow-x: clip; font: 15px/1.55 var(--sans); }
+:is(#map, #tip) :is(h1, h2, h3, p) { margin: 0; }
+:is(#map, #tip) p { text-wrap: pretty; }
+:is(#map, #tip) code { font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+:is(#map, #tip) b { color: var(--fg); font-weight: 500; }
+h1 { font: 600 32px/1.15 var(--sans); letter-spacing: -.01em; }
+:where(#map) h2 { font: 600 20px/26px var(--sans); }
+:where(#map) h3 { font: 600 15px/28px var(--sans); }
+:where(#map) ul { margin: 0; padding: 0; list-style: none; }
+/* A line breaks before or after a name, and inside it only when the name alone is too long. */
+.unbroken { display: inline-block; }
+a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { a.quiet:hover { color: var(--fg); text-decoration-color: currentColor; } }
+
+/* ---- The header: one row with the title, the tools and the icons, or the tools under the other two where the map is small. */
+.top { position: relative; z-index: 25; display: grid; gap: 8px; container: header / inline-size; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bar h1 { flex: 1 0 auto; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.icons { display: flex; }
+@container header (max-width: 960px) { .toolbar { order: 1; flex: 1 0 100%; } .bar > .icons { margin-right: -12px; } }
+.lead { color: var(--muted); }
+#error { margin-top: 32px; }
+.views { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.views a { padding: 0 16px; border-radius: 7px; color: var(--muted); font-size: 13px; line-height: 34px; text-decoration: none; }
+.views a[aria-current] { background: var(--fg); color: var(--bg); }
+@media (hover: hover) and (pointer: fine) { .views a:not([aria-current]):hover { color: var(--fg); } }
+/* A small link is easy to hit: its reach covers its border, and goes past it above and below. */
+:is(.views a, a.state, a.quiet) { position: relative; }
+:is(.views a, a.state, a.quiet)::after { content: ""; position: absolute; inset: -12px -1px; }
+.views a::after { inset: -4px 0; }
+.search { position: relative; flex: 1 1 200px; font: 14px/20px var(--sans); }
+/* The matches lie over the map, which stays in place while the user types. */
+#matches { position: absolute; z-index: 1; right: 0; top: calc(100% + 8px); width: min(440px, 100vw - 32px); max-height: min(560px, 70vh); display: grid; gap: 16px; padding: 8px; overflow: auto;
+  overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .16); }
+#matches .dot { margin: 0 4px; }
+
+/* ---- The marks: a file's kind, and the sections the user has yet to approve. */
+[data-kind="hook"] { --kind: var(--hook); } [data-kind="model"] { --kind: var(--model); } [data-kind="guide"] { --kind: var(--guide); }
+[data-kind="skill"] { --kind: var(--skill); } [data-kind="subagent"] { --kind: var(--subagent); } [data-kind="module"] { --kind: var(--module); }
+[data-kind="program"] { --kind: var(--program); }
+/* A dot is as tall as a line, and its disc sits in the middle. */
+.dot { position: relative; flex: none; align-self: start; width: 8px; height: 1lh; }
+.dot::before { content: ""; position: absolute; inset: calc(50% - 4px) 0; border-radius: 50%; background: var(--kind); }
+.is-off > .dot::before { background: none; border: 1.5px solid var(--kind); }
+.to-review:empty { display: none; }
+.layer h2 { display: flex; align-items: baseline; gap: 8px; }
+.layer h2 .to-review { flex: none; }
+.to-review .marks { gap: 8px; }
+/* "To review" leaves lit the files with something left. */
+.is-only-waiting [data-piece]:not(.is-waiting) { opacity: .3; }
+
+/* ---- One stage, three drawings of the same plates: the stack (from an angle), a layer's plan (from above) and the flow (from
+   the side). JavaScript places the plates, and the clock below carries them from one drawing to the next. The words and lines of
+   the old drawing fade at once, by --leave. Those of the new one wait for the plates, and JavaScript fades them in. */
+.stage { position: relative; margin-top: 24px; --clock: 0ms; --fade: 0ms; --curve: linear;
+  --leave: opacity var(--fade) linear, visibility var(--fade) linear; }
+.stage[data-motion="long"] { --clock: 400ms; --fade: 160ms; --curve: var(--move); }
+.stage[data-motion="medium"] { --clock: 300ms; --fade: 160ms; --curve: var(--move); }
+.stage[data-motion="short"] { --clock: 160ms; --fade: 160ms; --curve: var(--enter); }
+
+.drawing { position: absolute; left: 0; top: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.drawing * { vector-effect: non-scaling-stroke; }
+.turning { transform: var(--pose); transition: transform var(--clock) var(--curve); }
+.depth { transition: transform var(--clock) var(--curve); }
+.plate { transition: opacity var(--fade) linear; }
+/* At the end of its way a plate gives place to the plan, or to its floor in the flow: JavaScript fades it out there. */
+.plate.is-flat { opacity: 0; transition: none; }
+.stage.is-pointed .plate:not(.is-raised) { opacity: .3; }
+/* The plates over the pointed one come after it, and leave it in sight. */
+.stage.is-pointed .is-raised ~ .plate { opacity: .12; }
+.face { fill: var(--surface); fill-rule: evenodd; }
+.outline { fill: none; stroke: var(--fg); }
+.side { fill: var(--edge); stroke: var(--edge); fill-rule: evenodd; }
+.side.lowest { stroke: var(--fg); }
+/* A part that is off is an opening in its plate. */
+:is(.walls, .opening, .leader, .guide, .axis, .lane) { fill: none; stroke: var(--faint); }
+:is(.guide, .axis) { stroke-dasharray: 2 3; }
+.disc { fill: none; stroke: var(--kind); stroke-width: var(--disc, 8px); stroke-linecap: round; }
+.disc .hollow { stroke: var(--bg); stroke-width: calc(var(--disc, 8px) * 5 / 8); }
+/* From the side the rooms are out of sight: the flow puts the files at their moments. */
+.inside, .disc, .dot { transition: opacity var(--fade) linear; }
+.stage[data-view="flow"] .inside, .stage[data-view="plan"] .plate:not(.is-flat) .disc { opacity: 0; }
+/* A plan too narrow for the rooms of its plate has them in other places, so the plate travels blank. */
+.stage[data-view="plan"] .is-rearranged.is-flat .inside { opacity: 0; }
+/* On the way back to the stack the dots wait until the plates are nearly in place. */
+.stage[data-view="stack"][data-motion="medium"] :is(.inside, .disc) { transition-delay: calc(var(--clock) - var(--fade)); }
+.stage:not([data-view="stack"]) .frame { opacity: 0; transition: var(--leave); }
+/* The clear stroke is as wide as a dot, with room for the plate's side: a dot whose centre is on it would be cut. Safari finds no
+   point in a stroke of "none". */
+.hits path { fill: transparent; stroke: transparent; stroke-width: calc(var(--disc, 8px) + 10px); pointer-events: fill; cursor: pointer; }
+/* A dot answers both where it lies and where its plate lifts it. */
+.hits .reach { stroke-width: calc(var(--disc, 8px) + 5px); stroke-linecap: round; pointer-events: stroke; }
+.stage:not([data-view="stack"]) .hits { display: none; }
+.stage:not([data-view="flow"]) :is(.axes, .session) { opacity: 0; visibility: hidden; transition: var(--leave); }
+.room-names { font: 600 13px/1 var(--sans); fill: var(--fg); text-anchor: middle; opacity: 0; transition: opacity var(--fade) linear; }
+.room-names.is-shown { opacity: 1; }
+.room-names text { stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+.room-names .is-off { fill: var(--muted); stroke: var(--bg); }
+.stage[data-size="narrow"] .room-names { display: none; }
+
+/* The layers' names stay at the left of every drawing: labels of the stack, then the key to it, then the floors of the flow. */
+.index { position: absolute; left: 0; top: 0; z-index: 2; }
+.layer { position: relative; }
+.layer-name { display: inline-block; color: var(--fg); text-decoration: none; transform-origin: 0 50%; transition: color var(--fade) linear; }
+.layer-name::after { content: ""; position: absolute; inset: 0; }
+/* Under a mouse a plate rises. On touch the line of a link says that a layer opens. */
+@media (hover: none) { .stage[data-view="stack"] .layer-name { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; } }
+/* A layer's words lie over the reach of its link, free to select for a comment: a click on them opens the layer all the same. */
+.stage[data-view="stack"] .about { position: relative; z-index: 1; width: fit-content; cursor: pointer; }
+.stage[data-view="plan"] .is-current .layer-name::after { display: none; }
+.parts { margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 20px; }
+#map .parts { margin-top: 4px; }
+.index .all { display: none; }
+/* A layer's words fade out under its name, as wide as they were, and then leave the page. */
+.stage[data-view="plan"] .layer:not(.is-current) .about, .stage[data-view="flow"] .about { display: none; position: absolute; top: calc(50% + 13px); width: max-content;
+  max-width: var(--words); opacity: 0; transition: opacity var(--fade) linear, display var(--fade) allow-discrete; }
+.stage[data-view="flow"][data-size="wide"] .about { top: 100%; }
+.stage:not([data-view="stack"]) .parts { display: none; transition: display var(--fade) allow-discrete; }
+.stage[data-view="plan"] .is-current .parts { transition: none; }
+@media (hover: hover) and (pointer: fine) { .stage:not([data-view="stack"]) .layer:not(.is-current) .layer-name:hover { color: var(--fg); } }
+.stage[data-size="narrow"] h2 { font-size: 15px; line-height: 20px; }
+.stage[data-size="narrow"] .about { font-size: 13px; line-height: 18px; }
+.stage[data-size="narrow"] .parts { font-size: 12px; line-height: 16px; }
+
+/* With a layer open the names and their small plates are the key: beside the plan, or one button over it on a phone. */
+.stage[data-view="plan"] .index .all { display: block; color: var(--muted); font-size: 13px; line-height: 40px; }
+.stage[data-view="plan"] .layer h2 { font: 600 13px/20px var(--sans); }
+.stage[data-view="plan"] .layer:not(.is-current) .layer-name { color: var(--muted); }
+.stage[data-view="plan"] .layer.is-current h2 { font: 600 20px/26px var(--sans); }
+.stage[data-view="plan"][data-size="wide"] .index { width: var(--key-width); }
+.stage[data-view="plan"][data-size="wide"] .layer { display: grid; align-content: center; min-height: 48px; padding: 4px 64px 4px 0; }
+.stage[data-view="plan"][data-size="wide"] .layer.is-current { padding: 8px 0 24px; }
+.stage[data-view="plan"][data-size="narrow"] .index { width: 100%; }
+.stage[data-view="plan"][data-size="narrow"] .index .all { position: absolute; right: 0; top: 0; z-index: 1; width: 88px; padding-top: var(--key-height);
+  line-height: 20px; text-align: center; }
+.stage[data-view="plan"][data-size="narrow"] .layer.is-current { min-height: calc(var(--key-height) + 20px); padding-right: 104px; }
+.stage[data-view="plan"][data-size="narrow"] .layer:not(.is-current) { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden;
+  transition: var(--leave); }
+
+/* ---- The plan: one room for each part, one row for each file. Six tracks hold one, two or three rooms, whose walls meet. */
+.plan { position: absolute; left: 0; top: 0; z-index: 3; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  border: 1px solid var(--fg); border-radius: 12px; overflow: hidden; transform-origin: 0 0; transform: var(--pose); visibility: hidden; opacity: 0;
+  transition: transform var(--clock) var(--curve), opacity var(--fade) linear var(--wait, 0s), visibility var(--fade) linear; }
+.plan.is-open { visibility: visible; opacity: 1; --wait: calc(var(--clock) - var(--fade)); }
+/* A wall is the border of the room at its right or under it. At the plan's edge it falls out of sight. */
+.room { position: relative; isolation: isolate; grid-column: span var(--tracks); margin: -1px 0 0 -1px; padding: 16px; border: solid var(--line);
+  border-width: 1px 0 0 1px; background: var(--surface); }
+.room.is-off::before { content: ""; position: absolute; inset: 8px; z-index: -1; border: 1px solid var(--faint); background: var(--bg); }
+.room.is-off h3, .piece.is-off .title { color: var(--muted); }
+.room header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.room header + p { color: var(--muted); font-size: 13px; line-height: 20px; }
+.state { flex: none; color: var(--muted); font-size: 13px; line-height: 22px; }
+a.state { min-width: 44px; margin-bottom: -1px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; text-align: center; text-decoration: none; }
+.room.is-off .state { border-color: var(--faint); color: var(--fg); }
+@media (hover: hover) and (pointer: fine) { a.state:hover { border-color: var(--faint); color: var(--fg); } }
+/* A row is wider than its words, so that its highlight has air: its list reaches into the padding around it. */
+.room ul { margin: 8px -8px 0; }
+.groups ul { margin-left: -8px; }
+.piece { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 12px; align-content: start; width: 100%; min-height: 44px; padding: 4px 8px;
+  border: 0; border-radius: 6px; background: none; text-align: left; font-size: 13px; line-height: 18px; cursor: default; }
+.piece .title { font-weight: 500; }
+.piece > .path { grid-column: 2; color: var(--muted); font: 12px/18px var(--mono); overflow-wrap: anywhere; }
+/* A file the user manages: its row opens it, and holds its marks at the right. */
+.piece:has(> .to-review) { grid-template-columns: 8px minmax(0, 1fr) auto; cursor: pointer; }
+.piece > .to-review { grid-area: 1 / 3 / span 2; align-self: center; }
+.piece { scroll-margin: 16px 0 var(--dock-room, 16px); }
+.piece[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.piece[aria-current] { background: var(--soft); box-shadow: inset 0 0 0 1px var(--fg); }
+.piece[aria-current] .waiting { background: var(--fg); color: var(--bg); }
+.piece:focus-visible { outline-offset: -2px; }
+
+/* On a phone the way to the other layers waits at the end of the plan. */
+.others { display: none; position: absolute; left: 0; width: 100%; }
+.stage[data-view="plan"][data-size="narrow"] .others { display: grid; }
+.others a { color: var(--muted); font: 600 13px/44px var(--sans); text-decoration: none; }
+.others a + a { border-top: 1px solid var(--line); }
+.others [aria-current] { display: none; }
+
+/* ---- The flow: the plates from the side are its floors, the moments of a session its columns. */
+.flow { display: none; padding-bottom: 32px; opacity: 0; transition: opacity var(--fade) linear, display var(--fade) allow-discrete; }
+.stage[data-view="flow"] .flow { display: grid; opacity: 1; transition: none; }
+.moment { position: relative; color: var(--muted); font-size: 13px; line-height: 18px; text-decoration: none; }
+.when, .ways { display: block; text-wrap: balance; }
+.moment[aria-current] { background: var(--soft); color: var(--fg); }
+.moment:focus-visible { z-index: 1; outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .moment:hover { color: var(--fg); } }
+.stage[data-view="flow"] .layer { display: flex; flex-direction: column; justify-content: end; }
+.stage[data-view="flow"] .layer h2 { font: 600 13px/20px var(--sans); }
+.stage[data-view="flow"] .layer.is-dimmed .layer-name { color: var(--muted); }
+
+.stage[data-size="wide"] .flow { grid-template-columns: var(--names-width) repeat(var(--moments), minmax(0, 1fr)); grid-template-rows: var(--lanes) auto auto; }
+.stage[data-size="wide"] .intro { grid-area: 1 / 1 / span 2 / 1; }
+.stage[data-size="wide"] .moment { grid-row: 2; height: var(--moment); padding: 4px 4px 0 8px; }
+.stage[data-size="wide"] .ways { display: none; }
+.stage[data-size="wide"] .panel { grid-area: 3 / 1 / auto / -1; margin-top: 24px; }
+.stage[data-size="wide"][data-view="flow"] .layer { padding-right: 8px; }
+.stage[data-size="wide"].is-crowded .moment { padding-left: 4px; font-size: 12px; }
+
+.stage[data-size="narrow"][data-view="flow"] .index { width: 100%; }
+.stage[data-size="narrow"][data-view="flow"] .layer { min-height: 44px; padding: 2px 0; justify-content: center; }
+.stage[data-size="narrow"] .intro { height: 44px; margin-bottom: calc(var(--index-height) + 24px); }
+.stage[data-size="narrow"] .moment { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-height: 44px; padding: 12px var(--columns) 12px 36px;
+  scroll-margin-top: 16px; }
+.stage[data-size="narrow"] .moment + .moment { border-top: 1px solid var(--line); }
+.stage[data-size="narrow"] .ways { font-size: 12px; line-height: 16px; }
+.stage[data-size="narrow"] .panel { position: relative; z-index: 2; margin: 0 0 16px; }
+
+.axis.is-chosen { stroke: var(--fg); stroke-dasharray: none; }
+.way { pointer-events: stroke; }
+.way .reach { fill: none; stroke: transparent; stroke-width: 12; }
+.way text { fill: var(--muted); stroke: var(--bg); stroke-width: 8px; stroke-linejoin: round; paint-order: stroke; font: 13px/1 var(--sans); }
+.way:is(.is-lit, :hover) .lane { stroke: var(--fg); }
+.way:is(.is-lit, :hover) text { fill: var(--fg); }
+.floor { fill: var(--edge); stroke: var(--fg); }
+/* The clear stroke widens a dot's reach to half the way to the next one. */
+.acting > circle { fill: var(--kind); stroke: transparent; stroke-width: 5; pointer-events: visible; cursor: pointer; }
+.acting > circle.is-off { fill: var(--bg); stroke: var(--kind); stroke-width: 1.5; }
+.acting > circle.is-open-file { stroke: var(--fg); stroke-width: 2; }
+.acting, .acting > circle { transition: opacity var(--fade) linear; }
+.acting.is-dimmed, .is-told .acting > circle { opacity: .2; }
+/* Pointing at a kind leaves only its dots lit. */
+.is-unlit { opacity: .12 !important; }
+
+/* On the right the rows and the arrows reach 8px past the words and the lines, into the padding they share. */
+.panel { padding: 12px 16px 8px 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.panel header { display: flex; align-items: center; gap: 0 12px; min-height: 40px; }
+.panel header code { flex: 1; color: var(--muted); }
+#map .about-moment { max-width: 84ch; margin-right: 8px; color: var(--muted); }
+.arrow { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; }
+.arrow + .arrow { margin-left: -8px; }
+:is(.arrow, .btn)[aria-disabled="true"] { border-color: var(--line); background: none; color: var(--faint); cursor: default; }
+@media (hover: hover) and (pointer: fine) { .arrow:not([aria-disabled="true"]):hover { background: var(--soft); } }
+/* The list goes on under the drawing: names under the names, files under the files. */
+.groups { margin-top: 12px; }
+.groups section { display: grid; padding: 9px 0 8px; background: linear-gradient(var(--line) 0 0) 0 0 / calc(100% - 8px) 1px no-repeat; }
+#map .groups h3 { margin-right: 8px; padding: 4px 0; font: 600 13px/20px var(--sans); }
+.stage[data-size="wide"] .groups section { grid-template-columns: calc(var(--names-width) - 17px) minmax(0, 1fr); }
+.stage[data-size="wide"] .groups ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); column-gap: 24px; }
+.groups .piece { line-height: 20px; }
+.groups .title { font-weight: 400; text-wrap: pretty; }
+.groups .piece .path { font: 13px/20px var(--sans); }
+.tools { grid-column: 2; color: var(--muted); }
+.stage[data-size="wide"] .groups .piece { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.stage[data-size="wide"] .groups .piece:has(> .to-review) { grid-template-columns: 8px minmax(0, 1fr) auto auto; }
+.stage[data-size="wide"] .groups .to-review { grid-column: 4; }
+.stage[data-size="wide"] .tools { grid-area: 1 / 3; }
+.stage[data-size="narrow"] .panel { padding: 8px 8px 8px 16px; }
+.stage[data-size="narrow"] .arrow { display: none; }
+
+/* ---- The story: one message on its way through the floors. Each file keeps its number once it has acted, and the acting file speaks. */
+.story, .seen, .seen-name, .is-told .intro > .btn { display: none; }
+.is-told :is(.story, .seen) { display: block; }
+.controls { display: grid; grid-template-columns: repeat(2, max-content); align-items: center; gap: 8px; }
+.controls > :is(p, a), .bubble, .seen, .seen-name { font-size: 13px; line-height: 20px; }
+.step-count, .seen-name, .who { color: var(--muted); }
+.step-count { font-variant-numeric: tabular-nums; }
+.who { display: flex; gap: 8px; }
+.marker circle { fill: var(--surface); stroke: var(--fg); }
+.marker text { fill: var(--fg); font: 600 11px/1 var(--sans); text-anchor: middle; }
+.marker.is-current circle { fill: var(--fg); }
+.marker.is-current text { fill: var(--bg); }
+.seen { width: max-content; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--fg); text-wrap: pretty; }
+.seen.is-yours { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); }
+.stage[data-size="wide"] .is-told :is(.seen, .seen-name) { position: absolute; max-width: 264px; padding: 8px 12px; }
+.stage[data-size="wide"] .is-told .seen-name { display: block; top: calc(var(--lanes) + var(--names) + 1px); padding-left: 0; }
+.stage[data-size="wide"] .is-told .seen { right: 0; top: var(--names); z-index: 2; }
+.stage[data-size="wide"] .is-told .seen.is-yours { left: 8px; right: auto; }
+/* The reply keeps its place from the first step, so that the floors stay still when it comes. */
+.stage[data-size="wide"] .seen:not(.is-said) { visibility: hidden; }
+.stage[data-size="wide"] .bubble { position: absolute; z-index: 3; width: max-content; max-width: 368px; padding: 8px 12px; border: 1px solid var(--fg); border-radius: 8px;
+  background: var(--surface); scroll-margin: 16px 0 48px; }
+.stage[data-size="wide"] .bubble::after { content: ""; position: absolute; left: var(--tail); bottom: -5px; width: 8px; height: 8px; margin-left: -4px;
+  border: solid var(--fg); border-width: 0 1px 1px 0; background: var(--surface); transform: rotate(45deg); }
+.stage[data-size="narrow"] .seen { max-width: 100%; margin: 4px 0; padding: 4px 8px; border-radius: 8px; font-size: 12px; line-height: 16px; }
+.stage[data-size="narrow"] .seen:not(.is-said) { display: none; }
+/* On a phone the story stays above the dock, with its buttons in one place, and the whole page scrolls above it. */
+.stage[data-size="narrow"] .is-told .intro { height: 0; }
+.stage[data-size="narrow"] .is-told .story { position: fixed; left: calc(var(--projects-width, 0px) + 16px); right: 16px; bottom: var(--dock-room, 8px); z-index: 10; display: flex; flex-direction: column-reverse; gap: 12px;
+  padding: 12px 16px; border: 1px solid var(--fg); border-radius: 12px; background: var(--surface); }
+.stage[data-size="narrow"] .controls { grid-template-columns: repeat(2, max-content) 1fr max-content; }
+.stage[data-size="narrow"] .is-told .moment { scroll-margin-bottom: 320px; }
+.stage[data-size="narrow"]:has(.is-told) + .foot { padding-bottom: 180px; }
+
+/* ---- Under the stack: the files every layer rests on, then the kinds of files. */
+.foot { border-top: 1px solid var(--faint); }
+.base { display: grid; grid-template-columns: var(--key-width) minmax(0, 1fr); gap: 8px 32px; padding: 12px 0; }
+.base h2 { font: 600 15px/24px var(--sans); }
+.base p { color: var(--muted); font-size: 13px; line-height: 20px; }
+.base ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-left: -8px; }
+.legend { display: grid; grid-template-columns: calc(var(--key-width) + 16px) repeat(auto-fill, minmax(224px, 1fr)); gap: 0 16px; padding-top: 8px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 13px; line-height: 20px; }
+#map .legend { padding-top: 8px; }
+.legend li { display: flex; gap: 8px; padding: 4px 0; }
+.legend .dot { margin-right: 4px; }
+.legend b { flex: none; }
+.stage[data-size="narrow"] + .foot :is(.base, .legend) { grid-template-columns: minmax(0, 1fr); }
+
+/* ---- The explanation of a file. */
+#tip { position: absolute; z-index: 26; width: max-content; max-width: min(360px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid var(--fg); border-radius: 8px;
+  background: var(--surface); font-size: 13px; line-height: 20px; }
+/* The pointer goes through an explanation to the file under it, unless a click keeps it open. */
+#tip:not(.is-pinned) { pointer-events: none; }
+.kind { display: flex; gap: 8px; color: var(--muted); }
+#tip strong { display: block; font: 600 15px/24px var(--sans); }
+#tip dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin: 8px 0 0; }
+#tip :is(dt, dd) { margin: 0; color: var(--muted); }
+#tip dd code { line-height: 20px; }
+#tip .btn { display: flex; margin-top: 12px; }
+#tip:not(.is-pinned) .btn { display: none; }
+
+/* ---- The open file. The map moves aside for it while 420 px are left for the map, and lies under it in a smaller window: under
+   860 px, plus the 208 px of the projects and the 400 px of the comments when they are open. */
+#pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; width: var(--pane-width); border-left: 1px solid var(--line); overscroll-behavior: contain; }
+#pane:focus { outline: none; }
+body.has-file { padding-right: calc(var(--pane-width) + var(--comments-room, 0px)); }
+#pane .panehead { padding-left: 8px; }
+.about-file { display: grid; gap: 4px; font-size: 13px; line-height: 20px; color: var(--muted); }
+.about-file p { margin: 0; text-wrap: pretty; } .about-file .what-it-says { color: var(--fg); font-size: 14px; }
+.about-file code { font: 12px/20px var(--mono); overflow-wrap: anywhere; } .about-file b { font-weight: 400; }
+/* A piece of the map with several files to manage has one tab for each. */
+.file-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.file-tabs [aria-current="true"] { border-color: var(--fg); }
+@media (max-width: 859px) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } }
+@media (max-width: 1067px) { :root[data-projects="beside"] { #pane { left: var(--projects-width); width: auto; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } } }
+@media (max-width: 1259px) { :root:has(> .k-ui-panel) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } } }
+@media (max-width: 1467px) { :root[data-projects="beside"]:has(> .k-ui-panel) { #pane { left: var(--projects-width); width: auto; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } } }
+
+@media (pointer: coarse) { .views a { line-height: 38px; } .stage[data-view="plan"] .index .all { line-height: 44px; } .file-tabs .btn { height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .stage { --clock: 0ms !important; --fade: 0ms !important; } }

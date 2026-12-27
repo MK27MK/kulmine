@@ -81,6 +81,8 @@ h2 { font: 600 20px/28px var(--sans); margin: 0; }
   <h1 id="project">kulmine</h1>
   <div class="summary">
     <a class="tile" href="/context"><h3>Context</h3><span class="big" id="n-to-review">–</span><p class="what">sections and terms to review</p></a>
+    <a class="tile" href="/architecture"><h3>Architecture</h3><span class="big" id="n-of-harness-sections">–</span>
+      <p class="what">sections of harness files to review</p></a>
     <a class="tile" href="/kb"><h3><abbr title="Knowledge base: your notes and the agent's">KB</abbr></h3><span class="big" id="n-of-differences">–</span>
       <p class="what" id="kb-state">differences between My KB and AI KB</p></a>
     <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong><span class="big" id="later-n"></span>
@@ -94,6 +96,7 @@ h2 { font: 600 20px/28px var(--sans); margin: 0; }
 import { escapeHtml as esc, post, toast } from "/shared.js";
 import { DEFAULT_KINDS, KBModel } from "/kb_tree.js";
 import { openFinder, saveMark } from "/later.js";
+import { askReason } from "/reason_menu.js";
 const $ = selector => document.querySelector(selector);
 const get = path => fetch(path, { cache: "no-store" }).then(response => response.json());
 const arrows = {
@@ -188,11 +191,13 @@ $("#later").addEventListener("click", () => openFinder({
 // ---- Renaming and deleting a page, and marking a passage as read. Each one goes on the undo history: a deleted page waits
 // in the trash of the app, out of the project, until an undo puts it back.
 const done = [], undone = [];
-// Runs one change forwards (`ahead`) or backwards, and shows the pages and the marks that follow from it.
+// Runs one change forwards (`ahead`) or backwards, and shows the pages and the marks that follow from it. Returns the id of
+// the correction the change makes, "" for none.
 async function apply(change, ahead) {
   if (change.kind === "read") {
     await saveMark(change.path, change.id, ahead ? null : change.saved);
-    return showLater();
+    showLater();
+    return "";
   }
   const answer = change.kind === "delete"
     ? await post(ahead ? "/api/pages/delete" : "/api/pages/restore", { path: change.path })
@@ -203,14 +208,21 @@ async function apply(change, ahead) {
     if (title) title.textContent = ahead ? change.title : change.oldTitle; else showPages();
   } else showPages();
   showLater();
+  return answer.correction;
 }
 async function record(change, message) {
-  try { await apply(change, true); done.push(change); undone.length = 0; toast(message, undo); }
-  catch (error) { toast(error.message); }
+  try {
+    const correctionId = await apply(change, true);
+    done.push(change);
+    undone.length = 0;
+    toast(message, undo);
+    askReason(correctionId);
+  } catch (error) { toast(error.message); }
 }
 // A change the app could not take back, or make again, stays in its history for another try.
 async function undo() {
   const change = done.pop(); if (!change) return;
+  askReason("");
   try { await apply(change, false); undone.push(change); toast("Undone"); } catch (error) { done.push(change); toast(error.message); }
 }
 async function redo() {
@@ -267,7 +279,10 @@ get("/api/review/files").then(({ project, files }) => {
   $("#project").textContent = project;
   document.title = `kulmine · ${project}`;
   // The terms of the glossary count among the parts of its file.
-  $("#n-to-review").textContent = files.reduce((total, file) => total + file.new + file.changed, 0);
+  const countToReview = isHarness => files.filter(file => file.is_harness === isHarness)
+    .reduce((total, file) => total + file.new + file.changed, 0);
+  $("#n-to-review").textContent = countToReview(false);
+  $("#n-of-harness-sections").textContent = countToReview(true);
 });
 // The tile of the marks takes its place first, so the pages under it never move.
 Promise.all([get("/api/pages"), showLater()]).then(([answer]) => { pages = answer.pages; showPages(); });

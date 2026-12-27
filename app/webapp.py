@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Serve kulmine's web app for a project: the home page with the project's pages, the review of the project's glossary and
-markdown files at `/context`, the user's knowledge base (KB) at `/kb` beside the agent's version of it, the layers of
-kulmine and the moments of a session in which each part acts at `/architecture` and the parts the project turns on and
-off at `/settings`. A dock at the bottom of each screen (`nav.js`) leads to the other screens, and a sidebar
-(`projects.js`) to the user's other projects. Each project has its own server.
+"""Serve kulmine's web app for a project: the home page with the project's pages, the review of the project context, its
+glossary and markdown files, at `/context`, the user's knowledge base (KB) at `/kb` beside the agent's version of it, the
+layers of kulmine and the moments of a session in which each part acts, with the project's harness files to manage each at
+its place, at `/architecture` and the parts the project turns on and off at `/settings`. A dock at the bottom of each
+screen (`nav.js`) leads to the other screens, and a sidebar (`projects.js`) to the user's other projects. Each project has
+its own server.
 
 `webapp.py [open] [SCREEN] [--root DIR] [--open | --no-open]` starts the server of the git repository around DIR (the
 current directory by default) in the background, or finds the one already running, and prints its address. It also opens
@@ -45,6 +46,7 @@ for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "s
 import ai_copy  # noqa: E402
 import approvals  # noqa: E402
 import architecture  # noqa: E402
+import corrections  # noqa: E402
 import desktop  # noqa: E402
 import glossary  # noqa: E402
 import page_data  # noqa: E402
@@ -69,12 +71,15 @@ SCREENS = {"/": HERE / "home.html", "/context": HERE / "context.html", "/kb": HE
 # Screens that joined another one or changed name.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow"}
-SCRIPTS = ("/nav.js", "/projects.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_card.js",
+SCRIPTS = ("/nav.js", "/projects.js", "/workspace.js", "/tree.js",
+           "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_card.js", "/context_changes.js", "/context_search.js", "/context_comments.js",
+           "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_plates.js",
+           "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
-           "/passages.js", "/page_markdown.js", "/comments.js", "/later.js",
+           "/passages.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js")
-STYLES = ("/workspace.css",)
+STYLES = ("/workspace.css", "/context.css", "/architecture.css")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
 # inside another, like a thumbnail on the home page, loads none of them.
@@ -164,17 +169,18 @@ def delete_page(root: Path, page: Path) -> None:
     shutil.move(page, trashed_page)
 
 
-def delete_context_file(root: Path, relative: str) -> None:
-    """Move a markdown file of the Context screen to the trash, where `restore_context_file` finds it again."""
+def delete_context_file(root: Path, relative: str) -> str:
+    """Move a markdown file under review to the trash, where `restore_context_file` finds it again, and return its text."""
     if relative not in approvals.context_files(root):
-        raise ValueError(f"{relative} is not a context file of this project")
+        raise ValueError(f"{relative} is not a markdown file under review in this project")
     trashed_file = trash_folder(root) / "context" / relative
     trashed_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(root / relative, trashed_file)
+    return trashed_file.read_text(encoding="utf-8", errors="replace")
 
 
-def restore_context_file(root: Path, relative: str) -> None:
-    """Put a deleted context file back where it was."""
+def restore_context_file(root: Path, relative: str) -> str:
+    """Put a deleted context file back where it was and return its text."""
     trash = (trash_folder(root) / "context").resolve()
     trashed_file = (trash / relative).resolve()
     context_file = (root / relative).resolve()
@@ -185,10 +191,11 @@ def restore_context_file(root: Path, relative: str) -> None:
         raise ValueError("a file with this path exists again")
     context_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_file, context_file)
+    return context_file.read_text(encoding="utf-8", errors="replace")
 
 
-def restore_page(root: Path, relative: str) -> None:
-    """Put a deleted page back where it was."""
+def restore_page(root: Path, relative: str) -> Path:
+    """Put a deleted page back where it was and return its path."""
     trash = trash_folder(root).resolve()
     trashed_page = (trash / relative).resolve()
     page = (root / PAGES / relative).resolve()
@@ -198,6 +205,7 @@ def restore_page(root: Path, relative: str) -> None:
         raise ValueError("a page with this path exists again")
     page.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_page, page)
+    return page
 
 
 class Handler(kb_api.KBRoutes, review.Handler):
@@ -272,6 +280,8 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.change_context_file()
         if self.path.startswith("/api/projects/"):
             return self.change_projects()
+        if self.path == "/api/corrections/explain":
+            return self.explain_correction()
         if self.path == "/api/settings":
             return self.change_setting()
         if self.path == "/api/stop":
@@ -314,44 +324,63 @@ class Handler(kb_api.KBRoutes, review.Handler):
         self.json(200, kb.snapshot())
 
     def change_page(self) -> None:
-        """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages."""
+        """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages and
+        the id of the correction the change makes."""
         body = self.posted(HEADER)
         if body is None:
             return
-        root = self.store.root
+        root, correction_id = self.store.root, ""
         try:
             relative = str(body.get("path") or "")
             if self.path == "/api/pages/restore":
-                restore_page(root, relative)
+                page = restore_page(root, relative)
+                corrections.record(root, page, corrections.TITLE, "", page_data.title_of(page))
             else:
                 page = page_data.page_file(root, relative)
                 if page is None:
                     return self.json(404, {"error": "no such page"})
+                old_title, new_title = page_data.title_of(page), ""
                 if self.path == "/api/pages/rename":
                     rename_page(page, str(body.get("title") or ""))
+                    new_title = page_data.title_of(page)
                 elif self.path == "/api/pages/delete":
                     delete_page(root, page)
                 else:
                     return self.send(404, b"not found", "text/plain")
+                correction_id = corrections.record(root, page, corrections.TITLE, old_title, new_title)
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        self.json(200, {"project": root.name, "pages": pages(root)})
+        self.json(200, {"project": root.name, "pages": pages(root), "correction": correction_id})
+
+    def explain_correction(self) -> None:
+        """Keeps the user's reason for a change they made to the agent's work: `{id, reason}`."""
+        body = self.posted(HEADER)
+        if body is None:
+            return
+        try:
+            corrections.explain(str(body.get("id") or ""), str(body.get("reason") or ""))
+        except (ValueError, OSError) as error:
+            return self.json(400, {"error": str(error)})
+        self.json(200, {})
 
     def change_context_file(self) -> None:
-        """Deletes or restores a markdown file of the Context screen: `{path}`, answered with the files to review."""
+        """Deletes or restores a markdown file under review: `{path}`, answered with the files to review and the id of the
+        correction the change makes."""
         body = self.posted(HEADER)
         if body is None:
             return
         root = self.store.root
         try:
-            relative = str(body.get("path") or "")
+            relative, deleted_text, restored_text = str(body.get("path") or ""), "", ""
             if self.path == "/api/context/delete":
-                delete_context_file(root, relative)
+                deleted_text = delete_context_file(root, relative)
             else:
-                restore_context_file(root, relative)
+                restored_text = restore_context_file(root, relative)
+            correction_id = corrections.record(root, root / relative, "", deleted_text, restored_text)
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary()})
+        self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary(),
+                        "correction": correction_id})
 
     def send_settings(self) -> None:
         """Sends the parts of kulmine with the project's choice for each, and the request for a verify skill while the
@@ -560,15 +589,16 @@ def show(url: str) -> bool:
     return webbrowser.open(url)
 
 
-def start(root: Path, screen: str = "", open_browser: bool = False) -> int:
-    """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, an old one, or a
-    page's path."""
+def start(root: Path, screen: str = "", open_browser: bool = False, other_screens: tuple[str, ...] = ()) -> int:
+    """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, with the open file
+    after it, an old name, or a page's path. The addresses of the `other_screens` follow."""
     screen = SCREEN_BY_OLD_NAME.get(screen, screen)
     try:
         url = address(root)
     except NotStarted as error:
         return failed(str(error), open_browser)
-    print(f"{SCREEN_NAMES.get(screen.partition('#')[0], 'Page')} of {root.name}: {url}{screen}")
+    for shown_screen in (screen, *other_screens):
+        print(f"{SCREEN_NAMES.get(re.split('[?#]', shown_screen)[0], 'Page')} of {root.name}: {url}{shown_screen}")
     if open_browser and not show(url + screen):
         print(f"No browser opened. Open this address yourself: {url}{screen}")
         return 1
@@ -584,8 +614,9 @@ def main(argv: list[str]) -> int:
         argv = argv[1:]
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
-                        help="the screen to open: context (the review of the project's files), glossary (its first "
-                             "entry), kb, architecture, settings, or the file of a page in .kulmine/pages (default: the home page)")
+                        help="the screen to open: context (the review of the project's docs), glossary (its first "
+                             "entry), kb, architecture (kulmine's layers and the project's harness files), settings, or "
+                             "the file of a page in .kulmine/pages (default: the home page)")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=sys.stdout.isatty(),

@@ -29,7 +29,7 @@ h2 { font: 600 20px/28px var(--sans); margin: 40px 0 12px; }
 .switch[aria-checked="true"]::before { transform: translateX(16px); background: var(--bg); }
 .switch::after { content: ""; position: absolute; inset: -9px -1px; }
 
-/* Three choices or two that are not on and off: one row of radio buttons, drawn as the segmented buttons of the other screens. */
+/* More choices than on and off: one row of radio buttons, drawn as the segmented buttons of the other screens. */
 .choices { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .choices label { position: relative; cursor: pointer; } .choices label + label { border-left: 1px solid var(--line); }
 .choices input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }

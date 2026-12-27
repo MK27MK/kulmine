@@ -1,16 +1,17 @@
-// The pieces that the cards of the Context screen share, for a section of a file and for a term of the glossary: the status, the
-// decision, the comments and the comparison with the text the user approved.
+// The pieces that a file under review shows on the Context and the Architecture screens: the marks on its row, and on its cards,
+// for a section or for a term of the glossary, the status, the decision, the comment button and the comparison with the text the
+// user approved.
 import {escapeHtml} from "/shared.js";
 import {ICON, plural} from "/tree.js";
 
+export const GLOSSARY = "GLOSSARY.md";
 const LABEL_BY_STATUS = {new: "New", changed: "Changed"};
-const DRAFTS_KEY = "kulmine.context.drafts";
 /** The most pairs of parts a comparison takes: past it the two texts show whole, one after the other. */
 const N_OF_COMPARED_PAIRS = 4_000_000;
 
+const countOpenComments = part => part.comments.filter(({by, resolved}) => by === "user" && !resolved).length;
 export const isToReview = part => part.status !== "approved";
-export const hasOpenComment = part => part.comments.some(comment => !comment.resolved);
-export const isWaitingPart = part => isToReview(part) || hasOpenComment(part);
+export const isWaitingPart = part => isToReview(part) || countOpenComments(part) > 0;
 
 export const iconButton = (action, icon, label, attributes = "") =>
   `<button type="button" class="ibtn" data-act="${action}" aria-label="${escapeHtml(label)}" data-tip="${escapeHtml(label)}"${attributes}>${icon}</button>`;
@@ -18,53 +19,39 @@ export const iconButton = (action, icon, label, attributes = "") =>
 export const statusHTML = part => isToReview(part) ? `<span class="tag status">${LABEL_BY_STATUS[part.status]}</span>`
   : `<span class="mark" data-tip="You approved it as it reads now">${ICON.check}</span>`;
 export const decisionHTML = part => isToReview(part) ? iconButton("approve", ICON.check, "Approve") : iconButton("unapprove", ICON.revert, "Back to review");
-export const COMMENT_BUTTON = iconButton("say", ICON.comment, "Comment for the agent");
 export const approveAllHTML = parts => parts.length > 1 ? `<button type="button" class="btn primary" data-act="approve-all">${ICON.check}Approve all ${parts.length}</button>` : "";
 
-// ---- Comments.
-function commentHTML({id, by, at, text, resolved}) {
-  const commentTime = new Date(at).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
-  const resolveButton = resolved ? iconButton("resolve", ICON.revert, "Reopen the comment", ` data-comment="${escapeHtml(id)}"`)
-    : iconButton("resolve", ICON.check, by === "agent" ? "Mark the answer as read" : "Resolve the comment", ` data-comment="${escapeHtml(id)}"`);
-  return `<div class="comment${resolved ? " is-resolved" : ""}"><header><b>${by === "agent" ? "Agent" : "You"}</b>` +
-    `<time datetime="${escapeHtml(at)}">${escapeHtml(commentTime)}</time>${resolveButton}</header><div class="said">${escapeHtml(text)}</div></div>`;
+/** The button that comments on a whole part, with the number of its comments the agent has yet to answer. */
+export function commentButtonHTML(part) {
+  const n_of_open = countOpenComments(part);
+  return iconButton("comment", ICON.comment, n_of_open ? `Comment for the agent · ${n_of_open} open` : "Comment for the agent", n_of_open ? ` data-count="${n_of_open}"` : "");
 }
 
-/** The comments on a part and the form of the user's draft comment. A resolved comment folds away, unless the agent's answer
- * to it is still open: the answer keeps its question. */
-export function threadHTML(comments, draft) {
-  const hasOpenAnswer = index => comments[index].by === "user" && comments.slice(index + 1).find(({by}) => by === "agent")?.resolved === false;
-  const isShown = (comment, index) => !comment.resolved || hasOpenAnswer(index);
-  const shownComments = comments.filter(isShown), foldedComments = comments.filter((comment, index) => !isShown(comment, index));
-  const folded = foldedComments.length ? `<details class="folded"><summary class="label">${plural(foldedComments.length, "resolved comment")}</summary>` +
-    `<div class="thread">${foldedComments.map(commentHTML).join("")}</div></details>` : "";
-  const thread = comments.length ? `<div class="thread">${folded}${shownComments.map(commentHTML).join("")}</div>` : "";
-  const form = draft === undefined ? "" : `<form class="say"><textarea aria-label="Comment for the agent" placeholder="What is wrong or missing here? The agent reads it in the next session.">${escapeHtml(draft)}</textarea>` +
-    '<div class="buttons"><button type="button" class="btn quiet" data-act="cancel">Cancel</button><button type="submit" class="btn primary">Comment</button></div></form>';
-  return thread + form;
+// ---- The marks of a file.
+/** The parts of a file the user has yet to approve as they read now. */
+export const countWaiting = file => file.new + file.changed;
+export const isWaitingFile = file => countWaiting(file) > 0 || file.comments > 0;
+
+/** The marks on the row of a file, or of several files counted together: the open comments, then the number of parts to approve,
+ * or a check when none is left. A row with an explanation of its own takes them without tooltips. */
+export function marksHTML(file, {hasTips = true} = {}) {
+  const n_of_waiting = countWaiting(file), nameOfPart = file.path === GLOSSARY ? "term" : "section";
+  const markHTML = (className, label, {icon = "", count = 0}) => `<span class="${className}" role="img" aria-label="${label}"${hasTips ? ` data-tip="${label}"` : ""}${count ? ` data-count="${count}"` : ""}>${icon}</span>`;
+  const comments = file.comments ? markHTML("mark comments", plural(file.comments, "open comment"), {icon: ICON.comment, count: file.comments}) : "";
+  const status = n_of_waiting ? markHTML("waiting", `${plural(n_of_waiting, nameOfPart)} to review`, {count: n_of_waiting})
+    : markHTML("mark", `You approved every ${nameOfPart}`, {icon: ICON.check});
+  return `<span class="marks">${comments}${status}</span>`;
 }
 
-/** The comments the user has begun, by the part they are about: they outlive a redraw of the pane and a reload of the page. */
-export class Drafts {
-  constructor() {
-    try { this.textByPart = JSON.parse(sessionStorage.getItem(DRAFTS_KEY)) || {}; } catch { this.textByPart = {}; }
-  }
+// ---- The address of a part on the page.
+const PART = "part";
+/** The id of a card. It names the file and the section or the term, so a comment on it finds its way back. */
+export const idOfPart = (path, key) => [PART, path, key].map(encodeURIComponent).join("/");
 
-  static partOf = (path, key) => `${path}\n${key}`;
-
-  textFor(path, key) { return this.textByPart[Drafts.partOf(path, key)]; }
-
-  keep(path, key, text) {
-    this.textByPart[Drafts.partOf(path, key)] = text;
-    this.save();
-  }
-
-  forget(path, key) {
-    delete this.textByPart[Drafts.partOf(path, key)];
-    this.save();
-  }
-
-  save() { sessionStorage.setItem(DRAFTS_KEY, JSON.stringify(this.textByPart)); }
+/** The `{path, key}` of an id made by `idOfPart`, null for any other id. */
+export function partOfId(id) {
+  const [prefix, path, key] = (id || "").split("/");
+  return prefix === PART && key !== undefined ? {path: decodeURIComponent(path), key: decodeURIComponent(key)} : null;
 }
 
 // ---- The change since the approval.

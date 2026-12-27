@@ -404,6 +404,12 @@ export async function goTo(passage) {
     }
   }
   if (!anchor.checkVisibility()) return false;
+  // Inside a box that scrolls by itself, like the open file of a screen, the middle of the box is clear of its header.
+  const isScrollBox = part => part.scrollHeight > part.clientHeight && /auto|scroll/.test(getComputedStyle(part).overflowY);
+  if (partsAround.some(isScrollBox)) {
+    anchor.scrollIntoView({block: "center", inline: "nearest", behavior: "instant"});
+    return true;
+  }
   anchor.scrollIntoView({block: "nearest", inline: "nearest", behavior: "instant"});
   // A quarter of the window above the passage, clear of the headers that stick to its top.
   const {top} = passage.range ? passage.range.getBoundingClientRect() : anchor.getBoundingClientRect();

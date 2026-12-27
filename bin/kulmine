@@ -7,11 +7,11 @@
                                         otherwise in the browser (--no-open: only print the address; --open: open
                                         it from a script too).
                                         Its screens: the home page with the project's pages, context (the review of
-                                        the markdown files and the glossary), kb (My KB, your notes, beside AI KB,
-                                        the agent's notes), architecture (the layers of kulmine and the moments
-                                        of a session in which each part acts), settings (the parts of kulmine the
-                                        project turns on and off), and each page: SCREEN can be a page's file in
-                                        .kulmine/pages
+                                        the docs, the decisions and the glossary), kb (My KB, your notes, beside AI
+                                        KB, the agent's notes), architecture (the harness files, to review on the
+                                        map of kulmine's layers and of the moments of a session),
+                                        settings (the parts of kulmine the project turns on and off), and each page:
+                                        SCREEN can be a page's file in .kulmine/pages
 
   kulmine app [--no-open]               builds kulmine's desktop app for macOS, puts it in ~/Applications and opens
                                         it: one window for all your projects
@@ -24,20 +24,24 @@
   kulmine page put FILE COLLECTION ID JSON
                                         writes a document into the page's store as the agent; ID - makes a new one,
                                         JSON null deletes it
-  kulmine page comments [--all]         prints the comment threads waiting for the agent on every page of every
-                                        project, one JSON line each; --all prints the answered ones too
-  kulmine page reply FILE COMMENT TEXT  answers comment COMMENT on page FILE, as the agent, in its thread
 
-  kulmine review [open] [--no-open]     opens the web app's context screen, where you approve, compare and comment
-                                        on each section of the project's markdown files
-  kulmine review comments               prints the comments you left on sections that are still open
-  kulmine review reply ID TEXT          replies to comment ID under it, as the agent, and resolves it
+  kulmine corrections [--waiting | --all] [--everywhere]
+                                        prints your open corrections of the agent's work, one JSON line each: your
+                                        comments, your changes with their reasons and your chat messages. --waiting
+                                        prints only the comments without an answer, --all the closed ones too,
+                                        --everywhere those of every project
+  kulmine corrections answer ID TEXT    answers comment ID in its thread, as the agent
+  kulmine corrections done [ID...]      marks changes and chat messages as treated, those named or those listed on
+                                        the standard input
+
+  kulmine review [open] [FILE] [--no-open]
+                                        opens the markdown file FILE in the web app, where you approve, compare and
+                                        comment on each section: on the architecture screen for a harness file, on
+                                        the context screen for any other. Without FILE, opens the context screen
+                                        and prints the address of both
 
   kulmine glossary [open] [--no-open]   opens the glossary on the web app's context screen, which writes your edits
                                         straight into GLOSSARY.md
-  kulmine glossary comments             prints the comments you left on terms that are still open, one JSON line
-                                        each, with the id that reply accepts
-  kulmine glossary reply ID TEXT        replies to comment ID under it, as the agent, and resolves it
 
   kulmine kb                            prints your connected KB, the folders kulmine skips, the
                                         folders the lint skips and the number of notes kulmine reads
@@ -76,7 +80,7 @@
                                         workspace for the OAuth app the agent signs with and writes the project's
                                         MCP server; --me takes your personal API key, and the agent writes as you
 
-Every open, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
+Every open, corrections, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
 
 from __future__ import annotations
@@ -90,6 +94,7 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "app": PLUGIN / "app" / "desktop.py",
             "projects": PLUGIN / "app" / "projects.py",
             "page": PLUGIN / "app" / "page_data.py",
+            "corrections": PLUGIN / "app" / "corrections.py",
             "kb": PLUGIN / "app" / "kb.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
