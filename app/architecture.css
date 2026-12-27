@@ -331,7 +331,7 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 #pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; width: var(--pane-width); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgb(0 0 0 / .08); overscroll-behavior: contain; }
 #pane:focus { outline: none; }
 #pane .panehead { padding-left: 8px; }
-.has-file :is(.top, #waiting-files) { margin-right: max(0px, var(--pane-width) + var(--comments-room, 0px) - max(0px, (100vw - var(--map-width)) / 2)); }
+.has-file :is(.top, #waiting-files) { margin-right: max(0px, var(--pane-width) + var(--comments-room, 0px) - max(0px, (100vw - var(--projects-width, 0px) - var(--map-width)) / 2)); }
 .about-file { display: grid; gap: 4px; color: var(--muted); font: 13px/20px var(--sans); }
 .about-file p { display: flex; gap: 8px; margin: 0; text-wrap: pretty; }
 .about-file .places { flex-wrap: wrap; gap: 0 16px; padding-left: 20px; } .places a { position: relative; } .places a::after { content: ""; position: absolute; inset: -2px 0; }
