@@ -1,7 +1,7 @@
 // The pieces kulmine's scripts share on every page and on the home page: styles that hold inside any page, a request to
 // the web app, one side panel, one toast, one tooltip and one order in which Esc closes them. The icons and the names of the
 // actions are in actions.js.
-import {ACTIONS, drawTools, escapeHtml, iconHTML, rich, toolHTML} from "/actions.js";
+import {ACTIONS, drawTools, escapeHtml, iconHTML, iconUrl, rich, toolHTML} from "/actions.js";
 export {escapeHtml};
 
 /** Adds the styles of kulmine's own elements: `rules` nest in `.k-ui`, with the weight of an id, so that a page's rules
@@ -23,9 +23,11 @@ const TOOL_STYLE = `
   .k-tool:disabled { opacity: .4; cursor: default; }
   .k-tool:active:not(:disabled) { transform: scale(.96); }
   .k-tool[data-count]::after { content: attr(data-count); position: absolute; top: 2px; right: 0; box-sizing: border-box; min-width: 16px; padding: 0 4px;
-    border-radius: 8px; background: var(--k-ink); color: var(--k-bg); font: 500 11px/16px system-ui, sans-serif; text-align: center; }
+    border-radius: 8px; background: var(--k-ink); color: var(--k-bg); font: 500 11px/16px system-ui, sans-serif; text-align: center; white-space: nowrap; }
+  /* A badge with a word stands over the icon, which stays in sight. */
+  .k-tool[data-count$="new"]::after { top: -4px; right: -4px; }
   @media (hover: hover) and (pointer: fine) {
-    .k-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; transition: background-color 120ms; } }
+    .k-tool:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; transition: background-color var(--k-fast); } }
   @media (pointer: coarse) { .k-tool { width: 44px; height: 44px; } }`;
 
 /** A window where the side panel leaves no useful room beside it, so the panel covers the page. */
@@ -37,7 +39,8 @@ addStyle(`
   color: var(--k-ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Select All takes the words of the page alone: at kulmine's before the body it would even stop. */
   -webkit-user-select: none; user-select: none;
-  :where(h2, h3, p, ul, li, a, button, input, textarea, section, header, div, span, kbd) {
+  /* A drawn markdown (.k-markdown) keeps the styles of its own renderer, note_document.js. */
+  :where(:is(h2, h3, p, ul, li, a, button, input, textarea, section, header, div, span, kbd):not(.k-markdown, .k-markdown *)) {
     all: revert; box-sizing: border-box; margin: 0; padding: 0; color: inherit; font: inherit; letter-spacing: inherit; }
   :where(ul) { list-style: none; }
   svg { display: block; width: 20px; height: 20px; max-width: none; margin: 0; fill: none; stroke: currentColor; stroke-width: 1.5px;
@@ -85,8 +88,15 @@ addStyle(`
   :root { --k-bg: var(--bg, light-dark(#f7f7f7, #17181b)); --k-surface: var(--surface, light-dark(#fff, #222327));
     --k-ink: var(--ink, var(--fg, light-dark(#161a22, #ecebe6))); --k-muted: var(--muted, light-dark(#5b6372, #a4a6ab));
     --k-line: var(--line, light-dark(#d9dde4, #35373c)); --k-field: var(--field, light-dark(#858b97, #75787e)); --k-accent: var(--accent, light-dark(#2563eb, #8ab4f8));
-    --k-enter: cubic-bezier(0.32, 0.72, 0, 1); }
+    --k-enter: cubic-bezier(0.32, 0.72, 0, 1); --k-fast: 120ms; }
+  @media (prefers-reduced-motion: reduce) { :root { --k-fast: 0s; } }
   ${TOOL_STYLE}
+  /* The browser draws a blue cross in a search field: this is the app's own icon, 40 px wide to press, 44 on a touch screen. */
+  :is(.searchbox, .k-ui) [type="search"]::-webkit-search-cancel-button { appearance: none; -webkit-appearance: none; width: 40px; height: 38px;
+    margin: 0; background: var(--k-muted); mask: ${iconUrl("close")} center / 16px no-repeat; cursor: pointer; }
+  @media (hover: hover) and (pointer: fine) { :is(.searchbox, .k-ui) [type="search"]::-webkit-search-cancel-button:hover { background: var(--k-ink); } }
+  @media (pointer: coarse) { :is(.searchbox, .k-ui) [type="search"]::-webkit-search-cancel-button { width: 44px; } }
+  @media (forced-colors: active) { :is(.searchbox, .k-ui) [type="search"]::-webkit-search-cancel-button { background: CanvasText; forced-color-adjust: none; } }
   @keyframes k-ui-appear { from { opacity: 0; } }
   @keyframes k-ui-rise { from { opacity: 0; transform: translateY(8px); } }`);
 
@@ -157,8 +167,10 @@ export function takenAt(edge) {
   const taken = {left: 0, right: 0, depth: 0};
   // The box with the page's news, `.k-news`, rises above kulmine's strip by itself.
   for (const pageBar of document.body.querySelectorAll(":not(.k-news)")) {
-    // A row of buttons can stick to the bottom of a scrolled text, as the decisions on a note do.
-    const {position} = getComputedStyle(pageBar), isBar = position === "fixed" || edge === "bottom" && position === "sticky";
+    // A row of buttons can stick to the bottom of a scrolled text, as the decisions on a note do. A heading that sticks to the top
+    // only passes there.
+    const {position, bottom: bottomOffset} = getComputedStyle(pageBar), isAtBottom = position === "sticky" && bottomOffset !== "auto";
+    const isBar = position === "fixed" || edge === "bottom" && isAtBottom;
     if (!isBar || !pageBar.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
     const {left, top, right, bottom, width} = pageBar.getBoundingClientRect();
     const [nearEdgeOffset, farEdgeOffset] = edge === "top" ? [top, bottom] : [innerHeight - bottom, innerHeight - top];
@@ -208,6 +220,9 @@ export function closePanel({isFocusReturned = false} = {}) {
   onClose?.();
 }
 
+/** Whether a key goes to a field with a text, which types it or undoes its own typing. */
+export const isInTextField = ({target}) => Boolean(target.closest?.("input:not([type=radio], [type=checkbox]), textarea, [contenteditable]"));
+
 // ---- The toast.
 const TOAST_MS = 6000;
 const toastBox = uiElement("div", "k-ui-toast", {role: "status"});
@@ -252,7 +267,7 @@ function undoToast() {
 document.addEventListener("keydown", event => {
   const isUndo = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z";
   // The undo of a text field, and the page's own undo, come first.
-  if (!isUndo || !undoOfToast || event.defaultPrevented || event.target.closest?.("input:not([type=radio], [type=checkbox]), textarea, [contenteditable]")) return;
+  if (!isUndo || !undoOfToast || event.defaultPrevented || isInTextField(event)) return;
   event.preventDefault();
   undoToast();
 });

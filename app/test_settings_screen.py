@@ -23,6 +23,7 @@ SCRIPT = re.search(r'<script type="module">(.*?)</script>', (HERE / "settings.ht
 # The scripts the screen imports are the app's own, except the two that draw on the page.
 STUB_BY_SCRIPT = {
     "/shared.js": """export const {read, post, toast, hideToast} = globalThis.app;
+        export const isInTextField = () => false;
         export const tellFailure = error => toast(`Not saved. ${error.message}`);""",
     "/reason_menu.js": "export const askReason = () => {};",
 }

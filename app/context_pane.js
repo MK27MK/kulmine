@@ -37,6 +37,7 @@ function copyToolStates() {
     const titleRowTool = document.getElementById(repeatedTool.dataset.repeats), {count} = titleRowTool.dataset;
     repeatedTool.disabled = titleRowTool.disabled;
     repeatedTool.setAttribute("aria-label", titleRowTool.getAttribute("aria-label"));
+    repeatedTool.dataset.tip = titleRowTool.dataset.tip;
     if (count) repeatedTool.dataset.count = count;
     else delete repeatedTool.dataset.count;
   }
@@ -124,10 +125,13 @@ export class ReviewPane {
     return partsToReview.length ? approveAllHTML(partsToReview) : nextFileHTML(this.screen.nextPath());
   }
 
-  draw() {
+  /** Draws the open file again. A change that replaces a control gives `focusMove`: from the control `from` names, or from none,
+   * the focus goes to the first element of the selectors `to`. */
+  draw(focusMove = null) {
     this.hasFailed = false;
     // The control under a tooltip may be gone after the redraw: the tooltip goes with it.
     hideTip();
+    const isFocusMoved = focusMove && this.isFocusFree(focusMove.from);
     const focusedControl = this.focusedControl(), placeInView = this.placeInView(), isOnlyWaiting = this.screen.isOnlyWaiting();
     if (isOnlyWaiting !== this.isFiltered) this.openKeys = new Set();
     this.isFiltered = isOnlyWaiting;
@@ -137,7 +141,8 @@ export class ReviewPane {
     this.element.style.setProperty("--head-height", `${$(".panehead", this.element).offsetHeight}px`);
     for (const link of $$(LINK, this.element)) Object.assign(link, {role: "link", tabIndex: 0});
     this.restoreView(placeInView);
-    this.restoreFocus(focusedControl);
+    if (isFocusMoved) this.focusOn(focusMove.to.map(selector => $(selector, this.element)).find(Boolean));
+    else this.restoreFocus(focusedControl);
     this.screen.tint();
   }
 
@@ -187,26 +192,47 @@ export class ReviewPane {
     if (element) this.element.scrollTop += element.getBoundingClientRect().top - place.top;
   }
 
+  /** The control with the focus, for `restoreFocus` to find in the pane drawn anew. */
   focusedControl() {
     const control = document.activeElement;
     if (!this.element.contains(control)) return null;
-    const {act, first} = control.dataset, name = control.getAttribute("name");
-    // Approve all gives its place in the header to the way to the next file, and an undo gives it back.
-    const selector = control.matches(".ring") ? ".ring" : name ? `[name="${name}"]` : control.matches(".panehead > .btn") ? ".panehead > .btn"
-      : act ? `[data-act="${act}"]${first ? `[data-first="${first}"]` : ""}` : "";
-    return {key: control.closest(".part")?.dataset.section, selector, cursor: name ? control.selectionStart : null};
+    const {act, part, key: goalKey, first} = control.dataset, name = control.getAttribute("name"), element = control.closest(".part");
+    const attribute = (attributeName, text) => text === undefined ? "" : `[${attributeName}="${CSS.escape(text)}"]`;
+    // Approve all gives its place in the header to the way to the next file, and an undo gives it back. The line number of a list
+    // item changes with the lines above it: its text finds its switch.
+    const selector = control.matches(".ring") ? ".ring" : name ? attribute("name", name) : control.matches(".panehead > .btn") ? ".panehead > .btn"
+      : act ? attribute("data-act", act) + attribute("data-part", part) + attribute("data-key", goalKey) + (first ? attribute("aria-label", control.ariaLabel) : "")
+      : control.matches(LINK) ? LINK : "";
+    return {key: element?.dataset.section, selector, position: selector ? $$(selector, element ?? this.element).indexOf(control) : -1,
+      partPosition: $$(".part", this.element).indexOf(element), cursor: name ? control.selectionStart : null};
   }
 
+  /** Puts the focus back after a redraw: on the same control, else on its part or the one now in its place, else on the pane.
+   * A control that is gone never gives its focus to another one, which would run on a second press of the same key. */
   restoreFocus(focusedControl) {
     if (!focusedControl) return;
-    const {key, selector, cursor} = focusedControl, scope = key === undefined ? this.element : this.elementOf(key);
-    const control = scope && (selector && $(selector, scope) || $(".ring", scope)) || this.element;
-    control.focus({preventScroll: true});
-    if (cursor !== null) control.setSelectionRange?.(cursor, cursor);
+    const {key, selector, position, partPosition, cursor} = focusedControl, element = key === undefined ? null : this.elementOf(key);
+    const scope = key === undefined ? this.element : element, control = scope && selector && $$(selector, scope)[position];
+    this.focusOn(control || element || $$(".part", this.element)[partPosition]);
+    if (control && cursor !== null) control.setSelectionRange?.(cursor, cursor);
   }
 
-  /** Scrolls to a part, with its text in view. */
-  reveal(key) {
+  /** Focuses a control, or a text, from which Tab goes on. An element out of sight leaves the focus to the pane. */
+  focusOn(element) {
+    if (element && element.tabIndex < 0) element.tabIndex = -1;
+    element?.focus({preventScroll: true});
+    if (!element || document.activeElement !== element) this.focus();
+  }
+
+  /** Whether the focus is on the control `selector` names, or on no control at all: a change then moves it to its result. */
+  isFocusFree(selector) {
+    const focused = document.activeElement;
+    return focused === document.body || this.element.contains(focused) && focused.matches(`[tabindex="-1"], ${selector}`);
+  }
+
+  /** Scrolls to a part, with its text in view, and gives the focus to its `focusSelector`. By default the part itself takes the
+   * focus, and Tab goes to its approval. */
+  reveal(key, focusSelector = "") {
     const part = this.partOf(key);
     if (part && this.isFolded(part)) {
       this.openKeys.add(key);
@@ -215,7 +241,7 @@ export class ReviewPane {
     const element = this.elementOf(key);
     if (!element) return;
     element.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
-    $(".ring", element)?.focus({preventScroll: true});
+    this.focusOn(focusSelector ? $(focusSelector, element) : element);
   }
 
   /** Goes to the next part to review, or to the previous one, from the current part on. After the last it starts again. */
@@ -225,7 +251,7 @@ export class ReviewPane {
     const isKeyToReview = key => { const part = this.partOf(key); return part && isToReview(part); };
     const nextKey = direction > 0 ? keysAhead.find(isKeyToReview) ?? shownKeys.find(isKeyToReview)
       : shownKeys.slice(0, shownKeys.indexOf(current?.dataset.section)).findLast(isKeyToReview);
-    if (nextKey !== undefined) this.reveal(nextKey);
+    if (nextKey !== undefined) this.reveal(nextKey, ".ring");
   }
 
   /** Puts a key in one of the sets of the pane, or takes it out, and draws again. */
@@ -235,13 +261,14 @@ export class ReviewPane {
   }
 
   // ---- Clicks and keys.
-  /** Follows a link: a term of the glossary, a file of the project, a heading of this file, or an address of the web. */
-  followLink({dataset: {href, target, part}}) {
+  /** Follows a link: a term of the glossary, a file of the project from `folder` on, a heading of this file, or an address of the
+   * web. */
+  followLink({dataset: {href, target, part}}, folder = folderOf(this.path)) {
     if (href === undefined) return this.screen.openLink(GLOSSARY, target || part);
     if (/^(https?|mailto):/i.test(href)) return window.open(href, "_blank", "noopener");
     if (/^[a-z][a-z\d+.-]*:/i.test(href)) return toast(`This link opens in another app: ${href}`);
     const [address, heading = ""] = href.split("#");
-    return address ? this.screen.openLink(pathOfLink(address, folderOf(this.path)), "") : this.goToHeading(decodeURIComponent(heading));
+    return address ? this.screen.openLink(pathOfLink(address, folder), "") : this.goToHeading(decodeURIComponent(heading));
   }
 
   goToHeading() {}

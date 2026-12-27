@@ -86,6 +86,15 @@ class Disabling(unittest.TestCase):
         self.store.enable({"path": "AGENTS.md", "id": first["id"]})
         self.assertEqual(self.rules.read_text(), RULES)
 
+    def test_neighbouring_parts_show_in_the_order_of_the_file_whichever_was_disabled_first(self) -> None:
+        for first_lines, second_lines in (((3, 3), (3, 4)), ((4, 5), (3, 3))):
+            self.disable_lines(*first_lines)
+            self.disable_lines(*second_lines)
+            shown_parts, _ = disabled.layout(self.root, "AGENTS.md", self.rules.read_text())
+            self.assertEqual([part["text"].split("\n")[0] for part in shown_parts], ["- Run the tests before committing.", "- Never push to main."])
+            for part in self.parts():
+                self.store.enable({"path": "AGENTS.md", "id": part["id"]})
+
     def test_a_part_finds_its_place_after_the_file_changed_around_it(self) -> None:
         self.disable_lines(6, 6)
         self.rules.write_text("Intro added by the agent.\n\n" + self.rules.read_text() + "\n## More\n\nText.\n")

@@ -7,7 +7,7 @@
 /* Undo, Redo and Comments join the tools of the open file where it covers the title row (`context_pane.js`). */
 .headtools { flex: none; display: flex; align-items: center; } .headtools .k-tool.is-repeated { display: none; } .workspace.narrow .headtools .k-tool.is-repeated { display: inline-grid; }
 .next-file { max-width: 240px; } .next-file span { overflow: hidden; text-overflow: ellipsis; }
-#pane:focus { outline: none; }
+#pane:focus, #pane [tabindex="-1"]:focus { outline: none; }
 .panehead h2 { flex: 1; margin: 0; padding-bottom: 1.5px; font: 600 16px/20px var(--sans); overflow-wrap: break-word; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
 
 /* ---- The marks of a row. A number drawn from `data-count` stays out of the page's text, and so of a comment's quote. */
@@ -59,6 +59,9 @@
 .switch:focus-visible, .k-disabled > .switch { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { .cm-line:hover > .switch { opacity: 1; } button.k-disabled:hover { color: var(--fg); } }
 @media (hover: none) { .switch { opacity: 1; } }
+/* On a touch screen each list item is as high as its switch is to press, so two switches stay apart. */
+@media (pointer: coarse) { :is(.cm-line, .k-disabled):has(> .switch) { padding-block: 10px !important; } .switch { top: 14px; } .switch::after { inset: -15px -9px; }
+  .changed::after { inset: -11px 0; } .outline button { min-height: 44px; align-items: center; } }
 @media (forced-colors: active) { .switch[aria-checked="true"] { background: Highlight; forced-color-adjust: none; } }
 .lost { border: 1px dashed var(--faint); border-radius: 12px; padding: 16px; display: grid; gap: 8px; } .lost h3 { margin: 0; font: 600 14px/20px var(--sans); }
 .lost-part { display: flex; align-items: center; gap: 12px; } .lost-part span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); text-decoration: line-through; }

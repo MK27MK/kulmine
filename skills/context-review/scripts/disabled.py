@@ -288,12 +288,12 @@ def without_parts(earlier_text: str, root: Path, path: str, part_ids: set[str]) 
 
 
 def layout(root: Path, path: str, source: str) -> tuple[list[dict], list[dict]]:
-    """The file's disabled parts as the page draws them: those with a place, at it (a whole-line part after line
-    `after_line`, one inside a line at `line` and `column`), and those that lost it."""
+    """The file's disabled parts as the page draws them: those with a place, at it and in the file's order (a whole-line part
+    after line `after_line`, one inside a line at `line` and `column`), and those that lost it."""
     parts = file_parts(read(root), path)
     offsets = placed(source, parts)
     found, lost = [], []
-    for part in parts:
+    for part in sorted(parts, key=lambda part: offsets[part["id"]] or (0, 0)):
         place = offsets[part["id"]][0] if offsets[part["id"]] else None
         entry = {"id": part["id"], "text": shown(part["text"]), "whole_line": part["whole_line"]}
         if place is None:

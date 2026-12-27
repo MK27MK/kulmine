@@ -23,6 +23,10 @@ addStyle(`
   .k-cm-message.k-cm-user { align-self: flex-end; background: color-mix(in srgb, var(--k-ink) 10%, var(--k-surface));
     border-top-right-radius: 4px; }
   .k-cm-message.k-cm-agent { align-self: flex-start; background: var(--k-bg); border: 1px solid var(--k-line); border-top-left-radius: 4px; }
+  .k-cm-message.k-markdown { box-sizing: border-box; min-width: 0; }
+  .k-cm-message:has(.cm-content) { white-space: normal; }
+  .k-markdown [role="link"]:focus-visible { outline-offset: 1px; }
+  .k-cm-new { align-self: flex-start; padding: 0 8px; border-radius: 10px; background: var(--k-ink); color: var(--k-bg); font: 500 12px/20px system-ui, sans-serif; }
   .k-cm-state { font-size: 12px; line-height: 16px; color: var(--k-muted); overflow-wrap: anywhere; }
   .k-cm-row { display: flex; gap: 8px; align-items: flex-end; justify-content: flex-end; }
   .k-cm-thread textarea { flex: 1; width: 100%; min-height: 40px; max-height: 40vh; padding: 9px 12px; border: 1px solid var(--k-field);
@@ -41,14 +45,44 @@ addStyle(`
     .k-cm-quote { padding: 8px 0; } .k-cm-about .k-tool { margin-top: 0; } .k-cm-thread textarea { font-size: 16px; } }`, `
   ::highlight(k-comment) { background-color: color-mix(in srgb, var(--k-accent) 22%, transparent); }`);
 
+/** The links of a drawn markdown. */
+const LINK = ".k-markdown :is([data-href], .k-md-wikilink)";
+
 const byTime = (earlier, later) => String(earlier.at).localeCompare(String(later.at));
 const documents = collection => Object.entries(collection || {}).map(([id, saved]) => ({...saved, id}));
+
+// ---- The answers the user has read, kept in this browser. Each other answer of the agent is new.
+const READ_ANSWERS_KEY = "kulmine.comments.read-answers";
+const N_OF_KEPT_IDS = 2000;
+const readAnswerIds = () => { try { return new Set(JSON.parse(localStorage.getItem(READ_ANSWERS_KEY))); } catch { return new Set(); } };
+
+function markAnswersRead(answerIds) {
+  localStorage.setItem(READ_ANSWERS_KEY, JSON.stringify([...readAnswerIds(), ...answerIds].slice(-N_OF_KEPT_IDS)));
+}
+
+/** The answer of the agent that ends a thread the user has yet to open, undefined for any other thread. */
+export function newAnswerOf(messages, readIds) {
+  const {id, role} = messages.at(-1);
+  return role === "agent" && id && !readIds.has(id) ? id : undefined;
+}
+
+/** The badge and the name of the button that opens the comments. A new answer comes before the comments that wait. */
+export function badgeOf(n_of_new, n_of_waiting) {
+  const newWords = n_of_new && `${n_of_new} new ${n_of_new === 1 ? "answer" : "answers"}`, waitingWords = n_of_waiting && `${n_of_waiting} waiting for the agent`;
+  return {count: n_of_new ? `${n_of_new} new` : n_of_waiting ? String(n_of_waiting) : "", name: ["Comments", newWords, waitingWords].filter(Boolean).join(", ")};
+}
+
+/** Opens a link of an answer to the web or to a mail address. A page has no screen for a file of the project: a toast names it. */
+function openWebLink({dataset: {href = ""}}) {
+  if (/^(https?|mailto):/i.test(href)) window.open(href, "_blank", "noopener");
+  else toast(`This link opens a file of the project: ${href}`);
+}
 
 /** Starts the comments of the page; `button` opens them, `store` is the page's store. A screen that shows one view at a time
  * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. A comment with a `place`,
  * the name of its file, shows it over the quote. `findButton()` gives the button that opens the panel where `button` is out of
- * reach. */
-export function startComments({store, button, views = null, findButton = () => button}) {
+ * reach. `openLink(link)` follows a link of an answer. */
+export function startComments({store, button, views = null, findButton = () => button, openLink = openWebLink}) {
   let comments = [];
   let replies = [];
   let isLoaded = false;
@@ -61,6 +95,10 @@ export function startComments({store, button, views = null, findButton = () => b
   // Finds the control that takes the focus when the panel closes: the page may have drawn it anew since it opened the panel.
   let findOpener = findButton;
   let isSaving = false;
+  // The answers that were new when the panel opened keep their mark until it closes.
+  const markedAnswerIds = new Set();
+  // The renderer of the answers, null until its first use: a page without answers never loads it.
+  let noteDocument = null;
 
   const thread = comment => [{role: "user", text: comment.text}, ...(comment.reply ? [{role: "agent", text: comment.reply}] : []),
     ...replies.filter(reply => reply.comment === comment.id)];
@@ -84,17 +122,52 @@ export function startComments({store, button, views = null, findButton = () => b
     CSS.highlights.set("k-comment", new Highlight(...rangeByComment.values(), ...(draftRange ? [draftRange] : [])));
   }
 
-  function render() {
-    const n_of_waiting = comments.filter(isWaiting).length;
-    if (n_of_waiting) button.dataset.count = n_of_waiting;
+  function drawBadge() {
+    const readIds = readAnswerIds(), n_of_new = comments.filter(comment => newAnswerOf(thread(comment), readIds)).length;
+    const {count, name} = badgeOf(n_of_new, comments.filter(isWaiting).length);
+    if (count) button.dataset.count = count;
     else delete button.dataset.count;
-    button.setAttribute("aria-label", n_of_waiting ? `Comments, ${n_of_waiting} waiting for the agent` : "Comments");
+    button.setAttribute("aria-label", name);
+    button.dataset.tip = name;
+  }
+
+  /** An answer is read once its mark shows in the panel. */
+  const markObserver = new IntersectionObserver(entries => {
+    const shownMarks = entries.filter(({isIntersecting}) => isIntersecting).map(({target}) => target);
+    if (!shownMarks.length) return;
+    for (const mark of shownMarks) markObserver.unobserve(mark);
+    markAnswersRead(shownMarks.map(({dataset}) => dataset.answer));
+    drawBadge();
+  }, {threshold: 1});
+
+  /** Draws the markdown of the answers. Without a network the renderer fails to load, and they stay as written. */
+  async function drawAnswers() {
+    const answers = [...list.querySelectorAll(".k-markdown")], textByAnswer = new Map(answers.map(answer => [answer, answer.textContent]));
+    if (!answers.length) return;
+    noteDocument ??= await import("/note_document.js").catch(() => null);
+    if (!noteDocument) return;
+    const {noteLines, createNoteBox, hasMath, loadKatex} = noteDocument;
+    if ([...textByAnswer.values()].some(hasMath)) await loadKatex().catch(() => { /* A formula stays as written. */ });
+    for (const [answer, text] of textByAnswer) {
+      const {box, content} = createNoteBox();
+      content.append(...noteLines(text));
+      for (const link of content.querySelectorAll(LINK)) Object.assign(link, {role: "link", tabIndex: 0});
+      answer.replaceChildren(box);
+    }
+  }
+
+  function render() {
+    drawBadge();
     tint();
     if (!list) return;
-    const keepFocus = focusKeeper();
-    list.innerHTML = [...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
+    const keepFocus = focusKeeper(), readIds = readAnswerIds();
+    for (const answerId of comments.map(comment => newAnswerOf(thread(comment), readIds)).filter(Boolean)) markedAnswerIds.add(answerId);
+    markObserver.disconnect();
+    list.innerHTML =[...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
       || `<p class="k-ui-empty">${isLoaded ? `Select a passage, then press Comment. The agent's answers appear here.` : "Loading…"}</p>`;
     keepFocus();
+    for (const mark of list.querySelectorAll(".k-cm-new")) if (!readIds.has(mark.dataset.answer)) markObserver.observe(mark);
+    drawAnswers();
   }
 
   const controlOf = (threadElement, action) => threadElement?.querySelector(`[data-act="${action}"]`);
@@ -131,7 +204,8 @@ export function startComments({store, button, views = null, findButton = () => b
     return `<div class="k-cm-thread" data-comment="${comment.id}" role="group" aria-label="Comment on ${name}">
       ${comment.place ? `<span class="k-cm-state">${escapeHtml(comment.place)}</span>` : ""}
       <div class="k-cm-about">${quoteHtml(comment.quote)}${toolHTML("delete", {label: `Delete the comment on “${firstWords(comment.quote)}”`})}</div>
-      ${thread(comment).map(({role, text}) => `<div class="k-cm-message k-cm-${role === "agent" ? "agent" : "user"}" role="group"
+      ${thread(comment).map(({id, role, text}) => `${markedAnswerIds.has(id) ? `<span class="k-cm-new" data-answer="${id}">New answer</span>` : ""}
+        <div class="k-cm-message ${role === "agent" ? "k-cm-agent k-markdown" : "k-cm-user"}" role="group"
         aria-label="${role === "agent" ? "The agent" : "You"}">${escapeHtml(text)}</div>`).join("")}
       ${isWaiting(comment) ? '<span class="k-cm-state">Waiting for the agent</span>' : ""}
       <div class="k-cm-row"><textarea data-act="write" rows="1" aria-label="Reply on ${name}" placeholder="Reply…">${escapeHtml(textByComment[comment.id])}</textarea>
@@ -141,6 +215,8 @@ export function startComments({store, button, views = null, findButton = () => b
   function open() {
     panel = openPanel({title: "Comments", opener: button, onClose() {
       panel = list = null;
+      markObserver.disconnect();
+      markedAnswerIds.clear();
       // A new comment with a text stays for the next opening.
       if (!textByComment[""]?.trim()) passage = null;
       tint();
@@ -153,16 +229,20 @@ export function startComments({store, button, views = null, findButton = () => b
     panel.append(list);
     list.addEventListener("input", event => { textByComment[event.target.closest(".k-cm-thread").dataset.comment] = event.target.value; });
     list.addEventListener("keydown", event => {
+      const link = event.key === "Enter" && event.target.closest(LINK);
+      if (link) openLink(link);
       if (event.key !== "Enter" || event.shiftKey || event.isComposing || !event.target.matches("textarea")) return;
       event.preventDefault();
       controlOf(event.target.closest(".k-cm-thread"), "send").click();
     });
     list.addEventListener("click", event => {
-      const pressed = event.target.closest("button[data-act]");
+      const pressed = event.target.closest("button[data-act]"), link = event.target.closest(LINK);
       if (pressed) act(pressed.dataset.act, pressed.closest(".k-cm-thread").dataset.comment);
+      else if (link && getSelection().isCollapsed) openLink(link);
     });
     render();
     panel.focus({preventScroll: true});
+    list.querySelector(".k-cm-new")?.closest(".k-cm-thread").scrollIntoView({block: "nearest"});
   }
 
   async function show({view, ...comment}) {
@@ -187,20 +267,34 @@ export function startComments({store, button, views = null, findButton = () => b
     try {
       const at = new Date().toISOString();
       if (action === "delete") await remove(comment);
-      else if (id) {
-        await store.save("replies", "add", null, {comment: id, role: "user", text, at});
-        delete textByComment[id];
-        render();
-      } else {
-        await store.save("comments", "add", null, {...passage, text, at});
-        stopWriting();
-        focusThread(comments.at(-1));
-      }
+      else if (id) await send("replies", {comment: id, role: "user", text, at});
+      else await send("comments", {...passage, text, at});
     } catch (error) {
       tellFailure(error);
     } finally {
       isSaving = false;
     }
+  }
+
+  /** Sends the text of a field, a new comment or a reply. Its Undo takes it back, with the text in the field again. */
+  async function send(collection, message) {
+    const sentPassage = passage, isReply = collection === "replies", messagesNow = () => isReply ? replies : comments;
+    const idsBefore = new Set(messagesNow().map(({id}) => id));
+    await store.save(collection, "add", null, message);
+    const {id, ...saved} = messagesNow().find(({id: savedId}) => !idsBefore.has(savedId)), fieldId = isReply ? message.comment : "";
+    if (isReply) {
+      delete textByComment[fieldId];
+      render();
+    } else stopWriting();
+    focusThread({id: isReply ? fieldId : id});
+    toast(isReply ? "Reply sent" : "Comment sent", () => store.save(collection, "delete", id, saved).then(() => {
+      // A text the user has started since stays.
+      if (textByComment[fieldId]?.trim()) return;
+      textByComment[fieldId] = message.text;
+      if (!isReply) passage = sentPassage;
+      render();
+      if (list) controlOf(threadOf(fieldId), "write").focus();
+    }).catch(tellFailure));
   }
 
   async function remove(comment) {
@@ -227,6 +321,9 @@ export function startComments({store, button, views = null, findButton = () => b
     quoteButton?.focus({preventScroll: true});
     quoteButton?.closest(".k-cm-thread").scrollIntoView({block: "nearest"});
   }
+
+  // Another tab of the app shows an answer.
+  addEventListener("storage", event => { if (event.key === READ_ANSWERS_KEY) drawBadge(); });
 
   button.addEventListener("click", () => {
     findOpener = findButton;

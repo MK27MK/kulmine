@@ -11,7 +11,7 @@ import {explain, explainLater, explained, hideExplanation} from "/architecture_t
 import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
 import {createStore} from "/page_store.js";
-import {read, toast} from "/shared.js";
+import {isInTextField, read, toast} from "/shared.js";
 import {failureHTML} from "/tree.js";
 
 let lastInput = "pointer";
@@ -211,7 +211,7 @@ document.addEventListener("keydown", event => {
   lastInput = "keyboard";
   if (!state.view || event.metaKey || event.ctrlKey || event.altKey) return;
   // The keys typed in a field or in the comments are theirs, and so is the Esc that closes the surface opened last.
-  if (event.target.closest?.(".k-ui, input:not([type=checkbox]), textarea") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar, .k-reason, .placing")) return;
+  if (isInTextField(event) || event.target.closest?.(".k-ui") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar, .k-reason, .placing")) return;
   // The comment tool of an open explanation is one Tab after its file, though it lies at the end of the page.
   const commentTool = explained.isPinned && $("[data-act=comment]", tip);
   if (event.key === "Tab" && !event.shiftKey && commentTool && event.target === explained.anchor) {

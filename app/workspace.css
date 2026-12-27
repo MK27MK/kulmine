@@ -38,6 +38,8 @@ code, .code { font: 13px/20px var(--mono); }
 .count { position: relative; top: .75px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--muted); } .seg .count { color: inherit; margin-left: 8px; }
 .searchbox { position: relative; display: block; } .searchbox .icon { position: absolute; left: 12px; top: 12px; color: var(--muted); pointer-events: none; }
 .searchbox input { width: 100%; height: 40px; padding: 0 40px 1px 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); text-overflow: ellipsis; }
+/* The button that clears the search (its look is in shared.js) takes the room of the key. */
+.searchbox input:not(:placeholder-shown) { padding-right: 0; }
 .searchbox kbd { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font: 12px/16px var(--mono); pointer-events: none; }
 .searchbox input:is(:focus, :not(:placeholder-shown)) ~ kbd { display: none; } @media (hover: none), (pointer: coarse) { .searchbox kbd { display: none; } }
 
@@ -76,7 +78,7 @@ code, .code { font: 13px/20px var(--mono); }
 @media (hover: hover) and (pointer: fine) { .folder:hover, .file:hover { background: var(--soft); } }
 .notice { display: grid; gap: 8px; justify-items: start; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); } .notice p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 32px 8px; margin: 0; text-align: center; text-wrap: balance; }
-.empty p { margin: 0; } #pane .empty .btn { margin-top: 16px; }
+.empty p { margin: 0; } #pane .empty .btn { margin-top: 16px; color: var(--fg); }
 /* The loading message waits, and a file that opens within 300 ms skips it. */
 .loading { animation: appear 1ms 300ms both; } @keyframes appear { from { opacity: 0; } }
 
@@ -85,4 +87,5 @@ code, .code { font: 13px/20px var(--mono); }
 .narrow:not(.has-open, .is-connecting) #pane, .narrow.has-open #side { display: none; } .narrow .to-list { display: inline-grid; margin-left: -8px; }
 .narrow .panehead { flex-wrap: wrap; padding: 8px 16px; } .narrow .paper { padding: 16px; }
 @media (pointer: coarse) { .folder, .file { min-height: 44px; } .seg button, .btn { height: 44px; } [data-tool] { width: 44px; height: 44px; } .searchbox input { font-size: 16px; } }
-@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+/* Every short transition of the screens takes its time from `--fast`. */
+@media (prefers-reduced-motion: reduce) { :root { --fast: 0s; } }

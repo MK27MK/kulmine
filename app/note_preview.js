@@ -33,7 +33,7 @@ addStyle(`
   .k-note-title:focus:not(:read-only) { background: color-mix(in srgb, currentColor 6%, transparent); }
   @media (hover: hover) and (pointer: fine) {
     .k-note-path:hover:not(:disabled), .k-note-title:hover:not(:read-only, :focus) {
-      background: color-mix(in srgb, currentColor 8%, transparent); transition: background-color 120ms; }
+      background: color-mix(in srgb, currentColor 8%, transparent); transition: background-color var(--k-fast); }
   }
   @media (pointer: coarse) { .k-note-path { min-height: 44px; } }
   &.k-note-status { margin: 0; color: var(--k-muted); font-size: 12px; line-height: 16px; }

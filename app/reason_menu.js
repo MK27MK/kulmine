@@ -84,9 +84,11 @@ function putInPlace() {
   const menuFloorPx = Math.min(toastTop, innerHeight - depth, offsetTop + visibleHeight) - GAP_PX;
   const highestPx = menuFloorPx - menu.offsetHeight, place = asked?.placeOf();
   const isOverPlace = place && place.bottom > highestPx && place.top < menuFloorPx;
-  const menuWidth = menu.offsetWidth, roomLeft = left + GAP_PX, roomRight = document.documentElement.clientWidth - right - GAP_PX;
-  const centrePx = place ? (place.left + place.right) / 2 : (roomLeft + roomRight) / 2;
-  const leftPx = Math.max(roomLeft, Math.min(centrePx - menuWidth / 2, roomRight - menuWidth));
+  const menuWidth = menu.offsetWidth, {clientWidth} = document.documentElement, rightBarPx = clientWidth - right;
+  const centrePx = place ? (place.left + place.right) / 2 : (left + rightBarPx) / 2;
+  // A change inside a bar, such as the file open over the map, keeps the menu inside that bar.
+  const [roomLeft, roomRight] = centrePx > rightBarPx ? [rightBarPx, clientWidth] : centrePx < left ? [0, left] : [left, rightBarPx];
+  const leftPx = Math.max(roomLeft + GAP_PX, Math.min(centrePx - menuWidth / 2, roomRight - GAP_PX - menuWidth));
   Object.assign(menu.style, {left: `${leftPx}px`, top: `${isOverPlace ? UNDER_TITLE_ROW_PX : highestPx}px`});
 }
 

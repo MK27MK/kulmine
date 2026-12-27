@@ -79,7 +79,9 @@ export function startReviewComments({side, screenStore = null, onSaved, isOffere
   };
   // An open file that covers the title row has the button in its own header.
   const findButton = () => [...document.querySelectorAll('[data-repeats="comments"]')].find(repeatedTool => repeatedTool.checkVisibility()) ?? button;
-  const comments = startComments({store, button, views: {...views, open}, findButton});
+  const comments = startComments({store, button, views: {...views, open}, findButton,
+    // The agent names a file from the root of the project.
+    openLink: link => filePane.followLink(link, "")});
   const toolbar = startSelectionToolbar({
     buttons: toolHTML("comment", {key: "C"}) + toolHTML("disable"),
     isOffered,

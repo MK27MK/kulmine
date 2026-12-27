@@ -3,14 +3,12 @@
 // disables parts of a section: each leaves the file and waits in `.kulmine/disabled.json` until it is enabled again.
 import {escapeHtml, toolHTML} from "/actions.js";
 import {$, $$, ReviewPane} from "/context_pane.js";
-import {changedHTML,commentToolHTML, idOfPart, isToReview, isWaitingPart, ringHTML} from "/context_part.js";
+import {BULLET, TOP_OF_FILE, changedHTML, commentToolHTML, idOfPart, isToReview, isWaitingPart, nameOfSection, plainText, ringHTML} from "/context_part.js";
 import {mergeLines} from "/note_changes.js";
 import {create, insertAt, sourceRange, withMarks} from "/note_lines.js";
 import {closeOnEscape, hideToast, post, read} from "/shared.js";
 import {nameOf, plural} from "/tree.js";
 
-const BULLET = /^\s*([-*+]|\d+[.)])\s/;
-const TOP_OF_FILE = "(top of the file)";
 /** The fewest headings that make an outline of the file worth its room. */
 const FEWEST_OUTLINED = 4;
 /** The most characters of a disabled text in the message about it. */
@@ -18,14 +16,17 @@ const LONGEST_QUOTE = 40;
 
 /** The first words of a part of a file, as plain text in quotation marks. */
 function quoteOf(partText) {
-  const plainText = partText.split("\n").map(line => line.replace(BULLET, "")).join(" ").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
-  return `“${plainText.length > LONGEST_QUOTE ? `${plainText.slice(0, LONGEST_QUOTE).trimEnd()}…` : plainText}”`;
+  const quotedText = plainText(partText);
+  return `“${quotedText.length > LONGEST_QUOTE ? `${quotedText.slice(0, LONGEST_QUOTE).trimEnd()}…` : quotedText}”`;
 }
 
 const indentOf = text => text.match(/^\s*/)[0].length;
-const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of the file" : heading;
 /** The address GitHub gives a heading: `shipping-costs`. */
 const slugOf = heading => heading.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").trim().replace(/\s/g, "-");
+
+/** The selectors of the control that enables a disabled part, and of the switch of the list item that starts at `{line}`. */
+const controlOf = id => `[data-part="${CSS.escape(id)}"]`;
+const switchOf = ({line}) => `[data-first="${line}"]`;
 
 /** The number of the last line of the list item that starts at line `number`: the lines below it indented deeper, blank lines
  * included when a deeper line follows them. */
@@ -59,7 +60,7 @@ function createPlacingBar() {
 /** The switch beside a disabled part or a list item, named after its text. */
 function createSwitch(isOn, partText, dataset) {
   const switchElement = create("button", "switch");
-  Object.assign(switchElement, {type: "button", role: "switch", ariaChecked: String(isOn), ariaLabel: partText});
+  Object.assign(switchElement, {type: "button", role: "switch", ariaChecked: String(isOn), ariaLabel: plainText(partText)});
   Object.assign(switchElement.dataset, {act: isOn ? "disable" : "enable", tip: isOn ? "Disable" : "Enable"}, dataset);
   return switchElement;
 }
@@ -69,7 +70,8 @@ function createSwitch(isOn, partText, dataset) {
 export class FilePane extends ReviewPane {
   constructor(element, screen) {
     super(element, screen);
-    Object.assign(this, {lostParts: [], placedPart: "", selectedPart: null, source: "", lineStarts: [], placingBar: createPlacingBar()});
+    // `movedParts` are the parts the user disabled or enabled on this visit, one object each for all of their changes.
+    Object.assign(this, {lostParts: [], movedParts: [], placedPart: "", selectedPart: null, source: "", lineStarts: [], placingBar: createPlacingBar()});
     $("[data-act=top]", this.placingBar).addEventListener("click", () => this.enable(this.placedPart, {after_line: 0, line_text: ""}));
     $("[data-act=cancel]", this.placingBar).addEventListener("click", () => this.stopPlacing());
   }
@@ -85,10 +87,10 @@ export class FilePane extends ReviewPane {
     if (this.path === path) this.take(answer);
   }
 
-  take({sections, lost}) {
+  take({sections, lost, done}, focusMoveOf = () => null) {
     Object.assign(this, {parts: sections, lostParts: lost || []});
     this.readSource();
-    this.draw();
+    this.draw(focusMoveOf(done));
   }
 
   /** Keeps the file's text, whose lines the server gives by section, with the offset of each line. */
@@ -103,10 +105,10 @@ export class FilePane extends ReviewPane {
     for (const lineText of this.source.split("\n").slice(0, -1)) this.lineStarts.push(this.lineStarts.at(-1) + lineText.length + 1);
   }
 
-  /** Writes to the review and shows the file as the answer has it. */
-  async send(action, body) {
+  /** Writes to the review and shows the file as the answer has it. `focusMoveOf(done)` gives the move of the focus for `draw`. */
+  async send(action, body, focusMoveOf) {
     const answer = await post(`/api/review/${action}`, {path: this.path, ...body});
-    this.take(answer);
+    this.take(answer, focusMoveOf);
     await this.screen.readFiles();
     return answer;
   }
@@ -173,14 +175,40 @@ export class FilePane extends ReviewPane {
     if (!this.screen.hasSwitches) return;
     for (const line of $$(".cm-line[data-line]", textElement)) {
       const number = Number(line.dataset.line), lineText = this.lineAt(number);
-      if (BULLET.test(lineText)) line.prepend(createSwitch(true, lineText.replace(BULLET, ""), {first: number, last: lastLineOfItem(lines, number)}));
+      if (BULLET.test(lineText)) line.prepend(createSwitch(true, lineText, {first: number, last: lastLineOfItem(lines, number)}));
     }
   }
 
-  /** Shows the disabled parts struck through at their place. */
-  addDisabledParts({disabled}, element) {
-    const textElement = $(".part-text", element);
-    for (const part of [...disabled].sort((firstPart, secondPart) => (firstPart.column ?? 0) - (secondPart.column ?? 0))) {
+  /** The drawn lines of each disabled part that took whole lines, by the part's id. They are drawn among the lines of the section,
+   * so a nested list item keeps its level. */
+  disabledLinesById({key, line, disabled}) {
+    const firstNumber = key === TOP_OF_FILE ? 1 : line, endNumber = this.parts[this.parts.findIndex(part => part.key === key) + 1]?.line ?? Infinity;
+    const wholeParts = disabled.filter(({whole_line: isWholeLine}) => isWholeLine), lineTexts = [], places = [];
+    const addPartsAfter = number => {
+      for (const {id, text} of wholeParts.filter(({after_line: numberAbove}) => numberAbove === number)) {
+        const partLines = text.split("\n");
+        places.push({id, text, first: lineTexts.length + 1, last: lineTexts.length + partLines.length});
+        lineTexts.push(...partLines);
+      }
+    };
+    if (!wholeParts.length) return {};
+    addPartsAfter(firstNumber - 1);
+    for (const [index, lineText] of this.source.split("\n").slice(firstNumber - 1, endNumber - 1).entries()) {
+      lineTexts.push(lineText);
+      addPartsAfter(firstNumber + index);
+    }
+    const drawnLines = this.noteDocument.noteLines(lineTexts.join("\n"));
+    return Object.fromEntries(places.map(({id, text, first, last}) => {
+      const partLines = drawnLines.filter(({dataset}) => Number(dataset.line) >= first && Number(dataset.line) <= last);
+      // A row of a table is drawn inside the table: it shows as a line of its own.
+      return [id, partLines.length ? partLines : this.noteDocument.noteLines(text)];
+    }));
+  }
+
+  /** Shows the disabled parts struck through at their place. The server gives them in the file's order. */
+  addDisabledParts(section, element) {
+    const textElement = $(".part-text", element), linesById = this.disabledLinesById(section);
+    for (const part of section.disabled) {
       const line = !part.whole_line && $(`[data-line="${part.line}"]`, element);
       if (line) {
         const partButton = Object.assign(create("button", "k-disabled"), {type: "button", textContent: part.text, ariaLabel: `Enable ${part.text}`});
@@ -189,12 +217,12 @@ export class FilePane extends ReviewPane {
         continue;
       }
       const block = create("div", "k-disabled"), numberAbove = part.after_line ?? part.line;
-      block.append(createSwitch(false, part.text, {part: part.id}), ...withoutNumbers(this.noteDocument.noteLines(part.text)));
-      let lineAbove = [...textElement.children].findLast(({dataset}) => dataset.line && Number(dataset.line) <= numberAbove);
-      // Several parts after one line keep the file's order.
-      while (lineAbove?.nextElementSibling?.matches(".k-disabled")) lineAbove = lineAbove.nextElementSibling;
-      if (lineAbove) lineAbove.after(block);
-      else textElement.prepend(block);
+      block.append(createSwitch(false, part.text, {part: part.id}), ...withoutNumbers(linesById[part.id] ?? this.noteDocument.noteLines(part.text)));
+      const lineAbove = [...textElement.children].findLast(({dataset}) => dataset.line && Number(dataset.line) <= numberAbove);
+      let lineBelow = lineAbove ? lineAbove.nextElementSibling : textElement.firstElementChild;
+      // The parts already there after the same line come first in the file.
+      while (lineBelow?.matches(".k-disabled")) lineBelow = lineBelow.nextElementSibling;
+      textElement.insertBefore(block, lineBelow);
     }
   }
 
@@ -260,19 +288,26 @@ export class FilePane extends ReviewPane {
   disable(start, end) {
     // The part's id while it is out of the file, and its place while it is in.
     const part = {id: "", start, end};
+    this.movedParts.push(part);
     return this.screen.make({label: `Disabled ${quoteOf(this.textBetween(start, end))}`, run: () => this.takeOut(part), takeBack: () => this.putBack(part), placeOf: () => this.placeOf(part.id)});
   }
 
   /** The box of a disabled part, null once the pane stops showing it. */
-  placeOf(id) { return $(`[data-part="${CSS.escape(id)}"]`, this.element)?.closest(".k-disabled, .lost-part").getBoundingClientRect() ?? null; }
+  placeOf(id) { return $(controlOf(id), this.element)?.closest(".k-disabled, .lost-part").getBoundingClientRect() ?? null; }
 
   enable(id, place) {
-    const part = {id}, disabledPart = [...this.parts.flatMap(({disabled}) => disabled), ...this.lostParts].find(({id: partId}) => partId === id);
+    // An undo gives the part a new id, which the change that disabled it needs too.
+    let part = this.movedParts.find(movedPart => movedPart.id === id);
+    if (!part) this.movedParts.push(part = {id});
+    const disabledPart = [...this.parts.flatMap(({disabled}) => disabled), ...this.lostParts].find(({id: partId}) => partId === id);
     return this.screen.make({label: `Enabled ${quoteOf(disabledPart?.text ?? "")}`, run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
   }
 
+  /** Takes a part out of the file. The focus goes from the switch of its first line to the one that enables it again, and back in
+   * `putBack`. */
   async takeOut(part) {
-    const {start, end} = part, answer = await this.send("disable", {start, end, text: this.textBetween(start, end)});
+    const {start, end} = part, answer = await this.send("disable", {start, end, text: this.textBetween(start, end)},
+      ({id}) => ({from: switchOf(start), to: [controlOf(id)]}));
     part.id = answer.done.id;
     return answer;
   }
@@ -281,8 +316,12 @@ export class FilePane extends ReviewPane {
    * nothing has changed yet. */
   async putBack(part, place = {}) {
     try {
-      const answer = await this.send("enable", {id: part.id, ...place});
-      Object.assign(part, answer.done);
+      const answer = await this.send("enable", {id: part.id, ...place},
+        done => {
+          const {start} = this.textPlaceOf(done);
+          return {from: controlOf(part.id), to: [...(start.column ? [] : [switchOf(start)]), `.cm-line[data-line="${start.line}"]`]};
+        });
+      Object.assign(part, this.textPlaceOf(answer.done));
       this.stopPlacing();
       return answer;
     } catch (error) {
@@ -291,6 +330,13 @@ export class FilePane extends ReviewPane {
       this.startPlacing(part.id);
       return false;
     }
+  }
+
+  /** The place of a part that is back in the file, from its first character on. Whole lines cut from the end of a file without a last
+   * line break start with the break before them. */
+  textPlaceOf({start, end}) {
+    const isAfterBreak = end.line > start.line && end.column > 0 && start.column === this.lineAt(start.line).length;
+    return {start: isAfterBreak ? {line: start.line + 1, column: 0} : start, end};
   }
 
   startPlacing(id) {

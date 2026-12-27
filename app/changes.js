@@ -1,7 +1,7 @@
 // Undo and Redo of the user's changes on Home, Context, Architecture and Settings, with the question about the reason of each
 // change, and the watch that shows the agent's changes to the files under review as they happen.
 import {askReason} from "/reason_menu.js";
-import {read, tellFailure, toast} from "/shared.js";
+import {isInTextField, read, tellFailure, toast} from "/shared.js";
 
 const POLL_MS = 3000;
 
@@ -71,8 +71,7 @@ export class Changes {
   onKey(event) {
     const pressedKey = event.key.toLowerCase();
     if (event.isComposing || event.defaultPrevented || !(event.metaKey || event.ctrlKey) || !["z", "y"].includes(pressedKey)) return;
-    // A text field undoes its own typing.
-    if (event.target.closest?.("input:not([type=checkbox]), textarea, [contenteditable]")) return;
+    if (isInTextField(event)) return;
     event.preventDefault();
     if (pressedKey === "y" || event.shiftKey) this.redo();
     else this.undo();

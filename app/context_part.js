@@ -8,6 +8,18 @@ export const GLOSSARY = "GLOSSARY.md";
 /** The name of a file under review on a button: a skill has the name of its folder. */
 export const nameOfFile = path => path === GLOSSARY ? "Glossary" : nameOf(nameOf(path) === "SKILL.md" && folderOf(path) || path);
 
+/** The key the server gives to the text before the first heading of a file. */
+export const TOP_OF_FILE = "(top of the file)";
+/** The name of a section on the screen. */
+export const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of the file" : heading;
+
+/** The mark that starts a list item. */
+export const BULLET = /^\s*([-*+]|\d+[.)])\s/;
+/** Some markdown as the words the open file shows for it, on one line. An asterisk without its pair, as in `src/**`, stays. */
+export const plainText = markdown => markdown.split("\n").map(line => line.replace(BULLET, "").replace(/^\s*(#+|>|\[[ xX]\])\s/, "")).join(" ")
+  .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/(?<![\w/*])(`+|\*\*|__|\*)(?=\S)(.*?\S)\1/g, "$2").replace(/\s+/g, " ").trim();
+
 export const isToReview = part => part.status !== "approved";
 export const isWaitingPart = part => isToReview(part) || part.n_of_open_threads > 0;
 

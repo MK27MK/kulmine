@@ -96,6 +96,10 @@ export const ACTIONS = {
 export const iconHTML = (name, className = "") =>
   `<svg class="icon ${name === "marked" ? "k-solid " : ""}${className}" viewBox="0 0 24 24" aria-hidden="true">${DRAWINGS[name]}</svg>`;
 
+/** An icon as an image for a style, where the browser draws the control itself. The style uses it as a mask, over its own colour. */
+export const iconUrl = iconName =>`url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" ' +
+  `stroke="#000" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">${DRAWINGS[iconName]}</svg>`)}")`;
+
 /** The arrow of a row that opens and closes the ones under it: it turns with `aria-expanded`. */
 export const CHEVRON = iconHTML("next", "chev");
 

@@ -48,18 +48,19 @@ export class GlossaryPane extends ReviewPane {
     if (this.path) this.take(snapshot);
   }
 
-  take({terms, sections}) {
+  take({terms, sections}, focusMove = null) {
     // The order in the file, where a deleted term goes back.
     this.parts = terms.map(term => ({...term, key: term.name}));
     this.topics = sections;
-    this.draw();
+    this.draw(focusMove);
   }
 
-  /** Writes to the glossary and returns the server's response; `onSaved` runs on the saved glossary before the pane shows it. */
-  async send(action, body, onSaved = () => {}) {
+  /** Writes to the glossary and returns the server's response; `onSaved` runs on the saved glossary before the pane shows it,
+   * and `focusMove` is the move of the focus for `draw`. */
+  async send(action, body, onSaved = () => {}, focusMove = null) {
     const snapshot = await post(`/api/glossary/${action}`, body);
     onSaved();
-    this.take(snapshot);
+    this.take(snapshot, focusMove);
     await this.screen.readFiles();
     return snapshot;
   }
@@ -82,7 +83,7 @@ export class GlossaryPane extends ReviewPane {
     const views = this.hasTopics ? `<div class="seg" role="group" aria-label="Group by"><button type="button" data-act="by-letter" aria-pressed="${!this.isByTopic}">A–Z</button>` +
       `<button type="button" data-act="by-topic" aria-pressed="${this.isByTopic}">Topic</button></div>` : "";
     this.element.innerHTML = this.headHTML({views, tools: `${termsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("add", {name: "New term", key: "N"})}`,
-      mainAction: this.mainActionHTML()}) + `<div class="paper"><div class="reading">${isEmpty ? '<p class="empty">No terms yet. Add the names your project uses.</p>' : ""}</div>` +
+      mainAction: this.mainActionHTML()}) + `<div class="paper"><div class="reading">${isEmpty ? '<div class="empty"><p>No terms yet. Add the names your project uses.</p><button type="button" class="btn" data-act="add">Add term</button></div>' : ""}</div>` +
       `${groups.length > 1 ? this.outlineHTML(groups.map(({name, terms}) => ({key: name, name, level: 1, isWaiting: terms.some(isToReview)}))) : ""}</div>`;
     const readingColumn = $(".reading", this.element);
     if (this.formByName.has(NEW_TERM)) readingColumn.append(this.formElement(NEW_TERM));
@@ -191,14 +192,16 @@ export class GlossaryPane extends ReviewPane {
     this.formByName.delete(name);
     // The file may have changed while the form was open.
     await this.refresh();
-    $("[data-act=edit]", this.elementOf(name) || this.element)?.focus({preventScroll: true});
+    this.focusOn(name === NEW_TERM ? $("[data-act=add]", this.element) : $("[data-act=edit]", this.elementOf(name)));
   }
 
   save(formName) {
     const {base, texts} = this.formByName.get(formName), termBefore = this.partOf(formName), name = texts.name.trim();
     const change = {base};
     const save = async (body, onSaved) => {
-      const snapshot = await this.send("save", body, onSaved);
+      // A term with a new name moves in the list, and the focus goes from its form to its new place.
+      const partSelector = termName => `[data-section="${CSS.escape(termName)}"]`;
+      const snapshot = await this.send("save", body, onSaved, {from: `${partSelector(formName)} *`, to: [partSelector(body.name)]});
       change.base = this.partOf(body.name).hash;
       return snapshot;
     };

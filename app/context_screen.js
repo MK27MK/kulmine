@@ -209,7 +209,10 @@ async function start() {
   if (path === null) return;
   const isNarrow = document.body.classList.contains("narrow"), listedPaths = [...listPane.querySelectorAll(".file")].map(row => row.dataset.file);
   const firstWaitingPath = listedPaths.find(listedPath => files.some(file => file.path === listedPath && isWaitingFile(file)));
-  await open(path || (isNarrow ? "" : firstWaitingPath || GLOSSARY), {isPushed: false});
+  const opening = open(path || (isNarrow ? "" : firstWaitingPath || GLOSSARY), {isPushed: false});
+  // The keys act on the open file at once, as on the Architecture screen. The user may be in the search already.
+  if (openPath && document.activeElement === document.body) openPane.focus({preventScroll: true});
+  await opening;
 }
 start();
 

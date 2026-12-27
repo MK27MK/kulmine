@@ -21,7 +21,7 @@ addStyle(`
     line-height: 20px; cursor: pointer; white-space: nowrap; }
   .k-tree-row[data-active="true"] { background: color-mix(in srgb, currentColor 9%, transparent); }
   @media (hover: hover) and (pointer: fine) {
-    .k-tree-row:hover { background: color-mix(in srgb, currentColor 6%, transparent); transition: background-color 120ms; }
+    .k-tree-row:hover { background: color-mix(in srgb, currentColor 6%, transparent); transition: background-color var(--k-fast); }
     .k-tree-row[data-active="true"]:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
     .k-tree-add:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
   }
@@ -29,7 +29,7 @@ addStyle(`
   .k-tree-name { overflow: hidden; text-overflow: ellipsis; }
   .k-tree-name mark { padding: 0; font: inherit; background: color-mix(in srgb, #facc15 40%, transparent); color: inherit; border-radius: 2px; }
   .k-tree-toggle { flex: none; display: grid; place-items: center; align-self: stretch; width: 24px; margin-right: -8px; color: var(--k-muted); }
-  .k-tree-toggle svg { transition: transform 120ms; }
+  .k-tree-toggle svg { transition: transform var(--k-fast); }
   .k-tree-row[aria-expanded="true"] .k-tree-toggle svg { transform: rotate(90deg); }
   .k-tree-row > svg { color: var(--k-muted); }
   .k-tree-status { margin-left: auto; padding-left: 8px; color: var(--k-muted); font-size: 12px; font-weight: 400; }
@@ -44,7 +44,7 @@ addStyle(`
   @media (pointer: coarse) { .k-tree-filter, .k-tree-row, .k-tree-add { height: 44px; } .k-tree-search svg { top: 22px; }
     .k-tree-toggle { width: 36px; } .k-tree-input { height: 40px; } .k-tree-filter, .k-tree-input { font-size: 16px; } }
   @media (forced-colors: active) { .k-tree-row[data-active="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
-  @media (prefers-reduced-motion: reduce) { &.k-tree, .k-tree-toggle svg { transition: none; } }`);
+  @media (prefers-reduced-motion: reduce) { &.k-tree { transition: none; } }`);
 
 const FOLDER = iconHTML("folder");
 // Characters Obsidian refuses in a file or folder name.
