@@ -16,18 +16,18 @@ export class Changes {
   }
 
   /** Makes a change of the user's: `run` makes it, now and on a redo, `takeBack` undoes it, `label` tells it. Both run with the
-   * file at `path` open. `run` answers the id of the correction it makes, if any, and false when it changed nothing. `placeOf()`
-   * gives the box of the changed point, null once it is off the screen: the question about the reason shows there, or at the
-   * place of the user's action. */
+   * file at `path` open. `run` returns the server's response, whose `correction` is the id of the correction the change makes, or
+   * false when it changed nothing. `placeOf()` gives the box of the changed point, null once it is off the screen: the question
+   * about the reason shows there, or at the place of the user's action. */
   make({label, run, takeBack, placeOf = () => null, path = this.openPath()}) {
     const change = {label, run, takeBack, path};
     return this.runNext(async () => {
-      const correctionId = await run();
-      if (correctionId === false) return;
+      const responseToChange = await run();
+      if (responseToChange === false) return;
       this.done.push(change);
       this.undone.length = 0;
       toast(label, () => this.undo());
-      askReason(correctionId, placeOf() && placeOf);
+      askReason(responseToChange?.correction, placeOf() && placeOf);
     });
   }
 

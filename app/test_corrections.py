@@ -170,7 +170,11 @@ class Collection(AppCase):
         self.assertEqual((rewritten["id"], turned_off["id"]), (change_id, answer["correction"]))
         self.assertEqual((turned_off["place"], turned_off["change"].splitlines()[1:], turned_off["reason"]),
                          (str(self.root / "RULES.md"), ["-Ship on Fridays."], "Nobody is there on Saturday."))
-        self.post("/api/review/enable", {"path": "RULES.md", "id": answer["done"]["id"]})
+        enabled = self.post("/api/review/enable", {"path": "RULES.md", "id": answer["done"]["id"]})[1]
+        approved = self.post("/api/review/approve", {"path": "RULES.md", "key": "Rules", "text": enabled["sections"][0]["text"],
+                                                     "approved": True})[1]
+        # The screen asks a reason only when the response holds a correction.
+        self.assertEqual((enabled.get("correction"), approved.get("correction")), (None, None))
         self.assertEqual([correction["id"] for correction in self.listed()], [change_id])
 
     def test_words_disabled_inside_a_line_show_the_whole_line(self) -> None:

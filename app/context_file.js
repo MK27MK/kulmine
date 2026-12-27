@@ -189,7 +189,7 @@ export class FilePane {
         const answer = await post("/api/context/delete", {path});
         await this.screen.open("");
         this.screen.takeFiles(answer);
-        return answer.correction;
+        return answer;
       },
       takeBack: async () => {
         this.screen.takeFiles(await post("/api/context/restore", {path}));
@@ -224,20 +224,20 @@ export class FilePane {
     return this.screen.make({label: "Enabled it again", run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
   }
 
-  /** Takes a part out of the file and returns the id of the correction this makes. */
   async takeOut(part) {
-    const {start, end} = part, {done, correction} = await this.send("disable", {start, end, text: this.textBetween(start, end)});
-    part.id = done.id;
-    return correction;
+    const {start, end} = part, answer = await this.send("disable", {start, end, text: this.textBetween(start, end)});
+    part.id = answer.done.id;
+    return answer;
   }
 
   /** Puts a part back in its place, or after the line `place` names. Without its place, the user picks one: false then, for
    * nothing has changed yet. */
   async putBack(part, place = {}) {
     try {
-      Object.assign(part, (await this.send("enable", {id: part.id, ...place})).done);
+      const answer = await this.send("enable", {id: part.id, ...place});
+      Object.assign(part, answer.done);
       this.stopPlacing();
-      return "";
+      return answer;
     } catch (error) {
       if (!error.answer?.lost) throw error;
       await this.refresh();
