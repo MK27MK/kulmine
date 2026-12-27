@@ -30,7 +30,7 @@ Three files at the project's root hold the user's direction, so each session dec
 
 ## Loading
 
-Imports and path rules, native to Claude Code, bring the files to the agent, so they work in cloud sessions and without kulmine.
+Claude Code's own imports and path rules bring the files to the agent, so they work in cloud sessions and without kulmine.
 
 - Import `PRODUCT.md` in the project's instructions, with `@PRODUCT.md` outside backticks, so every session starts with it: in `AGENTS.md` when `CLAUDE.md` imports that file, else in `CLAUDE.md`.
 - Write the path from the folder of the importing file: `@../PRODUCT.md` in `.claude/CLAUDE.md`.

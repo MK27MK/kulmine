@@ -37,5 +37,6 @@ GitHub shows `SECURITY.md` to visitors as the security policy, the page on repor
 
 - Open the file with a section `## Reporting a vulnerability`, above the threat model: a private channel, such as GitHub's private vulnerability reporting, and the versions that get fixes when the project maintains several.
 - Ask the user for the channel.
-- Keep open weaknesses, secrets, internal addresses and customers' names out of the file: attackers read it too.
+- Keep secrets, internal addresses, customers' names and every weakness an attacker could use out of the file: attackers read it too.
+- Record such a weakness in a private place, such as the tracker, also when the user accepts the risk. The file lists the accepted risks that give an attacker nothing.
 - Leave an existing policy in its file. With the policy in `.github/SECURITY.md`, the root file holds the threat model alone, since GitHub looks in `.github/` [before the root](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/creating-a-default-community-health-file).
