@@ -293,7 +293,7 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 .stage[data-size="narrow"] .seen:not(.is-said) { display: none; }
 /* On a phone the story stays above the dock, with its tools in one place, and the whole page scrolls above it. */
 .stage[data-size="narrow"] .is-told .intro { height: 0; }
-.stage[data-size="narrow"] .is-told .story { position: fixed; left: 16px; right: 16px; bottom: var(--dock-room, 8px); z-index: 10; display: flex; flex-direction: column-reverse; gap: 4px;
+.stage[data-size="narrow"] .is-told .story { position: fixed; left: calc(var(--projects-width, 0px) + 16px); right: 16px; bottom: var(--dock-room, 8px); z-index: 10; display: flex; flex-direction: column-reverse; gap: 4px;
   padding: 12px 16px 4px; border: 1px solid var(--fg); border-radius: 12px; background: var(--surface); }
 .stage[data-size="narrow"] .controls { margin-right: -10px; }
 .stage[data-size="narrow"] .controls [data-act="close"] { margin-left: auto; }
@@ -338,8 +338,8 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 @container header (max-width: 840px) { .has-file .toolbar .seg { display: none; } }
 @container header (max-width: 520px) { .has-file .toolbar { display: none; } }
 @container header (max-width: 310px) { .has-file h1 { display: none; } .has-file .icons { margin-left: auto; } }
-@media (max-width: 1039px) { #pane { left: 0; width: auto; border-left: 0; } body.has-file { overflow: hidden; } .has-file .bar { margin-right: 0; } }
-@media (max-width: 1439px) { :root:has(> .k-ui-panel) { #pane { left: 0; width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file .bar { margin-right: 0; } } }
+@media (max-width: 1039px) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { overflow: hidden; } .has-file .bar { margin-right: 0; } }
+@media (max-width: 1439px) { :root:has(> .k-ui-panel) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file .bar { margin-right: 0; } } }
 
 /* The drawings keep their colours where the system replaces those of the page, and an outline stands for a background. */
 .drawing, .kind-mark { forced-color-adjust: none; }

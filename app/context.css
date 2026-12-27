@@ -61,7 +61,7 @@
 /* While the user picks a line, a click on a line only places the part: the switches and the struck parts rest. */
 .placing :is(.switch, button.k-disabled, .part-tools, .ring) { pointer-events: none; } .placing [data-line] { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .placing [data-line]:not(:has([data-line]:hover)):hover { background: var(--soft); box-shadow: inset 0 -2px 0 var(--fg); } }
-.placing-bar { position: fixed; z-index: 50; left: 50%; bottom: var(--dock-room); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
+.placing-bar { position: fixed; z-index: 50; left: calc(50% + var(--projects-width, 0px) / 2); bottom: var(--dock-room); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
 .placing-bar span { flex: 1; } .placing-bar .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 40%, transparent); } .placing-bar kbd { font: 12px/16px var(--mono); opacity: .7; }
 
 /* ---- The outline of a long file, and the way on at its end. */
