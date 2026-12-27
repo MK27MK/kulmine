@@ -4,6 +4,8 @@
 :root { color-scheme: light dark;
   --bg: light-dark(#f7f7f7, #0b0b0b); --surface: light-dark(#ffffff, #141414); --fg: light-dark(#141414, #ebebeb); --muted: light-dark(#666666, #969696);
   --faint: light-dark(#a6a6a6, #575757); --line: light-dark(#e2e2e2, #262626); --soft: light-dark(#efefef, #1d1d1d);
+  /* The edge of a field, dark enough to show where to write. */
+  --field: light-dark(#8a8a8a, #707070);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, Menlo, monospace;
   --k-tool-ink: var(--muted); --fast: 120ms; }
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
@@ -31,10 +33,11 @@ code, .code { font: 13px/20px var(--mono); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg [aria-pressed="true"] { background: var(--fg); color: var(--bg); } .seg button:disabled { opacity: .4; cursor: default; }
 .seg :focus-visible { outline-offset: -4px; } .seg [aria-pressed="true"]:focus-visible { outline-color: var(--bg); }
+@media (forced-colors: active) { .seg [aria-pressed="true"], .btn.primary, .file[aria-current="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
 /* A count sits on the baseline of the 14 px text it is centred beside. */
 .count { position: relative; top: .75px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--muted); } .seg .count { color: inherit; margin-left: 8px; }
 .searchbox { position: relative; display: block; } .searchbox .icon { position: absolute; left: 12px; top: 12px; color: var(--muted); pointer-events: none; }
-.searchbox input { width: 100%; height: 40px; padding: 0 40px 1px 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-overflow: ellipsis; }
+.searchbox input { width: 100%; height: 40px; padding: 0 40px 1px 36px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); text-overflow: ellipsis; }
 .searchbox kbd { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font: 12px/16px var(--mono); pointer-events: none; }
 .searchbox input:is(:focus, :not(:placeholder-shown)) ~ kbd { display: none; } @media (hover: none), (pointer: coarse) { .searchbox kbd { display: none; } }
 
@@ -46,7 +49,10 @@ code, .code { font: 13px/20px var(--mono); }
 .titlerow h1 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 8px 0 var(--dock-room); padding: 8px 8px var(--dock-room); display: flex; flex-direction: column; gap: 16px; }
 .scroll > * { flex: none; }
-#pane { min-height: 0; overflow: auto; background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } #pane > * { flex: none; }
+#pane { min-height: 0; overflow: auto; scroll-padding: 72px 0 var(--dock-room); background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } #pane > * { flex: none; }
+/* The dock stands at the foot of the list, off the text of the open file. */
+.workspace:not(.narrow) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); } .workspace:not(.narrow) > .dock a { width: 44px; }
+.workspace:not(.narrow) > #pane { --dock-room: 24px; }
 .panehead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 57px; padding: 8px 16px 8px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .panehead .what { flex: 1; color: var(--muted); } .to-list { display: none; }
 .paper { padding: 24px; display: grid; gap: 16px; align-content: start; }

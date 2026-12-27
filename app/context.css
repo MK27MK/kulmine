@@ -27,6 +27,7 @@
 .part-head > [data-heading] { flex: 1; margin: 0; padding-block: calc((40px - 1lh) / 2) !important; }
 .part-label { color: var(--muted); font: 14px/20px var(--sans); }
 .part-tools { flex: none; display: flex; align-items: center; }
+[data-act="fold"][aria-expanded="true"] svg { transform: rotate(90deg); }
 .part-text { padding-top: 4px; } .part-text:empty { display: none; }
 
 /* The ring: a circle to fill with the check of an approval. */

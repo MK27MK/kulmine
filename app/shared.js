@@ -63,20 +63,23 @@ addStyle(`
   kbd { margin-left: 8px; font: 12px/1 system-ui, sans-serif; opacity: .7; }
 
   &.k-ui-toast { position: fixed; z-index: 10075; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
-    min-height: 48px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--k-ink); color: var(--k-bg);
-    animation: k-ui-rise 200ms var(--k-enter); }
-  &.k-ui-toast:empty { display: none; }
+    max-width: calc(100vw - 16px); }
+  /* The region stays on the page while it is empty: a screen reader tells only the changes of a region it already knows. */
+  &.k-ui-toast:not(:empty) { min-height: 48px; padding: 4px 4px 4px 16px; border: 1px solid transparent; border-radius: 12px;
+    background: var(--k-ink); color: var(--k-bg); animation: k-ui-rise 200ms var(--k-enter); }
   &.k-ui-toast span:only-child { padding-right: 12px; }
   &.k-ui-toast button { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; cursor: pointer;
     background: color-mix(in srgb, currentColor 16%, transparent); }
   &.k-ui-toast button:focus-visible { outline-color: var(--k-bg); outline-offset: -4px; }
+  @media (hover: none), (pointer: coarse) { &.k-ui-toast button { height: 44px; } &.k-ui-toast kbd { display: none; } }
 
-  @media (prefers-reduced-motion: reduce) { &.k-ui-tip.k-ui-first, &.k-ui-toast { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { &.k-ui-tip.k-ui-first, &.k-ui-toast:not(:empty) { animation: none; } }
+  @media (forced-colors: active) { &.k-ui-tip { border: 1px solid; } .k-tool[aria-pressed="true"] { background: Highlight; color: HighlightText; } }
   [hidden] { display: none !important; }
   @media print { & { display: none !important; } }`, `
   :root { --k-bg: var(--bg, light-dark(#f7f7f7, #17181b)); --k-surface: var(--surface, light-dark(#fff, #222327));
     --k-ink: var(--ink, var(--fg, light-dark(#161a22, #ecebe6))); --k-muted: var(--muted, light-dark(#5b6372, #a4a6ab));
-    --k-line: var(--line, light-dark(#d9dde4, #35373c)); --k-accent: var(--accent, light-dark(#2563eb, #8ab4f8));
+    --k-line: var(--line, light-dark(#d9dde4, #35373c)); --k-field: var(--field, light-dark(#858b97, #75787e)); --k-accent: var(--accent, light-dark(#2563eb, #8ab4f8));
     --k-enter: cubic-bezier(0.32, 0.72, 0, 1); }
   ${TOOL_STYLE}
   @keyframes k-ui-appear { from { opacity: 0; } }
@@ -99,10 +102,10 @@ export const attach = (...elements) => document.documentElement.append(...elemen
 /** The answer of the web app to a request. A failure carries the reason the app gives, with its whole `answer`, or that the
  * app is not running. An answer without content, for a version the screen already has, is null. */
 async function answerTo(path, options) {
-  const response = await fetch(path, options).catch(() => { throw new Error("kulmine's web app is not running"); });
+  const response = await fetch(path, options).catch(() => { throw new Error("kulmine's web app is not running. Run kulmine open."); });
   if (response.status === 204) return null;
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(answer.error || `the web app answered ${response.status}`), {answer});
+  if (!response.ok) throw Object.assign(new Error(answer.error || `kulmine's web app failed with error ${response.status}.`), {answer});
   return answer;
 }
 
@@ -118,7 +121,7 @@ export const post = (path, body, options = {}) => answerTo(path, {method: "POST"
 export function showMark(button, isMarked) {
   button.innerHTML = iconHTML(isMarked ? "marked" : "later");
   button.setAttribute("aria-pressed", String(isMarked));
-  button.dataset.tip = isMarked ? "Remove the mark" : "Mark for later";
+  button.dataset.tip = isMarked ? "Mark as read" : "Mark for later";
 }
 
 // ---- Esc closes the surface opened last.
@@ -190,6 +193,7 @@ export function closePanel({isFocusReturned = false} = {}) {
 // ---- The toast.
 const TOAST_MS = 6000;
 const toastBox = uiElement("div", "k-ui-toast", {role: "status"});
+attach(toastBox);
 let toastTimer = 0;
 let undoOfToast = null;
 
@@ -207,14 +211,13 @@ export function toast(text, undo = null) {
   // The strip of the marks gives in `--k-dock` the height it reaches, the page's own bars included.
   const {left, right, depth} = takenAt("bottom");
   Object.assign(toastBox.style, {left: `${left + 8}px`, right: `${right + 8}px`, bottom: `calc(16px + var(--k-dock, ${depth}px))`});
-  if (!toastBox.isConnected) attach(toastBox);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, TOAST_MS);
   return () => { if (message.isConnected) hideToast(); };
 }
 
 /** Tells the user that a write to the page's store failed. */
-export const tellFailure = error => toast(`Not saved: ${error.message}`);
+export const tellFailure = error => toast(`Not saved. ${error.message}`);
 
 export function hideToast() {
   clearTimeout(toastTimer);

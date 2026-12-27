@@ -1,7 +1,7 @@
 // The changes to the files under review, on the Context and the Architecture screens: the user's, one after the other with the
 // way back from each and the question about its reason, and the agent's, read as they happen.
 import {askReason} from "/reason_menu.js";
-import {read, toast} from "/shared.js";
+import {read, tellFailure, toast} from "/shared.js";
 
 const POLL_MS = 3000;
 
@@ -33,7 +33,7 @@ export class Changes {
 
   undo() { return this.step(this.done, this.undone, change => change.takeBack(), change => `Undone: ${change.label}`); }
 
-  redo() { return this.step(this.undone, this.done, change => change.run(), change => change.label); }
+  redo() { return this.step(this.undone, this.done, change => change.run(), change => `Redone: ${change.label}`); }
 
   /** Moves the last of `fromChanges` to `toChanges`, once `act` has made it or taken it back. */
   step(fromChanges, toChanges, act, labelOf) {
@@ -51,7 +51,7 @@ export class Changes {
   /** Runs one step after the ones before it. A step that fails says why and leaves the history as it was. */
   runNext(step) {
     this.running = this.running.then(step).catch(async error => {
-      toast(error.message);
+      tellFailure(error);
       await this.refresh().catch(() => { /* The toast has told the reason. */ });
     }).then(() => {
       this.undoButton.disabled = !this.done.length;
