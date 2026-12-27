@@ -7,7 +7,7 @@ repository, from the user's own terminal only; `install` adds the check to this 
 
 `words suggest` proposes the names this computer knows: the repositories where the user opened Claude Code that are private or
 have no remote, the folders inside them where a session started, the private repositories of their GitHub account, and the
-user name of a private email address. A common word comes switched off, since it would stop many pushes.
+user name of a private email address. A common or short word comes switched off, since it would stop harmless pushes.
 """
 
 from __future__ import annotations
@@ -35,15 +35,15 @@ CLAUDE_CONFIGURATION_FILES = (Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.h
 DICTIONARY = Path("/usr/share/dict/words")
 # Folder names every project uses, beside the words of the dictionary.
 COMMON_NAMES = frozenset("""
-api app apps backend cli code demo docs dotfiles frontend lib main notes packages repo scripts server site src test tests web
-website
+api app apps backend cli code demo docs dotfiles frontend lib main notes packages repo scripts server site src stats test tests
+web website
 """.split())
 
 
 class Suggestion(NamedTuple):
     word: str
     origin: str
-    is_common: bool
+    is_ambiguous: bool
 
 
 # The suggestions
@@ -121,16 +121,21 @@ def suggestions() -> list[Suggestion]:
     """The names to propose, the ones already on the list left out."""
     listed_words, common = {word.casefold() for word in private_words()}, common_words()
     origin_by_name = {**private_github_names(), **private_project_names(), **mailbox_names()}
-    return [Suggestion(name, origin, name.lower() in common) for name, origin in sorted(origin_by_name.items(), key=str)
+    return [Suggestion(name, origin, is_ambiguous(name, common)) for name, origin in sorted(origin_by_name.items(), key=str)
             if len(name) >= MIN_WORD_CHARS and name.casefold() not in listed_words]
+
+
+def is_ambiguous(name: str, common: set[str]) -> bool:
+    """Whether the name also turns up in texts about something else: a dictionary word, its plural, or three letters."""
+    return len(name) <= MIN_WORD_CHARS or not common.isdisjoint((name.lower(), name.lower().removesuffix("s")))
 
 
 def pick(proposed: list[Suggestion]) -> list[str] | None:
     """Ask in the terminal which names to keep; None when the user leaves."""
-    chosen = {number for number, suggestion in enumerate(proposed, 1) if not suggestion.is_common}
+    chosen = {number for number, suggestion in enumerate(proposed, 1) if not suggestion.is_ambiguous}
     while True:
         for number, suggestion in enumerate(proposed, 1):
-            note = f"{suggestion.origin}{', a common word' if suggestion.is_common else ''}"
+            note = f"{suggestion.origin}{', common or short' if suggestion.is_ambiguous else ''}"
             print(f"  [{'x' if number in chosen else ' '}] {number:>3}. {suggestion.word}  ({note})")
         try:
             answer = input("Numbers to switch on or off, Enter to save the ones with an x, q to leave: ").strip()

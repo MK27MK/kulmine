@@ -458,7 +458,7 @@ class Words(Repository):
         self.assertEqual(self.privacy("words", "suggest")[0], 1, "an agent has no terminal")
         exit_code, printed = self.privacy("words", "suggest", answers="\n")
         self.assertEqual(exit_code, 0, printed)
-        self.assertRegex(printed, r"\[ \] +\d+\. docs  \(folder of zorbaco, a common word\)")
+        self.assertRegex(printed, r"\[ \] +\d+\. docs  \(folder of zorbaco, common or short\)")
         self.assertEqual(self.privacy("words")[1].splitlines()[:-1], ["flimzy", "jane.roe", "quuxly", "zorbaco"])
 
     def test_the_user_switches_names_and_can_leave(self) -> None:
