@@ -153,15 +153,6 @@ class Architecture(unittest.TestCase):
         self.assertFalse(harness_files["is_off"])
         self.assertTrue(harness_files["pieces"][0]["is_off"])
 
-    def test_the_guide_on_solutions_is_the_one_in_force(self) -> None:
-        for option in ("mvp", "long-term"):
-            settings.choose(self.root, "solutions", option)
-            part = self.part("solutions")
-            self.assertEqual(part["choice"], settings.SETTING_BY_KEY["solutions"].options[option])
-            self.assertEqual(part["pieces"][0]["file"], f"rules/solutions/{option}.md")
-        with mock.patch.dict(os.environ, KULMINE_STYLE="off"):
-            self.assertEqual((self.part("solutions")["choice"], self.part("solutions")["is_off"]), ("Off", True))
-
 
 class HarnessFilesOnTheMap(unittest.TestCase):
     """The harness files of the open project, each at the place its mechanism gives it."""

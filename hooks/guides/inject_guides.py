@@ -2,8 +2,9 @@
 """Put kulmine's guides in the agent's context: the rules no hook can check, the chat rules and the ones on commits.
 
 A rule a hook can check lives in that hook's `rules.md`. The guides are the files in `rules/`, which govern the agent's
-work and decisions, and the one in `rules/solutions/` for the kind of solution the project chose (`solutions` in
-`hooks/settings.py`). A guide that only serves a part the project turned off stays out (`guides` in the same file).
+work and decisions. A guide that only serves a part the project turned off stays out (`guides` in `hooks/settings.py`). The
+Scale section of the project's `PRODUCT.md` takes the place of the guide on solutions (`SOLUTIONS`). It comes from here even
+where `CLAUDE.md` imports the file, because Claude Code starts some subagents, such as Plan, without `CLAUDE.md`.
 
 - `SessionStart` injects them into the main session, at start and again after a compaction. The rules on commits
   (`COMMITS`) come along in a git repository whose project keeps them on, so the agent commits before the Stop hook asks.
@@ -29,18 +30,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
+sys.path.insert(0, str(ROOT / "skills" / "context-review" / "scripts"))
 import settings  # noqa: E402
 from repository import checkout  # noqa: E402
 
 RULES = ROOT / "rules"
 KB = RULES / "kb.md"
+SOLUTIONS = RULES / "solutions.md"
+# The rules of a project that chose MVP in `settings.solutions` of `.kulmine/config.json`, an option older than `PRODUCT.md`.
+MVP = ROOT / "skills" / "project-files" / "mvp.md"
+MVP_ORIGIN = ("The project chose these rules on solutions with `settings.solutions` in `.kulmine/config.json`, and they hold "
+              "until its `PRODUCT.md` has a `## Scale` section. Tell the user once, in one line, that "
+              "`kulmine:project-files` writes that section with them.")
+SCALE = "# Solutions\n\nThe project's own rules, from its `PRODUCT.md`:\n\n{section}"
+SCALE_LIMIT = 2_000
+COMMENT = re.compile(r"<!--.*?-->", re.S)
 CHAT = ROOT / "hooks" / "chat" / "rules.md"
 COMMITS = ROOT / "hooks" / "git" / "rules.md"
 JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
 # The settings whose switch reaches an open session with the user's next message.
-SWITCHED_KEYS = ("solutions", "commits", "kb_notes")
-NEW_SOLUTIONS = ("The user changed the kind of solution this project wants. From this message on, the rules below replace "
-                 "the ones on solutions you received before.\n\n{guide}")
+SWITCHED_KEYS = ("commits", "kb_notes")
 TURNED_ON = "The user turned {part} on for this project. From this message on, follow the rules below.\n\n{guide}"
 COMMITS_OFF = "The user turned commits off for this project. From this message on, commit only when the user asks."
 IS_CLOUD_SESSION = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
@@ -50,24 +59,59 @@ def text(guide: Path) -> str:
     return guide.read_text(encoding="utf-8").strip()
 
 
-def solutions_guide(solutions: str) -> Path:
-    return RULES / "solutions" / f"{solutions}.md"
+def scale_section(folder: Path) -> str:
+    """The Scale section of the `PRODUCT.md` of the project around `folder`, which says how much to build ahead of growth,
+    with the headings under it, or "" when it has no words."""
+    # Every message of the user starts this script too, and none of them needs the module.
+    import approvals
+    root = checkout(str(folder)) or settings.project(folder)
+    try:
+        source = (root / "PRODUCT.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    sections = approvals.sections(source)
+    # A title, with its one `#`, is the product's name.
+    key = next((section.key for section in sections
+                if section.heading.casefold() == "scale" and section.text.startswith("##")), None)
+    texts = [section.text for section in sections
+             if key and (section.key == key or section.key.startswith(key + approvals.SEPARATOR))]
+    has_words = any("\n" in COMMENT.sub("", text).strip() for text in texts)
+    return "\n\n".join(texts) if has_words else ""
+
+
+def has_chosen_mvp(folder: Path) -> bool:
+    """Whether the project's configuration still holds the choice of MVP (`MVP`)."""
+    try:
+        choice_by_key = settings.read_config(folder).get("settings")
+    except (OSError, settings.Invalid):
+        return False
+    return isinstance(choice_by_key, dict) and choice_by_key.get("solutions") == "mvp"
+
+
+def solutions_rules(folder: Path, is_main_session: bool) -> list[str]:
+    """The rules on how much to build: the project's own, or kulmine's."""
+    scale = scale_section(folder)
+    if len(scale) > SCALE_LIMIT:
+        scale = f"{scale[:SCALE_LIMIT]}… (the rest is in `PRODUCT.md`)"
+    if scale:
+        return [SCALE.format(section=scale)]
+    if not has_chosen_mvp(folder):
+        return [text(SOLUTIONS)]
+    return [text(MVP), MVP_ORIGIN] if is_main_session else [text(MVP)]
 
 
 def rules(folder: Path, is_main_session: bool = False) -> str:
     """Every guide for the project around `folder`, and in the main session the rules on commits."""
-    guides = [guide for guide in sorted(RULES.glob("*.md"))
-              if not settings.is_file_off(f"rules/{guide.name}", folder)]
-    guides.append(solutions_guide(settings.chosen("solutions", folder)))
+    guides = [text(guide) for guide in sorted(RULES.glob("*.md"))
+              if guide != SOLUTIONS and not settings.is_file_off(f"rules/{guide.name}", folder)]
+    guides += solutions_rules(folder, is_main_session)
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
-        guides.append(COMMITS)
-    return "\n\n".join(map(text, guides))
+        guides.append(text(COMMITS))
+    return "\n\n".join(guides)
 
 
 def new_guide(key: str, option: str, folder: Path) -> str:
     """The words that bring the user's new choice for the setting `key` to an open session, or "" when it needs none."""
-    if key == "solutions":
-        return NEW_SOLUTIONS.format(guide=text(solutions_guide(option)))
     if key == "kb_notes":
         # Turned off, the KB stops reaching the session, and its guide has nothing left to act on.
         return TURNED_ON.format(part="their KB", guide=text(KB)) if option == settings.ON else ""

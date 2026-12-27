@@ -6,10 +6,12 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 
 - Update your branch as soon as a session changes your knowledge of a field, so the KB mirrors your current abilities.
 - Prioritize the know-how on meta-tasks, the ways you carry out tasks ([learning.md](learning.md)): a task admits several good procedures, and the case decides the best one.
-- Write for each choice of the meta-task its deciding criterion, the condition that reverses the criterion and its evidence: a source you opened, or the work that proved it.
+- Write for each choice of the meta-task its deciding criterion, by the [rules on know-how](../../hooks/kb/rules.md): a hook checks the note against them.
+- Read two of the user's own notes on a way of working before you write.
+- Give the note their form.
 - Doubt each criterion as a demanding professional would: look for the case it fails before you write it down.
-- Leave out stray facts, the user's mere preferences ("prefers blue") and procedures written from memory.
-- Extend the note on the meta-task before you open another.
+- Leave out stray facts, the user's mere preferences ("prefers blue"), procedures written from memory and the steps of the learning phase.
+- Put a new criterion in the note on the meta-task, in place of the weakest one, before you open another note.
 - Rewrite the note when a result contradicts it: a second version below the first leaves the next reader to choose.
 - Put the note in its field's folder.
 - Name the note with the words a request for that job would use: the search matches them.

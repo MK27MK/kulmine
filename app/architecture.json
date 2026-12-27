@@ -102,7 +102,14 @@
             {
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect My KB",
-              "says": "Stops the agent from writing in your KB."
+              "says": "Blocks the agent's edits to My KB."
+            },
+            {
+              "file": "hooks/kb/check_agent_notes.py",
+              "name": "Check notes in AI KB",
+              "says": "Sends back a note in AI KB that is too long, or that a model finds useful for one job only.",
+              "has_model": true,
+              "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
           ]
         },
@@ -273,13 +280,17 @@
           ]
         },
         {
-          "setting": "solutions",
+          "name": "Project files",
+          "summary": "Gives the agent your direction for the project from three files: PRODUCT.md, DESIGN.md and SECURITY.md.",
           "pieces": [
             {
-              "file": "rules/solutions/long-term.md",
-              "name": "Long-term or MVP",
-              "says": "The guide of the choice in force: a solution that lasts, or the least that solves the problem.",
-              "files": ["rules/solutions/mvp.md"]
+              "file": "skills/project-files/SKILL.md",
+              "says": "Writes and updates with you the vision and the priorities, the look of the interface and the threats."
+            },
+            {
+              "file": "rules/solutions.md",
+              "name": "Solutions",
+              "says": "Asks the agent for solutions that last. A Scale section in PRODUCT.md takes its place."
             },
             {
               "file": "rules/behavior.md",
@@ -313,8 +324,13 @@
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
-              "name": "Mark unapproved sections",
-              "says": "Names the sections the agent just read that nobody approved, so it checks them first."
+              "name": "Mark unreviewed sections",
+              "says": "Lists the unreviewed context for the agent, so it checks that context first.",
+              "at": {
+                "SessionStart": "Lists the unreviewed sections of PRODUCT.md, which every session starts with.",
+                "SubagentStart": "Lists the same sections for every subagent.",
+                "PostToolUse": "Lists the unreviewed sections of the file the agent just read."
+              }
             },
             {
               "file": "rules/context.md",

@@ -23,7 +23,7 @@ class HarnessPaths(unittest.TestCase):
     def test_the_files_that_instruct_an_agent_are_harness_files(self):
         for path in ("CLAUDE.md", "docs/CLAUDE.md", "AGENTS.md", "CLAUDE.local.md", "skills/checkout/SKILL.md",
                      "skills/checkout/payments.md", ".claude/skills/deploy/SKILL.md", ".claude/rules/tests.md",
-                     "rules/behavior.md", "rules/solutions/mvp.md", ".claude/rules/api/errors.md",
+                     "rules/behavior.md", "rules/payments/refunds.md", ".claude/rules/api/errors.md",
                      "agents/reviewer.md", ".claude/agents/reviewer.md", "output-styles/terse.md",
                      ".claude/commands/ship.md", "hooks/chat/rules.md", "clients/till/.claude/rules/tests.md"):
             self.assertTrue(harness_files.is_harness_path(path), path)
@@ -36,7 +36,7 @@ class HarnessPaths(unittest.TestCase):
             self.assertEqual(harness_files.mechanism(path), mechanism, path)
 
     def test_docs_and_code_are_not_harness_files(self):
-        for path in ("README.md", "docs/rules/pricing.md", "skills/checkout/README.md", "skills/checkout/scripts/run.py",
+        for path in ("README.md", "PRODUCT.md", "DESIGN.md", "SECURITY.md", "docs/rules/pricing.md", "skills/checkout/README.md", "skills/checkout/scripts/run.py",
                      "hooks/chat/notes.md", "src/agents/reviewer.md", "rules/behavior.txt", "CHANGELOG.md"):
             self.assertFalse(harness_files.is_harness_path(path), path)
 
