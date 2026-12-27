@@ -18,7 +18,7 @@ const REFRESH_MS = 20_000
 
 const NAME_BY_PLACE: Record<CommentPlace, string> = {
   pages: "this project's kulmine pages",
-  context: 'the Context screen',
+  context: 'the Context and Architecture screens',
   glossary: 'the glossary',
 }
 

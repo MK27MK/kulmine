@@ -155,7 +155,7 @@
         },
         {
           "name": "Your corrections",
-          "summary": "A comment you leave on a page fixes the cause, for the next pages too.",
+          "summary": "Each comment or change you make on the agent's work fixes the instruction behind it, for the next work too.",
           "pieces": [
             {
               "file": "app/comments.js",
@@ -163,8 +163,15 @@
               "says": "Lets you comment on any passage of a page and of this map."
             },
             {
-              "file": "skills/page-comments/SKILL.md",
-              "says": "Answers each comment and fixes its cause in kulmine, on a branch for you to merge."
+              "file": "app/reason_menu.js",
+              "name": "Reason for a change",
+              "says": "Asks you why after you change the agent's work, in a small field you may ignore."
+            },
+            {
+              "file": "app/corrections.py",
+              "name": "Collection of your corrections",
+              "says": "Lists your comments, for the agent to answer, and your changes and chat messages, for maintenance to fix their cause.",
+              "files": ["app/kb_edits.py"]
             }
           ]
         }
@@ -296,7 +303,7 @@
           "pieces": [
             {
               "file": "skills/context-review/SKILL.md",
-              "says": "Opens the file you name for you to approve, compare and comment section by section, and answers your comments."
+              "says": "Opens the file you name for you to approve, compare and comment section by section."
             },
             {
               "file": "app/context.html",
@@ -571,8 +578,8 @@
             },
             {
               "file": "skills/maintenance/scripts/user_messages.py",
-              "name": "Your corrections",
-              "says": "Lists the messages you typed in the project's sessions since the last run, each after the reply it answers."
+              "name": "Your chat messages",
+              "says": "Reads the messages you typed in the project's sessions since the last run, each after the reply it answers, for the collection of your corrections."
             }
           ]
         }

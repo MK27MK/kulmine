@@ -189,6 +189,7 @@ export class FilePane {
         const answer = await post("/api/context/delete", {path});
         await this.screen.open("");
         this.screen.takeFiles(answer);
+        return answer.correction;
       },
       takeBack: async () => {
         this.screen.takeFiles(await post("/api/context/restore", {path}));
@@ -212,17 +213,22 @@ export class FilePane {
   disable(start, end, name) {
     // The part's id while it is out of the file, and its place while it is in.
     const part = {id: "", start, end};
-    return this.screen.make({label: `Disabled ${name}`, run: () => this.takeOut(part), takeBack: () => this.putBack(part)});
+    return this.screen.make({label: `Disabled ${name}`, run: () => this.takeOut(part), takeBack: () => this.putBack(part), placeOf: () => this.placeOf(part.id)});
   }
+
+  /** The box of a disabled part, null once the pane stops showing it. */
+  placeOf(id) { return $(`[data-part="${CSS.escape(id)}"]`, this.element)?.closest(".ghost, .off, .lost-part").getBoundingClientRect() ?? null; }
 
   enable(id, place) {
     const part = {id};
     return this.screen.make({label: "Enabled it again", run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
   }
 
+  /** Takes a part out of the file and returns the id of the correction this makes. */
   async takeOut(part) {
-    const {start, end} = part;
-    part.id = (await this.send("disable", {start, end, text: this.textBetween(start, end)})).done.id;
+    const {start, end} = part, {done, correction} = await this.send("disable", {start, end, text: this.textBetween(start, end)});
+    part.id = done.id;
+    return correction;
   }
 
   /** Puts a part back in its place, or after the line `place` names. Without its place, the user picks one: false then, for
@@ -231,7 +237,7 @@ export class FilePane {
     try {
       Object.assign(part, (await this.send("enable", {id: part.id, ...place})).done);
       this.stopPlacing();
-      return true;
+      return "";
     } catch (error) {
       if (!error.answer?.lost) throw error;
       await this.refresh();

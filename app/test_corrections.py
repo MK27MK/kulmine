@@ -162,11 +162,50 @@ class Collection(AppCase):
         self.assertEqual(self.listed(), [])
 
     def test_a_disabled_instruction_is_a_correction_while_it_stays_off(self) -> None:
-        self.post("/api/review/disable", {"path": "RULES.md", "text": "Ship on Fridays.", "start": {"line": 3, "column": 0},
-                                          "end": {"line": 4, "column": 0}})
-        [turned_off] = self.listed()
-        self.assertEqual((turned_off["place"], turned_off["change"].splitlines()[1:]),
-                         (str(self.root / "RULES.md"), ["-Ship on Fridays."]))
+        change_id = self.save_term("Order", definition="A request.")
+        answer = self.post("/api/review/disable", {"path": "RULES.md", "text": "Ship on Fridays.",
+                                                   "start": {"line": 3, "column": 0}, "end": {"line": 4, "column": 0}})[1]
+        self.post("/api/corrections/explain", {"id": answer["correction"], "reason": "Nobody is there on Saturday."})
+        rewritten, turned_off = self.listed()
+        self.assertEqual((rewritten["id"], turned_off["id"]), (change_id, answer["correction"]))
+        self.assertEqual((turned_off["place"], turned_off["change"].splitlines()[1:], turned_off["reason"]),
+                         (str(self.root / "RULES.md"), ["-Ship on Fridays."], "Nobody is there on Saturday."))
+        self.post("/api/review/enable", {"path": "RULES.md", "id": answer["done"]["id"]})
+        self.assertEqual([correction["id"] for correction in self.listed()], [change_id])
+
+    def test_words_disabled_inside_a_line_show_the_whole_line(self) -> None:
+        self.post("/api/review/disable", {"path": "RULES.md", "text": " on Fridays", "start": {"line": 3, "column": 4},
+                                          "end": {"line": 3, "column": 15}})
+        self.assertEqual(self.listed()[0]["change"].splitlines()[1:], ["-Ship on Fridays.", "+Ship."])
+
+    def test_a_deleted_markdown_file_is_a_correction_until_it_comes_back(self) -> None:
+        correction_id = self.post("/api/context/delete", {"path": "RULES.md"})[1]["correction"]
+        self.post("/api/corrections/explain", {"id": correction_id, "reason": "The code says it."})
+        [deleted] = self.listed()
+        self.assertEqual((deleted["id"], deleted["place"], deleted["reason"]),
+                         (correction_id, str(self.root / "RULES.md"), "The code says it."))
+        self.assertEqual(deleted["change"].splitlines()[1:], ["-# Rules", "-", "-Ship on Fridays."])
+        self.assertEqual(self.post("/api/context/restore", {"path": "RULES.md"})[1]["correction"], "")
+        self.assertEqual(self.listed(), [])
+
+    def test_a_long_change_is_cut_and_names_the_place_of_its_rest(self) -> None:
+        (self.root / "RULES.md").write_text("Ship on Fridays.\n" * 1000)
+        correction_id = self.post("/api/context/delete", {"path": "RULES.md"})[1]["correction"]
+        [deleted] = self.listed()
+        self.assertLess(len(deleted["change"]), 2 * corrections.MAX_CHANGE_CHARS)
+        self.assertTrue(deleted["change"].endswith(f"(the rest: {correction_id} in {page_data.HOME / corrections.STORE})"))
+
+    def test_one_answer_closes_a_thread_with_two_comments_on_a_passage(self) -> None:
+        opener = {"path": "RULES.md", "key": "Rules", "quote": "Fridays", "nth": 0, "text": "Which ones?"}
+        self.post("/api/review/comment", opener)
+        self.post("/api/review/comment", {"answers": self.listed()[0]["id"].partition(":")[2], "text": "All of them?"})
+        [on_passage] = self.listed("--waiting")
+        self.assertEqual((on_passage["quote"], on_passage["occurrence"], [turn["text"] for turn in on_passage["thread"]]),
+                         ("Fridays", 1, ["Which ones?", "All of them?"]))
+        self.assertEqual(self.run_command("answer", on_passage["id"], "The first of the month.").returncode, 0)
+        self.assertEqual(self.listed("--waiting"), [])
+        [answered] = self.listed("--all")
+        self.assertEqual([turn["role"] for turn in answered["thread"]], ["user", "user", "agent"])
 
     def test_what_was_listed_is_treated_and_the_comments_stay_open(self) -> None:
         self.comment_everywhere()

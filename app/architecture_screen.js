@@ -196,7 +196,7 @@ document.addEventListener("keydown", event => {
   lastInput = "keyboard";
   if (!state.view || event.metaKey || event.ctrlKey || event.altKey) return;
   // The keys typed in a field or in the comments are theirs, and so is the Esc that closes the surface opened last.
-  if (event.target.closest?.(".k-ui, input:not([type=checkbox]), textarea") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar, .placing")) return;
+  if (event.target.closest?.(".k-ui, input:not([type=checkbox]), textarea") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar, .k-reason, .placing")) return;
   // The button of an open explanation is one Tab after its file, though it lies at the end of the page.
   const commentButton = explained.isPinned && $(".btn", tip);
   if (event.key === "Tab" && !event.shiftKey && commentButton && event.target === explained.anchor) {

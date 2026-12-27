@@ -158,17 +158,18 @@ def delete_page(root: Path, page: Path) -> None:
     shutil.move(page, trashed_page)
 
 
-def delete_context_file(root: Path, relative: str) -> None:
-    """Move a markdown file under review to the trash, where `restore_context_file` finds it again."""
+def delete_context_file(root: Path, relative: str) -> str:
+    """Move a markdown file under review to the trash, where `restore_context_file` finds it again, and return its text."""
     if relative not in approvals.context_files(root):
         raise ValueError(f"{relative} is not a markdown file under review in this project")
     trashed_file = trash_folder(root) / "context" / relative
     trashed_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(root / relative, trashed_file)
+    return trashed_file.read_text(encoding="utf-8", errors="replace")
 
 
-def restore_context_file(root: Path, relative: str) -> None:
-    """Put a deleted context file back where it was."""
+def restore_context_file(root: Path, relative: str) -> str:
+    """Put a deleted context file back where it was and return its text."""
     trash = (trash_folder(root) / "context").resolve()
     trashed_file = (trash / relative).resolve()
     context_file = (root / relative).resolve()
@@ -179,6 +180,7 @@ def restore_context_file(root: Path, relative: str) -> None:
         raise ValueError("a file with this path exists again")
     context_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_file, context_file)
+    return context_file.read_text(encoding="utf-8", errors="replace")
 
 
 def restore_page(root: Path, relative: str) -> Path:
@@ -347,20 +349,23 @@ class Handler(kb_api.KBRoutes, review.Handler):
         self.json(200, {})
 
     def change_context_file(self) -> None:
-        """Deletes or restores a markdown file under review: `{path}`, answered with the files to review."""
+        """Deletes or restores a markdown file under review: `{path}`, answered with the files to review and the id of the
+        correction the change makes."""
         body = self.posted(HEADER)
         if body is None:
             return
         root = self.store.root
         try:
-            relative = str(body.get("path") or "")
+            relative, deleted_text, restored_text = str(body.get("path") or ""), "", ""
             if self.path == "/api/context/delete":
-                delete_context_file(root, relative)
+                deleted_text = delete_context_file(root, relative)
             else:
-                restore_context_file(root, relative)
+                restored_text = restore_context_file(root, relative)
+            correction_id = corrections.record(root, root / relative, "", deleted_text, restored_text)
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary()})
+        self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary(),
+                        "correction": correction_id})
 
     def send_settings(self) -> None:
         """Sends the parts of kulmine with the project's choice for each, and the request for a verify skill while the

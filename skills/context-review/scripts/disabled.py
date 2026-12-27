@@ -5,14 +5,16 @@ The store is `.kulmine/disabled.json`, `{"parts": [...]}`, in the order the part
 the exact text cut out, and the text around it (`before`, `after`, up to CONTEXT (200) characters each) that finds its place
 again after the file changed. A place is found when the text around it occurs exactly once in the file, trying shorter
 contexts down to 20 characters (the smallest of CONTEXT_STEPS); parts disabled later are put back first, in memory, so neighbouring parts
-find each other's text. A part whose place is no longer found is lost: the person picks a line for it. Standard
-library only, Python 3.9 or later.
+find each other's text. A part whose place is no longer found is lost: the person picks a line for it. The collection
+of the user's corrections, `app/corrections.py`, lists each disabled part with the time `at` which the user disabled it.
+Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 STORE = Path(".kulmine") / "disabled.json"
@@ -203,7 +205,7 @@ def disable(root: Path, path: str, start: dict, end: dict, text: str, atomic) ->
             first -= 1
     part = {"id": uuid.uuid4().hex[:8], "path": path, "text": source[first:last], "whole_line": whole_line,
             "before": source[max(0, first - CONTEXT):first], "after": source[last:last + CONTEXT],
-            "line": source.count("\n", 0, first) + 1}
+            "line": source.count("\n", 0, first) + 1, "at": datetime.now(timezone.utc).isoformat()}
     state = read(root)
     atomic(root / path, source[:first] + source[last:])
     state["parts"].append(part)

@@ -43,6 +43,7 @@ import repository  # noqa: E402
 STORE = "corrections.json"
 # The section of a correction on the name of a page.
 TITLE = "title"
+MAX_CHANGE_CHARS = 4000
 
 
 class Invalid(ValueError):
@@ -116,10 +117,9 @@ def context_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     import approvals  # noqa: PLC0415
 
     for checkout in scope.checkouts:
-        comments = approvals.Store(checkout).read()["comments"]
-        for comment, thread in review_threads(comments, ("path", "key"), is_every_one):
-            yield {"id": comment["id"], "at": comment.get("at", ""), "project": str(main_folder(checkout)),
-                   "place": str(checkout / comment.get("path", "")), "section": comment.get("key", ""), "thread": thread}
+        for thread in approvals.threads(approvals.Store(checkout).read()["comments"], is_every_one=True):
+            if is_every_one or approvals.is_waiting(thread):
+                yield review_correction(thread, checkout, checkout / thread["path"], thread["key"])
 
 
 def answer_context_comment(scope: Scope, comment_id: str, text: str) -> bool:
@@ -133,13 +133,13 @@ def answer_context_comment(scope: Scope, comment_id: str, text: str) -> bool:
 
 
 def glossary_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
+    import approvals  # noqa: PLC0415
     import glossary  # noqa: PLC0415
 
     for checkout in scope.checkouts:
-        comments = glossary.Project(checkout).state()["comments"]
-        for comment, thread in review_threads(comments, ("term",), is_every_one):
-            yield {"id": comment["id"], "at": comment.get("at", ""), "project": str(main_folder(checkout)),
-                   "place": str(checkout / glossary.GLOSSARY), "section": comment.get("term", ""), "thread": thread}
+        for thread in approvals.threads(glossary.Project(checkout).state()["comments"], is_every_one=True):
+            if is_every_one or approvals.is_waiting(thread):
+                yield review_correction(thread, checkout, checkout / glossary.GLOSSARY, thread["term"])
 
 
 def answer_glossary_comment(scope: Scope, comment_id: str, text: str) -> bool:
@@ -152,19 +152,14 @@ def answer_glossary_comment(scope: Scope, comment_id: str, text: str) -> bool:
     return False
 
 
-def review_threads(comments: list[dict], place: tuple[str, ...], is_every_one: bool) -> Iterator[tuple[dict, list[dict]]]:
-    """The user's comments of the Context screen, each with its thread: the turns before it on the same section or term,
-    then the agent's answers to it. `place` holds the fields that name the section or the term."""
-    for index, comment in enumerate(comments):
-        if comment["by"] != "user" or comment["resolved"] and not is_every_one:
-            continue
-        is_same_place = [all(other.get(part) == comment.get(part) for part in place) for other in comments]
-        turns = [other for other, is_here in zip(comments[:index + 1], is_same_place) if is_here]
-        for later_turn in [other for other, is_here in zip(comments[index + 1:], is_same_place[index + 1:]) if is_here]:
-            if later_turn["by"] == "user":
-                break
-            turns.append(later_turn)
-        yield comment, [{"role": turn["by"], "text": turn.get("text", ""), "at": turn.get("at", "")} for turn in turns]
+def review_correction(thread: dict, checkout: Path, file: Path, section: str) -> dict:
+    """A thread of the user on a section of a file under review, or on a term of the glossary, as the collection lists it."""
+    import approvals  # noqa: PLC0415
+
+    passage = {"quote": thread["quote"], "occurrence": thread["nth"] + 1} if "quote" in thread else {}
+    return {"id": thread["id"], "at": thread["at"], "project": str(main_folder(checkout)), "place": str(file),
+            "section": section, **passage,
+            "thread": [{"role": turn["by"], "text": turn["text"], "at": turn["at"]} for turn in approvals.turns(thread)]}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -189,15 +184,21 @@ def disabled_instructions(scope: Scope, is_every_one: bool) -> Iterator[dict]:
 
     for checkout in scope.checkouts:
         for part in disabled.read(checkout)["parts"]:
+            # The user may turn off a few words: the whole line gives their context.
+            line_start, line_end = part["before"].rpartition("\n")[2], part["after"].partition("\n")[0]
+            change = shortened(changed_lines(line_start + part["text"] + line_end, line_start + line_end),
+                               f"{part['id']} in {checkout / disabled.STORE}")
             yield {"id": part["id"], "at": part.get("at", ""), "project": str(main_folder(checkout)),
-                   "place": str(checkout / part["path"]), "change": changed_lines(part["text"].strip("\n"), "")}
+                   "place": str(checkout / part["path"]), "change": change}
 
 
 def recorded_changes(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     for change_id, change in read_state()["changes"].items():
         if scope.holds(change["project"]):
+            lines_of_change = shortened(changed_lines(change["before"], change["after"]),
+                                        f"{change_id} in {page_data.HOME / STORE}")
             yield {"id": source_of(change_id)[1], "at": change["at"], "project": change["project"], "place": change["place"],
-                   "section": change["section"], "change": changed_lines(change["before"], change["after"])}
+                   "section": change["section"], "change": lines_of_change}
 
 
 def chat_messages(scope: Scope, is_every_one: bool) -> Iterator[dict]:
@@ -223,8 +224,9 @@ SOURCES = {
     "context": Source("a comment on a section of the project's markdown files", context_comments, answer_context_comment),
     "glossary": Source("a comment on a term of the glossary", glossary_comments, answer_glossary_comment),
     "kb": Source("the user's change to a note of AI KB, the agent's version of the KB", kb_changes),
-    "disabled": Source("an instruction the user turned off on the Context screen", disabled_instructions),
-    "app": Source("a term the user rewrote or deleted, a page they renamed or deleted", recorded_changes),
+    "disabled": Source("a part of a markdown file the user turned off", disabled_instructions),
+    "app": Source("a term the user rewrote or deleted, a page they renamed or deleted, a markdown file they deleted",
+                  recorded_changes),
     "chat": Source("a message in a session, to read for a correction", chat_messages),
 }
 
@@ -342,6 +344,11 @@ def changed_lines(before: str, after: str) -> str:
     """The lines that changed, with a `-` or a `+`, between the ones around them."""
     lines = difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=1)
     return "\n".join(list(lines)[2:])
+
+
+def shortened(change: str, place_of_rest: str) -> str:
+    """The changed lines, cut when they are long: `place_of_rest` tells the agent where to read the rest."""
+    return change if len(change) <= MAX_CHANGE_CHARS else f"{change[:MAX_CHANGE_CHARS]}…\n(the rest: {place_of_rest})"
 
 
 def now() -> str:

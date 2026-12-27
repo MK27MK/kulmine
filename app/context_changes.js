@@ -1,5 +1,6 @@
 // The changes to the files under review, on the Context and the Architecture screens: the user's, one after the other with the
-// way back from each, and the agent's, read as they happen.
+// way back from each and the question about its reason, and the agent's, read as they happen.
+import {askReason} from "/reason_menu.js";
 import {read, toast} from "/shared.js";
 
 const POLL_MS = 3000;
@@ -15,14 +16,18 @@ export class Changes {
   }
 
   /** Makes a change of the user's: `run` makes it, now and on a redo, `takeBack` undoes it, `label` tells it. Both run with the
-   * file at `path` open. A `run` that answers false changed nothing. */
-  make({label, run, takeBack, path = this.openPath()}) {
+   * file at `path` open. `run` answers the id of the correction it makes, if any, and false when it changed nothing. `placeOf()`
+   * gives the box of the changed point, null once it is off the screen: the question about the reason shows there, or at the
+   * place of the user's action. */
+  make({label, run, takeBack, placeOf = () => null, path = this.openPath()}) {
     const change = {label, run, takeBack, path};
     return this.runNext(async () => {
-      if (await run() === false) return;
+      const correctionId = await run();
+      if (correctionId === false) return;
       this.done.push(change);
       this.undone.length = 0;
       toast(label, () => this.undo());
+      askReason(correctionId, placeOf() && placeOf);
     });
   }
 
@@ -39,6 +44,7 @@ export class Changes {
       await act(change);
       toChanges.push(fromChanges.pop());
       toast(labelOf(change));
+      askReason("");
     });
   }
 

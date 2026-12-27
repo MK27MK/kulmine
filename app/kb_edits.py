@@ -17,14 +17,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import ai_copy
+import corrections
 import kb_version
 import note_text
 
 # The trailer of a commit the user made on the agent's branch from the KB screen: the next edit of the same note joins
 # it, until GitHub has it.
 EDIT_TRAILER = "Kulmine-Edit: "
-# A longer change is cut, and its commit shows the rest.
-MAX_CHANGE_CHARS = 4000
 COMMIT = re.compile(r"^\x1e(?P<commit>[0-9a-f]+)\x1f(?P<parent>[0-9a-f]*)[^\x1f]*\x1f(?P<time>\d+)\x1f(?P<message>.*?)\x1f$",
                     re.M | re.S)
 PATH_LINE = re.compile(r"^(?P<side>---|\+\+\+|rename from|rename to) (?P<path>.*?)\t?$", re.M)
@@ -125,9 +124,7 @@ def as_correction(kb: Path, edit: Edit) -> dict:
     changes = []
     for file in edit.files:
         changes += [f"{file.old_path} → {file.new_path}" if file.is_renamed else file.path, *filter(None, [file.hunks])]
-    change = "\n".join(changes)
-    if len(change) > MAX_CHANGE_CHARS:
-        change = f"{change[:MAX_CHANGE_CHARS]}…\n(the rest: git -C {copy} show {edit.commit[:12]})"
+    change = corrections.shortened("\n".join(changes), f"git -C {copy} show {edit.commit[:12]}")
     return {"id": edit.id, "at": datetime.fromtimestamp(edit.made_at, timezone.utc).isoformat(), "project": str(kb),
             "place": str(copy / edit.files[0].path), "change": change}
 

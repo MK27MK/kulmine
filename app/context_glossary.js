@@ -78,12 +78,14 @@ export class GlossaryPane {
     this.draw();
   }
 
-  /** Writes to the glossary; `onSaved` runs on the saved glossary before the pane shows it. */
+  /** Writes to the glossary and returns the id of the correction this makes; `onSaved` runs on the saved glossary before the pane
+   * shows it. */
   async send(action, body, onSaved = () => {}) {
     const snapshot = await post(`/api/glossary/${action}`, body);
     onSaved();
     this.take(snapshot);
     await this.screen.readFiles();
+    return snapshot.correction;
   }
 
   termOf(name) { return this.terms.find(term => term.name === name); }
@@ -205,19 +207,26 @@ export class GlossaryPane {
   save(formName) {
     const {base, texts} = this.editing.get(formName), termBefore = this.termOf(formName), name = texts.name.trim();
     const change = {base};
-    const save = (body, onSaved) => this.send("save", body, onSaved).then(() => { change.base = this.termOf(body.name).hash; });
+    const save = async (body, onSaved) => {
+      const correctionId = await this.send("save", body, onSaved);
+      change.base = this.termOf(body.name).hash;
+      return correctionId;
+    };
     return this.screen.make({
       label: `${termBefore ? "Saved" : "Added"} ${name}`,
+      placeOf: () => $(".definition", this.cardOf(name) || document.createElement("div"))?.getBoundingClientRect() ?? null,
       run: async () => {
         const target = termBefore ? {old_name: formName, base: change.base} : {};
+        let correctionId = "";
         try {
-          await save({...texts, name, ...target}, () => this.editing.delete(formName));
+          correctionId = await save({...texts, name, ...target}, () => this.editing.delete(formName));
         } catch (error) {
           if (!this.editing.has(formName)) throw error;
           await this.explain(formName, error);
           return false;
         }
         this.cardOf(name)?.scrollIntoView({block: "nearest"});
+        return correctionId;
       },
       takeBack: async () => {
         if (!termBefore) return this.send("delete", {name, base: change.base});
