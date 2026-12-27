@@ -1,4 +1,4 @@
-"""Parts of a project's context files that the person disabled on the Context screen: each is cut out of its file, so
+"""Parts of a project's markdown files that the person disabled in kulmine's web app: each is cut out of its file, so
 agents and hooks no longer read it, and kept here to put back where it was when the person enables it again.
 
 The store is `.kulmine/disabled.json`, `{"parts": [...]}`, in the order the parts were disabled. A part holds its file,

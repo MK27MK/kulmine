@@ -21,13 +21,10 @@ import argparse
 import hashlib
 import http.server
 import json
-import os
 import re
 import sys
 import threading
 import time
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -165,16 +162,9 @@ def normal(text: dict) -> dict:
 # ---------------------------------------------------------------------------------------------------------------------
 # The project: the glossary file and the review state beside it.
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-class Conflict(Exception):
-    pass
-
-
-class Invalid(Exception):
-    pass
+atomic = approvals.atomic
+Conflict = approvals.Conflict
+Invalid = approvals.Invalid
 
 
 class Project:
@@ -326,45 +316,39 @@ class Project:
                 state["approved"].pop(term.name, None)
             self.save_state(state)
 
-    def comment(self, body: dict, by: str = "user") -> dict:
-        text = (body.get("text") or "").strip()
-        if not text:
-            raise Invalid("a comment needs text")
+    def comment(self, body: dict) -> dict:
+        """Keep a comment of the user on a term, or their reply in a thread."""
         with self.lock:
             state = self.state()
-            name = body.get("term") or ""
-            if not any(t.name == name for t in terms(self.read())):
-                raise Invalid(f"{name} is not in the glossary")
-            comment = {"id": uuid.uuid4().hex[:8], "term": name, "by": by, "text": text, "at": now(),
-                       "resolved": False}
-            state["comments"].append(comment)
+            if body.get("answers"):
+                name = approvals.find_comment(state["comments"], body["answers"])["term"]
+            else:
+                name = body.get("term") or ""
+                if not any(term.name == name for term in terms(self.read())):
+                    raise Invalid(f"{name} is not in the glossary")
+            comment = approvals.add_comment(state["comments"], {"term": name}, body, by="user")
             self.save_state(state)
             return comment
 
     def resolve(self, body: dict) -> None:
         with self.lock:
             state = self.state()
-            comment = next((c for c in state["comments"] if c["id"] == body.get("id")), None)
-            if comment is None:
-                raise Invalid("no such comment")
-            if body.get("delete"):
-                state["comments"].remove(comment)
-            else:
-                comment["resolved"] = bool(body.get("resolved", True))
+            approvals.settle_comment(state["comments"], body)
+            self.save_state(state)
+
+    def restore_comment(self, body: dict) -> None:
+        with self.lock:
+            state = self.state()
+            approvals.restore_comment(state["comments"], body.get("comment") or {})
             self.save_state(state)
 
     def reply(self, comment_id: str, text: str) -> dict:
+        """Answer the thread of a comment as the agent."""
         with self.lock:
             state = self.state()
-            target = next((c for c in state["comments"] if c["id"] == comment_id), None)
-        if target is None:
-            raise Invalid(f"no comment {comment_id}")
-        answer = self.comment({"term": target["term"], "text": text}, by="agent")
-        self.resolve({"id": comment_id})
-        return answer
-
-
-atomic = approvals.atomic
+            answer = approvals.answer_thread(state["comments"], comment_id, text)
+            self.save_state(state)
+            return answer
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -421,7 +405,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             change = {"/api/glossary/save": self.project.save, "/api/glossary/delete": self.project.delete,
                       "/api/glossary/restore": self.project.restore}.get(self.path)
             review_action = {"/api/glossary/approve": self.project.approve, "/api/glossary/comment": self.project.comment,
-                             "/api/glossary/resolve": self.project.resolve}.get(self.path)
+                             "/api/glossary/resolve": self.project.resolve,
+                             "/api/glossary/restore-comment": self.project.restore_comment}.get(self.path)
             correction_id = ""
             if change:
                 correction_id = change(body)
