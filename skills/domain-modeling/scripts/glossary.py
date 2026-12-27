@@ -10,9 +10,9 @@ Edits go straight into `GLOSSARY.md` at the repository root, approvals and comme
 An approval holds the exact text the user approved, so a term the agent changes afterwards shows as changed, with the
 approved text beside it, until the user approves it again.
 
-`glossary.py comments` prints the user's open comments as JSON lines; `glossary.py reply ID TEXT` answers one as the
-agent and resolves it. The glossary is part of the Context screen of kulmine's web app (`app/webapp.py`), which serves it
-with this module's API. Standard library only, Python 3.9 or later.
+The user's comments on a term, and the terms they rewrite or delete, are corrections of the agent (`app/corrections.py`).
+The glossary is part of the Context screen of kulmine's web app (`app/webapp.py`), which serves it with this module's API.
+Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -21,18 +21,16 @@ import argparse
 import hashlib
 import http.server
 import json
-import os
 import re
 import sys
 import threading
 import time
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "context-review" / "scripts"))
+sys.path[:0] = [str(HERE.parents[1] / "context-review" / "scripts"), str(HERE.parents[2] / "app")]
 import approvals  # noqa: E402
+import corrections  # noqa: E402
 
 GLOSSARY = "GLOSSARY.md"
 # The header every request of the app carries: a page on another site cannot send it.
@@ -164,16 +162,9 @@ def normal(text: dict) -> dict:
 # ---------------------------------------------------------------------------------------------------------------------
 # The project: the glossary file and the review state beside it.
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-class Conflict(Exception):
-    pass
-
-
-class Invalid(Exception):
-    pass
+atomic = approvals.atomic
+Conflict = approvals.Conflict
+Invalid = approvals.Invalid
 
 
 class Project:
@@ -235,7 +226,9 @@ class Project:
             raise Conflict(f"{name} changed in {GLOSSARY} since the page loaded it")
         return term
 
-    def save(self, body: dict) -> None:
+    def save(self, body: dict) -> str:
+        """Add a term, or change the term `old_name`. Returns the id of the correction the change makes, as `delete` and
+        `restore` do."""
         name = (body.get("name") or "").strip()
         definition = (body.get("definition") or "").strip()
         avoid = re.sub(r"\s+", " ", body.get("avoid") or "").strip()
@@ -248,7 +241,7 @@ class Project:
             raise Invalid("a term needs a definition")
         with self.lock:
             items, state = self.read(), self.state()
-            old = body.get("old_name")
+            old, old_text = body.get("old_name"), ""
             for word in [name, *split(aliases)]:
                 other = next((t for t in terms(items) if t.name != old
                               and word.casefold() in (n.casefold() for n in t.names())), None)
@@ -258,6 +251,7 @@ class Project:
             new = Term(name, definition, avoid, body.get("section") or "", render(name, definition, avoid, aliases), aliases)
             if old:
                 term = self.find(items, old, body.get("base"))
+                old_text = "\n".join(render(**term.text()))
                 new.section = term.section
                 items[items.index(term)] = new
                 if old != name:
@@ -271,8 +265,9 @@ class Project:
                 state["approved"][name] = new.text()
             self.write(items)
             self.save_state(state)
+            return corrections.record(self.root, self.path, old, old_text, "\n".join(new.raw), name) if old else ""
 
-    def delete(self, body: dict) -> None:
+    def delete(self, body: dict) -> str:
         with self.lock:
             items, state = self.read(), self.state()
             term = self.find(items, body.get("name") or "", body.get("base"))
@@ -281,8 +276,9 @@ class Project:
             state["comments"] = [c for c in state["comments"] if c["term"] != term.name]
             self.write(items)
             self.save_state(state)
+            return corrections.record(self.root, self.path, term.name, "\n".join(render(**term.text())), "")
 
-    def restore(self, body: dict) -> None:
+    def restore(self, body: dict) -> str:
         """Put a deleted term back as `snapshot` gave it, after the term `after`, with its approval and its comments."""
         text = {field: str(body.get(field) or "") for field in ("name", "aliases", "definition", "avoid")}
         with self.lock:
@@ -305,6 +301,7 @@ class Project:
             state["comments"] += body.get("comments") or []
             self.write(items)
             self.save_state(state)
+            return corrections.record(self.root, self.path, restored.name, "", "\n".join(restored.raw))
 
     def approve(self, body: dict) -> None:
         with self.lock:
@@ -319,45 +316,39 @@ class Project:
                 state["approved"].pop(term.name, None)
             self.save_state(state)
 
-    def comment(self, body: dict, by: str = "user") -> dict:
-        text = (body.get("text") or "").strip()
-        if not text:
-            raise Invalid("a comment needs text")
+    def comment(self, body: dict) -> dict:
+        """Keep a comment of the user on a term, or their reply in a thread."""
         with self.lock:
             state = self.state()
-            name = body.get("term") or ""
-            if not any(t.name == name for t in terms(self.read())):
-                raise Invalid(f"{name} is not in the glossary")
-            comment = {"id": uuid.uuid4().hex[:8], "term": name, "by": by, "text": text, "at": now(),
-                       "resolved": False}
-            state["comments"].append(comment)
+            if body.get("answers"):
+                name = approvals.find_comment(state["comments"], body["answers"])["term"]
+            else:
+                name = body.get("term") or ""
+                if not any(term.name == name for term in terms(self.read())):
+                    raise Invalid(f"{name} is not in the glossary")
+            comment = approvals.add_comment(state["comments"], {"term": name}, body, by="user")
             self.save_state(state)
             return comment
 
     def resolve(self, body: dict) -> None:
         with self.lock:
             state = self.state()
-            comment = next((c for c in state["comments"] if c["id"] == body.get("id")), None)
-            if comment is None:
-                raise Invalid("no such comment")
-            if body.get("delete"):
-                state["comments"].remove(comment)
-            else:
-                comment["resolved"] = bool(body.get("resolved", True))
+            approvals.settle_comment(state["comments"], body)
+            self.save_state(state)
+
+    def restore_comment(self, body: dict) -> None:
+        with self.lock:
+            state = self.state()
+            approvals.restore_comment(state["comments"], body.get("comment") or {})
             self.save_state(state)
 
     def reply(self, comment_id: str, text: str) -> dict:
+        """Answer the thread of a comment as the agent."""
         with self.lock:
             state = self.state()
-            target = next((c for c in state["comments"] if c["id"] == comment_id), None)
-        if target is None:
-            raise Invalid(f"no comment {comment_id}")
-        answer = self.comment({"term": target["term"], "text": text}, by="agent")
-        self.resolve({"id": comment_id})
-        return answer
-
-
-atomic = approvals.atomic
+            answer = approvals.answer_thread(state["comments"], comment_id, text)
+            self.save_state(state)
+            return answer
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -411,18 +402,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if body is None:
             return
         try:
-            action = {"/api/glossary/save": self.project.save, "/api/glossary/delete": self.project.delete,
-                      "/api/glossary/restore": self.project.restore, "/api/glossary/approve": self.project.approve,
-                      "/api/glossary/comment": self.project.comment,
-                      "/api/glossary/resolve": self.project.resolve}.get(self.path)
-            if action is None:
+            change = {"/api/glossary/save": self.project.save, "/api/glossary/delete": self.project.delete,
+                      "/api/glossary/restore": self.project.restore}.get(self.path)
+            review_action = {"/api/glossary/approve": self.project.approve, "/api/glossary/comment": self.project.comment,
+                             "/api/glossary/resolve": self.project.resolve,
+                             "/api/glossary/restore-comment": self.project.restore_comment}.get(self.path)
+            correction_id = ""
+            if change:
+                correction_id = change(body)
+            elif review_action:
+                review_action(body)
+            else:
                 return self.send(404, b"not found", "text/plain")
-            action(body)
         except Conflict as error:
             return self.json(409, {"error": str(error)})
         except (Invalid, ValueError) as error:
             return self.json(400, {"error": str(error)})
-        self.json(200, self.project.snapshot())
+        self.json(200, {**self.project.snapshot(), "correction": correction_id})
 
 
 def main(argv: list[str]) -> int:
@@ -432,35 +428,14 @@ def main(argv: list[str]) -> int:
     where = argparse.ArgumentParser(add_help=False)
     where.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                        help="a folder of the repository whose glossary to use (default: the current directory)")
-    commands = parser.add_subparsers(dest="command", metavar="{open,comments,reply}")
+    commands = parser.add_subparsers(dest="command", metavar="{open}")
     opening = commands.add_parser("open", parents=[where], help="start or find the app's server and open the glossary (default)",
                                   description="Start the web app's server for the repository in the background, "
                                   "or find the one already running, print the glossary's address on the Context screen "
                                   "and open it in the browser. The server stops after 30 minutes unused.")
     opening.add_argument("--no-open", action="store_true", help="print the address without opening a browser")
-    commands.add_parser("comments", parents=[where], help="print the open comments the user left on the page",
-                        description="Print the user's open comments on the page, one JSON line each, with the id "
-                        "that reply takes.")
-    replying = commands.add_parser("reply", parents=[where], help="answer a comment as the agent and resolve it",
-                                   description="Post an answer under a comment and resolve the comment.")
-    replying.add_argument("id", help="the comment's id, as comments prints it")
-    replying.add_argument("text", help="the answer")
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
-    if options.command == "comments":
-        project = Project(root)
-        state = project.state()
-        for comment in state["comments"]:
-            if comment["by"] == "user" and not comment["resolved"]:
-                print(json.dumps(comment, ensure_ascii=False))
-        return 0
-    if options.command == "reply":
-        try:
-            print(json.dumps(Project(root).reply(options.id, options.text), ensure_ascii=False))
-        except Invalid as error:
-            print(error, file=sys.stderr)
-            return 1
-        return 0
     import review  # imported here because it imports this module
     return review.open_app(root, "glossary", open_browser=not options.no_open and sys.stdout.isatty())
 

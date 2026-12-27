@@ -2,7 +2,7 @@
 """Tell the agent which context no person has approved, when it reads it and when a session starts with it.
 
 Context and its review status come from `skills/context-review/scripts/approvals.py`: the sections of the project's
-markdown files and the terms of its glossary, each approved by a person on the Context screen or not. The guide that
+markdown files and the terms of its glossary, each approved by a person in kulmine's web app or not. The guide that
 unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
 `deny_approval_writes.py` keeps the agent from approving.
 

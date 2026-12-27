@@ -128,6 +128,16 @@ class Disabling(unittest.TestCase):
         self.store.enable({"path": "AGENTS.md", "id": self.parts()[0]["id"], "after_line": 0, "line_text": ""})
         self.assertEqual(self.rules.read_text(), "- Write commit messages in English.\nRewritten again.\n")
 
+    def test_the_only_text_of_a_file_comes_back_from_its_lost_parts(self) -> None:
+        self.rules.write_text("- Answer briefly.\n")
+        self.disable_lines(1, 1)
+        self.assertEqual(self.store.file_status("AGENTS.md"), [])
+        lost_parts = self.store.lost_parts("AGENTS.md")
+        self.assertEqual([part["text"] for part in lost_parts], ["- Answer briefly."])
+        self.store.enable({"path": "AGENTS.md", "id": lost_parts[0]["id"], "after_line": 0, "line_text": ""})
+        self.assertEqual(self.rules.read_text(), "- Answer briefly.\n")
+        self.assertEqual(self.store.lost_parts("AGENTS.md"), [])
+
     def test_a_stale_page_cannot_cut_text_the_file_no_longer_holds(self) -> None:
         with self.assertRaises(approvals.Conflict):
             self.store.disable({"path": "AGENTS.md", "start": {"line": 3, "column": 0},

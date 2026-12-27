@@ -14,7 +14,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parent / "user_messages.py"
+CORRECTIONS = Path(__file__).resolve().parents[3] / "app" / "corrections.py"
 DAY = 24 * 3600
 
 
@@ -25,7 +25,8 @@ class UserMessages(unittest.TestCase):
         self.base = Path(folder.name).resolve()
         self.root = self.base / "shop"
         self.env = {**os.environ, "CLAUDE_CONFIG_DIR": str(self.base / "claude"), "GIT_CONFIG_GLOBAL": os.devnull,
-                    "GIT_CONFIG_NOSYSTEM": "1"}
+                    "GIT_CONFIG_NOSYSTEM": "1", "KULMINE_APP_HOME": str(self.base / "app"),
+                    "KULMINE_CONFIG_HOME": str(self.base / "config")}
         self.git("init", "-q", "-b", "main", str(self.root), folder=self.base)
 
     def git(self, *arguments: str, folder: Path | None = None) -> None:
@@ -50,25 +51,35 @@ class UserMessages(unittest.TestCase):
         self.record({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": words}]}},
                     **place)
 
-    def printed(self, *arguments: str, folder: Path | None = None) -> str:
-        completed = subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=folder or self.root, env=self.env,
+    def listed(self, *arguments: str) -> list[dict]:
+        """The user's messages as `corrections.py` lists them."""
+        completed = subprocess.run([sys.executable, str(CORRECTIONS), *arguments], cwd=self.root, env=self.env,
                                    capture_output=True, text=True)
         self.assertEqual((completed.returncode, completed.stderr), (0, ""))
-        return completed.stdout
+        return [json.loads(line) for line in completed.stdout.splitlines()]
 
     def user_words(self, *arguments: str) -> list[str]:
-        return re.findall(r"^  user: (.*)$", self.printed(*arguments), re.M)
+        return [message["user"] for message in self.listed(*arguments)]
 
     def test_each_message_follows_the_reply_it_answers(self) -> None:
         self.ask("Write the email about the holidays")
         self.reply("The email says that `is_open` turns false.")
         self.ask("Write it for a customer,\nwithout names from the code")
-        first, second, total = self.printed().strip().split("\n\n")
-        today = datetime.now().strftime("%Y-%m-%d")
-        self.assertRegex(first, rf"^{today} \d\d:\d\d, session s1\n  user: Write the email about the holidays$")
-        self.assertEqual(second.split("\n")[1:], ["  agent: The email says that `is_open` turns false.",
-                                                  "  user: Write it for a customer, without names from the code"])
-        self.assertTrue(total.startswith("2 messages since "), total)
+        request, correction = self.listed()
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        self.assertEqual((request["at"][:10], request["place"], request["agent"], request["user"]),
+                         (today, "session s1", "", "Write the email about the holidays"))
+        self.assertEqual((correction["agent"], correction["user"]),
+                         ("The email says that `is_open` turns false.", "Write it for a customer, without names from the code"))
+
+    def test_only_the_whole_list_shows_a_message_marked_as_treated(self) -> None:
+        self.ask("Shorter, please")
+        self.ask("Now the footer")
+        treated_id = self.listed()[0]["id"]
+        subprocess.run([sys.executable, str(CORRECTIONS), "done", treated_id], cwd=self.root, env=self.env, check=True,
+                       capture_output=True)
+        self.assertEqual(self.user_words(), ["Now the footer"])
+        self.assertEqual(self.user_words("--all"), ["Shorter, please", "Now the footer"])
 
     def test_only_the_users_own_requests_count(self) -> None:
         self.record({"type": "user", "message": {"content": [
@@ -120,8 +131,7 @@ class UserMessages(unittest.TestCase):
             self.git("commit", "-q", "--allow-empty", "-m", "Open the shop")
             self.git("update-ref", "refs/kulmine/maintenance", "HEAD")
             self.assertEqual(self.user_words(), expected)
-        start = datetime.fromtimestamp(time.time() - 45 * DAY).strftime("%Y-%m-%d")
-        self.assertEqual(len(self.user_words("--since", start)), 4)
+        self.assertEqual(self.user_words("--all"), ["20 days ago", "5 days ago", "0 days ago"])
 
     def test_an_unreadable_entry_leaves_the_others_visible(self) -> None:
         self.record({"type": "user", "message": None})
