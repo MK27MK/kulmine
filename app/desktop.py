@@ -99,6 +99,7 @@ def build() -> None:
         contents = built_app / "Contents"
         (contents / "MacOS").mkdir(parents=True)
         (contents / "Resources").mkdir()
+        # The drawing of `assets/logo.svg` on Apple's grid for icons: a rounded square of 824 pixels in a canvas of 1024.
         shutil.copy(SOURCE / "icon.icns", contents / "Resources" / "icon.icns")
         (contents / "Info.plist").write_bytes(plistlib.dumps(information()))
         # Most of the first build goes on macOS's own modules: kept in the user's temporary folder, they serve the next one.
