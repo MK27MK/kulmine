@@ -53,7 +53,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .missing textarea { flex: 1 0 100%; height: 160px; padding: 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: inherit;
   font: 13px/20px var(--mono); resize: vertical; }
 
-#failure { margin-top: 32px; } #failure p { margin: 0 0 12px; overflow-wrap: anywhere; }
+#failure { padding: 48px 0; text-align: center; } #failure p { margin: 0 0 16px; color: var(--muted); overflow-wrap: anywhere; }
 @media (pointer: coarse) { .switch::after { inset: -11px -3px; } .choices span { line-height: 42px; } .part .more a::after { inset: -12px 0; } }
 @media (forced-colors: active) {
   .switch[aria-checked="true"], .choices input:checked + span { background: Highlight; color: HighlightText; forced-color-adjust: none; }
@@ -76,7 +76,7 @@ a { color: inherit; text-underline-offset: 3px; }
 </main>
 <script type="module">
 import { ACTIONS, escapeHtml, rich } from "/actions.js";
-import { Changes } from "/changes.js";
+import { Changes, watchFailure } from "/changes.js";
 import { hideToast, post, read, toast } from "/shared.js";
 const $ = selector => document.querySelector(selector);
 const settingByKey = new Map();
@@ -141,7 +141,7 @@ function show({ project, layers, verify_skill_request: verifySkillPrompt }) {
  * controls back. */
 function showFailure(reason) {
   const wasFailed = !$("#failure").hidden;
-  $("#reason").textContent = reason;
+  $("#reason").innerHTML = rich(reason);
   $("#failure").hidden = !reason;
   $("#settings").hidden = Boolean(reason);
   if (reason) {
@@ -191,6 +191,7 @@ $("#layers").addEventListener("change", event => change(event.target.name, event
 $("#retry").addEventListener("click", load);
 // Another tab or an editor may change the file meanwhile.
 addEventListener("focus", load);
+watchFailure({ hasFailed: () => !$("#failure").hidden, retry: load });
 load();
 </script>
 <script src="/nav.js"></script>

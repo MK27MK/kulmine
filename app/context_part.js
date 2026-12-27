@@ -2,24 +2,23 @@
 // of the glossary: the ring that shows whether the user approved the part and approves it, its tools and its address on the
 // page. For the row of the file: its marks.
 import {escapeHtml, iconHTML, toolHTML} from "/actions.js";
-import {plural} from "/tree.js";
+import {folderOf, nameOf, plural} from "/tree.js";
 
 export const GLOSSARY = "GLOSSARY.md";
+/** The name of a file under review on a button: a skill has the name of its folder. */
+export const nameOfFile = path => path === GLOSSARY ? "Glossary" : nameOf(nameOf(path) === "SKILL.md" && folderOf(path) || path);
 
-const countOpenComments = part => part.comments.filter(({by, resolved}) => by === "user" && !resolved).length;
 export const isToReview = part => part.status !== "approved";
-export const isWaitingPart = part => isToReview(part) || countOpenComments(part) > 0;
+export const isWaitingPart = part => isToReview(part) || part.n_of_open_threads > 0;
 
 // ---- The controls of a part called `name`.
 /** The ring beside a part: empty until the user approves the part as it reads now, a check from then on. */
 export const ringHTML = (part, name) => toolHTML(isToReview(part) ? "approve" : "unapprove", {className: "ring", label: `Approve ${name}`,
   attributes: {"aria-pressed": String(!isToReview(part))}});
 
-/** The tool that comments on a whole part, with the number of its comments the agent has yet to answer. */
-export function commentToolHTML(part, name) {
-  const n_of_open = countOpenComments(part);
-  return toolHTML("comment", {key: "C", label: `Comment on ${name}${n_of_open ? `, ${n_of_open} open` : ""}`, attributes: {"data-count": n_of_open || undefined}});
-}
+/** The tool that comments on a whole part, with the number of its open threads. */
+export const commentToolHTML = ({n_of_open_threads: n_of_open}, name) => toolHTML("comment",
+  {key: "C", label: `Comment on ${name}${n_of_open ? `, ${n_of_open} open` : ""}`, attributes: {"data-count": n_of_open || undefined}});
 
 /** The button that shows and hides the changes since the approval of a part. */
 export const changedHTML = (part, isShown) => part.status === "changed"
@@ -27,20 +26,28 @@ export const changedHTML = (part, isShown) => part.status === "changed"
 
 export const approveAllHTML = parts => parts.length > 1 ? `<button type="button" class="btn" data-act="approve-all">Approve all ${parts.length}</button>` : "";
 
+/** The button that opens the next file to review, "" without one. */
+export const nextFileHTML = path => path && `<button type="button" class="btn next-file" data-act="next-file" data-file="${escapeHtml(path)}"><span>Next: ${escapeHtml(nameOfFile(path))}</span></button>`;
+
 // ---- The marks of a file.
 /** The parts of a file the user has yet to approve as they read now. */
 export const countWaiting = file => file.new + file.changed;
 export const isWaitingFile = file => countWaiting(file) > 0 || file.comments > 0;
 
+const markHTML = (className, label, {icon = "", count = 0, hasTips = true}) =>
+  `<span class="${className}" role="img" aria-label="${label}"${hasTips ? ` data-tip="${label}"` : ""}${count ? ` data-count="${count}"` : ""}>${icon}</span>`;
+
+/** The mark of the open comments of a file or of a folder, "" without one. */
+export const commentsMarkHTML = (count, {hasTips = true} = {}) =>
+  count ? markHTML("mark comments", plural(count, "open comment"), {icon: iconHTML("comments"), count, hasTips}) : "";
+
 /** The marks on the row of a file, or of several files counted together: the open comments, then the number of parts to approve,
  * or a check when none is left. A row with an explanation of its own takes them without tooltips. */
 export function marksHTML(file, {hasTips = true} = {}) {
   const n_of_waiting = countWaiting(file), nameOfPart = file.path === GLOSSARY ? "term" : "section";
-  const markHTML = (className, label, {icon = "", count = 0}) => `<span class="${className}" role="img" aria-label="${label}"${hasTips ? ` data-tip="${label}"` : ""}${count ? ` data-count="${count}"` : ""}>${icon}</span>`;
-  const comments = file.comments ? markHTML("mark comments", plural(file.comments, "open comment"), {icon: iconHTML("comments"), count: file.comments}) : "";
-  const status = n_of_waiting ? markHTML("waiting", `${plural(n_of_waiting, nameOfPart)} to review`, {count: n_of_waiting})
-    : markHTML("mark", `All ${nameOfPart}s approved`, {icon: iconHTML("check")});
-  return `<span class="marks">${comments}${status}</span>`;
+  const status = n_of_waiting ? markHTML("waiting", `${plural(n_of_waiting, nameOfPart)} to review`, {count: n_of_waiting, hasTips})
+    : markHTML("mark", `All ${nameOfPart}s approved`, {icon: iconHTML("check"), hasTips});
+  return `<span class="marks">${commentsMarkHTML(file.comments, {hasTips})}${status}</span>`;
 }
 
 // ---- The address of a part on the page.

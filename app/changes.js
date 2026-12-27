@@ -5,8 +5,8 @@ import {read, tellFailure, toast} from "/shared.js";
 
 const POLL_MS = 3000;
 
-/** The user's changes. `openPath()` is the path of the open file, `open(path)` opens another, and `refresh()` reads the open one
- * again after a change that failed. */
+/** The user's changes. `openPath()` is the path of the open file, `open(path, {key})` opens another at the section or the term
+ * `key`, and `refresh()` reads the open one again after a change that failed. */
 export class Changes {
   constructor({undoButton, redoButton, openPath, open, refresh}) {
     Object.assign(this, {undoButton, redoButton, openPath, open, refresh, done: [], undone: [], running: Promise.resolve()});
@@ -16,11 +16,11 @@ export class Changes {
   }
 
   /** Makes a change of the user's: `run` makes it, now and on a redo, `takeBack` undoes it, `label` tells it. Both run with the
-   * file at `path` open. `run` returns the server's response, whose `correction` is the id of the correction the change makes, or
+   * file at `path` open, at its changed section or term `key`. `run` returns the server's response, whose `correction` is the id of the correction the change makes, or
    * false when it changed nothing. `placeOf()` gives the box of the changed point, null once it is off the screen: the question
    * about the reason shows there, or at the place of the user's action. */
-  make({label, run, takeBack, placeOf = () => null, path = this.openPath()}) {
-    const change = {label, run, takeBack, path};
+  make({label, run, takeBack, placeOf = () => null, path = this.openPath(), key = ""}) {
+    const change = {label, run, takeBack, path, key};
     return this.runNext(async () => {
       const responseToChange = await run();
       if (responseToChange === false) return;
@@ -38,10 +38,12 @@ export class Changes {
   /** Moves the last of `fromChanges` to `toChanges`, once `act` has made it or taken it back. */
   step(fromChanges, toChanges, act, labelOf) {
     return this.runNext(async () => {
-      const change = fromChanges.at(-1);
+      const change = fromChanges.at(-1), pressedButton = [this.undoButton, this.redoButton].find(button => button === document.activeElement);
       if (!change) return;
-      if (change.path && change.path !== this.openPath()) await this.open(change.path);
+      if (change.path && change.path !== this.openPath()) await this.open(change.path, {key: change.key});
       await act(change);
+      // The file that opens takes the focus, and a second press belongs to the same button.
+      pressedButton?.focus({preventScroll: true});
       toChanges.push(fromChanges.pop());
       toast(labelOf(change));
       askReason("");
@@ -78,13 +80,20 @@ export class Changes {
 }
 
 /** Runs `onChange` when the files, their approvals or their comments are no longer those of `version()`, while the page shows and
- * `isBusy()` is false. */
-export function watchReview({version, isBusy = () => false, onChange}) {
+ * `isBusy()` is false. While `hasFailed()` says that the screen shows an error, it runs as soon as the server answers again. */
+export function watchReview({version, isBusy = () => false, hasFailed, onChange}) {
+  let isReading = false;
   setInterval(async () => {
-    if (document.visibilityState !== "visible" || isBusy()) return;
+    if (document.visibilityState !== "visible" || isReading || isBusy()) return;
+    isReading = true;
     try {
       const {version: currentVersion} = await read("/api/review/version");
-      if (currentVersion !== version() && !isBusy()) await onChange();
-    } catch { /* The server restarts: the next reading finds it. */ }
+      if ((hasFailed() || currentVersion !== version()) && !isBusy()) await onChange();
+    } catch { /* The server restarts: the next reading finds it. */ } finally { isReading = false; }
   }, POLL_MS);
+}
+
+/** Runs `retry` as soon as the server answers again, on a screen that shows an error while `hasFailed()` is true. */
+export function watchFailure({hasFailed, retry}) {
+  watchReview({version: () => "", isBusy: () => !hasFailed(), hasFailed, onChange: retry});
 }

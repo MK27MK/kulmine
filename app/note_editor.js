@@ -556,7 +556,7 @@ function buildDecorations(state) {
         mark(to, line.to, "k-md-done");
       }
       if (!editing(from, to)) {
-        replace(from, to, {widget: new CheckboxWidget(checked, from)});
+        replace(from, after(to, " "), {widget: new CheckboxWidget(checked, from)});
       } else mark(from, to, "k-md-syntax");
       return;
     }

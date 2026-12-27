@@ -137,6 +137,9 @@ class Architecture(unittest.TestCase):
         self.assertLessEqual({end for way_back in self.map["returns"] for end in (way_back["from"], way_back["to"])},
                              moment_ids)
 
+    def test_each_moment_has_the_words_that_follow_when_beside_a_file(self) -> None:
+        self.assertEqual([moment["name"] for moment in self.map["moments"] if not moment.get("when")], [])
+
     def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
         settings.choose(self.root, "kb_notes", "off")
         self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},

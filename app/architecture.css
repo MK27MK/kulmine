@@ -17,7 +17,7 @@ body { overflow-x: clip; }
 :is(#map, #tip) p { text-wrap: pretty; }
 :is(#map, #tip) code { font: 12px/20px var(--mono); overflow-wrap: anywhere; }
 :is(#map, #tip) b { color: var(--fg); font-weight: 500; }
-h1 { font: 600 32px/40px var(--sans); letter-spacing: -.01em; }
+h1 { font: 600 32px/40px var(--sans); letter-spacing: -.01em; } h1:focus { outline: none; }
 :where(#map) h2 { font: 600 20px/28px var(--sans); }
 :where(#map) h3 { font: 600 16px/24px var(--sans); }
 :where(#map) ul { margin: 0; padding: 0; list-style: none; }
@@ -42,7 +42,7 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--muted); font-size: 13px; line-height: 20px; }
 .legend li { position: relative; display: flex; gap: 6px; }
 .lead { color: var(--muted); }
-#map > .empty { padding-top: 96px; }
+#map > .empty, #error .empty { padding-top: 96px; }
 #error p { margin-bottom: 16px; }
 
 /* ---- The marks: a file's kind, and the sections the user has yet to approve. */
@@ -67,11 +67,14 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .is-only-waiting :is(.plate-mark, .flow-mark, .piece .kind-mark) { opacity: .3; }
 .is-only-waiting :is(.plate-mark.is-waiting, .flow-mark.is-waiting, .piece.is-waiting .kind-mark) { opacity: 1; }
 .is-only-waiting .piece:not(.is-waiting) .title { color: var(--muted); }
+/* The list of a narrow window leaves out the rest, down to the layers with nothing left. */
+.is-only-waiting .stage[data-view="list"] :is(#plans li, .room, .plan):not(:has(.is-waiting, .is-open-file)), .is-only-waiting .stage[data-view="list"] .layer:has(+ .plan:not(:has(.is-waiting, .is-open-file))) { display: none; }
+.is-only-waiting:has(.stage[data-view="list"]) .foot { display: none; }
 
 /* ---- One stage, three drawings of the same plates: the stack (from an angle), a layer's plan (from above) and the flow (from
    the side). JavaScript places the plates, and the clock below carries them from one drawing to the next. The words and lines of
    the old drawing fade at once, by --leave. Those of the new one wait for the plates, and JavaScript fades them in. */
-.stage { position: relative; margin-top: 24px; --clock: 0ms; --fade: 0ms; --curve: linear;
+.stage { position: relative; margin-top: 24px; transition: left 160ms var(--enter); --clock: 0ms; --fade: 0ms; --curve: linear;
   --leave: opacity var(--fade) linear, visibility var(--fade) linear; }
 .stage[data-motion="long"] { --clock: 400ms; --fade: 160ms; --curve: var(--move); }
 .stage[data-motion="medium"] { --clock: 300ms; --fade: 160ms; --curve: var(--move); }
@@ -321,28 +324,29 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 #tip dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin: 8px 0 0; }
 #tip :is(dt, dd) { margin: 0; color: var(--muted); }
 
-/* ---- The open file lies over the right side of the map, and the map stays as it was. The header moves its tools into the part of the map
-   still in sight, and leaves out those without room. A window with less than 400 px beside the file gives it the whole room. */
+/* ---- The open file lies over the right side of the map. The header keeps all its controls in the free width at its left, in more
+   rows where they need them, and the drawing moves aside when the file would lie over its own piece. A window with less than
+   400 px beside the file gives it the whole room, and the header of the file takes Undo, Redo and Comments. */
 #pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; width: var(--pane-width); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgb(0 0 0 / .08); overscroll-behavior: contain; }
 #pane:focus { outline: none; }
 #pane .panehead { padding-left: 8px; }
-.has-file .bar { flex-wrap: nowrap; margin-right: max(0px, var(--pane-width) + var(--comments-room, 0px) - max(0px, (100vw - var(--map-width)) / 2)); }
-.has-file .toolbar { flex: 0 1 auto; flex-wrap: nowrap; }
-.about-file { display: grid; gap: 8px; color: var(--muted); font: 13px/20px var(--sans); }
+.has-file :is(.top, #waiting-files) { margin-right: max(0px, var(--pane-width) + var(--comments-room, 0px) - max(0px, (100vw - var(--map-width)) / 2)); }
+.about-file { display: grid; gap: 4px; color: var(--muted); font: 13px/20px var(--sans); }
 .about-file p { display: flex; gap: 8px; margin: 0; text-wrap: pretty; }
+.about-file .places { flex-wrap: wrap; gap: 0 16px; padding-left: 20px; } .places a { position: relative; } .places a::after { content: ""; position: absolute; inset: -2px 0; }
+.about-file .file-tabs { margin-top: 8px; }
 .about-file code { font: 12px/20px var(--mono); overflow-wrap: anywhere; }
 /* A piece of the map with several files to manage has one tab for each. */
 .file-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .file-tabs [aria-current="true"] { border-color: var(--fg); color: var(--fg); }
-@container header (max-width: 960px) { body:not(.has-file) .toolbar { order: 1; flex: 1 0 100%; } }
-@container header (max-width: 840px) { .has-file .toolbar .seg { display: none; } }
-@container header (max-width: 520px) { .has-file .toolbar { display: none; } }
-@container header (max-width: 310px) { .has-file h1 { display: none; } .has-file .icons { margin-left: auto; } }
-@media (max-width: 1039px) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { overflow: hidden; } .has-file .bar { margin-right: 0; } }
-@media (max-width: 1439px) { :root:has(> .k-ui-panel) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file .bar { margin-right: 0; } } }
+@container header (max-width: 960px) { .toolbar { order: 1; flex: 1 0 100%; } }
+@media (max-width: 1039px) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
+  #pane .headtools .k-tool.is-repeated { display: inline-grid; } }
+@media (max-width: 1439px) { :root:has(> .k-ui-panel) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
+  #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
 
 /* The drawings keep their colours where the system replaces those of the page, and an outline stands for a background. */
 .drawing, .kind-mark { forced-color-adjust: none; }
 @media (forced-colors: active) { :is(.moment, .piece, #waiting-files .file)[aria-current], .piece[aria-expanded="true"] { outline: 2px solid; outline-offset: -2px; } }
 @media (pointer: coarse) { .stage[data-view="plan"] .index .all { line-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .stage { --clock: 0ms !important; --fade: 0ms !important; } }
+@media (prefers-reduced-motion: reduce) { .stage { transition: none; --clock: 0ms !important; --fade: 0ms !important; } }

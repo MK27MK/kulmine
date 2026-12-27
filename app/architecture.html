@@ -11,7 +11,7 @@
 <body>
 <main id="map">
   <header class="top"><div class="bar">
-    <h1>Architecture</h1>
+    <h1 tabindex="-1">Architecture</h1>
     <div class="toolbar">
       <div class="seg" id="views" role="group" aria-label="View"><button type="button" aria-pressed="true">Layers</button><button type="button" aria-pressed="false">Flow</button></div>
       <div class="seg" id="show" role="group" aria-label="Files to highlight"><button type="button" id="only-waiting" aria-pressed="false" disabled>To review<span class="count" id="n-waiting"></span></button><button type="button" id="all-files" aria-pressed="false" disabled>All</button></div>
@@ -30,7 +30,7 @@
     <p class="lead" id="lead" hidden></p>
   </header>
   <p class="empty" id="loading" role="status">Loading…</p>
-  <div class="empty" id="error" role="alert" hidden><p></p><button type="button" class="btn">Try again</button></div>
+  <div id="error" hidden></div>
   <nav id="waiting-files" aria-label="Files to review" data-ui-ignore="same-class grid" hidden></nav>
   <div class="stage" id="stage" hidden>
     <svg class="drawing" id="drawing" aria-hidden="true"></svg>

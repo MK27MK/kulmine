@@ -13,6 +13,7 @@ Standard library only, Python 3.9 or later.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -264,6 +265,26 @@ def enable(root: Path, part_id: str, atomic, after_line: int | None = None, line
     state["parts"].remove(part)
     write(root, state, atomic)
     return inserted
+
+
+def without_parts(earlier_text: str, root: Path, path: str, part_ids: set[str]) -> str:
+    """An earlier text of a section of `path` without the parts disabled since. A part whose text occurs several times goes
+    where the text before it is most like the part's own `before`; an absent one changes nothing."""
+    remaining_text = earlier_text
+    for part in file_parts(read(root), path) if part_ids else []:
+        if part["id"] not in part_ids:
+            continue
+        cut_text = shown(part["text"]) if part["whole_line"] else part["text"]
+        starts = occurrences(remaining_text, cut_text) if cut_text else []
+        if part["whole_line"]:
+            starts = [start for start in starts if remaining_text[:start][-1:] in ("", "\n")
+                      and remaining_text[start + len(cut_text):][:1] in ("", "\n")]
+        if starts:
+            start = max(starts, key=lambda start: len(os.path.commonprefix([remaining_text[:start][::-1], part["before"][::-1]])))
+            # A whole line goes with its line break.
+            end = start + len(cut_text) + (1 if part["whole_line"] else 0)
+            remaining_text = remaining_text[:start] + remaining_text[end:]
+    return remaining_text
 
 
 def layout(root: Path, path: str, source: str) -> tuple[list[dict], list[dict]]:

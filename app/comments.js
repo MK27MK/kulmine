@@ -46,8 +46,9 @@ const documents = collection => Object.entries(collection || {}).map(([id, saved
 
 /** Starts the comments of the page; `button` opens them, `store` is the page's store. A screen that shows one view at a time
  * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. A comment with a `place`,
- * the name of its file, shows it over the quote. `howToComment` starts the hint of the empty panel. */
-export function startComments({store, button, views = null, howToComment = "Select a passage and press Comment"}) {
+ * the name of its file, shows it over the quote. `findButton()` gives the button that opens the panel where `button` is out of
+ * reach. */
+export function startComments({store, button, views = null, findButton = () => button}) {
   let comments = [];
   let replies = [];
   let isLoaded = false;
@@ -57,6 +58,8 @@ export function startComments({store, button, views = null, howToComment = "Sele
   let rangeByComment = new Map();
   // The panel and the list of threads in it, null while the panel is closed.
   let panel = null, list = null;
+  // Finds the control that takes the focus when the panel closes: the page may have drawn it anew since it opened the panel.
+  let findOpener = findButton;
   let isSaving = false;
 
   const thread = comment => [{role: "user", text: comment.text}, ...(comment.reply ? [{role: "agent", text: comment.reply}] : []),
@@ -90,7 +93,7 @@ export function startComments({store, button, views = null, howToComment = "Sele
     if (!list) return;
     const keepFocus = focusKeeper();
     list.innerHTML = [...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
-      || `<p class="k-ui-empty">${isLoaded ? `${escapeHtml(howToComment)}. The agent's answers appear here.` : "Loading…"}</p>`;
+      || `<p class="k-ui-empty">${isLoaded ? `Select a passage, then press Comment. The agent's answers appear here.` : "Loading…"}</p>`;
     keepFocus();
   }
 
@@ -141,6 +144,8 @@ export function startComments({store, button, views = null, howToComment = "Sele
       // A new comment with a text stays for the next opening.
       if (!textByComment[""]?.trim()) passage = null;
       tint();
+      if ([button, document.body].includes(document.activeElement)) (findOpener() || findButton()).focus({preventScroll: true});
+      findOpener = findButton;
     }});
     panel.tabIndex = -1;
     list = document.createElement("div");
@@ -203,7 +208,10 @@ export function startComments({store, button, views = null, howToComment = "Sele
     const saveThread = operation =>
       Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
     await saveThread("delete");
-    toast("Deleted the comment", () => saveThread("set").catch(tellFailure));
+    toast("Deleted the comment", () => saveThread("set").then(() => {
+      if (list) focusThread(comment);
+      else if (document.activeElement === document.body) findButton().focus({preventScroll: true});
+    }).catch(tellFailure));
   }
 
   function stopWriting() {
@@ -220,7 +228,11 @@ export function startComments({store, button, views = null, howToComment = "Sele
     quoteButton?.closest(".k-cm-thread").scrollIntoView({block: "nearest"});
   }
 
-  button.addEventListener("click", () => list ? closePanel({isFocusReturned: true}) : open());
+  button.addEventListener("click", () => {
+    findOpener = findButton;
+    if (list) closePanel({isFocusReturned: true});
+    else open();
+  });
 
   document.addEventListener("click", event => {
     if (event.target.closest(`a, ${WORKED}, .k-ui, .k-note`) || !getSelection().isCollapsed) return;
@@ -235,8 +247,10 @@ export function startComments({store, button, views = null, howToComment = "Sele
   return {
     /** Tints the commented passages again, after the page drew itself anew. */
     refresh: tint,
-    /** Opens the panel on a new comment for the selected passage; a comment already being written stays. */
-    write(selected) {
+    /** Opens the panel on a new comment for the selected passage; a comment already being written stays. When the panel closes,
+     * the focus goes back to the control that `findPressed()` gives, if the comment comes from one. */
+    write(selected, findPressed = findButton) {
+      findOpener = findPressed;
       if (textByComment[""]?.trim()) toast("Send or cancel this comment first");
       else {
         passage = {...describe(selected), ...(views && {view: views.now()})};

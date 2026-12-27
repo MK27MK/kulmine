@@ -3,7 +3,7 @@
 // disables parts of a section: each leaves the file and waits in `.kulmine/disabled.json` until it is enabled again.
 import {escapeHtml, toolHTML} from "/actions.js";
 import {$, $$, ReviewPane} from "/context_pane.js";
-import {approveAllHTML, changedHTML, commentToolHTML, idOfPart, isToReview, isWaitingPart, ringHTML} from "/context_part.js";
+import {changedHTML,commentToolHTML, idOfPart, isToReview, isWaitingPart, ringHTML} from "/context_part.js";
 import {mergeLines} from "/note_changes.js";
 import {create, insertAt, sourceRange, withMarks} from "/note_lines.js";
 import {closeOnEscape, hideToast, post, read} from "/shared.js";
@@ -13,6 +13,14 @@ const BULLET = /^\s*([-*+]|\d+[.)])\s/;
 const TOP_OF_FILE = "(top of the file)";
 /** The fewest headings that make an outline of the file worth its room. */
 const FEWEST_OUTLINED = 4;
+/** The most characters of a disabled text in the message about it. */
+const LONGEST_QUOTE = 40;
+
+/** The first words of a part of a file, as plain text in quotation marks. */
+function quoteOf(partText) {
+  const plainText = partText.split("\n").map(line => line.replace(BULLET, "")).join(" ").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();
+  return `“${plainText.length > LONGEST_QUOTE ? `${plainText.slice(0, LONGEST_QUOTE).trimEnd()}…` : plainText}”`;
+}
 
 const indentOf = text => text.match(/^\s*/)[0].length;
 const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of the file" : heading;
@@ -109,13 +117,13 @@ export class FilePane extends ReviewPane {
     const headings = this.parts.filter(({key}) => key !== TOP_OF_FILE);
     box.classList.add("document");
     content.append(...this.parts.map((section, index) => this.sectionElement(section, linesBySection[index])));
-    this.element.innerHTML = this.headHTML(`${sectionsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("delete", {name: "Delete file"})}${approveAllHTML(sectionsToReview)}`) +
+    this.element.innerHTML = this.headHTML({tools: `${sectionsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("delete", {name: "Delete file"})}`, mainAction: this.mainActionHTML()}) +
       `<div class="paper"><div class="reading">${this.screen.aboutHTML(this.path)}${this.lostPartsHTML()}${this.parts.length ? "" : '<p class="empty">This file is empty.</p>'}</div>` +
       `${headings.length < FEWEST_OUTLINED ? "" : this.outlineHTML(headings.map(section =>
         ({key: section.key, name: section.heading, level: section.text.match(/^#+/)[0].length, isWaiting: isToReview(section)})))}</div>`;
     const readingColumn = $(".reading", this.element);
     readingColumn.append(box);
-    readingColumn.insertAdjacentHTML("beforeend", this.endHTML());
+    readingColumn.insertAdjacentHTML("beforeend", this.endHTML("Nothing to review in this file."));
   }
 
   /** The parts whose place in the file is gone: the user puts each back after a line they pick. */
@@ -149,7 +157,7 @@ export class FilePane extends ReviewPane {
     element.innerHTML = `<div class="part-head">${ringHTML(section, name)}<span class="part-tools">${changedHTML(section, isShowingChanges)}${commentToolHTML(section, name)}${foldTool}</span></div>` +
       '<div class="part-text"></div>';
     const textElement = $(".part-text", element), heading = key === TOP_OF_FILE ? Object.assign(create("p", "part-label"), {textContent: name}) : lines[0];
-    const shownLines = status === "changed" ? mergeLines(withoutNumbers(this.noteDocument.noteLines(section.approved)), lines) : lines;
+    const shownLines = status === "changed" ? mergeLines(withoutNumbers(this.noteDocument.noteLines(section.compared)), lines) : lines;
     heading.dataset.heading = "";
     $(".ring", element).after(heading);
     textElement.append(...shownLines.filter(line => line !== heading));
@@ -201,28 +209,31 @@ export class FilePane extends ReviewPane {
     // A section that had an approved text gets it back on an undo, to compare with again.
     const approvedTextByKey = Object.fromEntries(sections.map(section => [section.key, section.approved]));
     return this.screen.make({
-      label: `Approved ${sections.length === 1 ? nameOfSection(sections[0]) : plural(sections.length, "section")}`,
-      run: () => this.send("approve-file", {sections: textByKey}),
-      takeBack: async () => {
-        for (const [key, text] of Object.entries(textByKey)) await this.send("approve", {key, text, approved: false, before: approvedTextByKey[key]});
+      label: `Approved ${sections.length === 1 ? nameOfSection(sections[0]) : plural(sections.length, "section")}`, key: sections[0].key,
+      run: async () => {
+        const answer = await this.send("approve-file", {sections: textByKey});
+        this.keepEarlierApprovals(sections);
+        return answer;
       },
+      takeBack: () => this.send("approve-file", {sections: textByKey, approved: false, before: approvedTextByKey}),
     });
   }
 
   sendBack(section) {
-    const {key, text} = section;
-    return this.screen.make({label: `Moved ${nameOfSection(section)} back to review`,
-      run: () => this.send("approve", {key, text, approved: false}), takeBack: () => this.send("approve", {key, text, approved: true})});
+    const {key, text} = section, before = this.earlierApprovalOf(section);
+    return this.screen.make({label: `Moved ${nameOfSection(section)} back to review`, key,
+      run: () => this.send("approve", {key, text, approved: false, before}), takeBack: () => this.send("approve", {key, text, approved: true})});
   }
 
-  /** The file waits in the app's trash, out of the project, until an undo puts it back. */
+  /** The file waits in the app's trash, out of the project, until an undo puts it back. The next file to review takes its place on
+   * the screen. */
   deleteFile() {
     const {path} = this;
     return this.screen.make({
       label: `Deleted ${nameOf(path)}`, path: "",
       run: async () => {
-        const answer = await post("/api/context/delete", {path});
-        await this.screen.open("");
+        const nextPath = this.screen.nextPath(), answer = await post("/api/context/delete", {path});
+        if (this.path === path) await this.screen.open(nextPath);
         this.screen.takeFiles(answer);
         return answer;
       },
@@ -249,15 +260,15 @@ export class FilePane extends ReviewPane {
   disable(start, end) {
     // The part's id while it is out of the file, and its place while it is in.
     const part = {id: "", start, end};
-    return this.screen.make({label: "Disabled a part", run: () => this.takeOut(part), takeBack: () => this.putBack(part), placeOf: () => this.placeOf(part.id)});
+    return this.screen.make({label: `Disabled ${quoteOf(this.textBetween(start, end))}`, run: () => this.takeOut(part), takeBack: () => this.putBack(part), placeOf: () => this.placeOf(part.id)});
   }
 
   /** The box of a disabled part, null once the pane stops showing it. */
   placeOf(id) { return $(`[data-part="${CSS.escape(id)}"]`, this.element)?.closest(".k-disabled, .lost-part").getBoundingClientRect() ?? null; }
 
   enable(id, place) {
-    const part = {id};
-    return this.screen.make({label: "Enabled a part", run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
+    const part = {id}, disabledPart = [...this.parts.flatMap(({disabled}) => disabled), ...this.lostParts].find(({id: partId}) => partId === id);
+    return this.screen.make({label: `Enabled ${quoteOf(disabledPart?.text ?? "")}`, run: () => this.putBack(part, place), takeBack: () => this.takeOut(part)});
   }
 
   async takeOut(part) {

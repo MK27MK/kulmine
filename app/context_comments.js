@@ -4,7 +4,7 @@
 import {startComments} from "/comments.js";
 import {toolHTML} from "/actions.js";
 import {GLOSSARY, idOfPart, partOfId} from "/context_part.js";
-import {passageOfText} from "/passages.js";
+import {passageOfText, selectedPassage} from "/passages.js";
 import {startSelectionToolbar} from "/selection_toolbar.js";
 import {closePanel, post, read} from "/shared.js";
 
@@ -70,23 +70,39 @@ class JoinedStore {
  * rest of the screen, when it takes some, and `onSaved` reads the screen again after a write. `isOffered(passage)` tells a text
  * open to comments, and `filePane` disables the text the user selects in the open file. The other options are those of
  * `startComments`. */
-export function startReviewComments({side, screenStore = null, onSaved, isOffered, filePane, button, views, howToComment}) {
+export function startReviewComments({side, screenStore = null, onSaved, isOffered, filePane, button, views}) {
   const store = new JoinedStore({side, screenStore, onSaved});
   const open = address => {
     // In a window without `--comments-room` (`context.css`) the panel covers the commented passage.
     if (!matchMedia("(min-width: 860px)").matches) closePanel();
     return views.open(address);
   };
-  const comments = startComments({store, button, views: {...views, open}, howToComment});
+  // An open file that covers the title row has the button in its own header.
+  const findButton = () => [...document.querySelectorAll('[data-repeats="comments"]')].find(repeatedTool => repeatedTool.checkVisibility()) ?? button;
+  const comments = startComments({store, button, views: {...views, open}, findButton});
   const toolbar = startSelectionToolbar({
-    buttons: toolHTML("comment") + toolHTML("disable"),
+    buttons: toolHTML("comment", {key: "C"}) + toolHTML("disable"),
     isOffered,
     onShow: () => { toolbar.element.querySelector('[data-act="disable"]').hidden = !filePane.takeSelection(); },
     use: (tool, passage) => { if (tool === "disable") filePane.disableSelection(); else comments.write(passage); },
   });
+  // The key comments on the selected words before the open file reads it as a comment on a whole section.
+  addEventListener("keydown", event => {
+    const {target, metaKey, ctrlKey, altKey} = event;
+    if (event.key.toLowerCase() !== "c" || metaKey || ctrlKey || altKey || event.isComposing || target.closest?.("input, textarea, [contenteditable]")) return;
+    // The toolbar follows the pointer and the arrow keys: Select all leaves it closed.
+    if (!toolbar.passage()) toolbar.show(selectedPassage());
+    if (!toolbar.passage()) return;
+    event.preventDefault();
+    toolbar.element.querySelector('[data-act="comment"]').click();
+  }, true);
   return {
-    /** Opens the panel on a new comment for the whole text of an element. */
-    writeOn: element => comments.write(passageOfText(element)),
+    /** Opens the panel on a new comment for the whole text of an element. When the panel closes, the focus goes back to the
+     * comment tool of its section or term. */
+    writeOn(element) {
+      const {id} = element.closest(".part") ?? {};
+      comments.write(passageOfText(element), id && (() => document.getElementById(id)?.querySelector('[data-act="comment"]')));
+    },
     /** Tints the commented passages again, after the screen drew itself anew. */
     tint: comments.refresh,
     refresh: () => store.refresh(),

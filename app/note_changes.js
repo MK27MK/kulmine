@@ -65,18 +65,24 @@ export function mergeLines(linesBefore, linesNow) {
   /** The removed lines by the present line they stood before; the last ones of the text under null. */
   const goneBefore = new Map();
   for (const {before: [goneFrom, goneTo], after: [cameFrom, cameTo]} of differences(before.map(signature), now.map(signature))) {
-    let next = goneFrom;
+    // The removed lines stand over the new lines that take their place.
+    let next = goneFrom, firstNewLine = null;
     const leave = (end, follower) => {
       if (end > next) goneBefore.set(follower, before.slice(next, end));
       next = end;
     };
     for (let index = cameFrom; index < cameTo; index++) {
       const twin = before.slice(next, goneTo).findIndex(line => isSameLine(line, now[index]));
-      if (twin < 0) { now[index].classList.add("k-came"); continue; }
-      leave(next + twin, now[index]);
+      if (twin < 0) {
+        now[index].classList.add("k-came");
+        firstNewLine ??= now[index];
+        continue;
+      }
+      leave(next + twin, firstNewLine ?? now[index]);
+      firstNewLine = null;
       markInside(before[next++], now[index]);
     }
-    leave(goneTo, now[cameTo] || null);
+    leave(goneTo, firstNewLine ?? now[cameTo] ?? null);
   }
   const goneAt = line => (goneBefore.get(line) || []).map(gone => { gone.classList.add("k-gone"); return gone; });
   return [...linesNow.flatMap(line => [...goneAt(line), line]), ...goneAt(null)];

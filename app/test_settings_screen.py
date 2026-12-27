@@ -46,7 +46,9 @@ elements["#layers"] = { ...element(), set innerHTML(markup) {
   drawings.push(markup);
   for (const [selector] of controls()) delete elements[selector];
 } };
-const document = { ...element(), querySelector: selector => elements[selector] ??= element(),
+let pollApp = null;
+globalThis.setInterval = pollCallback => { pollApp = pollCallback; };
+const document = { ...element(), visibilityState: "visible", querySelector: selector => elements[selector] ??= element(),
   querySelectorAll: selector => selector === 'input[name="verification"]' ? radios : [] };
 elements["#failure"] = { ...element(), hidden: true };
 const tab = element();
@@ -66,7 +68,7 @@ await settled();
 # Two steps of a test: the user comes back to the tab, and the tab prints the state of the screen.
 COME_BACK = "await tab.onfocus();"
 PRINT_SCREEN = """print({ drawing: drawings.at(-1), controls: controls(), project: elements["#project"].textContent,
-  isFailed: !elements["#failure"].hidden, reason: elements["#reason"].textContent });"""
+  isFailed: !elements["#failure"].hidden, reason: elements["#reason"].innerHTML });"""
 
 
 def turned_off(part_key: str) -> str:
@@ -143,11 +145,16 @@ class SettingsScreen(unittest.TestCase):
 
     def test_a_stopped_app_shows_one_reason_until_it_answers_again(self) -> None:
         today = self.answer()
-        print_failure = """print([elements["#reason"].textContent, elements["#settings"].hidden, toasts.at(-1),
+        print_failure = """print([elements["#reason"].innerHTML, elements["#settings"].hidden, toasts.at(-1),
             document.activeElement === elements["#retry"]]);"""
         self.assertEqual(self.printed([today, None, None, today], turned_off("reply_checks") + print_failure
                                       + 'await elements["#retry"].onclick();' + print_failure),
-                         [["kulmine's web app is not running.", True, "", True], ["", False, "", False]])
+                         [["kulmine&#39;s web app is not running.", True, "", True], ["", False, "", False]])
+
+    def test_the_error_of_a_stopped_app_goes_once_the_app_answers_a_poll(self) -> None:
+        today, print_failure = self.answer(), """print(elements["#failure"].hidden);"""
+        self.assertEqual(self.printed([None, None, {"version": "1"}, today], print_failure + ("await pollApp();" + print_failure) * 2),
+                         [False, False, True])
 
     def test_code_in_a_description_has_the_code_style(self) -> None:
         answer = self.answer()

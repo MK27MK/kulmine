@@ -1,9 +1,9 @@
 // The files that instruct the agent in the open project, managed from the map of the Architecture screen: the marks on their rows,
 // the list of those to review, the pane of the open file, the search, the comments and the user's changes.
 import {markCurrent} from "/architecture_drawings.js";
-import {hideExplanation} from "/architecture_tip.js";
+import {hideExplanation, momentWords} from "/architecture_tip.js";
 import {KINDS, breakable, kindOf, markHTML, plainName} from "/architecture_rows.js";
-import {$, all, page, pane, state, sum, tip, waitingList} from "/architecture_state.js";
+import {$, all, momentOrder, page, pane, stage, state, sum, tip, waitingList} from "/architecture_state.js";
 import {escapeHtml, rich, toolHTML} from "/actions.js";
 import {countWaiting, isWaitingFile, marksHTML} from "/context_part.js";
 import {Changes, watchReview} from "/changes.js";
@@ -19,25 +19,29 @@ const matchesBox = $("#matches");
 /** Whether the open file covers the whole map, as in a narrow window. */
 const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <= 0;
 
+/** The room between the piece of the open file and the pane, in pixels. */
+const GAP_PX = 16;
+const isSeen = element => element.checkVisibility({visibilityProperty: true});
+
 /** `map` moves the map: `read()` reads it again, `fit()` draws it again around its marks, and `showPiece(id)` shows the row of a
- * piece with its explanation. `views` and `screenStore` are those of `startReviewComments`. */
+ * piece with its explanation. `hasFailed()` tells that an error stands in its place, and `start()` reads everything again.
+ * `views` and `screenStore` are those of `startReviewComments`. */
 export class HarnessFiles {
   constructor({map, views, screenStore}) {
     const savedChoices = (() => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY)) || {}; } catch { return {}; } })();
     Object.assign(this, {map, files: [], fileByPath: new Map(), version: "", openPath: "", mapReading: Promise.resolve(), isOnlyWaiting: savedChoices.isOnlyWaiting ?? false});
     this.filePane = new FilePane(pane, {
       isOnlyWaiting: () => this.isOnlyWaiting, showOnlyWaiting: isOnlyWaiting => this.showOnlyWaiting(isOnlyWaiting), make: change => this.changes.make(change),
-      open: path => this.open(path), readFiles: () => this.readFiles(), takeFiles: answer => this.takeFiles(answer),
+      open: (path, options) => this.open(path, options), readFiles: () => this.readFiles(), takeFiles: answer => this.takeFiles(answer),
       commentOn: element => this.comments.writeOn(element), tint: () => this.comments.tint(),
       openLink: (path, partKey) => this.openLink(path, partKey), nextPath: () => this.nextPath(), hasSwitches: true,
       closeButton: toolHTML("close"), aboutHTML: path => this.aboutHTML(path)});
-    this.changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => this.openPath, open: path => this.open(path),
+    this.changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => this.openPath, open: (path, options) => this.open(path, options),
       refresh: async () => { if (this.openPath) await this.filePane.refresh(); }});
     this.search = new Search({field: $("#search"), side: "harness", list: matchesBox, draw: () => this.drawMatches()});
     this.comments = startReviewComments({side: "harness", screenStore, views, filePane: this.filePane, button: $("#comments"), onSaved: () => this.readAgain(),
       // The words of an explanation leave the screen with it, so its own button comments on the piece.
-      isOffered: ({anchor}) => !tip.contains(anchor) && !matchesBox.contains(anchor) && (!pane.contains(anchor) || Boolean(anchor.closest("[data-k-section]"))),
-      howToComment: "Select a passage of the map or of an open file, or click a file, and press Comment"});
+      isOffered: ({anchor}) => !tip.contains(anchor) && !matchesBox.contains(anchor) && (!pane.contains(anchor) || Boolean(anchor.closest("[data-k-section]")))});
     $("#only-waiting").addEventListener("click", () => this.showOnlyWaiting(true));
     $("#all-files").addEventListener("click", () => this.showOnlyWaiting(false));
     pane.addEventListener("click", ({target}) => {
@@ -52,9 +56,9 @@ export class HarnessFiles {
     matchesBox.addEventListener("click", ({target}) => this.pick(target.closest("button")));
     this.search.field.addEventListener("focus", () => this.drawMatches());
     document.addEventListener("pointerdown", ({target}) => { if (!target.closest(".search")) matchesBox.hidden = true; });
-    watchReview({version: () => this.version, onChange: () => this.readAgain()});
+    watchReview({version: () => this.version, hasFailed: () => map.hasFailed() || this.filePane.hasFailed, onChange: () => map.hasFailed() ? map.start() : this.readAgain()});
     // The panel of the comments, a child of the root, moves the open file over more of the map.
-    new MutationObserver(() => this.coverMap()).observe(document.documentElement, {childList: true});
+    new MutationObserver(() => this.makeRoom()).observe(document.documentElement, {childList: true});
   }
 
   // ---- The state of the files.
@@ -64,10 +68,9 @@ export class HarnessFiles {
     // A change to the files changes the map: a file added or deleted, or a rule that loads for other paths.
     const isMapOld = this.version ? this.version !== version : this.files.some(({path}) => !state.placeByPath.has(path));
     this.version = version;
-    $("#n-waiting").textContent = sum(this.files.map(countWaiting));
+    $("#n-waiting").textContent = sum(this.files.map(countWaiting)) || "";
     $("#show").hidden = !this.files.length;
     for (const button of all("#show button")) button.disabled = false;
-    this.drawWaitingList();
     this.map.fit();
     this.drawAbout();
     if (isMapOld) this.mapReading = this.map.read();
@@ -121,14 +124,18 @@ export class HarnessFiles {
       mark.classList.toggle("is-waiting", Boolean(counts) && isWaitingFile(counts));
       mark.classList.toggle("is-open-file", managed.includes(this.openPath));
     }
+    this.drawWaitingList();
   }
 
-  /** The files with something left to review, and the open one, under the filter "To review". */
+  /** Under the filter "To review", the files with something left and the open one, except those with a row on the map in sight. */
   drawWaitingList() {
-    waitingList.hidden = !this.isOnlyWaiting || !this.files.length;
+    const waitingFiles = this.files.filter(file => isWaitingFile(file) || file.path === this.openPath);
+    const shownPieceIds = new Set(all(".piece", page).filter(isSeen).map(row => row.dataset.piece));
+    const unshownFiles = waitingFiles.filter(({path}) => !shownPieceIds.has(state.placeByPath.get(path)?.piece.id));
+    waitingList.hidden = !this.isOnlyWaiting || !this.files.length || waitingFiles.length > 0 && !unshownFiles.length;
     if (waitingList.hidden) return;
     const focusedPath = waitingList.contains(document.activeElement) ? document.activeElement.dataset.file : "";
-    const fileRows = this.files.filter(file => isWaitingFile(file) || file.path === this.openPath).map(file => {
+    const fileRows = unshownFiles.map(file => {
       const place = state.placeByPath.get(file.path);
       return fileRowHTML(file.path, {icon: place && markHTML(kindOf(place.piece)), details: smallHTML(folderOf(file.path)), marks: marksHTML(file), isOpen: file.path === this.openPath});
     });
@@ -143,9 +150,8 @@ export class HarnessFiles {
     this.isOnlyWaiting = isOnlyWaiting;
     localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyWaiting}));
     hideExplanation();
-    this.drawWaitingList();
     this.lightPieces();
-    this.coverMap();
+    this.makeRoom();
     if (this.openPath) this.filePane.draw();
   }
 
@@ -159,7 +165,7 @@ export class HarnessFiles {
   showPane(isShown) {
     pane.hidden = !isShown;
     document.body.classList.toggle("has-file", isShown);
-    this.coverMap();
+    this.makeRoom();
   }
 
   /** Opens a file at the section `key` when it is given. The empty path closes the open one. `historyMethod` writes the address in
@@ -180,15 +186,37 @@ export class HarnessFiles {
     if (pathBefore && pathBefore !== path) this.filePane.close();
     if (historyMethod && path !== pathBefore) history[historyMethod](null, "", `${path ? `?file=${encodeURIComponent(path)}` : location.pathname}${location.hash}`);
     this.openPath = path;
-    this.drawWaitingList();
     this.drawMarks();
     this.lightPieces();
     this.showPane(Boolean(path));
     if (!path) return this.leavePane(pathBefore);
+    if (!isPaneOverMap()) this.openMark()?.scrollIntoView({block: "nearest"});
     if (path !== pathBefore) pane.scrollTop = 0;
     const opening = this.filePane.open(path, key);
     if (path !== pathBefore) pane.focus({preventScroll: true});
     await opening;
+  }
+
+  /** The row or the mark of the open file on the map, null when the view on the screen has none. A file that acts in several moments
+   * has a mark in each: the one of the moment the user chose comes first. */
+  openMark() {
+    const seenMarks = all(".is-open-file", page).filter(isSeen), {name, moment} = state.view ?? {}, chosenMoment = state.moments[moment];
+    const isMain = name === "plan" ? mark => mark.matches(".piece") : ({dataset}) => chosenMoment && dataset.moment === chosenMoment.id;
+    return seenMarks.find(isMain) ?? seenMarks[0] ?? null;
+  }
+
+  /** Moves the drawing to the left as far as the piece of the open file needs to stay beside the pane, then calls `coverMap`. It
+   * measures the drawing, so it runs once the drawing stands still. */
+  makeRoom() {
+    const mark = pane.hidden || isPaneOverMap() ? null : this.openMark();
+    let shiftPx = 0;
+    if (mark) {
+      const {left: markLeft, right: markRight} = mark.getBoundingClientRect(), stageLeft = stage.getBoundingClientRect().left;
+      const offsetPx = parseFloat(getComputedStyle(stage).left) || 0;
+      shiftPx = Math.max(0, Math.ceil(Math.min(markRight - offsetPx + GAP_PX - pane.getBoundingClientRect().left, markLeft - stageLeft)));
+    }
+    stage.style.left = shiftPx ? `${-shiftPx}px` : "";
+    this.coverMap();
   }
 
   /** Takes out of reach the controls of the map under the open file. */
@@ -198,6 +226,16 @@ export class HarnessFiles {
     for (const control of all("a, button, input", page)) control.inert = control.getBoundingClientRect().left >= paneLeft;
     // The comments that covered the map gave the focus back to a button still out of reach.
     if (wasCovered && this.openPath && !page.inert && document.activeElement === document.body) $("#comments").focus({preventScroll: true});
+  }
+
+  /** Follows a link over the open file to a view of the map, `showView()`. A window that the file fills shows the map in its place. */
+  async leaveForView(showView) {
+    if (isPaneOverMap()) {
+      await this.open("");
+      // The list of a narrow window has only the files to review under the filter.
+      this.showOnlyWaiting(false);
+    }
+    showView();
   }
 
   /** Follows a link of the open file to the file at `path`, on the screen of that file. */
@@ -222,12 +260,17 @@ export class HarnessFiles {
     (pieceRow ?? this.waitingRowOf(closedPath) ?? this.search.field).focus({preventScroll: true});
   }
 
-  /** The words over an open file: the moment Claude Code loads it, and a tab for each file of a piece with several. */
+  /** The words over an open file: the reason Claude Code loads it, the links to its layer and to its moments on the map, and a tab
+   * for each file of a piece with several. */
   aboutHTML(path) {
-    const {piece} = state.placeByPath.get(path), kind = kindOf(piece);
+    const {piece, part, layer: layerOrder} = state.placeByPath.get(path), kind = kindOf(piece), layer = state.layers[layerOrder];
+    const linkTo = (address, words) => `<a class="quiet" href="#${address}">${words}</a>`;
+    const layerLink = layer ? linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`)) : "";
+    const momentLinks = momentWords(piece).map((words, position) => linkTo(`flow/${state.moments[momentOrder(piece.moments[position].moment)].slug}`, words));
+    const places = [layerLink, momentLinks.length && `When: ${momentLinks.join(", ")}`].filter(Boolean).map(place => `<span>${place}</span>`).join("");
     const tabs = piece.managed.map(managedPath => `<button type="button" class="btn" data-file="${escapeHtml(managedPath)}" aria-current="${managedPath === path}">` +
       `${breakable(shortPath(managedPath))}${marksHTML(this.fileByPath.get(managedPath) || {new: 0, changed: 0, comments: 0})}</button>`);
-    return `<section class="about-file"><p>${markHTML(kind)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}</span></p>` +
+    return `<section class="about-file"><p>${markHTML(kind)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}</span></p><p class="places">${places}</p>` +
       `${tabs.length > 1 ? `<nav class="file-tabs" aria-label="Files of ${escapeHtml(plainName(piece))}">${tabs.join("")}</nav>` : ""}</section>`;
   }
 

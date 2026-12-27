@@ -125,7 +125,16 @@ function blockElement(widget, doc, from, to) {
 function propertiesElement(doc, from, to) {
   const properties = create("div", "k-md-properties");
   for (let number = doc.lineAt(from).number + 1; number < doc.lineAt(to).number; number++) {
-    const {to: lineTo, text} = doc.line(number), [, name = "", words = text] = PROPERTY.exec(text) || [];
+    const {to: lineTo, text} = doc.line(number), [listMarker = ""] = /^\s*-\s+/.exec(text) || [];
+    if (listMarker && properties.lastChild) {
+      // An entry of a list belongs to the property over it.
+      const listEntry = create("div", "");
+      listEntry.dataset.line = number;
+      listEntry.append(placedText(text.slice(listMarker.length), lineTo - text.length + listMarker.length));
+      properties.lastChild.lastChild.append(listEntry);
+      continue;
+    }
+    const [, name = "", words = text] = PROPERTY.exec(text) || [];
     const row = create("div", "k-md-property"), wordsElement = create("span", "");
     row.dataset.line = number;
     wordsElement.append(placedText(words, lineTo - words.length));

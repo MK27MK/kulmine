@@ -14,7 +14,7 @@ h1 { flex: 1; font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0
 h2 { font: 600 14px/20px var(--sans); margin: 0; }
 .empty { padding: 48px 0 0; text-align: left; }
 
-#failure p { margin: 0 0 12px; overflow-wrap: anywhere; } .is-failed > :not(header, #failure) { display: none; }
+#failure { padding: 48px 0; text-align: center; } #failure p { margin: 0 0 16px; color: var(--muted); overflow-wrap: anywhere; } .is-failed > :not(header, #failure) { display: none; }
 
 /* ---- One tile for each section of the app: how much waits there, and where to start. */
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
@@ -92,8 +92,8 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
   <p class="empty" id="no-pages" role="status">Loading…</p>
 </main>
 <script type="module">
-import { escapeHtml, toolHTML } from "/actions.js";
-import { Changes } from "/changes.js";
+import { escapeHtml, rich, toolHTML } from "/actions.js";
+import { Changes, watchFailure } from "/changes.js";
 import { GLOSSARY, countWaiting } from "/context_part.js";
 import { DEFAULT_KINDS, KBModel, titleOf } from "/kb_tree.js";
 import { openFinder, saveMark } from "/later.js";
@@ -172,8 +172,8 @@ const typeLabel = type => {
   const label = type[0].toUpperCase() + type.slice(1);
   return HYPHENATED_TYPES.has(type) ? label : label.replaceAll("-", " ");
 };
-// The type the filter shows, null for all of them; kept in the address so a reload keeps it.
-let pages = [], shownType = new URLSearchParams(location.hash.slice(1)).get("type");
+// The type the user chose in the filter, null for all of them; kept in the address so a reload keeps it.
+let pages = [], chosenType = new URLSearchParams(location.hash.slice(1)).get("type");
 const cardByPath = new Map();
 const pageOf = card => pages.find(({ path }) => path === card.dataset.path);
 const shownCards = () => [...grid.children].filter(card => !card.hidden);
@@ -206,7 +206,8 @@ function showPages() {
   const focused = document.activeElement, isFilterFocused = $("#types").contains(focused);
   const focusedCard = focused.closest(".card"), focusedPlace = shownCards().indexOf(focusedCard);
   const types = [...new Set(pages.map(({ type }) => type))];
-  if (!types.includes(shownType)) shownType = null;
+  // A type without pages left shows all of them, and shows again when an undo brings one of its pages back.
+  const shownType = types.includes(chosenType) ? chosenType : null;
   $("#no-pages").textContent = pages.length ? "" : "No pages yet. Ask the agent for a plan, a report or an interview.";
   $("#no-pages").hidden = pages.length > 0;
 
@@ -238,8 +239,8 @@ function showPages() {
 $("#types").addEventListener("click", event => {
   const chip = event.target.closest("button");
   if (!chip) return;
-  shownType = chip.dataset.type ?? null;
-  history.replaceState(null, "", shownType === null ? location.pathname : `#type=${encodeURIComponent(shownType)}`);
+  chosenType = chip.dataset.type ?? null;
+  history.replaceState(null, "", chosenType === null ? location.pathname : `#type=${encodeURIComponent(chosenType)}`);
   showPages();
 });
 
@@ -305,7 +306,7 @@ document.addEventListener("keydown", event => {
 /** Shows the reason of a failed reading in place of the page, whose links would fail too. An empty reason brings the page back. */
 function showFailure(reason) {
   const wasFailed = !$("#failure").hidden;
-  $("#reason").textContent = reason;
+  $("#reason").innerHTML = rich(reason);
   $("#failure").hidden = !reason;
   main.classList.toggle("is-failed", Boolean(reason));
   if (reason) {
@@ -334,6 +335,7 @@ async function load() {
   } catch (error) { showFailure(error.message); }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+watchFailure({ hasFailed: () => !$("#failure").hidden, retry: load });
 load();
 </script>
 <script src="/nav.js"></script>

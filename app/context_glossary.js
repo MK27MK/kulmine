@@ -2,7 +2,7 @@
 // heading the term is under). The user approves, edits, adds and deletes terms, sees the changes since their approval and comments.
 import {escapeHtml, toolHTML} from "/actions.js";
 import {$, ReviewPane} from "/context_pane.js";
-import {GLOSSARY, approveAllHTML, changedHTML, commentToolHTML, idOfPart, isToReview, ringHTML} from "/context_part.js";
+import {GLOSSARY, changedHTML, commentToolHTML, idOfPart, isToReview, ringHTML} from "/context_part.js";
 import {mergeLines} from "/note_changes.js";
 import {create} from "/note_lines.js";
 import {post, read} from "/shared.js";
@@ -81,13 +81,13 @@ export class GlossaryPane extends ReviewPane {
     const termsToReview = this.parts.filter(isToReview), groups = this.groups().filter(({terms}) => terms.length), isEmpty = !groups.length && !this.formByName.has(NEW_TERM);
     const views = this.hasTopics ? `<div class="seg" role="group" aria-label="Group by"><button type="button" data-act="by-letter" aria-pressed="${!this.isByTopic}">A–Z</button>` +
       `<button type="button" data-act="by-topic" aria-pressed="${this.isByTopic}">Topic</button></div>` : "";
-    this.element.innerHTML = this.headHTML(`${views}${termsToReview.length ? toolHTML("nextToReview") : ""}<button type="button" class="btn" data-act="add" data-tip="Add a term to GLOSSARY.md" data-key="N">New term</button>` +
-      `${approveAllHTML(termsToReview)}`) + `<div class="paper"><div class="reading">${isEmpty ? '<p class="empty">No terms yet. Add the names your project uses.</p>' : ""}</div>` +
+    this.element.innerHTML = this.headHTML({views, tools: `${termsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("add", {name: "New term", key: "N"})}`,
+      mainAction: this.mainActionHTML()}) + `<div class="paper"><div class="reading">${isEmpty ? '<p class="empty">No terms yet. Add the names your project uses.</p>' : ""}</div>` +
       `${groups.length > 1 ? this.outlineHTML(groups.map(({name, terms}) => ({key: name, name, level: 1, isWaiting: terms.some(isToReview)}))) : ""}</div>`;
     const readingColumn = $(".reading", this.element);
     if (this.formByName.has(NEW_TERM)) readingColumn.append(this.formElement(NEW_TERM));
     for (const {name, terms} of groups) readingColumn.append(this.groupElement(name, terms));
-    readingColumn.insertAdjacentHTML("beforeend", this.endHTML());
+    readingColumn.insertAdjacentHTML("beforeend", this.endHTML("All terms approved."));
   }
 
   groupElement(name, terms) {
@@ -137,9 +137,9 @@ export class GlossaryPane extends ReviewPane {
   formElement(name) {
     const {texts, error} = this.formByName.get(name), element = this.partElement(name);
     const field = (label, key, hint = "") => `<label>${label}<input name="${key}" value="${escapeHtml(texts[key])}" autocomplete="off" spellcheck="false" placeholder="${hint}"></label>`;
-    element.innerHTML = `<form class="edit" aria-label="${name === NEW_TERM ? "New term" : `Edit ${escapeHtml(name)}`}">${field("Term", "name")}${field("Aliases", "aliases", "Other names for it, separated by commas")}` +
-      `${field("Avoid", "avoid", "Names to avoid for it, separated by commas")}<label>Definition<textarea name="definition">${escapeHtml(texts.definition)}</textarea></label>` +
-      `<p class="error" role="alert">${escapeHtml(error)}</p><div class="buttons">${name === NEW_TERM ? "" : toolHTML("delete", {label: `Delete ${name}`})}<span class="hint">Saving also approves the term.</span>` +
+    element.innerHTML = `<form class="edit" aria-label="${name === NEW_TERM ? "New term" : `Edit ${escapeHtml(name)}`}">${field("Term", "name")}` +
+      `<label>Definition<textarea name="definition">${escapeHtml(texts.definition)}</textarea></label>${field("Aliases", "aliases", "Other names for it, separated by commas")}` +
+      `${field("Avoid", "avoid", "Names to avoid for it, separated by commas")}<p class="error" role="alert">${escapeHtml(error)}</p><div class="buttons">${name === NEW_TERM ? "" : toolHTML("delete", {label: `Delete ${name}`})}<span class="hint">Saving also approves the term.</span>` +
       `<button type="button" class="btn quiet" data-act="stop-editing">Cancel</button><button type="submit" class="btn primary">${name === NEW_TERM ? "Add term" : "Save"}</button></div></form>`;
     return element;
   }
@@ -156,21 +156,24 @@ export class GlossaryPane extends ReviewPane {
   // ---- Approving.
   approve(terms) {
     return this.screen.make({
-      label: `Approved ${terms.length === 1 ? terms[0].name : plural(terms.length, "term")}`,
-      run: () => this.decide(terms, true), takeBack: () => this.decide(terms, false),
+      label: `Approved ${terms.length === 1 ? terms[0].name : plural(terms.length, "term")}`, key: terms[0].name,
+      run: async () => {
+        await this.decide(terms, true);
+        this.keepEarlierApprovals(terms);
+      },
+      takeBack: () => this.decide(terms, false),
     });
   }
 
   sendBack(term) {
-    return this.screen.make({label: `Moved ${term.name} back to review`, run: () => this.decide([{...term, approved: null}], false), takeBack: () => this.decide([term], true)});
+    const termWithEarlierApproval = {...term, approved: this.earlierApprovalOf(term)};
+    return this.screen.make({label: `Moved ${term.name} back to review`, key: term.name,
+      run: () => this.decide([termWithEarlierApproval], false), takeBack: () => this.decide([term], true)});
   }
 
   /** Approves the terms, or takes their approval back: a term that had an approved text gets it back, to compare with again. */
-  async decide(terms, isApproved) {
-    let snapshot;
-    for (const {name, hash, approved} of terms) snapshot = await post("/api/glossary/approve", {name, base: hash, approved: isApproved, before: approved});
-    this.take(snapshot);
-    await this.screen.readFiles();
+  decide(terms, isApproved) {
+    return this.send("approve", {approved: isApproved, terms: terms.map(({name, hash, approved}) => ({name, base: hash, before: approved}))});
   }
 
   // ---- Editing, adding and deleting.
@@ -200,7 +203,7 @@ export class GlossaryPane extends ReviewPane {
       return snapshot;
     };
     return this.screen.make({
-      label: `${termBefore ? "Saved" : "Added"} ${name}`,
+      label: `${termBefore ? "Saved" : "Added"} ${name}`, key: formName,
       placeOf: () => $(".definition", this.elementOf(name) || create("div", ""))?.getBoundingClientRect() ?? null,
       run: async () => {
         const savedTerm = termBefore ? {old_name: formName, base: change.base} : {};
@@ -236,6 +239,9 @@ export class GlossaryPane extends ReviewPane {
       this.formByName.set(NEW_TERM, {...form, base: undefined, error: "This term was deleted from GLOSSARY.md while you edited it. Save to add it again."});
     }
     this.take(snapshot);
+    // The user goes on in the field to correct.
+    const isDefinitionMissing = form.texts.name.trim() && !form.texts.definition.trim();
+    $(`[name="${isDefinitionMissing ? "definition" : "name"}"]`, this.elementOf(this.formByName.has(formName) ? formName : NEW_TERM)).focus();
   }
 
   delete(name) {

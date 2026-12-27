@@ -1,8 +1,8 @@
 // The pane of an open file under review, a markdown file (`context_file.js`) or the glossary (`context_glossary.js`): one column of
 // parts, each approved from the ring beside its heading. Both draw the notes, keep the place and the focus through a redraw, go
 // from one part to the next and answer the keys with this class.
-import {escapeHtml} from "/actions.js";
-import {GLOSSARY, isToReview, isWaitingPart} from "/context_part.js";
+import {escapeHtml, toolHTML} from "/actions.js";
+import {GLOSSARY, approveAllHTML, isToReview, isWaitingPart, nextFileHTML} from "/context_part.js";
 import {create, plainLines} from "/note_lines.js";
 import {hideTip, toast} from "/shared.js";
 import {BACK, LOADING, failureHTML, folderOf, nameOf} from "/tree.js";
@@ -22,6 +22,31 @@ const PLAIN_DOCUMENT = {
 const documentReady = import("/note_document.js").catch(() => PLAIN_DOCUMENT);
 const LINK = "[data-href], .k-md-wikilink";
 
+/** The approval each part had before its latest one, by the path of its file and its key. When the ring takes an approval back, the
+ * part shows its changes since the earlier one again. */
+const earlierApprovalByPart = new Map();
+
+// ---- Undo, Redo and Comments in the header of the open file, for a window where the file covers the title row of the screen.
+// Each copies the state of the button in the title row and presses it.
+const REPEATED_TOOLS = ["undo", "redo", "comments"];
+const repeatedToolHTML = toolId => toolHTML(toolId, {className: "is-repeated", attributes: {"data-repeats": toolId}});
+
+function copyToolStates() {
+  const focused = document.activeElement;
+  for (const repeatedTool of $$("[data-repeats]")) {
+    const titleRowTool = document.getElementById(repeatedTool.dataset.repeats), {count} = titleRowTool.dataset;
+    repeatedTool.disabled = titleRowTool.disabled;
+    repeatedTool.setAttribute("aria-label", titleRowTool.getAttribute("aria-label"));
+    if (count) repeatedTool.dataset.count = count;
+    else delete repeatedTool.dataset.count;
+  }
+  // A disabled button loses the focus: it goes to the other one of the pair.
+  if (focused?.dataset.repeats && focused.disabled) $("[data-repeats]:enabled", focused.parentElement)?.focus({preventScroll: true});
+}
+
+const stateObserver = new MutationObserver(copyToolStates);
+for (const id of REPEATED_TOOLS) stateObserver.observe(document.getElementById(id), {attributes: true, attributeFilter: ["disabled", "data-count", "aria-label"]});
+
 /** The path of a file that a file in `folder` links to as `address`. */
 export const pathOfLink = (address, folder) => decodeURIComponent(new URL(address, `http://project/${folder ? `${folder}/` : ""}`).pathname.slice(1));
 
@@ -37,7 +62,9 @@ export class ReviewPane {
       // the user unfolds. A part the user approves stays open, so nothing moves under the pointer.
       openKeys: new Set(), isFiltered: false,
       // The parts whose changes since the approval are hidden.
-      keysWithoutChanges: new Set()});
+      keysWithoutChanges: new Set(),
+      // Whether the pane shows the reason of a failed reading in place of the file.
+      hasFailed: false});
     element.tabIndex = -1;
     element.addEventListener("click", event => { if (this.path) this.onClick(event); });
     addEventListener("keydown", event => { if (this.path && !event.isComposing && !event.defaultPrevented) this.onKey(event); });
@@ -46,24 +73,35 @@ export class ReviewPane {
   // ---- Opening.
   /** Opens the file at `path`, at the part `key` when it is given. */
   async open(path, key) {
+    const isFocusInPane = this.element.contains(document.activeElement), pressedTool = isFocusInPane && document.activeElement.dataset.repeats;
     if (this.path !== path) {
-      Object.assign(this, {path, parts: [], openKeys: new Set(), keysWithoutChanges: new Set()});
+      Object.assign(this, {path, parts: [], openKeys: new Set(), keysWithoutChanges: new Set(), hasFailed: false});
       // Until the new file is here, no control of the file before it stays on the screen.
-      this.element.innerHTML = this.headHTML("") + LOADING;
+      this.element.innerHTML = this.headHTML() + LOADING;
+      copyToolStates();
+      if (isFocusInPane) this.focus();
     }
     try { await this.refresh(); } catch (error) {
       if (this.path === path) this.showFailure(error);
       return;
     }
-    if (key && this.path === path) this.reveal(key);
+    if (this.path !== path) return;
+    if (key) this.reveal(key);
+    // A second press of Undo belongs to the same button in the header of the new file.
+    if (pressedTool) $(`[data-repeats="${pressedTool}"]`, this.element).focus({preventScroll: true});
   }
 
   showFailure(error) {
-    this.parts = [];
-    this.element.innerHTML = this.headHTML("") + failureHTML(error);
+    const focusedControl = this.focusedControl();
+    Object.assign(this, {parts: [], hasFailed: true});
+    this.element.innerHTML = this.headHTML() + failureHTML(error);
+    copyToolStates();
+    this.restoreFocus(focusedControl);
   }
 
-  close() { this.path = ""; }
+  close() { Object.assign(this, {path: "", hasFailed: false}); }
+
+  focus() { this.element.focus({preventScroll: true}); }
 
   /** Loads the drawing of the notes, with the formulas when one of `texts` has some. A formula shows as written while its library
    * fails to load. */
@@ -73,12 +111,21 @@ export class ReviewPane {
   }
 
   // ---- Drawing.
-  headHTML(tools) {
+  /** The header of the open file: its name, the `views` of its text, the tools and the main action in words. */
+  headHTML({views = "", tools = "", mainAction = ""} = {}) {
     const folder = folderOf(this.path), name = this.path === GLOSSARY ? "Glossary" : nameOf(this.path);
-    return `<header class="panehead">${this.screen.closeButton}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${escapeHtml(name)}</h2>${tools}</header>`;
+    return `<header class="panehead">${this.screen.closeButton}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${escapeHtml(name)}</h2>${views}` +
+      `<div class="headtools">${repeatedToolHTML("undo")}${repeatedToolHTML("redo")}${tools}${repeatedToolHTML("comments")}</div>${mainAction}</header>`;
+  }
+
+  /** The main action of the open file: to approve all that is left, then to go on to the next file. */
+  mainActionHTML() {
+    const partsToReview = this.parts.filter(isToReview);
+    return partsToReview.length ? approveAllHTML(partsToReview) : nextFileHTML(this.screen.nextPath());
   }
 
   draw() {
+    this.hasFailed = false;
     // The control under a tooltip may be gone after the redraw: the tooltip goes with it.
     hideTip();
     const focusedControl = this.focusedControl(), placeInView = this.placeInView(), isOnlyWaiting = this.screen.isOnlyWaiting();
@@ -86,6 +133,7 @@ export class ReviewPane {
     this.isFiltered = isOnlyWaiting;
     for (const {key} of this.parts.filter(isWaitingPart)) this.openKeys.add(key);
     this.drawContent();
+    copyToolStates();
     this.element.style.setProperty("--head-height", `${$(".panehead", this.element).offsetHeight}px`);
     for (const link of $$(LINK, this.element)) Object.assign(link, {role: "link", tabIndex: 0});
     this.restoreView(placeInView);
@@ -102,13 +150,19 @@ export class ReviewPane {
       `<span class="state${isWaiting ? " is-waiting" : ""}"></span><span>${escapeHtml(name)}${isWaiting ? '<span class="unseen">, to review</span>' : ""}</span></button></li>`).join("")}</ul></nav>`;
   }
 
-  /** The way on, at the end of the text. */
-  endHTML() {
+  /** The way on, at the end of the text, after `finishedText` once every part is approved. */
+  endHTML(finishedText) {
     const nextPath = this.screen.nextPath(), isFinished = this.parts.length > 0 && !this.parts.some(isToReview);
-    if (!isFinished && !nextPath) return "";
-    return `<footer class="end">${isFinished ? "<p>Nothing to review in this file.</p>" : ""}${nextPath ? `<button type="button" class="btn" data-act="next-file" data-file="${escapeHtml(nextPath)}">` +
-      `Next: ${escapeHtml(nextPath === GLOSSARY ? "Glossary" : nameOf(nextPath))}</button>` : ""}</footer>`;
+    return isFinished || nextPath ? `<footer class="end">${isFinished ? `<p>${finishedText}</p>` : ""}${nextFileHTML(nextPath)}</footer>` : "";
   }
+
+  // ---- The approvals.
+  keepEarlierApprovals(parts) {
+    for (const {key, approved} of parts) earlierApprovalByPart.set(`${this.path}\n${key}`, approved);
+  }
+
+  /** What the user had approved before the latest approval of a part, as the server gives it in `approved`. */
+  earlierApprovalOf({key}) { return earlierApprovalByPart.get(`${this.path}\n${key}`) ?? null; }
 
   // ---- The place in the text and the focus, kept through a redraw.
   partOf(key) { return this.parts.find(part => part.key === key); }
@@ -137,7 +191,9 @@ export class ReviewPane {
     const control = document.activeElement;
     if (!this.element.contains(control)) return null;
     const {act, first} = control.dataset, name = control.getAttribute("name");
-    const selector = control.matches(".ring") ? ".ring" : name ? `[name="${name}"]` : act ? `[data-act="${act}"]${first ? `[data-first="${first}"]` : ""}` : "";
+    // Approve all gives its place in the header to the way to the next file, and an undo gives it back.
+    const selector = control.matches(".ring") ? ".ring" : name ? `[name="${name}"]` : control.matches(".panehead > .btn") ? ".panehead > .btn"
+      : act ? `[data-act="${act}"]${first ? `[data-first="${first}"]` : ""}` : "";
     return {key: control.closest(".part")?.dataset.section, selector, cursor: name ? control.selectionStart : null};
   }
 
@@ -199,8 +255,9 @@ export class ReviewPane {
     }
     const control = target.closest("button[data-act]");
     if (!control) return false;
-    const {act, key, file} = control.dataset, element = control.closest(".part"), part = element && this.partOf(element.dataset.section);
-    if (act === "approve-all") this.approve(this.parts.filter(isToReview));
+    const {act, key, file, repeats} = control.dataset, element = control.closest(".part"), part = element && this.partOf(element.dataset.section);
+    if (repeats) document.getElementById(repeats).click();
+    else if (act === "approve-all") this.approve(this.parts.filter(isToReview));
     else if (act === "approve") this.approve([part]);
     else if (act === "unapprove") this.sendBack(part);
     else if (act === "comment") this.screen.commentOn($("[data-heading]", element));

@@ -4,6 +4,10 @@
 /* The comments open at the right of the window, and the open file moves aside to stay in sight. */
 @media (min-width: 860px) { :root:has(> .k-ui-panel) { --comments-room: 400px; } }
 .workspace { padding-right: var(--comments-room, 0px); }
+/* Undo, Redo and Comments join the tools of the open file where it covers the title row (`context_pane.js`). */
+.headtools { flex: none; display: flex; align-items: center; } .headtools .k-tool.is-repeated { display: none; } .workspace.narrow .headtools .k-tool.is-repeated { display: inline-grid; }
+.next-file { max-width: 240px; } .next-file span { overflow: hidden; text-overflow: ellipsis; }
+#pane:focus { outline: none; }
 .panehead h2 { flex: 1; margin: 0; padding-bottom: 1.5px; font: 600 16px/20px var(--sans); overflow-wrap: break-word; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
 
 /* ---- The marks of a row. A number drawn from `data-count` stays out of the page's text, and so of a comment's quote. */
@@ -16,7 +20,7 @@
 /* ---- The column of text, with the gutter of the rings at its left and the outline at its right. */
 #pane { container: pane / inline-size; }
 #pane .paper { --gutter: 48px; display: grid; grid-template-columns: minmax(0, 688px); justify-content: center; gap: 48px; padding: 32px 24px; }
-.reading { display: grid; gap: 16px; align-content: start; } .reading > :not(.document, .terms) { margin-left: var(--gutter); }
+.reading { display: grid; gap: 16px; align-content: start; } .reading > :not(.document, .terms, .part) { margin-left: var(--gutter); }
 .document, .terms { --k-note-size: 16px; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .is-plain { font: 14px/22px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -43,7 +47,7 @@
 .changed::after { content: ""; position: absolute; inset: -8px 0; }
 .part-text .k-gone, .part-head del { color: var(--del-fg); background: var(--del-bg); text-decoration: line-through; } .part-text .k-gone * { color: inherit; }
 .part ins, .part .k-came { color: var(--ins-fg); background: var(--ins-bg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } .part del + ins { margin-left: 2px; }
-.is-without-changes .k-gone { display: none; } .is-without-changes :is(ins, .k-came) { color: inherit; background: none; text-decoration: none; }
+.is-without-changes .k-gone { display: none; } .part.is-without-changes del + ins { margin-left: 0; } .is-without-changes :is(ins, .k-came) { color: inherit; background: none; text-decoration: none; }
 
 /* ---- A disabled part stays in its place, struck through, until it is enabled again. In an instruction file, a switch in the
    gutter disables each list item. */
@@ -70,7 +74,7 @@
 .outline .state { flex: none; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; } .outline .state.is-waiting { border: 1.5px solid var(--fg); } .outline button:has(.is-waiting) { color: var(--fg); }
 @media (hover: hover) and (pointer: fine) { .outline button:hover { background: var(--soft); color: var(--fg); } }
 .end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); } .end p { margin: 0; }
-.end .btn { max-width: 100%; height: auto; min-height: 40px; padding-block: 9px; color: var(--fg); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.end .btn { max-width: 100%; color: var(--fg); }
 
 /* ---- The glossary: each term beside its definition. */
 .group-name { margin: 0 0 8px var(--gutter); font: 600 20px/28px var(--sans); } .terms { scroll-margin-top: calc(var(--head-height, 57px) + 8px); }
@@ -95,4 +99,7 @@
   .term { grid-template-columns: minmax(0, 1fr) auto; } .term .ring { justify-self: start; } .term .term-name { padding-left: 32px !important; } .term .part-text { grid-area: 2 / 1 / 3 / 3; padding: 0; } .term .part-tools { grid-area: 1 / 2; }
   .switch { left: auto; right: 0; } .cm-line:has(> .switch), .k-disabled:has(> .switch) { padding-right: 44px !important; }
 }
-.narrow .panehead .seg { order: 1; }
+/* Without room beside the name and the tools, the views of the text and the main action share a row under them. */
+.narrow .panehead .seg { order: 1; } .narrow .panehead > .btn { order: 2; margin-left: auto; }
+@container pane (max-width: 560px) { .panehead { flex-wrap: wrap; } .panehead h2 { flex: 1 1 112px; } }
+@container pane (max-width: 359px) { .headtools [data-repeats="comments"] { display: none !important; } }

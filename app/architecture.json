@@ -667,15 +667,15 @@
     ]
   },
   "moments": [
-    { "id": "SessionStart", "name": "Session starts", "says": "A session opens, resumes or starts again from its summary." },
-    { "id": "UserPromptSubmit", "name": "You send a message", "says": "Your message is in, and the agent hasn't read it yet." },
-    { "id": "PreToolUse", "name": "Before a tool", "says": "The agent is about to edit a file, run a command or use another tool. A hook can block it and say why." },
-    { "id": "Tool", "name": "Tool runs", "says": "The agent edits, runs a command, uses a skill or starts a subagent." },
-    { "id": "PostToolUse", "name": "After a tool", "says": "The tool is done. A hook can send its result back with a remark." },
-    { "id": "SubagentStart", "name": "Subagent starts", "says": "A subagent starts with only the prompt it receives." },
-    { "id": "SubagentStop", "name": "Subagent ends", "says": "The subagent returns its report." },
-    { "id": "Stop", "name": "Turn ends", "says": "The agent wants to end the turn. A hook can send it back to work." },
-    { "id": "Render", "name": "Reply shows", "says": "Claude Code shows the reply and the row above the prompt." }
+    { "id": "SessionStart", "name": "Session starts", "when": "a session starts", "says": "A session opens, resumes or starts again from its summary." },
+    { "id": "UserPromptSubmit", "name": "You send a message", "when": "you send a message", "says": "Your message is in, and the agent hasn't read it yet." },
+    { "id": "PreToolUse", "name": "Before a tool", "when": "before a tool", "says": "The agent is about to edit a file, run a command or use another tool. A hook can block it and say why." },
+    { "id": "Tool", "name": "Tool runs", "when": "a tool runs", "says": "The agent edits, runs a command, uses a skill or starts a subagent." },
+    { "id": "PostToolUse", "name": "After a tool", "when": "after a tool", "says": "The tool is done. A hook can send its result back with a remark." },
+    { "id": "SubagentStart", "name": "Subagent starts", "when": "a subagent starts", "says": "A subagent starts with only the prompt it receives." },
+    { "id": "SubagentStop", "name": "Subagent ends", "when": "a subagent ends", "says": "The subagent returns its report." },
+    { "id": "Stop", "name": "Turn ends", "when": "the turn ends", "says": "The agent wants to end the turn. A hook can send it back to work." },
+    { "id": "Render", "name": "Reply shows", "when": "the reply shows", "says": "Claude Code shows the reply and the row above the prompt." }
   ],
   "returns": [
     { "from": "SubagentStop", "to": "PreToolUse", "name": "Next tool", "says": "The agent uses another tool." },

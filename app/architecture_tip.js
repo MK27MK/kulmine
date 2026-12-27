@@ -10,9 +10,10 @@ import {shortPath} from "/tree.js";
 export const explained = {anchor: null, isPinned: false};
 let waiting = 0;
 
-/** The moments of a piece as words, each with its tools, the one with the id `litMoment` in bold. */
-const momentWords = (piece, litMoment = "") => piece.moments.map(({moment, tools}) => {
-  const words = escapeHtml(`${state.moments[momentOrder(moment)].name}${tools.length ? ` (${toolWords(tools)})` : ""}`);
+/** The words that end the sentence "It acts when…" for each moment of a piece, with its tools, the one with the id `litMoment` in
+ * bold. */
+export const momentWords = (piece, litMoment = "") => piece.moments.map(({moment, tools}) => {
+  const words = escapeHtml(`${state.moments[momentOrder(moment)].when}${tools.length ? ` (${toolWords(tools)})` : ""}`);
   return moment === litMoment ? `<b>${words}</b>` : words;
 });
 
@@ -26,7 +27,7 @@ function explanation({dataset}) {
   const [mainFile, ...otherFiles] = piece.files, paths = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(shortPath(file)))];
   const kind = kindOf(piece), name = plainName(piece);
   return `<div class="tip-head"><strong>${escapeHtml(name)}</strong>${toolHTML("comment", {label: `Comment on ${name}`})}</div><p class="kind">${markHTML(kind, piece.is_off)}<span>${KINDS[kind].name}${stateNote}</span></p>
-    <p>${rich(pointedMoment?.says ?? piece.says)}</p><dl>${momentNames.length ? `<dt>Runs on</dt><dd>${commaSeparated(momentNames)}</dd>` : ""}<dt>${otherFiles.length ? "Files" : "File"}</dt>
+    <p>${rich(pointedMoment?.says ?? piece.says)}</p><dl>${momentNames.length ? `<dt>When</dt><dd>${commaSeparated(momentNames)}</dd>` : ""}<dt>${otherFiles.length ? "Files" : "File"}</dt>
     <dd><code>${commaSeparated(paths)}</code></dd></dl>`;
 }
 
