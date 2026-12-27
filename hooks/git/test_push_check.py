@@ -328,7 +328,7 @@ class Installation(Repository):
         self.write_hook("#!/bin/sh\n", self.root / "githooks" / "pre-push")
         self.git("config", "core.hooksPath", "githooks")
         for _ in range(2):
-            self.assertIn("Git tracks", self.start_session()["systemMessage"], "each session warns")
+            self.assertIn("would end in a commit", self.start_session()["systemMessage"], "each session warns")
         self.assertEqual((self.root / "githooks" / "pre-push").read_text(), "#!/bin/sh\n")
 
     def test_a_missing_folder_of_hooks(self) -> None:
@@ -350,10 +350,40 @@ class Installation(Repository):
         self.git("worktree", "add", "-q", "-b", "side", str(self.base / "side"))
         self.write_hook("#!/bin/sh\n", self.base / "side" / "githooks" / "pre-push")
         self.git("config", "core.hooksPath", "githooks")
+        self.assertIn("run `kulmine privacy check` before", self.start_session()["systemMessage"])
         exit_code, answer = self.privacy("install")
         self.assertEqual(exit_code, 1)
-        self.assertIn("Another worktree has the folder", answer)
+        self.assertIn("Another branch has the folder", answer)
         self.assertEqual(self.git("config", "core.hooksPath"), "githooks")
+
+    def test_the_step_for_a_missing_folder_set_outside_the_repository_works(self) -> None:
+        user_file, system_file, included_file = (self.base / name for name in ("user config", "system", "included"))
+        self.env.update({"GIT_CONFIG_GLOBAL": str(user_file), "GIT_CONFIG_SYSTEM": str(system_file)})
+        del self.env["GIT_CONFIG_NOSYSTEM"]
+        self.git("config", "include.path", str(included_file))
+        for file in (user_file, system_file, included_file):
+            with self.subTest(file.name):
+                self.git("config", "--file", str(file), "core.hooksPath", str(self.base / "gone"))
+                warning = self.start_session()["systemMessage"]
+                command = warning.partition("Run `")[2].partition("`")[0]
+                self.assertIn(str(file), command)
+                self.assertIn(command, self.privacy("install")[1], "the command of the repository gives the same step")
+                subprocess.run(command, shell=True, check=True, cwd=self.root, env=self.env)
+                self.assertEqual(self.privacy("install")[0], 0)
+                self.assertNotIn("without a check", self.start_session().get("systemMessage", ""))
+                self.commit("team.md", f"{ADDRESS} {file.name}\n")
+                self.assert_stopped("team.md:1")
+
+    def test_a_missing_folder_set_by_the_environment(self) -> None:
+        self.env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath",
+                         "GIT_CONFIG_VALUE_0": str(self.base / "gone")})
+        self.assertIn("GIT_CONFIG_COUNT", self.start_session()["systemMessage"])
+
+    def test_a_folder_of_hooks_kulmine_cannot_write(self) -> None:
+        self.hook.parent.mkdir(exist_ok=True)
+        self.hook.parent.chmod(0o500)
+        self.addCleanup(self.hook.parent.chmod, 0o700)
+        self.assertIn("could not write its check", self.start_session()["systemMessage"])
 
     def test_a_push_without_kulmine_says_it_went_unchecked(self) -> None:
         self.start_session()

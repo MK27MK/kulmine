@@ -11,7 +11,7 @@ configuration folder. Each session writes that file again, because an update of 
 
 kulmine leaves a hook alone when git tracks its folder (`core.hooksPath` inside the repository), since the block would end in
 a commit. When `core.hooksPath` names a missing folder git runs no hook at all: `kulmine privacy install`, a command of the
-user, removes the setting. Each session warns the user until the check is on.
+user, removes the setting from the repository. Each session warns the user until the check is on.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -63,8 +64,30 @@ class Obstacle(Exception):
     """The reason kulmine leaves the repository's hook alone, with the step for the user."""
 
 
-class MissingFolder(Obstacle):
-    """`core.hooksPath` names a missing folder, so git runs no hook."""
+def worktrees_of(root: Path) -> list[Path]:
+    """Every checkout of the repository, the main one included."""
+    return [Path(line.partition(" ")[2]) for line in (git(root, "worktree", "list", "--porcelain") or "").splitlines()
+            if line.startswith("worktree ")]
+
+
+def step_for_missing_folder(root: Path) -> str:
+    """The step that lets git run hooks again, by the file with the `core.hooksPath` in force. `kulmine privacy install`
+    changes the files of the repository alone: one that serves other repositories too is the user's to change."""
+    hooks_path = (git(root, "config", "--type=path", "--get", "core.hooksPath") or "").strip()
+    if any((worktree / hooks_path).is_dir() for worktree in worktrees_of(root)):
+        return "Another branch has the folder: on this one, run `kulmine privacy check` before you push"
+    origin = (git(root, "config", "--show-origin", "-z", "--get", "core.hooksPath") or "").partition("\0")[0]
+    if not origin.startswith("file:"):
+        return ("The setting comes from an environment variable, `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_COUNT`: remove it "
+                "there, then run `kulmine privacy install`")
+    file = root / origin.removeprefix("file:")
+    repository_files = [root / (git(root, "rev-parse", "--git-path", name) or name).strip()
+                        for name in ("config", "config.worktree")]
+    if file.resolve() in [repository_file.resolve() for repository_file in repository_files]:
+        return "Run `kulmine privacy install` in your terminal: it removes the setting and turns the check on"
+    administrator = "" if os.access(file.parent, os.W_OK) else "sudo "
+    return (f"Run `{administrator}git config --file {shlex.quote(str(file))} --unset-all core.hooksPath` in your terminal to "
+            f"remove the setting, which holds for your other repositories too, then `kulmine privacy install`")
 
 
 def hook_file(root: Path) -> Path:
@@ -75,19 +98,19 @@ def hook_file(root: Path) -> Path:
     if git_folder in folder.resolve().parents:
         return hook
     if not folder.is_dir():
-        raise MissingFolder(f"git runs no hook here, because `core.hooksPath` names a missing folder, {folder}")
+        raise Obstacle(f"git runs no hook here, because `core.hooksPath` names a missing folder, {folder}. "
+                       f"{step_for_missing_folder(root)}")
     folder_checkout = checkout(str(folder))
     if folder_checkout and git(folder_checkout, "check-ignore", "-q", str(hook.resolve())) is None:
-        raise Obstacle(f"git tracks this repository's hooks, in {folder}, so kulmine added nothing to them. Run "
-                       f"`kulmine privacy check` before you push")
+        raise Obstacle(f"kulmine added nothing to this repository's hooks, in {folder}, since the change would end in a "
+                       f"commit. Run `kulmine privacy check` before you push")
     return hook
 
 
 def forget_missing_folders(root: Path) -> None:
     """Remove `core.hooksPath` from the repository's configuration and from the one of each worktree, where it names a folder
     that every worktree lacks: a folder missing on one branch may be there on another."""
-    worktrees = [Path(line.partition(" ")[2]) for line in (git(root, "worktree", "list", "--porcelain") or "").splitlines()
-                 if line.startswith("worktree ")]
+    worktrees = worktrees_of(root)
     for scope, checkouts in (("--local", [root]), ("--worktree", worktrees)):
         for folder in filter(Path.is_dir, checkouts):
             hooks_path = (git(folder, "config", scope, "--type=path", "--get", "core.hooksPath") or "").strip()
@@ -115,6 +138,14 @@ def write(file: Path, text: str) -> None:
 
 def install(root: Path) -> bool:
     """Bring the hook of the repository around `root` up to date. True when it had no check before."""
+    try:
+        return update_hook(root)
+    except OSError as error:
+        raise Obstacle(f"kulmine could not write its check: {error}. Make that place writable for your user, then run "
+                       f"`kulmine privacy install`") from error
+
+
+def update_hook(root: Path) -> bool:
     if not PLUGIN_PATH.is_file() or PLUGIN_PATH.read_text(encoding="utf-8") != f"{PLUGIN}\n":
         write(PLUGIN_PATH, f"{PLUGIN}\n")
     hook = hook_file(root)
@@ -149,8 +180,6 @@ def main() -> None:
         message = INSTALLED if install(root) else None
     except Obstacle as obstacle:
         reason = str(obstacle)
-        if isinstance(obstacle, MissingFolder):
-            reason += ". Run `kulmine privacy install` in your terminal: it removes the setting and turns the check on"
         message = (f"kulmine: your pushes from this repository go without a check for personal data. {reason[0].upper()}"
                    f"{reason[1:]}. To do without the check, turn it off on the Settings screen (`kulmine open settings`).")
     if message:

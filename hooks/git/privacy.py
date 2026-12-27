@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_push import (ALLOWED, Failed, counted, git, git_setting, is_public, places_by_match,  # noqa: E402
                         report, texts_of, web_address)
-from install_push_check import MissingFolder, Obstacle, forget_missing_folders, install  # noqa: E402
+from install_push_check import Obstacle,forget_missing_folders, install  # noqa: E402
 from personal_data import MIN_WORD_CHARS, WORDS_FILE, PersonalData, is_private, private_words, save_words  # noqa: E402
 from repository import checkout, main_checkout  # noqa: E402
 
@@ -230,9 +230,7 @@ def add_hook() -> int:
     try:
         install(root)
     except Obstacle as obstacle:
-        hooks_path_hint = (" Another worktree has the folder, or the setting is outside this repository: `git config "
-                           "--show-origin core.hooksPath` tells where." if isinstance(obstacle, MissingFolder) else "")
-        print(f"kulmine: {obstacle}.{hooks_path_hint}", file=sys.stderr)
+        print(f"kulmine: {obstacle}.", file=sys.stderr)
         return 1
     print("kulmine checks each push from this repository.")
     return 0
