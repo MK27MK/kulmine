@@ -8,7 +8,8 @@ the agent's own notes count (`agent_notes.kind_of`).
 Code measures the limits first (`agent_notes.measured_faults`). A know-how note within them goes to a model judge
 (`KNOW_HOW_JUDGE`), and the next version is checked by code alone for the words the judge quoted, as in
 `hooks/judge/judge_text.py`. A version already checked is skipped when a commit brings it back. After
-`MAX_BLOCKS_PER_NOTE` blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`.
+`MAX_BLOCKS_PER_NOTE` blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`. A know-how
+note without faults gets a reminder, once a turn: only its effect on another job shows whether it helps.
 """
 
 from __future__ import annotations
@@ -33,6 +34,9 @@ from transcript import turn_id  # noqa: E402
 
 MAX_BLOCKS_PER_NOTE = 3
 REASON = ("kulmine: rewrite the notes you just wrote in your branch of the KB, by the rules in {rules}:\n\n{faults}")
+TRIAL = ("kulmine: you wrote the know-how in {notes}. When it closes a learning phase, try it on another job before you "
+         "finish, by \"The know-how\" in {learning_phase}.")
+LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "learning.md"
 
 
 def committed_files(event: dict, copy: Path) -> list[Path]:
@@ -62,7 +66,7 @@ def open_faults(markdown: str, kind: str, record: dict) -> list[str]:
 
 
 def faults_by_note(event: dict, copy: Path, state: dict) -> dict[str, list[str]]:
-    """The faults to send back for each note this call wrote. Updates `state`."""
+    """The faults to send back for each note this call wrote, an empty list for a note without any. Updates `state`."""
     is_command = event.get("tool_name") == "Bash"
     files = committed_files(event, copy) if is_command else [Path(str((event.get("tool_input") or {}).get("file_path") or ""))]
     faults_to_send = {}
@@ -77,12 +81,28 @@ def faults_by_note(event: dict, copy: Path, state: dict) -> dict[str, list[str]]
             continue
         record["checked_version"] = version
         faults = open_faults(markdown, kind, record)
-        if faults and record["n_of_blocks"] < MAX_BLOCKS_PER_NOTE:
-            record["n_of_blocks"] += 1
-            faults_to_send[note.resolve().relative_to(copy).as_posix()] = faults
-        elif faults:
+        if faults and record["n_of_blocks"] >= MAX_BLOCKS_PER_NOTE:
             log_unresolved(event, str(note), [{"fault": fault} for fault in faults])
+            continue
+        record["n_of_blocks"] += bool(faults)
+        faults_to_send[note.resolve().relative_to(copy).as_posix()] = faults
     return faults_to_send
+
+
+def hook_output(faults: dict[str, list[str]], state: dict) -> dict | None:
+    """The answer to Claude Code: a block with the faults, else the reminder to try the know-how, once a turn for each
+    note. Updates `state`."""
+    listed_faults = "\n".join(f"- `{note}`: {fault}" for note, note_faults in faults.items() for fault in note_faults)
+    if listed_faults:
+        return {"decision": "block", "reason": REASON.format(rules=HOOKS / "kb" / "rules.md", faults=listed_faults)}
+    reminded_notes = state.setdefault("reminded_notes", [])
+    notes_to_try = [note for note in faults
+                    if note not in reminded_notes and Path(note).name != agent_notes.RESOURCES_NAME]
+    if not notes_to_try:
+        return None
+    reminded_notes += notes_to_try
+    reminder = TRIAL.format(notes=", ".join(f"`{note}`" for note in notes_to_try), learning_phase=LEARNING_PHASE)
+    return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": reminder}}
 
 
 def main() -> None:
@@ -95,11 +115,9 @@ def main() -> None:
         return
     state_file = state_path("kb-judge", event["session_id"])
     state = load_state(state_file, turn_id(event.get("transcript_path")))
-    faults = faults_by_note(event, ai_copy.copy_path(connected_kb.resolve()), state)
-    if save_state(state_file, state) and faults:
-        listed_faults = "\n".join(f"- `{note}`: {fault}" for note, note_faults in faults.items() for fault in note_faults)
-        print(json.dumps({"decision": "block", "reason": REASON.format(rules=HOOKS / "kb" / "rules.md", faults=listed_faults)},
-                         ensure_ascii=False))
+    answer = hook_output(faults_by_note(event, ai_copy.copy_path(connected_kb.resolve()), state), state)
+    if save_state(state_file, state) and answer:
+        print(json.dumps(answer, ensure_ascii=False))
 
 
 if __name__ == "__main__":

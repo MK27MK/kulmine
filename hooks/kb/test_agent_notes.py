@@ -61,12 +61,14 @@ class AgentNotes(unittest.TestCase):
                               text=True).stdout
 
     def reason(self, tool_name: str, tool_input: dict, tool_response: dict) -> str:
-        """The reason the hook blocks the call with, or an empty string."""
-        event = {"session_id": "s1", "transcript_path": str(self.transcript), "hook_event_name": "PostToolUse",
+        """The reason the hook blocks the call with, or an empty string. Keeps the reminder in `self.reminder`."""
+        event ={"session_id": "s1", "transcript_path": str(self.transcript), "hook_event_name": "PostToolUse",
                  "cwd": str(self.base), "tool_name": tool_name, "tool_input": tool_input, "tool_response": tool_response}
         hook_process = subprocess.run([sys.executable, "-I", str(HOOKS / "check_agent_notes.py")], env=self.env,
                                       input=json.dumps(event), capture_output=True, text=True, check=True)
-        return json.loads(hook_process.stdout)["reason"] if hook_process.stdout.strip() else ""
+        answer = json.loads(hook_process.stdout or "{}")
+        self.reminder = answer.get("hookSpecificOutput", {}).get("additionalContext", "")
+        return answer.get("reason", "")
 
     def write(self, note: str, markdown: str, folder: Path | None = None) -> str:
         note_file = (folder or self.copy) / note
@@ -102,6 +104,16 @@ class AgentNotes(unittest.TestCase):
         self.write("Newsletters.md", SHORT_KNOW_HOW)
         self.assertEqual(self.commit("Newsletters.md", SHORT_KNOW_HOW), "")
         self.assertEqual(self.n_of_judge_calls(), 1)
+
+    def test_a_know_how_note_without_faults_is_to_be_tried_once_a_turn(self) -> None:
+        self.write("Newsletters.md", LONG_KNOW_HOW)
+        self.assertEqual(self.reminder, "")
+        self.write("Newsletters.md", SHORT_KNOW_HOW)
+        self.assertIn("try it on another job", self.reminder)
+        self.write("Newsletters.md", SHORT_KNOW_HOW + "- Close with one link.\n")
+        self.assertEqual(self.reminder, "")
+        self.write("0-resources.md", RESOURCES.format(use="Send to a list."))
+        self.assertEqual(self.reminder, "")
 
     def test_a_long_use_is_sent_back_with_its_resource(self) -> None:
         self.assertIn("Mailer (30)", self.write("0-resources.md", RESOURCES.format(use="word " * 30)))
