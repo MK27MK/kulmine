@@ -323,7 +323,8 @@ a.state { min-width: 44px; margin-bottom: -1px; padding: 0 8px; border: 1px soli
 #tip .btn { display: flex; margin-top: 12px; }
 #tip:not(.is-pinned) .btn { display: none; }
 
-/* ---- The open file. The map moves aside for it, or lies under it in a small window. */
+/* ---- The open file. The map moves aside for it while 420 px are left for the map, and lies under it in a smaller window: under
+   860 px, or under 1260 px with the comments open. */
 #pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; width: var(--pane-width); border-left: 1px solid var(--line); overscroll-behavior: contain; }
 #pane:focus { outline: none; }
 body.has-file { padding-right: calc(var(--pane-width) + var(--comments-room, 0px)); }
@@ -334,7 +335,8 @@ body.has-file { padding-right: calc(var(--pane-width) + var(--comments-room, 0px
 /* A piece of the map with several files to manage has one tab for each. */
 .file-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .file-tabs [aria-current="true"] { border-color: var(--fg); }
-@media (max-width: 859px) { #pane { right: 0; width: auto; left: 0; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } }
+@media (max-width: 859px) { #pane { left: 0; width: auto; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } }
+@media (max-width: 1259px) { :root:has(> .k-ui-panel) { #pane { left: 0; width: auto; border-left: 0; } body.has-file { padding-right: 0; overflow: hidden; } } }
 
 @media (pointer: coarse) { .views a { line-height: 38px; } .stage[data-view="plan"] .index .all { line-height: 44px; } .file-tabs .btn { height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .stage { --clock: 0ms !important; --fade: 0ms !important; } }

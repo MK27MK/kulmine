@@ -16,7 +16,7 @@ const CHOICES_KEY = "kulmine.architecture.choices";
 const matchesBox = $("#matches");
 
 /** Whether the open file covers the map, as in a narrow window. */
-export const isPaneOverMap = () => !pane.hidden && pane.offsetWidth >= innerWidth;
+export const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <= 0;
 
 /** `map` moves the map: `read()` reads it again, `fit()` draws it in the room beside the open file, `showLayerOf(id)` shows the row
  * of a piece, and `showPiece(id)` its explanation too. `views` and `screenStore` are those of `startReviewComments`. */
@@ -53,13 +53,18 @@ export class HarnessFiles {
   takeFiles({files, version}) {
     this.files = files.filter(file => file.is_harness);
     this.fileByPath = new Map(this.files.map(file => [file.path, file]));
+    // A change to the files changes the map: a file added or deleted, or a rule that loads for other paths.
+    const isMapOld = this.version ? this.version !== version : this.files.some(({path}) => !state.placeByPath.has(path));
     this.version = version;
     $("#n-waiting").textContent = sum(this.files.map(countWaiting));
     for (const control of [$("#show"), $("#history")]) control.hidden = !this.files.length;
-    // A file that came or went changes the map too.
-    const isMapOld = this.files.length !== state.placeByPath.size || this.files.some(({path}) => !state.placeByPath.has(path));
+    this.map.fit();
     if (isMapOld) this.mapReading = this.map.read();
-    else this.map.fit();
+  }
+
+  /** Tells the open file's place again on a new map. */
+  async refreshPlace() {
+    if (state.placeByPath.has(this.openPath)) await this.filePane.refresh();
   }
 
   async readFiles() {

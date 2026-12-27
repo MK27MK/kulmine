@@ -310,6 +310,7 @@ async function readMap() {
     takeMap(map);
     build();
     settle();
+    await harnessFiles.refreshPlace();
   } catch (error) {
     if (lastMapJson) return;
     $("#error").textContent = `The architecture failed to load. ${error.message}`;
