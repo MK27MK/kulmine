@@ -13,6 +13,8 @@ Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/wri
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
   rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
   (`hooks/instructions/harness_files.py`).
+- `KNOW_HOW_JUDGE`: the know-how the agent writes in its branch of the user's KB, against the rules for the agent's
+  notes (`hooks/kb/rules.md`), whole and after each edit or commit (`hooks/kb/check_agent_notes.py`).
 - `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
   comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
@@ -107,6 +109,23 @@ HARNESS_EDIT_JUDGE = {
               "that `tool_input.old_string` did not have. Code already checks em dashes: leave those out. "
               + ISSUE_IDS_PASS + LISTED_VIOLATIONS),
     "fix": EDIT_JUDGE["fix"],
+}
+
+# The judge of a whole know-how note the agent writes for its own next sessions in its branch of the user's KB.
+# `hooks/kb/check_agent_notes.py` calls it from code, in place of `EDIT_JUDGE`: the rules for docs ask for definitions
+# and context, and the reader of this note is an agent of the field.
+KNOW_HOW_JUDGE = {
+    "surface": "the know-how the agent keeps for its next sessions",
+    "target": "`note`, the whole text of a note on a kind of job",
+    "sources": ["hooks/kb/rules.md#Know-how"],
+    "scope": ("Judge the text below the frontmatter, in its own language. Code already counts the words: leave the length "
+              "out. A line breaks the rules when it tells the story of one job (its client, its files, its measurements "
+              "before and after, its votes or its defects), or when it holds only for that job's material without saying so. "
+              "These are fine: a threshold for every job, the name of a book, a standard, a tool or a source, a link, an "
+              "example of a few words, and a criterion you would only word better. "
+              + LISTED_VIOLATIONS + " Write in `rewrite` the general criterion the quote holds, in the note's language, "
+              "or an empty string when it holds none."),
+    "fix": "rewrite the note: ...",
 }
 
 # The judge of the text a tool call will publish. `hooks/judge/judge_text.py` calls it from code before the call runs.

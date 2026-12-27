@@ -78,7 +78,7 @@ SETTINGS = (
             "With each message the agent gets your notes on its subject.",
             switch="KULMINE_STYLE",
             hooks=("kb/search_kb.py", "kb/open_cloud_kb.py", "kb/suggest_kb.py",
-                   "kb/require_page_terms.py"),
+                   "kb/require_page_terms.py", "kb/check_agent_notes.py"),
             guides=("kb.md",)),
     Setting("result_comments", GIT, "Result comments",
             "An issue in progress moves to review or to done only after the agent has left a comment on it with the result.",

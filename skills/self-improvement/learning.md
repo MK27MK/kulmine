@@ -20,7 +20,8 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 - Keep the condition that separates the two cases.
 - Practice on versions that differ in their idea.
 - Compare each version side by side with the finished works, at the size and on the device its audience uses.
-- Have a subagent that built none of the versions judge them against the goal and the finished works.
+- Before you pick a version, even among rough drafts, have a subagent that built none of them judge them against the goal and the finished works.
+- Have a subagent judge the finished version the same way.
 - Show the user the first version that holds its place beside the finished works.
 
 ## The user's part
@@ -41,7 +42,15 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 
 ## The know-how
 
-- Write each criterion in the KB as soon as study or practice proves it ([notes.md](notes.md)).
-- Keep the know-how out of the project's skills: one skill per job would hold a second copy of the KB.
+- Write a criterion in the KB once a primary source or finished works for other clients prove it too ([notes.md](notes.md)).
+- Try the note before you close the phase: three subagents with the note and three without it plan a job of the same kind for another client.
+- Have a seventh subagent, unaware of the note, compare the plans in pairs, one of each kind.
+- Ask it for the reasons of each verdict.
+- When the note's plans lose most pairs, rewrite the note from the reasons valid for any client.
+- Try the rewritten note on a job for another client still.
+- Move the criteria of a note that loses again to the page, as hypotheses.
+- Keep on the page, as a hypothesis, each discovery only this job proves.
+- Leave the job's measurements, defects and story on the page and in the project.
+- Close the page with the criteria you wrote in the KB, the pairs their note won and the link to the note, `/kb#<the note's path in the KB, percent-encoded>`: the user learns the change without asking.
 - Update the `0-resources` note with each resource that helped.
 - Remove each misleading resource from that note.
