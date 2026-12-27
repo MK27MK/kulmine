@@ -1,25 +1,26 @@
 // The files that instruct the agent in the open project, managed from the map of the Architecture screen: the marks on their rows,
-// the pane of the open file, the search, the comments and the user's changes.
+// the list of those to review, the pane of the open file, the search, the comments and the user's changes.
 import {markCurrent} from "/architecture_drawings.js";
-import {hideExplanation, kindMarkup, momentWords} from "/architecture_tip.js";
-import {breakable, plainName, rich, shortPath} from "/architecture_rows.js";
-import {$, all, momentOrder, page, pane, state, sum, tip} from "/architecture_state.js";
+import {hideExplanation} from "/architecture_tip.js";
+import {KINDS, breakable, kindOf, markHTML, plainName, rich, shortPath} from "/architecture_rows.js";
+import {$, all, page, pane, state, sum, tip, waitingList} from "/architecture_state.js";
 import {escapeHtml, toolHTML} from "/actions.js";
 import {countWaiting, isWaitingFile, marksHTML} from "/context_part.js";
 import {Changes, watchReview} from "/context_changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
-import {Search, matchGroupHTML, smallHTML} from "/context_search.js";
+import {Search, fileRowHTML, matchGroupHTML, smallHTML} from "/context_search.js";
 import {hideTip, read, toast} from "/shared.js";
+import {folderOf} from "/tree.js";
 
 const CHOICES_KEY = "kulmine.architecture.choices";
 const matchesBox = $("#matches");
 
-/** Whether the open file covers the map, as in a narrow window. */
-export const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <= 0;
+/** Whether the open file covers the whole map, as in a narrow window. */
+const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <= 0;
 
-/** `map` moves the map: `read()` reads it again, `fit()` draws it in the room beside the open file, `showLayerOf(id)` shows the row
- * of a piece, and `showPiece(id)` its explanation too. `views` and `screenStore` are those of `startReviewComments`. */
+/** `map` moves the map: `read()` reads it again, `fit()` draws it again around its marks, and `showPiece(id)` shows the row of a
+ * piece with its explanation. `views` and `screenStore` are those of `startReviewComments`. */
 export class HarnessFiles {
   constructor({map, views, screenStore}) {
     const savedChoices = (() => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY)) || {}; } catch { return {}; } })();
@@ -36,7 +37,7 @@ export class HarnessFiles {
     this.comments = startReviewComments({side: "harness", screenStore, views, filePane: this.filePane, button: $("#comments"), onSaved: () => this.readAgain(),
       // The words of an explanation leave the screen with it, so its own button comments on the piece.
       isOffered: ({anchor}) => !tip.contains(anchor) && !matchesBox.contains(anchor) && (!pane.contains(anchor) || Boolean(anchor.closest("[data-k-section]"))),
-      howToComment: "Select a text of the map or of an open file, or click a file, and press Comment"});
+      howToComment: "Select a passage of the map or of an open file, or click a file, and press Comment"});
     $("#only-waiting").addEventListener("click", () => this.showOnlyWaiting(true));
     $("#all-files").addEventListener("click", () => this.showOnlyWaiting(false));
     pane.addEventListener("click", ({target}) => {
@@ -44,10 +45,16 @@ export class HarnessFiles {
       const tab = target.closest(".file-tabs [data-file]");
       if (tab) this.open(tab.dataset.file);
     });
+    waitingList.addEventListener("click", ({target}) => {
+      const row = target.closest("[data-file]");
+      if (row) this.open(row.dataset.file);
+    });
     matchesBox.addEventListener("click", ({target}) => this.pick(target.closest("button")));
     this.search.field.addEventListener("focus", () => this.drawMatches());
     document.addEventListener("pointerdown", ({target}) => { if (!target.closest(".search")) matchesBox.hidden = true; });
     watchReview({version: () => this.version, onChange: () => this.readAgain()});
+    // The panel of the comments, a child of the root, moves the open file over more of the map.
+    new MutationObserver(() => this.coverMap()).observe(document.documentElement, {childList: true});
   }
 
   // ---- The state of the files.
@@ -58,13 +65,15 @@ export class HarnessFiles {
     const isMapOld = this.version ? this.version !== version : this.files.some(({path}) => !state.placeByPath.has(path));
     this.version = version;
     $("#n-waiting").textContent = sum(this.files.map(countWaiting));
-    for (const control of [$("#show"), $("#history")]) control.hidden = !this.files.length;
+    $("#show").hidden = !this.files.length;
+    for (const button of all("#show button")) button.disabled = false;
+    this.drawWaitingList();
     this.map.fit();
     this.drawAbout();
     if (isMapOld) this.mapReading = this.map.read();
   }
 
-  /** Draws again the place of the open file and the counts on its tabs. */
+  /** Draws again the words over the open file and the counts on its tabs. */
   drawAbout() {
     const about = $(".about-file", pane);
     if (about && state.placeByPath.has(this.openPath)) about.outerHTML = this.aboutHTML(this.openPath);
@@ -81,7 +90,7 @@ export class HarnessFiles {
     else if (this.openPath) await this.filePane.refresh();
   }
 
-  // ---- The marks on the map.
+  // ---- The files to review, on the map and by name over it.
   /** The counts of several files together, null when none of them is the user's to manage. */
   countsOf(paths) {
     const managedFiles = paths.map(path => this.fileByPath.get(path)).filter(Boolean);
@@ -114,45 +123,86 @@ export class HarnessFiles {
     }
   }
 
+  /** The files with something left to review, and the open one, under the filter "To review". */
+  drawWaitingList() {
+    waitingList.hidden = !this.isOnlyWaiting || !this.files.length;
+    if (waitingList.hidden) return;
+    const focusedPath = waitingList.contains(document.activeElement) ? document.activeElement.dataset.file : "";
+    const fileRows = this.files.filter(file => isWaitingFile(file) || file.path === this.openPath).map(file => {
+      const place = state.placeByPath.get(file.path);
+      return fileRowHTML(file.path, {icon: place && markHTML(kindOf(place.piece)), details: smallHTML(folderOf(file.path)), marks: marksHTML(file), isOpen: file.path === this.openPath});
+    });
+    waitingList.innerHTML = fileRows.length ? `<ul>${fileRows.join("")}</ul>` : '<p class="empty">Nothing to review.</p>';
+    if (focusedPath) this.waitingRowOf(focusedPath)?.focus({preventScroll: true});
+  }
+
+  waitingRowOf(path) { return $(`[data-file="${CSS.escape(path)}"]`, waitingList); }
+
   showOnlyWaiting(isOnlyWaiting) {
     if (this.isOnlyWaiting === isOnlyWaiting) return;
     this.isOnlyWaiting = isOnlyWaiting;
     localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyWaiting}));
+    hideExplanation();
+    this.drawWaitingList();
     this.lightPieces();
+    this.coverMap();
     if (this.openPath) this.filePane.draw();
   }
 
-  // ---- The open file. The address holds it, before the view of the map.
-  /** Opens a file beside the map, at the section `key` when it is given. The empty path closes the open one. `historyMethod` writes
-   * the address in the browser's history, and is empty when the address is there already. */
+  // ---- The open file, over the right side of the map. The address holds it, before the view of the map.
+  /** Shows the pane before the file is known, with the map still to come. */
+  expect() {
+    pane.innerHTML = '<p class="empty" role="status">Loading…</p>';
+    this.showPane(true);
+  }
+
+  showPane(isShown) {
+    pane.hidden = !isShown;
+    document.body.classList.toggle("has-file", isShown);
+    this.coverMap();
+  }
+
+  /** Opens a file at the section `key` when it is given. The empty path closes the open one. `historyMethod` writes the address in
+   * the browser's history, and is empty when the address is there already. */
   async open(path, {key = "", historyMethod = "pushState"} = {}) {
     await this.mapReading;
-    if (path && !state.placeByPath.has(path)) return toast(`${path} is not among the project's files that instruct the agent`);
+    if (path && !state.placeByPath.has(path)) {
+      if (!this.openPath) {
+        this.showPane(false);
+        history.replaceState(null, "", location.pathname + location.hash);
+      }
+      return toast(`${path} is not a harness file of this project.`);
+    }
     hideExplanation();
     hideTip();
     matchesBox.hidden = true;
     const pathBefore = this.openPath;
     if (pathBefore && pathBefore !== path) this.filePane.close();
-    if (historyMethod && path !== pathBefore) history[historyMethod](null,"", `${path ? `?file=${encodeURIComponent(path)}` : location.pathname}${location.hash}`);
+    if (historyMethod && path !== pathBefore) history[historyMethod](null, "", `${path ? `?file=${encodeURIComponent(path)}` : location.pathname}${location.hash}`);
     this.openPath = path;
-    pane.hidden = !path;
-    document.body.classList.toggle("has-file", Boolean(path));
-    if (Boolean(path) !== Boolean(pathBefore)) this.map.fit();
-    else {
-      this.drawMarks();
-      this.lightPieces();
-    }
+    this.drawWaitingList();
+    this.drawMarks();
+    this.lightPieces();
+    this.showPane(Boolean(path));
     if (!path) return this.leavePane(pathBefore);
     if (path !== pathBefore) pane.scrollTop = 0;
-    await this.filePane.open(path, key);
-    if (path === pathBefore) return;
-    pane.focus({preventScroll: true});
-    if (!isPaneOverMap()) all(".piece[aria-current]", page).find(row => row.checkVisibility())?.scrollIntoView({block: "nearest"});
+    const opening = this.filePane.open(path, key);
+    if (path !== pathBefore) pane.focus({preventScroll: true});
+    await opening;
+  }
+
+  /** Takes out of reach the controls of the map under the open file. */
+  coverMap() {
+    const wasCovered = page.inert, paneLeft = pane.hidden ? Infinity : pane.getBoundingClientRect().left;
+    page.inert = isPaneOverMap();
+    for (const control of all("a, button, input", page)) control.inert = control.getBoundingClientRect().left >= paneLeft;
+    // The comments that covered the map gave the focus back to a button still out of reach.
+    if (wasCovered && this.openPath && !page.inert && document.activeElement === document.body) $("#comments").focus({preventScroll: true});
   }
 
   /** Follows a link of the open file to the file at `path`, on the screen of that file. */
   openLink(path, partKey) {
-    if (this.fileByPath.has(path)) this.openWithLayer(path, partKey);
+    if (this.fileByPath.has(path)) this.open(path, {key: partKey});
     else if (path.endsWith(".md")) location.href = `/context#${encodeURIComponent(path)}`;
     else toast(`${path} is outside the files to review.`);
   }
@@ -164,32 +214,20 @@ export class HarnessFiles {
     return [...waitingPaths.slice(openIndex + 1), ...waitingPaths.slice(0, openIndex)][0] || "";
   }
 
-  /** Opens a file from outside the map, as a match or a comment: its layer shows too. */
-  openWithLayer(path, key) {
-    const place = state.placeByPath.get(path), hashBefore = location.hash;
-    if (place) this.map.showLayerOf(place.piece.id);
-    // The layer and the file are one step of the browser's history.
-    return this.open(path, {key, historyMethod: location.hash === hashBefore ? "pushState" : "replaceState"});
-  }
-
-  /** Empties the pane and gives the focus back to the row of the closed file. */
+  /** Empties the pane and gives the focus back to a row of the closed file, on the map or in the list, or to the search. */
   leavePane(closedPath) {
     pane.innerHTML = "";
     const closedPiece = state.placeByPath.get(closedPath)?.piece;
-    if (closedPiece) all(".piece", page).find(row => row.dataset.piece === closedPiece.id && row.checkVisibility({visibilityProperty: true}))?.focus({preventScroll: true});
+    const pieceRow = closedPiece && all(".piece", page).find(row => row.dataset.piece === closedPiece.id && row.checkVisibility({visibilityProperty: true}));
+    (pieceRow ?? this.waitingRowOf(closedPath) ?? this.search.field).focus({preventScroll: true});
   }
 
-  /** The place of a file on the map: its kind, its words, the moments when it acts and the files that work with it. */
+  /** The words over an open file: the moment Claude Code loads it, and a tab for each file of a piece with several. */
   aboutHTML(path) {
-    const {piece, part, layer: order} = state.placeByPath.get(path), layer = state.layers[order];
-    const place = layer ? ` in <a class="quiet" href="#${layer.slug}">${escapeHtml(`${layer.name}, ${part.name}`)}</a>` : "";
-    const momentLinks = momentWords(piece).map((words, position) => `<a class="quiet" href="#flow/${state.moments[momentOrder(piece.moments[position].moment)].slug}">${words}</a>`);
-    const wayToLoad = piece.isOwn && piece.moments[0]?.says !== piece.says ? piece.moments[0]?.says : "";
+    const {piece} = state.placeByPath.get(path), kind = kindOf(piece);
     const tabs = piece.managed.map(managedPath => `<button type="button" class="btn" data-file="${escapeHtml(managedPath)}" aria-current="${managedPath === path}">` +
       `${breakable(shortPath({file: managedPath}))}${marksHTML(this.fileByPath.get(managedPath) || {new: 0, changed: 0, comments: 0})}</button>`);
-    const otherFiles = piece.files.filter(file => !piece.managed.includes(file)).map(file => `<code>${breakable(shortPath({file}))}</code>`);
-    return `<section class="about-file">${kindMarkup(piece, place)}<p class="what-it-says">${rich(piece.says)}${wayToLoad ? ` ${rich(wayToLoad)}` : ""}</p>` +
-      `${momentLinks.length ? `<p>When: ${momentLinks.join(", ")}</p>` : ""}${otherFiles.length && !piece.isOwn ? `<p>With: ${otherFiles.join(", ")}</p>` : ""}` +
+    return `<section class="about-file"><p>${markHTML(kind)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}</span></p>` +
       `${tabs.length > 1 ? `<nav class="file-tabs" aria-label="Files of ${escapeHtml(plainName(piece))}">${tabs.join("")}</nav>` : ""}</section>`;
   }
 
@@ -200,8 +238,8 @@ export class HarnessFiles {
     if (matchesBox.hidden) return;
     const otherPieces = [...state.placeById.values()].filter(({piece}) => !piece.managed.length && search.isIn(`${plainName(piece)} ${piece.file} ${piece.says}`));
     const pieceRows = otherPieces.map(({piece, layer}) => `<li><div class="line"><button type="button" class="file" data-found="${escapeHtml(piece.id)}">` +
-      `<span class="dot" data-kind="${piece.has_model ? "model" : piece.kind}"></span><span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer]?.name ?? state.base.name)}</span></button></div></li>`);
-    matchesBox.innerHTML = search.matchesHTML(this.files, matchGroupHTML("Rest of the map", pieceRows));
+      `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer]?.name ?? state.base.name)}</span></button></div></li>`);
+    matchesBox.innerHTML = search.matchesHTML(this.files, matchGroupHTML("kulmine", pieceRows));
   }
 
   /** Closes the matches and gives the focus back to the search. Returns whether they were open. */
@@ -216,7 +254,10 @@ export class HarnessFiles {
     if (!control) return;
     matchesBox.hidden = true;
     const {found, file, key} = control.dataset;
-    if (found) return this.map.showPiece(found);
-    this.openWithLayer(file, key);
+    if (found) this.map.showPiece(found);
+    else this.open(file, {key});
   }
+
+  /** Closes the open file where it hides the whole map, for a view of the map to show. */
+  uncoverMap() { return isPaneOverMap() ? this.open("") : null; }
 }

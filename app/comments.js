@@ -1,32 +1,45 @@
 // The user's comments on a page, for the agent: each one stands on a selected passage, tinted on the page, and has a thread
-// in the side panel with the agent's answers.
+// in the side panel with the agent's answers. A click on a tinted passage opens its thread.
 // Comments live in the page's store as `comments` (kind: "selection", quote: the selected passage, section: the id of its
 // section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
 // at: the ISO time it was saved, view: on a screen with several views, the address of the commented one) and `replies`
 // (comment: the id it answers, role: "user" or "agent", text, at). The agent reads and answers them with
 // `kulmine corrections`.
+import {toolHTML} from "/actions.js";
 import {addStyle, closePanel, escapeHtml, hideToast, openPanel, tellFailure, toast} from "/shared.js";
-import {describe, findPassages, goTo, rangeOf} from "/passages.js";
+import {WORKED, boxOfPassage, describe, findPassages, firstWords, goTo, isPointIn, rangeOf} from "/passages.js";
 
 addStyle(`
-  .k-cm-thread { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--k-surface); border: 1px solid var(--k-line);
-    border-radius: 12px; }
-  .k-cm-thread.k-cm-answered { border-color: color-mix(in srgb, light-dark(#157f3b, #4cc27a) 50%, var(--k-line)); }
-  .k-cm-quote { padding: 0 0 0 8px; border: 0; border-left: 3px solid var(--k-line); background: none; color: var(--k-muted);
-    text-align: left; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  &.k-ui-panel:focus-visible { outline-offset: -2px; }
+  .k-cm-thread { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--k-surface);
+    border: 1px solid var(--k-line); border-radius: 12px; }
+  .k-cm-about { display: flex; align-items: flex-start; gap: 4px; }
+  .k-cm-about .k-tool { margin: -4px -4px 0 0; color: var(--k-muted); }
+  .k-cm-quote { flex: 1; min-width: 0; min-height: 32px; padding: 4px 0; border: 0; border-radius: 4px; background: none;
+    color: var(--k-muted); text-align: left; cursor: pointer; }
+  .k-cm-quote span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    padding-left: 8px; border-left: 3px solid var(--k-line); overflow-wrap: anywhere; }
   .k-cm-message { max-width: 92%; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .k-cm-message.k-cm-user { align-self: flex-end; background: color-mix(in srgb, var(--k-ink) 10%, var(--k-surface));
     border-top-right-radius: 4px; }
   .k-cm-message.k-cm-agent { align-self: flex-start; background: var(--k-bg); border: 1px solid var(--k-line); border-top-left-radius: 4px; }
-  .k-cm-state { font-size: 12px; color: var(--k-muted); }
+  .k-cm-state { font-size: 12px; line-height: 16px; color: var(--k-muted); overflow-wrap: anywhere; }
   .k-cm-row { display: flex; gap: 8px; align-items: flex-end; justify-content: flex-end; }
-  .k-cm-thread textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid var(--k-line); border-radius: 8px;
-    background: var(--k-bg); resize: vertical; }
-  .k-cm-button { flex: none; height: 40px; padding: 0 16px; border: 1px solid var(--k-line); border-radius: 8px;
-    background: var(--k-surface); font-weight: 600; cursor: pointer; }
+  .k-cm-thread textarea { flex: 1; width: 100%; min-height: 40px; max-height: 40vh; padding: 9px 12px; border: 1px solid var(--k-field);
+    border-radius: 8px; background: var(--k-bg); line-height: 20px; field-sizing: content; resize: none; }
+  .k-cm-thread textarea:focus-visible { outline-offset: -1px; }
+  .k-cm-button { flex: none; height: 40px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: none;
+    color: var(--k-muted); cursor: pointer; }
   .k-cm-button.k-cm-primary { background: var(--k-ink); border-color: var(--k-ink); color: var(--k-bg); }
-  .k-cm-button:disabled { opacity: .5; cursor: default; }`, `
-  ::highlight(k-comment) { background-color: color-mix(in srgb, var(--accent, #2f4fd8) 22%, transparent); }`);
+  .k-cm-button:active { transform: scale(.96); }
+  /* The button that sends a reply comes with the reply. */
+  .k-cm-row:not(:focus-within) textarea:placeholder-shown + .k-cm-button { display: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .k-cm-quote:hover, .k-cm-button:hover { color: var(--k-ink); }
+    .k-cm-button.k-cm-primary:hover { color: var(--k-bg); opacity: .88; } }
+  @media (pointer: coarse) { .k-cm-quote, .k-cm-thread textarea { min-height: 44px; } .k-cm-button { height: 44px; }
+    .k-cm-quote { padding: 8px 0; } .k-cm-about .k-tool { margin-top: 0; } .k-cm-thread textarea { font-size: 16px; } }`, `
+  ::highlight(k-comment) { background-color: color-mix(in srgb, var(--k-accent) 22%, transparent); }`);
 
 const byTime = (earlier, later) => String(earlier.at).localeCompare(String(later.at));
 const documents = collection => Object.entries(collection || {}).map(([id, saved]) => ({...saved, id}));
@@ -34,14 +47,17 @@ const documents = collection => Object.entries(collection || {}).map(([id, saved
 /** Starts the comments of the page; `button` opens them, `store` is the page's store. A screen that shows one view at a time
  * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. A comment with a `place`,
  * the name of its file, shows it over the quote. `howToComment` starts the hint of the empty panel. */
-export function startComments({store, button, views = null, howToComment = "Select a passage of the page and press Comment"}) {
+export function startComments({store, button, views = null, howToComment = "Select a passage and press Comment"}) {
   let comments = [];
   let replies = [];
-  // The passage of the comment being written, and the texts typed and not sent yet: a reply's by its comment, the new
-  // comment's under "".
+  let isLoaded = false;
+  // The passage of the comment being written, and the unsent texts: a reply's by its comment, the new comment's under "".
   let passage = null;
   const textByComment = {};
-  let list = null;
+  let rangeByComment = new Map();
+  // The panel and the list of threads in it, null while the panel is closed.
+  let panel = null, list = null;
+  let isSaving = false;
 
   const thread = comment => [{role: "user", text: comment.text}, ...(comment.reply ? [{role: "agent", text: comment.reply}] : []),
     ...replies.filter(reply => reply.comment === comment.id)];
@@ -50,6 +66,7 @@ export function startComments({store, button, views = null, howToComment = "Sele
   store.onChange(collections => {
     comments = documents(collections.comments).sort(byTime);
     replies = documents(collections.replies).sort(byTime);
+    isLoaded = true;
     render();
   });
 
@@ -57,94 +74,136 @@ export function startComments({store, button, views = null, howToComment = "Sele
     if (!window.Highlight) return;
     // A section missing from the page is in another view of the screen, so this view skips its comments.
     const isInOtherView = ({view, section}) => Boolean(view && section) && !document.getElementById(section);
-    const ranges = [...comments, ...(passage ? [passage] : [])].filter(comment => !isInOtherView(comment)).map(({quote, section, nth}) => rangeOf(quote, section, nth)).filter(Boolean);
-    CSS.highlights.set("k-comment", new Highlight(...ranges));
+    const rangeAround = ({quote, section, nth}) => rangeOf(quote, section, nth);
+    rangeByComment = new Map(comments.filter(comment => !isInOtherView(comment)).map(comment => [comment.id, rangeAround(comment)])
+      .filter(([, range]) => range));
+    const draftRange = passage && rangeAround(passage);
+    CSS.highlights.set("k-comment", new Highlight(...rangeByComment.values(), ...(draftRange ? [draftRange] : [])));
   }
 
   function render() {
     const n_of_waiting = comments.filter(isWaiting).length;
-    const countElement = button.querySelector(".k-count");
-    if (countElement) countElement.textContent = n_of_waiting || "";
-    else if (n_of_waiting) button.dataset.count = n_of_waiting;
+    if (n_of_waiting) button.dataset.count = n_of_waiting;
     else delete button.dataset.count;
     button.setAttribute("aria-label", n_of_waiting ? `Comments, ${n_of_waiting} waiting for the agent` : "Comments");
     tint();
     if (!list) return;
-    const field = list.contains(document.activeElement) && document.activeElement.matches("textarea") ? document.activeElement : null;
-    const {selectionStart, selectionEnd} = field || {};
+    const keepFocus = focusKeeper();
     list.innerHTML = [...(passage ? [draftHtml()] : []), ...comments.map(threadHtml)].join("")
-      || `<p class="k-ui-empty">${escapeHtml(howToComment)}: the agent answers here and fixes the cause.</p>`;
-    const sameField = field && list.querySelector(`textarea[data-comment="${field.dataset.comment}"]`);
-    sameField?.focus();
-    sameField?.setSelectionRange(selectionStart, selectionEnd);
+      || `<p class="k-ui-empty">${isLoaded ? `${escapeHtml(howToComment)}. The agent's answers appear here.` : "Loading…"}</p>`;
+    keepFocus();
   }
 
-  const draftHtml = () => `<div class="k-cm-thread" data-comment="">
-    <button type="button" class="k-cm-quote" data-act="show">${escapeHtml(passage.quote)}</button>
-    <textarea data-comment="" rows="3" aria-label="Your comment" placeholder="What should change here, or what is unclear?">${escapeHtml(textByComment[""])}</textarea>
-    <div class="k-cm-row"><button type="button" class="k-cm-button" data-act="cancel">Cancel</button>
-      <button type="button" class="k-cm-button k-cm-primary" data-act="send">Save</button></div></div>`;
+  const controlOf = (threadElement, action) => threadElement?.querySelector(`[data-act="${action}"]`);
+  const threadOf = id => list.querySelector(`.k-cm-thread[data-comment="${id}"]`);
 
-  const threadHtml = comment => `<div class="k-cm-thread${isWaiting(comment) ? "" : " k-cm-answered"}" data-comment="${comment.id}">
-    ${comment.place ? `<span class="k-cm-state">${escapeHtml(comment.place)}</span>` : ""}
-    <button type="button" class="k-cm-quote" data-act="show">${escapeHtml(comment.quote)}</button>
-    ${thread(comment).map(({role, text}) => `<div class="k-cm-message k-cm-${role === "agent" ? "agent" : "user"}">${escapeHtml(text)}</div>`).join("")}
-    <span class="k-cm-state">${isWaiting(comment) ? "Waiting for the agent" : "The agent answered"}</span>
-    <div class="k-cm-row"><textarea data-comment="${comment.id}" rows="1" aria-label="Reply" placeholder="Reply…">${escapeHtml(textByComment[comment.id])}</textarea>
-      <button type="button" class="k-cm-button k-cm-primary" data-act="send">Send</button></div>
-    <div class="k-cm-row"><button type="button" class="k-cm-button" data-act="delete">Delete</button></div></div>`;
+  /** Notes the control in use, and returns a function that focuses it in the list drawn anew: the same control, else the one of
+   * the thread that took the place of a deleted thread, else the panel. */
+  function focusKeeper() {
+    const control = document.activeElement;
+    if (!list.contains(control)) return () => {};
+    const threadElement = control.closest(".k-cm-thread");
+    const {comment: id} = threadElement.dataset, {act: action} = control.dataset;
+    const index = [...list.children].indexOf(threadElement);
+    const {selectionStart, selectionEnd} = control;
+    return () => {
+      const sameControl = controlOf(threadOf(id), action);
+      (sameControl || controlOf(list.children[index] || list.lastElementChild, action) || panel).focus({preventScroll: Boolean(sameControl)});
+      if (selectionStart !== undefined) sameControl?.setSelectionRange(selectionStart, selectionEnd);
+    };
+  }
+
+  const quoteHtml = quote => `<button type="button" class="k-cm-quote" data-act="show" aria-label="Show the passage “${escapeHtml(firstWords(quote))}”"
+    ><span>${escapeHtml(quote)}</span></button>`;
+
+  const draftHtml = () => `<div class="k-cm-thread" data-comment="">
+    <div class="k-cm-about">${quoteHtml(passage.quote)}</div>
+    <textarea data-act="write" rows="3" aria-label="Your comment on “${escapeHtml(firstWords(passage.quote))}”"
+      placeholder="What should change here, or what is unclear?">${escapeHtml(textByComment[""])}</textarea>
+    <div class="k-cm-row"><button type="button" class="k-cm-button" data-act="cancel">Cancel</button>
+      <button type="button" class="k-cm-button k-cm-primary" data-act="send">Send</button></div></div>`;
+
+  function threadHtml(comment) {
+    const name = `“${escapeHtml(firstWords(comment.quote))}”`;
+    return `<div class="k-cm-thread" data-comment="${comment.id}" role="group" aria-label="Comment on ${name}">
+      ${comment.place ? `<span class="k-cm-state">${escapeHtml(comment.place)}</span>` : ""}
+      <div class="k-cm-about">${quoteHtml(comment.quote)}${toolHTML("delete", {label: `Delete the comment on “${firstWords(comment.quote)}”`})}</div>
+      ${thread(comment).map(({role, text}) => `<div class="k-cm-message k-cm-${role === "agent" ? "agent" : "user"}" role="group"
+        aria-label="${role === "agent" ? "The agent" : "You"}">${escapeHtml(text)}</div>`).join("")}
+      ${isWaiting(comment) ? '<span class="k-cm-state">Waiting for the agent</span>' : ""}
+      <div class="k-cm-row"><textarea data-act="write" rows="1" aria-label="Reply on ${name}" placeholder="Reply…">${escapeHtml(textByComment[comment.id])}</textarea>
+        <button type="button" class="k-cm-button k-cm-primary" data-act="send" aria-label="Send the reply on ${name}">Send</button></div></div>`;
+  }
 
   function open() {
-    const panel = openPanel({title: "Comments", opener: button, onClose: () => { list = null; }});
+    panel = openPanel({title: "Comments", opener: button, onClose() {
+      panel = list = null;
+      // A new comment with a text stays for the next opening.
+      if (!textByComment[""]?.trim()) passage = null;
+      tint();
+    }});
+    panel.tabIndex = -1;
     list = document.createElement("div");
     list.className = "k-ui-list";
     panel.append(list);
-    list.addEventListener("input", event => { textByComment[event.target.dataset.comment] = event.target.value; });
+    list.addEventListener("input", event => { textByComment[event.target.closest(".k-cm-thread").dataset.comment] = event.target.value; });
     list.addEventListener("keydown", event => {
       if (event.key !== "Enter" || event.shiftKey || event.isComposing || !event.target.matches("textarea")) return;
       event.preventDefault();
-      event.target.closest(".k-cm-thread").querySelector('[data-act="send"]').click();
+      controlOf(event.target.closest(".k-cm-thread"), "send").click();
     });
     list.addEventListener("click", event => {
       const pressed = event.target.closest("button[data-act]");
-      if (pressed) act(pressed, pressed.closest(".k-cm-thread").dataset.comment);
+      if (pressed) act(pressed.dataset.act, pressed.closest(".k-cm-thread").dataset.comment);
     });
     render();
+    panel.focus({preventScroll: true});
   }
 
-  async function act(pressed, id) {
-    const comment = id ? comments.find(({id: other}) => other === id) : passage;
+  async function show({view, ...comment}) {
+    if (view) await views?.open(view);
+    const [found] = findPassages([{kind: "selection", ...comment}]);
+    if (!found || !await goTo(found)) return toast("This passage is no longer on the page");
+    // In a narrow window the panel lies over the passage.
+    const {left, right} = boxOfPassage(found);
+    if (panel && (left + right) / 2 > panel.getBoundingClientRect().left) closePanel({isFocusReturned: true});
+  }
+
+  async function act(action, id) {
+    const comment = id ? comments.find(({id: commentId}) => commentId === id) : passage;
     const text = (textByComment[id] || "").trim();
-    const action = pressed.dataset.act;
-    if (action === "show") {
-      if (comment.view) await views?.open(comment.view);
-      const [found] = findPassages([{kind: "selection", ...comment}]);
-      if (!found || !await goTo(found)) toast("The page doesn't show this passage any more");
-      return;
+    if (action === "show") return show(comment);
+    if (action === "cancel" || action === "send" && !id && !text) {
+      stopWriting();
+      return panel.focus();
     }
-    if (action === "cancel" || action === "send" && !id && !text) return stopWriting();
-    if (action === "send" && !text) return;
-    pressed.disabled = true;
+    if (isSaving || action === "send" && !text) return;
+    isSaving = true;
     try {
       const at = new Date().toISOString();
-      if (action === "delete") {
-        const documentsOfThread = [...replies.filter(reply => reply.comment === id).map(reply => ["replies", reply]), ["comments", comment]];
-        const saveThread = operation =>
-          Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
-        await saveThread("delete");
-        toast("Comment deleted", () => saveThread("set").catch(tellFailure));
-      } else if (id) {
+      if (action === "delete") await remove(comment);
+      else if (id) {
         await store.save("replies", "add", null, {comment: id, role: "user", text, at});
         delete textByComment[id];
+        render();
       } else {
         await store.save("comments", "add", null, {...passage, text, at});
-        return stopWriting();
+        stopWriting();
+        focusThread(comments.at(-1));
       }
-      render();
     } catch (error) {
-      pressed.disabled = false;
       tellFailure(error);
+    } finally {
+      isSaving = false;
     }
+  }
+
+  async function remove(comment) {
+    const documentsOfThread = [...replies.filter(reply => reply.comment === comment.id).map(reply => ["replies", reply]), ["comments", comment]];
+    const saveThread = operation =>
+      Promise.all(documentsOfThread.map(([collection, {id, ...saved}]) => store.save(collection, operation, id, saved)));
+    await saveThread("delete");
+    toast("Deleted the comment", () => saveThread("set").catch(tellFailure));
   }
 
   function stopWriting() {
@@ -155,21 +214,37 @@ export function startComments({store, button, views = null, howToComment = "Sele
     render();
   }
 
+  function focusThread(comment) {
+    const quoteButton = comment && list && controlOf(threadOf(comment.id), "show");
+    quoteButton?.focus({preventScroll: true});
+    quoteButton?.closest(".k-cm-thread").scrollIntoView({block: "nearest"});
+  }
+
   button.addEventListener("click", () => list ? closePanel({isFocusReturned: true}) : open());
+
+  document.addEventListener("click", event => {
+    if (event.target.closest(`a, ${WORKED}, .k-ui, .k-note`) || !getSelection().isCollapsed) return;
+    const clickedComment = comments.find(({id}) => rangeByComment.has(id) && isPointIn(rangeByComment.get(id), event));
+    if (!clickedComment) return;
+    // The page's own tools leave this click alone.
+    event.preventDefault();
+    if (!list) open();
+    focusThread(clickedComment);
+  });
 
   return {
     /** Tints the commented passages again, after the page drew itself anew. */
     refresh: tint,
     /** Opens the panel on a new comment for the selected passage; a comment already being written stays. */
     write(selected) {
-      if (textByComment[""]?.trim()) toast("Save or cancel this comment first");
+      if (textByComment[""]?.trim()) toast("Send or cancel this comment first");
       else {
         passage = {...describe(selected), ...(views && {view: views.now()})};
         textByComment[""] = "";
       }
       if (list) render();
       else open();
-      list.querySelector('textarea[data-comment=""]').focus();
+      controlOf(threadOf(""), "write").focus();
     },
   };
 }

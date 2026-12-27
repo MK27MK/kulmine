@@ -1,16 +1,17 @@
 // The three drawings of the Architecture screen: the stack of layers from an angle, a layer's plan from above, and the flow of a
-// session from the side, with the panel under it and the story of one message.
+// session from the side, with the panel under it and the story of one message. A narrow window has the list of the layers, with
+// their files by name, in place of the stack and the plans.
 import {FROM_THE_SIDE, SKEW, corners, endOfName, fromAnAngle, placeOn, planWidth, rectangle} from "/architecture_plates.js";
-import {kindOf, nameAndFile, pieceMarkup, rich, toolWords} from "/architecture_rows.js";
-import {$, all, clamp, drawing, foot, index, isWide, momentOrder, others, session, stage, state, sum} from "/architecture_state.js";
-import {escapeHtml} from "/shared.js";
+import {kindOf, markHTML, markPath, nameAndFile, pieceMarkup, rich, toolWords} from "/architecture_rows.js";
+import {$, all, clamp, drawing, foot, index, isWide, momentOrder, session, stage, state, sum, waitingList} from "/architecture_state.js";
+import {escapeHtml} from "/actions.js";
 
 // ---- The stack. A plate rises by LIFT when its layer is pointed at.
 export const LIFT = 8;
 // The steepest view in which no plate covers a file of the one under it. The front edges of a plate fall at 45° before the tilt.
 function steepest(breadth, pitch) {
   const pose = fromAnAngle(0, 0, breadth, 1, 0);
-  const limits = state.layers.slice(1).flatMap(({traced}) => traced.dots.map(({left, top}) => {
+  const limits = state.layers.slice(1).flatMap(({traced}) => traced.marks.map(({left, top}) => {
     const [across, height] = placeOn({pose, traced}, left, top), frontEdge = breadth / 2 - Math.abs(across + breadth * SKEW);
     return (pitch - 12) / Math.max(1, frontEdge - height);
   }));
@@ -18,31 +19,33 @@ function steepest(breadth, pitch) {
 }
 
 function layOutStack() {
-  const {layers} = state, width = stage.clientWidth, isNarrow = !isWide(), namesWidth = isNarrow ? Math.round(width * .54) : Math.min(400, Math.round(width * .38));
-  const breadth = width - namesWidth - (isNarrow ? 16 : 48), centerX = width - breadth / 2, nameMiddle = isNarrow ? 10 : 13;
+  const {layers} = state, width = stage.clientWidth, namesWidth = Math.min(400, Math.round(width * .38));
+  const breadth = width - namesWidth - 48, centerX = width - breadth / 2, nameMiddle = 14;
   index.style.width = `${namesWidth}px`;
-  // The plates stand as far apart as the window allows, and never closer than the words beside them.
-  const closest = Math.max(...layers.map(({label}) => label.offsetHeight)) + 22, freeHeight = innerHeight - stage.offsetTop - foot.offsetHeight - 24;
+  // The plates stand as far apart as the window allows, and never closer than the words beside them. `waitingList` over the stack
+  // moves it down and leaves its shape.
+  const closest = Math.max(...layers.map(({label}) => label.offsetHeight)) + 22, stageTop = stage.offsetTop - waitingList.offsetHeight;
+  const freeHeight = innerHeight - stageTop - foot.offsetHeight - 24;
   const heightOf = pitch => (layers.length - 1) * pitch + breadth * steepest(breadth, pitch) + 28;
   let pitch = Math.max(144, closest);
   while (pitch > closest && heightOf(pitch) > freeHeight) pitch -= 1;
   const tilt = steepest(breadth, pitch), reach = breadth * tilt / 2;
-  // A dot is at most 8 px wide, and never touches the next one on the most crowded plate.
+  // A mark is at most 10 px wide, and leaves a pixel before the next one on the most crowded plate.
   const gap = 44 * fromAnAngle(0, 0, breadth, tilt, 0).depth / Math.max(...layers.map(({traced}) => traced.height)) * Math.hypot(1, tilt) / Math.SQRT2;
-  stage.style.setProperty("--disc", `${clamp(3, Math.round(gap - 1), 8)}px`);
+  stage.style.setProperty("--mark-scale", clamp(4, gap - 1, 10) / 10);
   const drop = breadth * tilt * SKEW, first = Math.round(Math.max(reach, nameMiddle - drop));
   index.style.top = `${Math.round(first + drop - nameMiddle)}px`;
   const height = Math.max(heightOf(pitch), index.offsetTop + (layers.length - 1) * pitch + layers.at(-1).label.offsetHeight + 24);
   stage.style.height = `${height}px`;
   layers.forEach((layer, order) => {
-    layer.pose = fromAnAngle(centerX, first + order * pitch, breadth, tilt, isNarrow ? 3 : 4);
+    layer.pose = fromAnAngle(centerX, first + order * pitch, breadth, tilt, 4);
     layer.label.style.height = `${pitch}px`;
     const {pose, traced, hit} = layer, [left, , right, front] = corners(pose), isLast = order === layers.length - 1;
     // The plates stand one over the other, on the files under every layer.
     const guides = [left, front, right].map(([across, top]) => `M${across} ${top}V${isLast ? height : top + pitch}`).join("");
-    layer.frame.innerHTML = `<path class="leader" d="M${isNarrow ? namesWidth : endOfName(layer) + 16} ${left[1]}H${left[0]}"/><path class="guide" d="${guides}"/>`;
+    layer.frame.innerHTML = `<path class="leader" d="M${endOfName(layer) + 16} ${left[1]}H${left[0]}"/><path class="guide" d="${guides}"/>`;
     hit.setAttribute("d", `M${corners(pose).map(corner => corner.join(" ")).join("L")}z`);
-    hit.nextElementSibling.innerHTML = traced.dots.map(({left, top, id}) =>
+    hit.nextElementSibling.innerHTML = traced.marks.map(({left, top, id}) =>
       `<path class="reach" data-piece="${escapeHtml(id)}" d="M${placeOn(layer, left, top).join(" ")}v${-LIFT}"/>`).join("");
     layer.roomNames.innerHTML = traced.rooms.map(({left, top, width, height, name, isOff}) => {
       const [across, middle] = placeOn(layer, left + width / 2, top + height / 2), lines = inLines(isOff ? `${name}, off` : name);
@@ -62,19 +65,21 @@ function inLines(name) {
 
 // ---- A layer's plan, and the rest of the stack as the key at its side.
 function layOutPlan() {
-  const {layers, view} = state, isSide = isWide(), current = layers[view.layer], keyPitch = 14;
+  const {layers, view} = state, current = layers[view.layer], width = planWidth(), height = current.plan.offsetHeight;
   index.style.top = "0px";
-  // On a phone the key is a small stack, with its link under the last plate.
-  stage.style.setProperty("--key-height", `${24 + keyPitch * layers.length}px`);
-  const width = planWidth(), top = isSide ? 0 : index.offsetHeight + 16, height = current.plan.offsetHeight;
-  layers.forEach((layer, order) => {
-    if (layer === current) layer.pose = {centerX: stage.clientWidth - width / 2, centerY: top + height / 2, tilt: [1, 1], turn: 0, width, depth: height, thickness: 0};
-    else if (isSide) layer.pose = fromAnAngle(index.offsetWidth - 28, layer.label.offsetTop + layer.label.offsetHeight / 2, 50, .4, 2);
-    else layer.pose = fromAnAngle(stage.clientWidth - 44, 20 + order * keyPitch, 64, .4, 2);
-  });
-  others.style.top = `${top + height + 16}px`;
-  stage.style.height = `${(isSide ? Math.max(height, index.offsetHeight) : top + height + 16 + others.offsetHeight) + 32}px`;
-  $(".leaders", drawing).innerHTML = isSide ? `<path class="leader" d="M${endOfName(current) + 12} ${current.label.offsetTop + 21}H${corners(current.pose)[0][0]}"/>` : "";
+  for (const layer of layers) {
+    layer.pose = layer === current ? {centerX: stage.clientWidth - width / 2, centerY: height / 2, tilt: [1, 1], turn: 0, width, depth: height, thickness: 0}
+      : fromAnAngle(index.offsetWidth - 28, layer.label.offsetTop + layer.label.offsetHeight / 2, 50, .4, 2);
+  }
+  stage.style.setProperty("--mark-scale", 1);
+  stage.style.height = `${Math.max(height, index.offsetHeight) + 32}px`;
+  $(".leaders", drawing).innerHTML = `<path class="leader" d="M${endOfName(current) + 12} ${current.label.offsetTop + 22}H${corners(current.pose)[0][0]}"/>`;
+}
+
+// ---- The list. The style sheet lays it out, once the sizes of a wide window are gone.
+function layOutList() {
+  stage.style.height = "";
+  for (const {plan} of state.layers) plan.style.width = plan.style.minHeight = "";
 }
 
 // ---- The flow: floors from the side, a column for each moment, and the ways back above them.
@@ -105,7 +110,7 @@ function layOutFlow() {
         left: heads[moment].offsetLeft + inset + position % perLine * STEP, top: line - 10 - Math.floor(position / perLine) * STEP})));
     });
   } else {
-    // Two dots fit in the narrowest column.
+    // Two marks fit in the narrowest column.
     const column = Math.max(36, Math.floor((stage.clientWidth - 164) / layers.length)), perLine = Math.floor((column - 12) / 12);
     const intro = $(".intro", session), lineOf = order => stage.clientWidth - column * (order + 1) + 4;
     // A name and its marks leave room for the line down to its column.
@@ -150,13 +155,13 @@ function drawSession(heads, places) {
     const height = index.offsetTop + layer.label.offsetTop + layer.nameLink.offsetTop + 10;
     return `<path class="leader" d="M${endOfName(layer) + 12} ${height}H${layer.pose.centerX}V${heads[0].offsetTop}"/>`;
   }).join("");
-  const dotMarkup = ({piece, moment, left, top}) => `<circle class="${piece.is_off ? "is-off" : ""}" data-kind="${kindOf(piece)}" data-piece="${escapeHtml(piece.id)}"
-    data-moment="${moments[moment].id}" cx="${left}" cy="${top}" r="${isAcross ? 4 : 3.5}"/>`;
+  const flowMarkMarkup = ({piece, moment, left, top}) => `<path class="flow-mark" data-kind="${kindOf(piece)}" data-piece="${escapeHtml(piece.id)}" data-moment="${moments[moment].id}"
+    transform="translate(${left} ${top}) scale(${isAcross ? 1 : .8})" d="${markPath(kindOf(piece), piece.is_off)}"/>`;
   const markerMarkup = ({order, left, top}) => `<g class="marker${order === view.step ? " is-current" : ""}" style="transform: translate(${left}px, ${top}px)">
     <circle r="9"/><text y="4">${order + 1}</text></g>`;
   $(".session", drawing).innerHTML = wayMarkups(heads).join("") + layers.map(({slab}, order) => {
     const isHere = place => place.layer === order;
-    return `<g class="acting"><path class="floor" d="${rectangle(slab)}"/>${places.filter(isHere).map(dotMarkup).join("")}${toldPlaces.filter(isHere).map(markerMarkup).join("")}</g>`;
+    return `<g class="acting"><path class="floor" d="${rectangle(slab)}"/>${places.filter(isHere).map(flowMarkMarkup).join("")}${toldPlaces.filter(isHere).map(markerMarkup).join("")}</g>`;
   }).join("");
   if (toldPlaces.length) placeBubble(toldPlaces.at(-1));
 }
@@ -175,9 +180,7 @@ function placeBubble({left, top}) {
 export function layOut() {
   index.style.width = "";
   for (const {label, nameLink} of state.layers) label.style.height = nameLink.style.maxWidth = "";
-  if (state.view.name === "stack") layOutStack();
-  else if (state.view.name === "plan") layOutPlan();
-  else layOutFlow();
+  ({stack: layOutStack, plan: layOutPlan, list: layOutList, flow: layOutFlow})[state.view.name]();
 }
 
 // ---- The panel under the flow: the files of a moment, or the moments of a layer.
@@ -188,7 +191,12 @@ export function beside(turn) {
   return view.moment >= 0 && moments[view.moment + turn] && `#flow/${moments[view.moment + turn].slug}`;
 }
 
-export const markCurrent = (link, isCurrent) => isCurrent ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current");
+/** Dims the tool that would go past the first or the last. It stays focusable, so it keeps the focus. */
+function markEnds(box) {
+  for (const turnTool of all("[data-turn]", box)) turnTool.setAttribute("aria-disabled", String(!beside(Number(turnTool.dataset.turn))));
+}
+
+export const markCurrent =(link, isCurrent) => isCurrent ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current");
 const actingPiece = ({piece, acting}) => pieceMarkup(piece, `<span class="title">${rich(acting.says)}</span>
   <span class="path">${nameAndFile(piece)}</span><span class="tools">${escapeHtml(toolWords(acting.tools))}</span>`);
 const groupMarkup = (name, actingPieces) => actingPieces.length ? `<section><h3>${escapeHtml(name)}</h3><ul>${actingPieces.map(entry => `<li>${actingPiece(entry)}</li>`).join("")}</ul></section>` : "";
@@ -208,7 +216,8 @@ export function fillPanel() {
   panel.id = `flow-${(layer ?? moment).slug}`;
   $("h2", panel).textContent = (layer ?? moment).name;
   $("header code", panel).textContent = moment?.event ?? "";
-  for (const arrow of all(".arrow", panel)) { arrow.hidden = !moment; arrow.setAttribute("aria-disabled", String(!beside(Number(arrow.dataset.turn)))); }
+  $(".turns", panel).hidden = !moment;
+  markEnds(panel);
   $(".body", panel).innerHTML = layer
     ? `<p class="about-moment">${escapeHtml(layer.summary)}</p><div class="groups">${moments.map(({name}, order) => groupMarkup(name, layer.actingByMoment[order])).join("")}</div>`
     : `<p class="about-moment">${escapeHtml(moment.says)}</p>${state.returns.filter(way => way.from === moment.id).map(way =>
@@ -221,7 +230,7 @@ export function fillStory() {
   const {steps, view} = state, {says, piece} = steps[view.step], isLast = view.step === steps.length - 1;
   $(".step-count", session).textContent = `${view.step + 1} of ${steps.length}`;
   $(".bubble", session).id = `step-${view.step + 1}`;
-  $(".bubble", session).innerHTML = `<p class="who"><span class="dot" data-kind="${kindOf(piece)}"></span><span>${nameAndFile(piece)}</span></p><p>${rich(says)}</p>`;
-  for (const button of all(".controls [data-turn]", session)) button.setAttribute("aria-disabled", String(!beside(Number(button.dataset.turn))));
+  $(".bubble", session).innerHTML = `<p class="who">${markHTML(kindOf(piece))}<span>${nameAndFile(piece)}</span></p><p>${rich(says)}</p>`;
+  markEnds($(".controls", session));
   $(".seen:not(.is-yours)", session).classList.toggle("is-said", isLast);
 }

@@ -2,48 +2,51 @@
 // file reads the map, shows the view the address names and answers the pointer and the keys. `architecture_files.js` manages the
 // project's files from it.
 import {LIFT, beside, fillPanel, fillStory, layOut, markCurrent} from "/architecture_drawings.js";
-import {HarnessFiles, isPaneOverMap} from "/architecture_files.js";
+import {HarnessFiles} from "/architecture_files.js";
 import {goOn, isStill, placesNow, stopAnimations, travel} from "/architecture_motion.js";
 import {setPose, traceAll} from "/architecture_plates.js";
-import {LABEL_BY_KIND, labelMarkup, namedPiece, roomMarkup} from "/architecture_rows.js";
-import {$, all, drawing, foot, index, isWide, momentOrder, others, page, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
+import {KINDS, labelMarkup, markHTML, namedPiece, roomMarkup} from "/architecture_rows.js";
+import {$, all, drawing, foot, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
 import {explain, explainLater, explained, hideExplanation} from "/architecture_tip.js";
+import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
 import {createStore} from "/page_store.js";
-import {escapeHtml, read, toast} from "/shared.js";
+import {read, toast} from "/shared.js";
 
-const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
 let lastInput = "pointer";
 const isByKeyboard = () => lastInput === "keyboard";
 
 // ---- One view at a time, named by the address.
 function viewAt(hash) {
-  const {layers, moments, steps} = state, [first, second = ""] = hash.replace("#", "").split("/"), isFlow = first === "flow";
-  const layer = layers.findIndex(({slug}) => slug === (isFlow ? second : first));
-  if (!isFlow) return {name: layer < 0 ? "stack" : "plan", layer, moment: -1, step: -1};
-  const step = steps.findIndex((_, order) => second === `step-${order + 1}`);
-  const moment = step >= 0 ? steps[step].moment : moments.findIndex(({slug}) => slug === second);
+  const {layers, moments, steps} = state, [viewOrLayer, momentOrStep = ""] = hash.replace("#", "").split("/"), isFlow = viewOrLayer === "flow";
+  const layer = layers.findIndex(({slug}) => slug === (isFlow ? momentOrStep : viewOrLayer));
+  if (!isFlow) return {name: !isWide() ? "list" : layer < 0 ? "stack" : "plan", layer, moment: -1, step: -1};
+  const step = steps.findIndex((_, order) => momentOrStep === `step-${order + 1}`);
+  const moment = step >= 0 ? steps[step].moment : moments.findIndex(({slug}) => slug === momentOrStep);
   // A wide window has room for the first moment too.
   return {name: "flow", layer, moment: layer < 0 && moment < 0 && isWide() ? 0 : moment, step};
 }
 
 function markView() {
-  const {layers, view} = state, isFlow = view.name === "flow", [toLayers, toFlow] = all("a", $("#views")), chosen = layers[view.layer]?.slug;
+  const {layers, view} = state, isFlow = view.name === "flow", isList = view.name === "list", [toLayers, toFlow] = all("#views button"), chosenSlug = layers[view.layer]?.slug;
   stage.dataset.view = view.name;
   stage.dataset.size = isWide() ? "wide" : "narrow";
   stage.classList.toggle("is-crowded", stage.clientWidth < 848);
   // The chosen layer stays chosen from one drawing to the other.
-  toLayers.href = isFlow && chosen ? `#${chosen}` : "#layers";
-  toFlow.href = !isFlow && chosen ? `#flow/${chosen}` : "#flow";
-  markCurrent(toLayers, !isFlow);
-  markCurrent(toFlow, isFlow);
+  toLayers.dataset.address = isFlow && chosenSlug ? `#${chosenSlug}` : "#layers";
+  toFlow.dataset.address = !isFlow && chosenSlug ? `#flow/${chosenSlug}` : "#flow";
+  toLayers.setAttribute("aria-pressed", String(!isFlow));
+  toFlow.setAttribute("aria-pressed", String(isFlow));
   layers.forEach(({label, nameLink, plan, plate, slug}, order) => {
     const isCurrent = order === view.layer;
+    // In the list each layer has its name over its files.
+    if (isList && label.nextElementSibling !== plan) plan.before(label);
+    else if (!isList && label.parentNode !== index) index.append(label);
     label.classList.toggle("is-current", isCurrent);
-    nameLink.href = !isFlow ? `#${slug}` : isCurrent ? "#flow" : `#flow/${slug}`;
-    markCurrent(nameLink, isCurrent);
-    markCurrent(others.children[order], isCurrent);
-    plan.classList.toggle("is-open", isCurrent && view.name === "plan");
+    if (isList) nameLink.removeAttribute("href");
+    else nameLink.href = !isFlow ? `#${slug}` : isCurrent ? "#flow" : `#flow/${slug}`;
+    markCurrent(nameLink, isCurrent && !isList);
+    plan.classList.toggle("is-open", isList || isCurrent && view.name === "plan");
     plate.classList.toggle("is-flat", isFlow || isCurrent && view.name === "plan");
   });
   session.classList.toggle("is-told", view.step >= 0);
@@ -57,16 +60,17 @@ function markView() {
 function draw() {
   layOut();
   harnessFiles.lightPieces();
+  harnessFiles.coverMap();
   harnessFiles.comments.tint();
 }
 
 function place() {
-  const {layers, pointed, steps, view} = state, isStack = view.name === "stack", isFlow = view.name === "flow";
-  const lit = view.step >= 0 ? steps[view.step].layer : !isFlow ? -1 : pointed >= 0 ? pointed : view.layer;
-  stage.classList.toggle("is-pointed", isStack && pointed >= 0);
+  const {layers, pointedLayer, steps, view} = state, isStack = view.name === "stack", isFlow = view.name === "flow";
+  const lit = view.step >= 0 ? steps[view.step].layer : !isFlow ? -1 : pointedLayer >= 0 ? pointedLayer : view.layer;
+  stage.classList.toggle("is-pointed", isStack && pointedLayer >= 0);
   layers.forEach((layer, order) => {
-    const isPointed = order === pointed, lift = !isPointed || isFlow || order === view.layer ? 0 : isStack ? LIFT : 4;
-    setPose(layer, {...layer.pose, centerY: layer.pose.centerY - lift});
+    const isPointed = order === pointedLayer, lift = !isPointed || isFlow || order === view.layer ? 0 : isStack ? LIFT : 4;
+    if (isWide()) setPose(layer, {...layer.pose, centerY: layer.pose.centerY - lift});
     layer.plate.classList.toggle("is-raised", isPointed);
     layer.roomNames.classList.toggle("is-shown", isStack && isPointed);
     layer.label.classList.toggle("is-dimmed", lit >= 0 && lit !== order);
@@ -74,29 +78,31 @@ function place() {
   all(".acting", drawing).forEach((acting, order) => acting.classList.toggle("is-dimmed", view.step < 0 && lit >= 0 && lit !== order));
 }
 
-let settledAt = 0, stackScroll = 0;
+const isSeen = element => element.isConnected && element.checkVisibility({visibilityProperty: true});
+let settledAt = 0, layersScroll = 0;
 function show(next, isInstant) {
-  const {layers, view} = state, before = placesNow(), wasTold = view.step >= 0, isTold = next.step >= 0;
+  const {layers, view} = state, before = placesNow(), wasTold = view.step >= 0, isTold = next.step >= 0, focusBefore = document.activeElement, wasFocused = page.contains(focusBefore);
   const isOtherDrawing = view.name !== next.name || next.name === "plan", isTransition = isOtherDrawing || wasTold !== isTold;
-  if (isTransition) stage.style.setProperty("--words", `${($(".is-current .about", index) ?? $(".about", index)).offsetWidth}px`);
+  if (isTransition) stage.style.setProperty("--words", `${($(".layer.is-current .about", stage) ?? $(".about", stage)).offsetWidth}px`);
   stopAnimations();
-  if (view.name === "stack") stackScroll = scrollY;
+  if (["stack", "list"].includes(view.name)) layersScroll = scrollY;
   hideExplanation();
   const layerBefore = layers[view.layer];
-  Object.assign(state, {view: next, pointed: -1});
+  Object.assign(state, {view: next, pointedLayer: -1});
   aimed = undefined;
   // The way to another drawing takes the longest, and the way back to the stack less.
   stage.dataset.motion = isInstant ? "none" : isOtherDrawing && next.name !== "stack" ? "long" : isTransition || isTold ? "medium" : "short";
   markView();
   draw();
   if (isOtherDrawing) {
-    if (next.name === "stack") scrollTo(0, stackScroll);
+    if (["stack", "list"].includes(next.name)) scrollTo(0, layersScroll);
     else if (stage.getBoundingClientRect().top < 0) scrollTo(0, stage.offsetTop - 16);
   }
   place();
-  // A link that leaves with its drawing hands the focus to the layer that is open, or was.
-  if (page.contains(document.activeElement) && !document.activeElement.checkVisibility({visibilityProperty: true})) {
-    (isTold ? $('.controls [data-turn="1"]', session) : wasTold ? $("[data-story]", session) : (layers[next.layer] ?? layerBefore)?.nameLink ?? $("#views [aria-current]")).focus({preventScroll: true});
+  // A control that leaves with its drawing hands the focus to the layer or the moment that is open, or was.
+  if (wasFocused && (document.activeElement !== focusBefore || !isSeen(focusBefore))) {
+    const openLink = $(".moment[aria-current]", session) ?? (layers[next.layer] ?? layerBefore)?.nameLink;
+    (isTold ? $('.controls [data-turn="1"]', session) : wasTold ? $("[data-story]", session) : openLink?.href && isSeen(openLink) ? openLink : $('#views [aria-pressed="true"]')).focus({preventScroll: true});
   }
   if (isTold) (isWide() ? $(".bubble", session) : $(".moment[aria-current]", session)).scrollIntoView({block: "nearest", behavior: isInstant ? "instant" : "smooth"});
   if (isInstant) return;
@@ -113,7 +119,7 @@ function settle() {
   stopAnimations();
   state.view = viewAt(location.hash);
   markView();
-  traceAll();
+  if (isWide()) traceAll();
   draw();
   place();
   // An open explanation follows its row, or closes with it.
@@ -131,20 +137,24 @@ function visit(hash, isInstant = isByKeyboard() || isStill.matches) {
 function addressNow() {
   const {layers, moments, view} = state;
   if (view.step >= 0) return `#flow/step-${view.step + 1}`;
-  const layerOrMoment = layers[view.layer] ?? moments[view.moment];
+  // The list shows every layer: the address is the one of the layer in the middle of the window.
+  const layerInView = view.name === "list" && layers.findLast(({label}) => $("h2", label).getBoundingClientRect().top < innerHeight / 2);
+  const layerOrMoment = layerInView || layers[view.layer] || moments[view.moment];
   if (view.name === "flow") return layerOrMoment ? `#flow/${layerOrMoment.slug}` : "#flow";
   return layerOrMoment ? `#${layerOrMoment.slug}` : "#layers";
 }
 
-/** Opens a phone's list at the moment of the address, over the card of the story. */
+/** Scrolls the list of a narrow window to the layer or the moment of the address, over the card of the story. */
 function reveal() {
-  if (!isWide()) $(".moment[aria-current]", session)?.scrollIntoView({block: state.view.step < 0 ? "start" : "nearest", behavior: "instant"});
+  if (isWide()) return;
+  const {layers, view} = state, chosenPlace = view.name === "list" ? layers[view.layer]?.plan : $(".moment[aria-current]", session);
+  chosenPlace?.scrollIntoView({block: view.step < 0 ? "start" : "nearest", behavior: "instant"});
 }
 
 // ---- Pointing at a layer: its plate rises, and the others fade.
 function pointAt(order) {
-  if (state.pointed === order || state.view.step >= 0) return;
-  state.pointed = order;
+  if (state.pointedLayer === order || state.view.step >= 0) return;
+  state.pointedLayer = order;
   stage.dataset.motion = isByKeyboard() || isStill.matches ? "none" : "short";
   place();
 }
@@ -165,7 +175,7 @@ let litKind;
 function light(kind) {
   if (kind === litKind) return;
   litKind = kind;
-  for (const dot of all(".dot, .disc, .acting > circle", page)) dot.classList.toggle("is-unlit", Boolean(kind) && dot.dataset.kind !== kind);
+  for (const mark of all(".kind-mark, .plate-mark, .flow-mark", page)) mark.classList.toggle("is-unlit", Boolean(kind) && mark.dataset.kind !== kind);
 }
 
 // Only a move of the mouse points: a file or a kind that comes under a still one stays quiet.
@@ -173,10 +183,10 @@ let aimed;
 function aim(target) {
   followPointer(layerAt(target));
   light(target?.closest("#legend li")?.dataset.shows);
-  const anchor = target?.closest(".piece, .acting > circle, .way, .hits .reach");
+  const anchor = target?.closest(".piece, .flow-mark, .way, .hits .reach");
   if (explained.isPinned || anchor === aimed) return;
   aimed = anchor;
-  // In the stack the plate answers first, and a dot once the pointer rests on it.
+  // In the stack the plate answers first, and a mark once the pointer rests on it.
   if (anchor) explainLater(() => explain(anchor), explained.anchor ? 0 : state.view.name === "stack" ? 300 : 100);
   else explainLater(hideExplanation, 80);
 }
@@ -197,11 +207,11 @@ document.addEventListener("keydown", event => {
   if (!state.view || event.metaKey || event.ctrlKey || event.altKey) return;
   // The keys typed in a field or in the comments are theirs, and so is the Esc that closes the surface opened last.
   if (event.target.closest?.(".k-ui, input:not([type=checkbox]), textarea") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar, .k-reason, .placing")) return;
-  // The button of an open explanation is one Tab after its file, though it lies at the end of the page.
-  const commentButton = explained.isPinned && $(".btn", tip);
-  if (event.key === "Tab" && !event.shiftKey && commentButton && event.target === explained.anchor) {
+  // The comment tool of an open explanation is one Tab after its file, though it lies at the end of the page.
+  const commentTool = explained.isPinned && $("[data-act=comment]", tip);
+  if (event.key === "Tab" && !event.shiftKey && commentTool && event.target === explained.anchor) {
     event.preventDefault();
-    commentButton.focus();
+    commentTool.focus();
   } else if (event.key === "Escape") {
     if (tip.contains(event.target)) explained.anchor.focus();
     if (harnessFiles.leaveMatches()) return;
@@ -214,10 +224,8 @@ document.addEventListener("keydown", event => {
 function followLink(link) {
   // The list of the moment before closes, and the tapped link stays under the user's finger.
   const {top} = link.getBoundingClientRect(), wasFlow = state.view.name === "flow";
-  visit(link.getAttribute("href"));
-  if (!page.contains(link)) {
-    if (isPaneOverMap()) harnessFiles.open("");
-  } else if (wasFlow && state.view.name === "flow" && !isWide() && state.view.step < 0) scrollBy(0, link.getBoundingClientRect().top - top);
+  visit(link.dataset.address ?? link.getAttribute("href"));
+  if (wasFlow && state.view.name === "flow" && !isWide() && state.view.step < 0) scrollBy(0, link.getBoundingClientRect().top - top);
 }
 
 function pressPiece(row) {
@@ -231,16 +239,16 @@ document.addEventListener("click", event => {
   // Before the map arrives a link changes only the address, and the map opens there.
   if (!state.view || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const {target} = event, {layers, moments, view} = state;
-  const [link, dot, piece, hit, turner] = ['a[href^="#"]', ".acting > circle", ".piece", ".hits > g", "[data-turn]"].map(selector => target.closest(selector));
+  const [link, mark, piece, hit, turnTool] = ['#map :is(a[href^="#"], [data-address])', ".flow-mark", ".piece", ".hits > g", "[data-turn]"].map(selector => target.closest(selector));
   if (link) {
     event.preventDefault();
     followLink(link);
-  } else if (dot) visit(`#flow/${moments[momentOrder(dot.dataset.moment)].slug}`);
+  } else if (mark) visit(`#flow/${moments[momentOrder(mark.dataset.moment)].slug}`);
   else if (view.name === "stack" && target.closest(".about") && getSelection().isCollapsed) visit(`#${layers[layerAt(target)].slug}`);
   else if (hit) visit(`#${layers[layerAt(hit)].slug}`);
-  else if (turner) turnTo(Number(turner.dataset.turn));
+  else if (turnTool) turnTo(Number(turnTool.dataset.turn));
   else if (target.closest("[data-story]")) visit("#flow/step-1");
-  else if (target.closest("#tip .btn")) {
+  else if (target.closest("#tip [data-act=comment]")) {
     const row = explained.anchor;
     hideExplanation();
     return harnessFiles.comments.writeOn(row);
@@ -251,84 +259,79 @@ document.addEventListener("click", event => {
 });
 
 // ---- The map comes from the app, and again when the user returns to this tab: a choice in Settings may have changed it.
+/** The parts the project turned off, "" while every part is on. */
 function leadMarkup() {
-  const {layers, project} = state, off = layers.flatMap(({parts}) => parts).filter(part => part.is_off).map(part => part.name).join(", "), projectName = `<b>${escapeHtml(project)}</b>`;
-  const kulmineLayers = layers.filter(layer => !layer.is_project), count = COUNTS[kulmineLayers.length] ?? kulmineLayers.length;
-  const between = kulmineLayers.length < layers.length ? `Your project's files and kulmine's ${count} layers, between you and Claude Code.`
-    : `${count[0].toUpperCase()}${count.slice(1)} layers between you and Claude Code.`;
-  return `${between} ${off ? `Off in ${projectName}: ${escapeHtml(off)}` : `Every part is on in ${projectName}`}. <a class="quiet" href="/settings">Change in Settings</a>`;
+  const offNames = state.layers.flatMap(({parts}) => parts).filter(part => part.is_off).map(part => part.name).join(", ");
+  return offNames && `Off in <b>${escapeHtml(state.project)}</b>: ${escapeHtml(offNames)}. <a class="quiet" href="/settings">Change in Settings</a>`;
 }
 
+const legendRow = (kind, name, effect, attributes = "", isOff = false) => `<li ${attributes} data-tip="${effect}">${markHTML(kind, isOff)}${name}<span class="unseen">, ${effect}</span></li>`;
+$("#legend").innerHTML = Object.entries(KINDS).map(([kind, {name, effect}]) => legendRow(kind, name, effect, `data-shows="${kind}"`)).join("")
+  + legendRow("program", "Off", "off in this project", 'id="off-mark" hidden', true);
+
+const turnTools = thing => toolHTML("previous", {name: `Previous ${thing}`, attributes: {"data-turn": "-1"}}) + toolHTML("next", {name: `Next ${thing}`, attributes: {"data-turn": "1"}});
 function sessionMarkup() {
   const {moments, returns, story} = state;
   // You see your message, then the reply.
   const seenAt = {UserPromptSubmit: `<span class="seen is-yours is-said">${escapeHtml(story.request)}</span>`, Render: `<span class="seen">${escapeHtml(story.reply)}</span>`};
   return `<div class="intro"><button type="button" class="btn primary" data-story>Follow one message</button>
-      <div class="story"><div class="controls"><button type="button" class="btn" data-turn="-1">Back</button><button type="button" class="btn primary" data-turn="1">Next</button>
-        <p class="step-count"></p><a class="quiet" href="#flow">Close</a></div><div class="bubble" data-k-section aria-live="polite"></div></div></div>
+      <div class="story"><div class="controls">${turnTools("step")}<p class="step-count"></p>${toolHTML("close", {label: "Close the message", attributes: {"data-address": "#flow"}})}</div>
+        <div class="bubble" data-k-section aria-live="polite"></div></div></div>
     <p class="seen-name">On your screen</p>
     ${moments.map(({id, name, slug}) => `<a class="moment" data-ui-ignore="inset" href="#flow/${slug}"><span class="when">${escapeHtml(name)}</span>${seenAt[id] ?? ""}${
       returns.filter(way => way.from === id).map(way => `<span class="ways">${escapeHtml(way.name)}</span>`).join("")}</a>`).join("")}
-    <section class="panel" data-k-section><header><h2></h2><code></code><button type="button" class="arrow" data-turn="-1" aria-label="The moment before">←</button><button
-      type="button" class="arrow" data-turn="1" aria-label="The moment after">→</button></header><div class="body"></div></section>`;
+    <section class="panel" data-k-section><header><h2></h2><code></code><div class="turns">${turnTools("event")}</div></header><div class="body"></div></section>`;
 }
 
 /** Writes the page of a new map, and gives each layer its elements. */
 function build() {
-  const {base, layers, moments} = state;
-  document.title = `Architecture · ${state.project}`;
-  $("#lead").innerHTML = leadMarkup();
+  const {base, layers, moments} = state, lead = leadMarkup();
+  document.title = `Architecture | ${state.project}`;
+  $("#lead").innerHTML = lead;
+  $("#lead").hidden = !lead;
   index.innerHTML = `<a class="all quiet" href="#layers">All layers</a>${layers.map(labelMarkup).join("")}`;
-  $("#plans").innerHTML = layers.map(({parts, slug, is_project}) =>
+  plans.innerHTML = layers.map(({parts, slug, is_project}) =>
     `<section class="plan" id="plan-${slug}" data-k-section aria-labelledby="name-${slug}">${parts.map(part => roomMarkup(part, is_project)).join("")}</section>`).join("");
-  others.innerHTML = layers.map(({name, slug}) => `<a href="#${slug}">${escapeHtml(name)}</a>`).join("");
   drawing.innerHTML = `<g class="axes"></g>${layers.map(() => `<g class="frame"></g><g class="plate"></g>`).join("")}
     <g class="leaders"></g><g class="session"></g>${layers.map(() => `<g class="room-names"></g>`).join("")}<g class="hits">${layers.map(() => "<g><path/><g></g></g>").join("")}</g>`;
   session.style.setProperty("--moments", moments.length);
   session.innerHTML = sessionMarkup();
   $("#base").innerHTML = `<div><h2>${escapeHtml(base.name)}</h2><p>${escapeHtml(base.summary)}</p></div><ul>${base.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul>`;
-  const isAnyOff = [...state.placeById.values()].some(({piece}) => piece.is_off);
-  $("#legend").innerHTML = Object.entries(LABEL_BY_KIND).map(([kind, [name, gloss]]) => `<li data-shows="${kind}"><span class="dot" data-kind="${kind}"></span><b>${name}</b> <span>${gloss}</span></li>`).join("")
-    + (isAnyOff ? `<li class="is-off"><span class="dot" data-kind="program"></span><b>Hollow</b> <span>off in this project</span></li>` : "");
-  const [labels, plans, frames, plates, roomNames, hits] = [[".layer", index], [".plan"], [".frame"], [".plate"], [".room-names"], [".hits > g > path"]].map(([selector, root]) => all(selector, root));
+  $("#off-mark").hidden = ![...state.placeById.values()].some(({piece}) => piece.is_off);
+  const [labels, planSections, frames, plates, roomNames, hits] = [[".layer", index], [".plan"], [".frame"], [".plate"], [".room-names"], [".hits > g > path"]].map(([selector, root]) => all(selector, root));
   layers.forEach((layer, order) => {
-    // The upper plates are drawn over the lower ones.
+    // The upper plates come after the lower ones, to lie over them.
     const drawnOrder = layers.length - 1 - order;
-    Object.assign(layer, {label: labels[order], nameLink: $(".layer-name", labels[order]), plan: plans[order], rooms: all(".room", plans[order]), frame: frames[drawnOrder],
+    Object.assign(layer, {label: labels[order], nameLink: $(".layer-name", labels[order]), plan: planSections[order], rooms: all(".room", planSections[order]), frame: frames[drawnOrder],
       plate: plates[drawnOrder], roomNames: roomNames[order], hit: hits[drawnOrder]});
   });
-  $("#error").hidden = true;
   stage.hidden = foot.hidden = false;
 }
 
 let lastMapJson = "";
-/** Reads the map, and draws it again when it changed. */
-async function readMap() {
-  try {
-    const map = await read("/api/architecture"), mapJson = JSON.stringify(map);
-    if (mapJson === lastMapJson) return;
-    lastMapJson = mapJson;
-    takeMap(map);
-    build();
-    settle();
-    harnessFiles.drawAbout();
-  } catch (error) {
-    if (lastMapJson) return;
-    $("#error").textContent = `The architecture failed to load. ${error.message}`;
-    $("#error").hidden = false;
-  }
+/** Draws the map when it changed, with the focus on the same file or link as before. */
+function drawMap(map) {
+  const mapJson = JSON.stringify(map);
+  if (mapJson === lastMapJson) return;
+  lastMapJson = mapJson;
+  const {activeElement} = document, pieceId = activeElement.dataset.piece, address = activeElement.getAttribute("href");
+  const focusedSelector = !page.contains(activeElement) ? "" : pieceId ? `.piece[data-piece="${CSS.escape(pieceId)}"]` : address ? `[href="${CSS.escape(address)}"]` : "";
+  takeMap(map);
+  build();
+  settle();
+  if (focusedSelector) all(focusedSelector, page).find(isSeen)?.focus({preventScroll: true});
+  harnessFiles.drawAbout();
 }
 
-/** Shows the layer of a piece of the map, unless the view on the screen has a row for it. */
-function showLayerOf(id) {
-  const rowOf = () => all(".piece", page).find(row => row.dataset.piece === id && row.checkVisibility({visibilityProperty: true}));
+/** Reads the map again, and keeps the one on the screen when the reading fails. */
+const readMap = () => read("/api/architecture").then(drawMap, () => {});
+
+/** Shows the row of a piece on the map, in the view on the screen or in the piece's layer, with its explanation. */
+async function showPiece(id) {
+  await harnessFiles.uncoverMap();
+  const rowOf = () => all(".piece", page).find(row => row.dataset.piece === id && isSeen(row));
   if (!rowOf()) visit(`#${state.layers[state.placeById.get(id).layer]?.slug ?? "layers"}`, true);
-  return rowOf();
-}
-
-function showPiece(id) {
-  if (isPaneOverMap()) harnessFiles.open("");
-  const row = showLayerOf(id);
+  const row = rowOf();
   row.scrollIntoView({block: "center", behavior: "instant"});
   explain(row, {isPinned: true});
 }
@@ -336,13 +339,14 @@ function showPiece(id) {
 /** Shows the commented view: a section of a file opens the file, and any other address a view of the map. */
 async function openCommented(address) {
   const part = partOfId(address);
-  if (part) return harnessFiles.openWithLayer(part.path, part.key);
-  if (isPaneOverMap()) await harnessFiles.open("");
+  if (part) return harnessFiles.open(part.path, {key: part.key});
+  await harnessFiles.uncoverMap();
   if (address !== addressNow()) visit(address, true);
+  reveal();
 }
 
 const screenStore = createStore("@screen/architecture");
-const harnessFiles = new HarnessFiles({screenStore, map: {read: readMap, fit: settle, showLayerOf, showPiece}, views: {now: addressNow, open: openCommented}});
+const harnessFiles = new HarnessFiles({screenStore, map: {read: readMap, fit: settle, showPiece}, views: {now: addressNow, open: openCommented}});
 
 const pathInAddress = () => new URLSearchParams(location.search).get("file") ?? "";
 addEventListener("popstate", async () => {
@@ -353,26 +357,40 @@ addEventListener("popstate", async () => {
 });
 
 history.scrollRestoration = "manual";
-let widthShown = 0;
+let shownWidthPx = 0;
 new ResizeObserver(() => {
-  if (!state.view || stage.clientWidth === widthShown) return;
-  widthShown = stage.clientWidth;
+  if (!state.view || stage.clientWidth === shownWidthPx) return;
+  shownWidthPx = stage.clientWidth;
   settle();
 }).observe(stage);
-addEventListener("resize", () => { if (state.view?.name === "stack") settle(); });
-addEventListener("focus", readMap);
+addEventListener("resize", () => {
+  if (state.view?.name === "stack") settle();
+  else harnessFiles.coverMap();
+});
+addEventListener("focus", () => { if (state.view) readMap(); });
 
+/** Reads the map and its files together, so the screen takes its final layout at once. */
 async function start() {
-  await readMap();
-  screenStore.start();
-  await harnessFiles.readFiles();
-  const path = pathInAddress(), place = state.placeByPath.get(path);
-  // An address with a file and no view shows the file's layer beside it.
-  if (place && !location.hash) {
-    history.replaceState(null, "", `#${state.layers[place.layer]?.slug ?? "layers"}`);
-    settle();
+  const path = pathInAddress();
+  $("#error").hidden = true;
+  $("#loading").hidden = false;
+  if (path) harnessFiles.expect();
+  try {
+    const [map, reviewedFiles] = await Promise.all([read("/api/architecture"), read("/api/review/files")]);
+    $("#loading").hidden = true;
+    drawMap(map);
+    harnessFiles.takeFiles(reviewedFiles);
+  } catch (error) {
+    harnessFiles.showPane(false);
+    $("#loading").hidden = true;
+    $("#error p").textContent = `Architecture failed to load. ${error.message}`;
+    $("#error").hidden = false;
+    return;
   }
+  screenStore.start();
+  harnessFiles.comments.refresh().catch(error => toast(error.message));
   if (path) await harnessFiles.open(path, {historyMethod: ""});
   reveal();
 }
-start().catch(error => toast(error.message));
+$("#error button").addEventListener("click", start);
+start();
