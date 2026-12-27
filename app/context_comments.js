@@ -5,7 +5,7 @@ import {startComments} from "/comments.js";
 import {GLOSSARY, idOfPart, partOfId} from "/context_card.js";
 import {passageOfText} from "/passages.js";
 import {startSelectionToolbar} from "/selection_toolbar.js";
-import {addStyle, iconButton, post, read} from "/shared.js";
+import {addStyle, closePanel, iconButton, post, read} from "/shared.js";
 
 addStyle(`
   &.k-toolbar .k-word { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; cursor: pointer; }
@@ -75,7 +75,12 @@ class JoinedStore {
  * `startComments`. */
 export function startReviewComments({side, screenStore = null, onSaved, isOffered, filePane, button, views, howToComment}) {
   const store = new JoinedStore({side, screenStore, onSaved});
-  const comments = startComments({store, button, views, howToComment});
+  const open = address => {
+    // In a window without `--comments-room` (`context.css`) the panel covers the commented passage.
+    if (!matchMedia("(min-width: 860px)").matches) closePanel();
+    return views.open(address);
+  };
+  const comments = startComments({store, button, views: {...views, open}, howToComment});
   const toolbar = startSelectionToolbar({
     buttons: `${iconButton("comment", "Comment for the agent")}<button type="button" class="k-word" data-act="disable">Disable</button>`,
     isOffered,

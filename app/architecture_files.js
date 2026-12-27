@@ -59,12 +59,14 @@ export class HarnessFiles {
     $("#n-waiting").textContent = sum(this.files.map(countWaiting));
     for (const control of [$("#show"), $("#history")]) control.hidden = !this.files.length;
     this.map.fit();
+    this.drawAbout();
     if (isMapOld) this.mapReading = this.map.read();
   }
 
-  /** Tells the open file's place again on a new map. */
-  async refreshPlace() {
-    if (state.placeByPath.has(this.openPath)) await this.filePane.refresh();
+  /** Draws again the place of the open file and the counts on its tabs. */
+  drawAbout() {
+    const about = $(".about-file", pane);
+    if (about && state.placeByPath.has(this.openPath)) about.outerHTML = this.aboutHTML(this.openPath);
   }
 
   async readFiles() {
@@ -120,8 +122,9 @@ export class HarnessFiles {
   }
 
   // ---- The open file. The address holds it, before the view of the map.
-  /** Opens a file beside the map, at the section `key` when it is given. The empty path closes the open one. */
-  async open(path, {key = "", isPushed = true} = {}) {
+  /** Opens a file beside the map, at the section `key` when it is given. The empty path closes the open one. `historyMethod` writes
+   * the address in the browser's history, and is empty when the address is there already. */
+  async open(path, {key = "", historyMethod = "pushState"} = {}) {
     await this.mapReading;
     if (path && !state.placeByPath.has(path)) return toast(`${path} is not among the project's files that instruct the agent`);
     hideExplanation();
@@ -129,7 +132,7 @@ export class HarnessFiles {
     matchesBox.hidden = true;
     const pathBefore = this.openPath;
     if (pathBefore && pathBefore !== path) this.filePane.close();
-    if (isPushed && path !== pathBefore) history.pushState(null, "", `${path ? `?file=${encodeURIComponent(path)}` : location.pathname}${location.hash}`);
+    if (historyMethod && path !== pathBefore) history[historyMethod](null,"", `${path ? `?file=${encodeURIComponent(path)}` : location.pathname}${location.hash}`);
     this.openPath = path;
     pane.hidden = !path;
     document.body.classList.toggle("has-file", Boolean(path));
@@ -144,6 +147,14 @@ export class HarnessFiles {
     if (path === pathBefore) return;
     pane.focus({preventScroll: true});
     if (!isPaneOverMap()) all(".piece[aria-current]", page).find(row => row.checkVisibility())?.scrollIntoView({block: "nearest"});
+  }
+
+  /** Opens a file from outside the map, as a match or a comment: its layer shows too. */
+  openWithLayer(path, key) {
+    const place = state.placeByPath.get(path), hashBefore = location.hash;
+    if (place) this.map.showLayerOf(place.piece.id);
+    // The layer and the file are one step of the browser's history.
+    return this.open(path, {key, historyMethod: location.hash === hashBefore ? "pushState" : "replaceState"});
   }
 
   /** Empties the pane and gives the focus back to the row of the closed file. */
@@ -191,7 +202,6 @@ export class HarnessFiles {
     matchesBox.hidden = true;
     const {found, file, key} = control.dataset;
     if (found) return this.map.showPiece(found);
-    this.map.showLayerOf(state.placeByPath.get(file).piece.id);
-    this.open(file, {key});
+    this.openWithLayer(file, key);
   }
 }
