@@ -110,7 +110,7 @@ Your direction for a project lives in three files at its root, and `project-file
 - `DESIGN.md` holds the visual identity and the interface rules, in the [format of Google Labs](https://github.com/google-labs-code/design.md). A project without an interface skips it.
 - `SECURITY.md` holds the threat model. A project with nothing to protect skips it. In a public repository it opens with the way to report a vulnerability, since GitHub shows the file to visitors as the security policy.
 
-The agent reads the last two when it opens the files they govern. Claude Code itself loads all three, so they work in cloud sessions and without kulmine, and you approve them on the Context screen.
+The agent reads the last two when it opens the files they govern. An import and two path rules, native to Claude Code, bring it there, so the files work in cloud sessions and without kulmine. You approve them on the Context screen.
 
 Without a `Scale` section in `PRODUCT.md`, the agent prefers solutions that last as the project grows. A project with `"solutions": "mvp"` in its settings keeps building MVPs until it has one.
 

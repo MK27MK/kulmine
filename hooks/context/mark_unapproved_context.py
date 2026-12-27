@@ -6,8 +6,9 @@ markdown files and the terms of its glossary, each approved by a person on the C
 unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
 `deny_approval_writes.py` keeps the agent from approving.
 
-`SessionStart` and `SubagentStart`: the unreviewed sections of `PRODUCT.md` (`IMPORTED`), which a project's `CLAUDE.md` or
-`AGENTS.md` imports, so its text reaches the agent without a read. `PostToolUse`:
+`SessionStart` and `SubagentStart`: the unreviewed sections of `PRODUCT.md` (`PRODUCT`), whose text reaches the agent without
+a read. The project's `CLAUDE.md` or `AGENTS.md` imports it, and `hooks/guides/inject_guides.py` hands out its Scale section.
+`PostToolUse`:
 
 - on `Read`, and on `Bash` for each file a command names to print it (`cat`, `head`, `sed -n`, as `hooks/shell.py`
   reads them): the unreviewed sections of the file just read, with the approved text of the changed ones. A command that
@@ -40,7 +41,9 @@ import shell  # noqa: E402
 
 APPROVED_TEXT_LIMIT = 600
 MAX_NAMED_SECTIONS = 8
-IMPORTED = "PRODUCT.md"
+# Claude Code shows the agent only the beginning of a text past 10,000 characters.
+MAX_APPROVED_TEXTS = 10
+PRODUCT = "PRODUCT.md"
 # The characters of a line that tell its document from the others: files that share a phrase hold fewer in common.
 N_OF_MATCHED_CHARACTERS = 40
 READ_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__(get_issue|RetrieveEntities)$")
@@ -68,8 +71,9 @@ def after_read(store: approvals.Store, path: str, read_keys: set[str] | None = N
     if len(unreviewed) > MAX_NAMED_SECTIONS and all(section["status"] == "new" for section in all_unreviewed) \
             and len(all_unreviewed) == n_of_sections:
         return READ.format(path=path, listing=f"any of its {n_of_sections} {noun}", approved="")
-    approved = "".join(f"\n\nApproved text of «{s['key']}»:\n{s['approved'][:APPROVED_TEXT_LIMIT]}"
-                       for s in unreviewed if s["status"] == "changed" and s.get("approved"))
+    changed = [section for section in unreviewed if section["status"] == "changed" and section.get("approved")]
+    approved = "".join(f"\n\nApproved text of «{section['key']}»:\n{section['approved'][:APPROVED_TEXT_LIMIT]}"
+                       for section in changed[:MAX_APPROVED_TEXTS])
     listing = f"these {noun}: " + ", ".join(label(section) for section in unreviewed)
     return READ.format(path=path, listing=listing, approved=approved)
 
@@ -160,7 +164,7 @@ def main() -> None:
     store = approvals.Store(root)
     tool_input = event.get("tool_input") or {}
     if name in {"SessionStart", "SubagentStart"}:
-        mark = after_read(store, IMPORTED)
+        mark = after_read(store, PRODUCT)
         if mark:
             output(name, mark)
     elif name in {"PostToolUse", "PostToolUseFailure"} and event.get("tool_name") in {"Read", "Bash"}:

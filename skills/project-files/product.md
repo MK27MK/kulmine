@@ -47,12 +47,12 @@ bakeries wait for the second paying one, and a queue for the emails waits for a 
 
 - Ask the user about two or three real choices of the project (a table's key, a cache, a plugin system).
 - Write the rule their answers share.
-- Keep the heading `Scale`: kulmine reads it, and gives its own rules on solutions to a project without it.
+- Keep the heading `Scale` and at most 2,000 characters under it: kulmine hands the section to every agent in place of its own rules on solutions, also to the subagents that start without `CLAUDE.md`.
 
 ### An earlier choice of MVP
 
-A project with `settings.solutions` at `mvp` in its `.kulmine/config.json` has chosen the rules in [mvp.md](mvp.md).
+A project with `settings.solutions` at `mvp` in the `.kulmine/config.json` of its main checkout has chosen the rules in [mvp.md](mvp.md), which hold until the section exists.
 
 - Start the section from those rules.
 - Ask the user for the three facts.
-- Delete the `solutions` key once the section is written.
+- Leave the `solutions` key until the section is on the default branch, then delete it: every worktree reads that one file, and a worktree without the section would lose the user's choice.

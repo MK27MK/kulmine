@@ -169,6 +169,13 @@ class StartTextsTest(Project):
                     self.assertTrue(any(words in text for text in texts), words)
                 self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
 
+    def test_a_long_product_file_leaves_the_other_rules_whole(self) -> None:
+        (self.shop / "PRODUCT.md").write_text("# Product\n\n## Scale\n\n" + "Build for one shop, with room for ten.\n" * 500)
+        for event in ("SessionStart", "SubagentStart"):
+            texts = self.hook_texts(event)
+            self.assertTrue(any("(the rest is in `PRODUCT.md`)" in text for text in texts))
+            self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
+
     def test_the_shell_of_a_cloud_session_finds_the_command_the_guides_name(self) -> None:
         self.hook_texts("SessionStart")
         self.assertFalse((self.root / "session-env").exists())
@@ -192,15 +199,24 @@ class SolutionsTest(Project):
         (self.root / "PRODUCT.md").write_text("# Product\n\n## Vision\n\nScale is for later.\n")
         self.assertIn(LONG_TERM, inject_guides.rules(self.root))
 
-    def test_the_scale_section_of_the_product_file_replaces_the_guide(self) -> None:
+    def test_the_scale_section_of_the_product_file_replaces_the_guide_for_every_agent(self) -> None:
         self.choose_mvp()
-        (self.root / "PRODUCT.md").write_text("# Product\n\n## Scale\n\nBuild for one shop, with room for ten.\n")
+        scale = "## Scale\n\nBuild for one shop.\n\n### Later\n\nLeave room for ten."
+        (self.root / "PRODUCT.md").write_text(f"# Product\n\nA shop.\n\n{scale}\n\n## Notes\n\nNone.\n")
         (self.root / ".git").mkdir()
         (self.root / "src").mkdir()
         for folder in (self.root, self.root / "src"):
-            guides = inject_guides.rules(folder, is_main_session=True)
-            for rules in (LONG_TERM, MVP, inject_guides.MVP_ORIGIN):
-                self.assertNotIn(rules, guides)
+            for is_main_session in (True, False):
+                guides = inject_guides.rules(folder, is_main_session)
+                self.assertIn(inject_guides.SCALE.format(section=scale), guides)
+                for words in (LONG_TERM, MVP, inject_guides.MVP_ORIGIN, "A shop.", "## Notes"):
+                    self.assertNotIn(words, guides)
+
+    def test_a_scale_heading_without_words_or_in_a_code_block_replaces_nothing(self) -> None:
+        for source in ("# Product\n\n## Scale\n\n## Notes\n\nNone.\n", "# Product\n\n```\n## Scale\n\nOne shop.\n```\n"):
+            with self.subTest(source=source):
+                (self.root / "PRODUCT.md").write_text(source)
+                self.assertIn(LONG_TERM, inject_guides.rules(self.root))
 
     def test_an_earlier_choice_of_mvp_holds_and_the_user_hears_where_it_goes(self) -> None:
         self.choose_mvp()

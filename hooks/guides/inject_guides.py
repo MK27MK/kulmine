@@ -2,8 +2,9 @@
 """Put kulmine's guides in the agent's context: the rules no hook can check, the chat rules and the ones on commits.
 
 A rule a hook can check lives in that hook's `rules.md`. The guides are the files in `rules/`, which govern the agent's
-work and decisions. A guide that only serves a part the project turned off stays out (`guides` in `hooks/settings.py`), and
-so does the guide on solutions (`SOLUTIONS`) in a project whose `PRODUCT.md` has its own words on them (`has_scale`).
+work and decisions. A guide that only serves a part the project turned off stays out (`guides` in `hooks/settings.py`). The
+Scale section of the project's `PRODUCT.md` takes the place of the guide on solutions (`SOLUTIONS`). It comes from here even
+where `CLAUDE.md` imports the file, because Claude Code starts some subagents, such as Plan, without `CLAUDE.md`.
 
 - `SessionStart` injects them into the main session, at start and again after a compaction. The rules on commits
   (`COMMITS`) come along in a git repository whose project keeps them on, so the agent commits before the Stop hook asks.
@@ -29,6 +30,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
+sys.path.insert(0, str(ROOT / "skills" / "context-review" / "scripts"))
+import approvals  # noqa: E402
 import settings  # noqa: E402
 from repository import checkout  # noqa: E402
 
@@ -40,7 +43,8 @@ MVP = ROOT / "skills" / "project-files" / "mvp.md"
 MVP_ORIGIN = ("The project chose these rules on solutions with `settings.solutions` in `.kulmine/config.json`, and they hold "
               "until its `PRODUCT.md` has a `## Scale` section. Tell the user once, in one line, that "
               "`kulmine:project-files` writes that section with them.")
-SCALE = re.compile(r"^#{1,6}[ \t]+Scale[ \t]*#*[ \t]*$", re.M | re.I)
+SCALE = "The project's own rules on solutions, from its `PRODUCT.md`:\n\n{section}"
+SCALE_LIMIT = 2_000
 CHAT = ROOT / "hooks" / "chat" / "rules.md"
 COMMITS = ROOT / "hooks" / "git" / "rules.md"
 JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
@@ -55,13 +59,18 @@ def text(guide: Path) -> str:
     return guide.read_text(encoding="utf-8").strip()
 
 
-def has_scale(folder: Path) -> bool:
-    """Whether the `PRODUCT.md` of the project around `folder` says how much to build ahead of growth, in its Scale section."""
+def scale_section(folder: Path) -> str:
+    """The Scale section of the `PRODUCT.md` of the project around `folder`, which says how much to build ahead of growth,
+    with the headings under it, or "" when it has no words."""
     root = checkout(str(folder)) or settings.project(folder)
     try:
-        return SCALE.search((root / "PRODUCT.md").read_text(encoding="utf-8", errors="replace")) is not None
+        source = (root / "PRODUCT.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return False
+        return ""
+    sections = [section for section in approvals.sections(source)
+                if "scale" in section.key.casefold().split(approvals.SEPARATOR)]
+    has_words = any("\n" in section.text for section in sections)
+    return "\n\n".join(section.text for section in sections) if has_words else ""
 
 
 def has_chosen_mvp(folder: Path) -> bool:
@@ -74,9 +83,12 @@ def has_chosen_mvp(folder: Path) -> bool:
 
 
 def solutions_rules(folder: Path, is_main_session: bool) -> list[str]:
-    """The rules on how much to build, for a project that has none of its own in `PRODUCT.md`."""
-    if has_scale(folder):
-        return []
+    """The rules on how much to build: the project's own, or kulmine's."""
+    scale = scale_section(folder)
+    if len(scale) > SCALE_LIMIT:
+        scale = f"{scale[:SCALE_LIMIT]}… (the rest is in `PRODUCT.md`)"
+    if scale:
+        return [SCALE.format(section=scale)]
     if not has_chosen_mvp(folder):
         return [text(SOLUTIONS)]
     return [text(MVP), MVP_ORIGIN] if is_main_session else [text(MVP)]
