@@ -216,6 +216,16 @@ class HarnessFilesOnTheMap(unittest.TestCase):
         self.write(**{"CLAUDE.md": "- Be kind.\n"})
         self.assertEqual(self.moments("AGENTS.md"), [])
 
+    def test_a_key_without_a_value_counts_as_absent(self) -> None:
+        for empty_value in ("", " ", " []", " |", "\n  "):
+            self.write(**{
+                ".claude/rules/tests.md": f"---\npaths:{empty_value}\n---\n- One assert.\n",
+                ".claude/skills/stock/SKILL.md": f"---\ndescription:{empty_value}\ndisable-model-invocation:{empty_value}\n---\n# Stock\n"})
+            with self.subTest(empty_value=empty_value):
+                self.assertEqual(self.moments(".claude/rules/tests.md"), ["SessionStart", "SubagentStart"])
+                self.assertEqual(self.moments(".claude/skills/stock/SKILL.md"), ["Tool"])
+                self.assertTrue(self.own_pieces()[".claude/skills/stock/SKILL.md"]["says"])
+
     def test_in_a_checkout_of_kulmine_each_harness_file_is_on_the_map_once(self) -> None:
         shutil.copytree(PLUGIN, self.root, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".claude"))
         paths = architecture.approvals.context_files(self.root, is_harness=True)

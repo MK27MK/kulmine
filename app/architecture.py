@@ -70,7 +70,8 @@ def frontmatter_value(file: Path, key: str) -> str:
     found = frontmatter and re.search(rf"^{key}:[ \t]*(.*(?:\n(?:[ \t]+|- ).*)*)", frontmatter[1], re.M)
     if not found:
         return ""
-    first, *others = found[1].splitlines()
+    # `splitlines` gives no line for a key without a value.
+    first, *others = found[1].split("\n")
     if any(line.lstrip().startswith("- ") for line in others):
         entries = [line.strip().removeprefix("- ") for line in others]
     elif first.startswith("["):
