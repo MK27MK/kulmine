@@ -1,21 +1,37 @@
-// The open file of the knowledge base (KB) screen: the user's version and the agent's side by side, or one of the two. Every
-// part of a note (name, summary, aliases, other properties, body) is edited here and saves itself while the user types.
-import {EditorSelection, EditorState, EditorView, drawMath, editorPackage, keymap, noteExtensions, partPosition, refreshImages}
-  from "/note_editor.js";
+// The open file of the knowledge base (KB) screen: one version of it, the user's or the agent's, or the comparison of the two.
+// The user edits every part of a note here (name, summary, aliases, other properties, body), and each part saves itself.
+import {CHEVRON, drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
+import {NAME, isImage, isNote, isPage, keepFocus, moreToolHTML, otherSide, rowHTML, titleOf} from "/kb_tree.js";
+import {differences, mergeLines} from "/note_changes.js";
+import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
-import {escapeHtml, post, toast} from "/shared.js";
-import {iconHTML} from "/actions.js";
-import {BACK, folderOf, nameOf} from "/tree.js";
-import {NAME, isImage, isNote, isPage, otherSide, rowHTML, titleOf} from "/kb_tree.js";
-
-const [{MergeView}, {autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap}, {search, searchKeymap}] = await Promise.all([
-  editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"), editorPackage("@codemirror/search@6.7.3")]);
+import {post, tellFailure, toast} from "/shared.js";
+import {BACK, comparable, folderOf, nameOf, plural} from "/tree.js";
 
 const SAVE_DELAY_MS = 500;
 const RETRY_DELAY_MS = 5000;
+/** Under this width two versions side by side leave too few words on a line: the comparison takes one column. */
+const NARROWEST_SIDE_BY_SIDE_PX = 640;
 const SIDES = ["mine", "ai"];
-const FIELDS = {summary: "Summary", aliases: "Aliases", properties: "Other properties"};
+const FIELDS = {
+  summary: {label: "Summary", prompt: "Add a summary"},
+  aliases: {label: "Aliases", prompt: "Add aliases"},
+  properties: {label: "Other properties", prompt: "None"},
+};
 const isSame = (first, second) => JSON.stringify(first) === JSON.stringify(second);
+
+// ---- The editor, the comparison side by side and the drawing of a note come from the network. Without them a note shows, and is
+// edited, as plain text.
+let library = null;
+const libraryLoading = (async () => {
+  const noteEditor = await import("/note_editor.js"), {editorPackage} = noteEditor;
+  const packages = await Promise.all([import("/note_document.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"),
+    editorPackage("@codemirror/search@6.7.3")]);
+  library = Object.assign({}, noteEditor, ...packages);
+})().catch(() => {});
+
+/** Waits for the editor. Returns whether it arrived. */
+export const loadEditor = () => libraryLoading.then(() => Boolean(library));
 
 /** The address of a file of one side: the one of `key`, or the one that the note at `note` embeds as `target`. */
 export const fileAddress = parameters => `/api/kb/file?${new URLSearchParams(parameters)}`;
@@ -52,7 +68,7 @@ class Part {
       if (!this.isPending && !isSame(saved, sent)) this.show(this.content = saved);
       this.onSaved(correction);
     } catch (error) {
-      toast(`Not saved yet: ${error.message}`);
+      tellFailure(error);
       this.timer = setTimeout(() => this.save(), RETRY_DELAY_MS);
     }
   }
@@ -81,6 +97,29 @@ function putBody(view, body) {
   finally { isReceiving = false; }
 }
 
+/** The length of the heading that opens a note with the note's own name, and of the blank lines around it; 0 without one. */
+function repeatedNameLength(body, title) {
+  const [opening = "", heading = ""] = /^(?:[ \t]*\n)*#[ \t]+([^\n]+?)[ \t]*\n(?:[ \t]*\n)*/.exec(body) || [];
+  return heading && comparable(heading) === comparable(title) ? opening.length : 0;
+}
+
+/** The editor extension that hides the heading that repeats the name in the header of the pane. The cursor stays after it. */
+function hideRepeatedName(titleNow) {
+  const {Decoration, EditorSelection, EditorState, EditorView, StateField, keymap, refreshImages} = library;
+  const lengthIn = state => repeatedNameLength(state.doc.toString(), titleNow());
+  const hiddenLength = StateField.define({
+    create: lengthIn,
+    update: (length, transaction) => transaction.docChanged || transaction.effects.some(effect => effect.is(refreshImages)) ? lengthIn(transaction.state) : length,
+    provide: field => EditorView.decorations.from(field, length => length ? Decoration.set(Decoration.replace({block: true}).range(0, length - 1)) : Decoration.none),
+  });
+  const keepCursorAfter = EditorState.transactionFilter.of(transaction => {
+    const {main} = transaction.newSelection, length = transaction.selection ? repeatedNameLength(transaction.newDoc.toString(), titleNow()) : 0;
+    return main.empty && main.head < length ? [transaction, {selection: EditorSelection.cursor(length), sequential: true}] : transaction;
+  });
+  const isAtStart = ({state}) => state.selection.main.empty && state.field(hiddenLength) > 0 && state.selection.main.head === state.field(hiddenLength);
+  return [hiddenLength, keepCursorAfter, keymap.of([{key: "Backspace", run: isAtStart}])];
+}
+
 // Typing `[[` offers the files of that KB, `![[` its images, pages and PDFs too.
 const completeLink = (model, side) => context => {
   const opened = context.matchBefore(/!?\[\[[^\]|#\n]*/);
@@ -94,7 +133,7 @@ const completeLink = (model, side) => context => {
     return {label: title, detail: folderOf(path), apply: (view, _, start, end) => {
       const close = view.state.sliceDoc(end, end + 2) === "]]" ? 0 : 1;
       const link = isAlone ? title : path.replace(/\.md$/i, "");
-      view.dispatch({changes: {from: start, to: end, insert: link + (close ? "]]" : "")}, selection: EditorSelection.cursor(start + link.length + 2)});
+      view.dispatch({changes: {from: start, to: end, insert: link + (close ? "]]" : "")}, selection: library.EditorSelection.cursor(start + link.length + 2)});
     }};
   })};
 };
@@ -106,16 +145,30 @@ const encoded = file => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
+/** The view a file opens in: `view` when its two versions differ, else the only one or the user's. */
+const viewOf = ({kinds}, {mine, ai}, view) => !mine ? "ai" : !ai || !kinds ? "mine" : view;
+
 /** The pane of the open file. `screen` gives `model()`, `kinds()`, `snippets()`, and follows the user: `follow(link, side,
- * path, isByKey)`, `change(operation, parameters)`, `onSaved()`. */
+ * path, isByKey)`, `change(operation, parameters)`, `onSaved()`, and `redraw()` when the pane needs another layout. */
 export class NotePane {
   constructor(element, screen) {
-    Object.assign(this, {element, screen, parts: [], editors: {}, merge: null, note: null, view: "mine"});
+    Object.assign(this, {element, screen, parts: [], editors: {}, merge: null, note: null, entry: null, view: "mine", isStacked: false,
+      // The passages of the comparison in one column, each with its lines on both sides.
+      passages: [], marking: 0, passageToFocus: null});
+    element.tabIndex = -1;
     addEventListener("pagehide", () => { for (const part of this.parts) if (part.isPending) part.send({keepalive: true}); });
     element.addEventListener("input", event => this.onInput(event));
     element.addEventListener("focusout", event => { if (event.target.matches("[data-title]")) this.rename(event.target); });
     element.addEventListener("keydown", event => this.onKey(event));
+    new ResizeObserver(() => {
+      for (const area of element.querySelectorAll("[data-title], [data-field]")) fit(area);
+      if (this.isStacked === this.isNarrow) return;
+      this.isStacked = this.isNarrow;
+      if (this.note) this.flush().then(() => this.screen.redraw());
+    }).observe(element);
   }
+
+  get isNarrow() { return this.element.clientWidth < NARROWEST_SIDE_BY_SIDE_PX; }
 
   get isPending() { return this.parts.some(part => part.isPending); }
 
@@ -132,113 +185,128 @@ export class NotePane {
     this.flush();
     this.merge?.destroy();
     this.editors.alone?.destroy();
-    Object.assign(this, {parts: [], editors: {}, merge: null, note: null});
+    cancelAnimationFrame(this.marking);
+    Object.assign(this, {parts: [], editors: {}, merge: null, note: null, passages: [], marking: 0});
   }
 
   // ---- Drawing.
+  /** Shows the name of a file while the pane reads it, so that no control of the file before it stays on the screen. */
+  showLoading(path) {
+    this.close();
+    this.element.innerHTML = paneHeadHTML({title: titleOf(path), folder: folderOf(path)}) + LOADING;
+  }
+
+  showFailure(path, error) {
+    this.close();
+    this.element.innerHTML = paneHeadHTML({title: titleOf(path), folder: folderOf(path)}) + failureHTML(error);
+  }
+
   /** Shows the file of `entry`, whose two versions are in `note`, in the view `mine`, `ai` or `compare`. */
   open(entry, note, view, {part = ""} = {}) {
     const isWriting = Boolean(document.activeElement?.closest(".cm-editor") && this.element.contains(document.activeElement));
     this.close();
-    const shownSide = view === "compare" ? null : note[view] ? view : otherSide(view);
-    Object.assign(this, {entry, note, view: shownSide || view});
-    this.element.innerHTML = `<div class="panehead"></div><div class="paper"></div>`;
-    this.drawHead();
-    const paper = this.element.querySelector(".paper");
-    if (shownSide) this.drawOne(paper, shownSide, part);
-    else this.drawBoth(paper);
-    for (const area of this.element.querySelectorAll("textarea")) fit(area);
-    this.drawLinkingNotes(paper, shownSide || (note.mine ? "mine" : "ai"));
-    if (isWriting) (this.editors.alone || this.editors.mine)?.focus();
+    Object.assign(this, {entry, note, view: viewOf(entry, note, view), isStacked: this.isNarrow});
+    keepFocus(this.element, () => {
+      this.element.innerHTML = '<header class="panehead"></header><div class="paper"></div>';
+      const paper = this.element.querySelector(".paper");
+      paper.innerHTML = '<div class="story" data-story></div><div data-content></div>';
+      this.drawHead();
+      const content = paper.querySelector("[data-content]");
+      if (this.view === "compare") this.drawBoth(content);
+      else this.drawOne(content, this.view, part);
+      this.bindFields();
+      for (const area of this.element.querySelectorAll("textarea")) fit(area);
+      this.drawBacklinks(paper);
+      if (this.isStacked) paper.insertAdjacentHTML("beforeend", this.decisionsHTML());
+    });
+    if (isWriting) this.focusBody();
   }
 
   /** Takes a new reading of the same file, leaving the parts the user is typing in. */
   receive(entry, note) {
-    const shape = ({mine, ai}) => JSON.stringify([!mine, !ai, mine?.is_page]), placesBefore = this.places;
-    const isFile = !isNote(note.mine?.path || note.ai?.path);
-    if (shape(note) !== shape(this.note) || isFile && !isSame(note, this.note)) {
+    const shape = ({mine, ai}) => JSON.stringify([!mine, !ai, mine?.is_page]), pathsOf = ({mine, ai}) => [mine?.path, ai?.path];
+    const isFile = !isNote(note.mine?.path || note.ai?.path), isReadOnly = this.view === "compare" && !this.merge;
+    if (shape(note) !== shape(this.note) || (isFile || isReadOnly) && !isSame(note, this.note)) {
       if (!this.isPending) this.open(entry, note, this.view);
       return;
     }
+    const isMoved = !isSame(pathsOf(note), pathsOf(this.note));
     Object.assign(this, {entry, note});
     this.drawHead();
-    if (JSON.stringify(placesBefore) !== JSON.stringify(this.places)) this.drawPlaces();
+    this.drawColumns();
     for (const part of this.parts) part.receive(note[part.side][part.part]);
     this.showCopies();
+    if (isMoved) for (const view of Object.values(this.editors)) view.dispatch({effects: library.refreshImages.of(null)});
   }
 
-  get places() { return [this.note?.mine?.path, this.note?.ai?.path]; }
-
-  /** Draws the names and the folders, and leaves the body alone: the user can be typing there while a rename ends. */
-  drawPlaces() {
-    const element = this.element.querySelector("[data-places]");
-    if (element.contains(document.activeElement) && document.activeElement.matches("[data-title]")) return;
-    const isMoved = this.note.mine && this.note.ai && Boolean(this.entry.kinds?.place);
-    element.innerHTML = this.view === "compare" ? this.columnHead("mine") + middleHTML("place", isMoved) + this.columnHead("ai") : this.columnHead(this.view);
-    for (const area of element.querySelectorAll("textarea")) fit(area);
-  }
-
+  /** Draws the header and the line about the file, when they changed. A name the user is typing stays. */
   drawHead() {
-    const {entry, note, view} = this;
-    const button = (side, label) => `<button type="button" data-view="${side}" aria-pressed="${view === side}"${side !== "compare" && !note[side] ? " disabled" : ""}>${label}</button>`;
-    const views = this.screen.model().state.has_agent && !entry.private
-      ? `<div class="seg" role="group" aria-label="View">${button("mine", NAME.mine)}${button("compare", "Compare")}${button("ai", NAME.ai)}</div>` : "";
-    const isDifferent = Boolean(entry.kinds);
-    const status = entry.private ? "Private: no session reads it" : !views ? "" : !isDifferent ? "Same in both" : entry.left ? "Left different" : view === "compare" ? "" : storyOf(note, entry);
-    const path = note[view === "ai" ? "ai" : "mine"]?.path || note.ai?.path;
-    const openLink = isNote(path) ? "" : `<a class="k-tool" href="${escapeHtml(this.addressOf(note.mine && view !== "ai" ? "mine" : "ai"))}" target="_blank" rel="noopener" ` +
-      `data-tip="Open in its own tab" aria-label="Open in its own tab">${iconHTML("open")}</a>`;
-    const head = BACK + views + `<span class="what">${status}</span>${openLink}${isDifferent && !entry.left ? decisionsHTML(note, entry.kinds.single) : ""}`;
-    const element = this.element.querySelector(".panehead");
-    if (element.dataset.drawn === head) return;
-    element.dataset.drawn = head;
-    element.innerHTML = head;
+    const {entry, note, view} = this, side = view === "compare" ? "mine" : view, {path} = note[side], title = titleOf(path);
+    const typedTitle = document.activeElement?.matches("[data-title]") && document.activeElement.value;
+    if (typedTitle && typedTitle !== title) return;
+    const viewButton = (name, label) => `<button type="button" data-act="view" data-view="${name}" aria-pressed="${view === name}">${label}</button>`;
+    const isComparable = note.mine && note.ai && (entry.kinds || view !== "mine");
+    const views = isComparable ? `<div class="seg" role="group" aria-label="Version">${viewButton("mine", NAME.mine)}${entry.kinds ? viewButton("compare", "Compare") : ""}${viewButton("ai", NAME.ai)}</div>` : "";
+    const openTool = isNote(path) ? "" : openToolHTML(this.addressOf(side));
+    const moreTool = view === "compare" ? "" : moreToolHTML("note", {side, key: entry.key, title});
+    drawWhenChanged(this.element.querySelector(".panehead"), headContentHTML({title, folder: folderOf(path), titleSide: view === "compare" ? "" : side,
+      tools: views + (this.isStacked ? "" : this.decisionsHTML()) + openTool + moreTool}));
+    drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(entry, note));
+    for (const area of this.element.querySelectorAll("[data-title]")) fit(area);
+    this.element.style.setProperty("--head-height", `${this.element.querySelector(".panehead").offsetHeight}px`);
   }
 
-  drawOne(paper, side, part) {
-    const {note} = this, here = note[side];
-    paper.innerHTML = '<div data-places></div>' + (isNote(here.path)
-      ? `<div class="index">${this.fieldCell("summary", side)}${this.fieldCell("aliases", side)}${here.properties ? this.fieldCell("properties", side) : ""}</div>` : "")
-      + `<div class="body" data-body="${side}"></div>`;
-    this.drawPlaces();
-    this.bindFields();
-    this.drawBody(paper.querySelector("[data-body]"), side, part);
+  /** The three decisions on a difference: change My KB, ignore it, change AI KB. They show with both versions in view, or with
+   * the only one. */
+  decisionsHTML() {
+    const {entry: {kinds, left}, note, view} = this;
+    return !kinds || left || view !== "compare" && note.mine && note.ai ? "" : decisionsHTML(note, kinds.single);
   }
 
-  drawBoth(paper) {
-    const {note} = this, inBoth = note.mine && note.ai, isText = isNote((note.mine || note.ai).path);
-    const alone = note.mine || note.ai;
-    const fields = !isText ? [] : Object.keys(FIELDS).filter(name => inBoth ? !isSame(note.mine[name], note.ai[name]) : alone[name]?.length);
-    paper.innerHTML = '<div class="row three" data-places></div>' +
-      fields.map(name => `<div class="row three index-row">${this.fieldCell(name, "mine")}${middleHTML(name, inBoth)}${this.fieldCell(name, "ai")}</div>`).join("") +
-      (inBoth && isText ? `<div class="merge"></div>`
-        : `<div class="row three">${SIDES.map(side => `<div class="cell body" data-body="${side}"></div>`).join('<div class="mid"></div>')}</div>`);
-    this.drawPlaces();
-    this.bindFields();
-    if (inBoth && isText) return this.drawMerge(paper.querySelector(".merge"));
-    for (const side of SIDES) if (note[side]) this.drawBody(paper.querySelector(`[data-body="${side}"]`), side);
+  drawOne(content, side, part) {
+    const {path, properties} = this.note[side];
+    if (!isNote(path)) return this.drawFile(content, side);
+    content.className = "one";
+    content.innerHTML = `<div class="properties">${this.fieldHTML("summary", side)}${this.fieldHTML("aliases", side)}${properties ? this.fieldHTML("properties", side) : ""}</div>` +
+      `<div class="body" data-body="${side}"></div>`;
+    this.drawBody(content.querySelector("[data-body]"), side, part);
   }
 
-  columnHead(side) {
-    const {entry, note} = this, here = note[side], there = note[otherSide(side)];
-    const isCompared = this.view === "compare";
-    const isEdited = isCompared && Object.entries(entry.kinds || {}).some(([kind, author]) => kind !== "single" && [side, "both"].includes(author));
-    const who = !this.screen.model().state.has_agent ? "" : `<div class="who ${side}">${NAME[side]}${isEdited ? '<span class="tag">edited</span>' : ""}</div>`;
-    if (!here) {
-      return `<div class="cell head">${who}<h2 class="gone">Not here</h2><p class="path">${storyOf(note, entry)}</p></div>`;
-    }
-    const title = titleOf(here.path), isRenamed = isCompared && there && titleOf(there.path) !== title;
-    const folderThere = isCompared && there ? this.screen.model().translated(folderOf(there.path), otherSide(side)) : "";
-    return `<div class="cell head">${who}<div class="titlebar"><h2${isRenamed ? ' class="renamed"' : ""}><textarea rows="1" data-title="${side}" spellcheck="false" aria-label="Name, ${NAME[side]}">${escapeHtml(title)}</textarea></h2>` +
-      `<button type="button" class="k-tool" data-menu="note" data-entry="${escapeHtml(entry.key)}" data-path="" data-side="${side}" aria-haspopup="menu" aria-label="Actions on ${escapeHtml(title)}">${iconHTML("more")}</button></div>` +
-      `<p class="path">${pathHTML(folderOf(here.path), folderThere)}</p></div>`;
+  drawBoth(content) {
+    const {note} = this, isText = isNote(note.mine.path);
+    const differingFields = isText ? Object.keys(FIELDS).filter(name => !isSame(note.mine[name], note.ai[name])) : [];
+    this.element.querySelector(".paper").classList.add("is-comparison");
+    content.className = "both";
+    content.innerHTML = '<div class="columns" data-columns></div>' +
+      differingFields.map(name => `<div class="three">${this.fieldHTML(name, "mine")}<div class="mid" data-copied="${name}"></div>${this.fieldHTML(name, "ai")}</div>`).join("") +
+      (isText ? '<div data-comparison></div>' : `<div class="three">${SIDES.map(side => `<div class="body" data-body="${side}"></div>`).join('<div class="mid"></div>')}</div>`);
+    this.drawColumns();
+    if (!isText) for (const side of SIDES) this.drawFile(content.querySelector(`[data-body="${side}"]`), side);
+    else if (library && !this.isStacked) this.drawSideBySide(content.querySelector("[data-comparison]"));
+    else this.drawInOneColumn(content.querySelector("[data-comparison]"));
   }
 
-  fieldCell(name, side) {
-    if (!this.note[side]) return '<div class="cell"></div>';
-    const written = this.note[side][name];
-    return `<div class="cell"><label class="field ${side}"><span>${FIELDS[name]}</span><textarea rows="1" data-field="${name}" data-side="${side}" ` +
-      `placeholder="None"${name === "properties" ? ' class="code" spellcheck="false"' : ""}>${escapeHtml(asTyped(name, written))}</textarea></label></div>`;
+  /** The heads of the two columns, and the place of the file in each KB when it differs. */
+  drawColumns() {
+    const columns = this.element.querySelector("[data-columns]");
+    if (!columns) return;
+    const {entry, note} = this, kinds = entry.kinds || {}, model = this.screen.model();
+    const headHTML = side => {
+      const isEdited = Object.entries(kinds).some(([kind, author]) => kind !== "single" && [side, "both"].includes(author)), {path} = note[side];
+      return `<div class="who ${side}">${NAME[side]}${isEdited ? '<span class="tag">edited</span>' : ""}${moreToolHTML("note", {side, key: entry.key, title: `${titleOf(path)} in ${NAME[side]}`})}</div>`;
+    };
+    const placeOf = side => {
+      const {path} = note[side], there = note[otherSide(side)].path, folderThere = model.translated(folderOf(there), otherSide(side));
+      return placeHTML(side, [folderOf(path), titleOf(path)], [folderThere, titleOf(there)]);
+    };
+    drawWhenChanged(columns, `<div class="three heads">${headHTML("mine")}<div class="mid"></div>${headHTML("ai")}</div>` +
+      (kinds.place ? `<div class="three">${placeOf("mine")}<div class="mid">${partCopyToolsHTML("place")}</div>${placeOf("ai")}</div>` : ""));
+  }
+
+  fieldHTML(name, side) {
+    const {label, prompt} = FIELDS[name], written = this.note[side][name];
+    return `<label class="field ${name} ${side}"><span class="field-name">${label}${inKbHTML(side)}</span><textarea rows="1" data-field="${name}" data-side="${side}" aria-label="${label} in ${NAME[side]}" ` +
+      `placeholder="${prompt}"${name === "properties" ? ' spellcheck="false"' : ""}>${escapeHtml(asTyped(name, written))}</textarea></label>`;
   }
 
   // ---- The parts of the note, each tied to its place on the screen.
@@ -253,11 +321,10 @@ export class NotePane {
     return part;
   }
 
-  /** The box of the point the user edits in a part: the cursor in the body, else the whole field. */
+  /** The box of the point the user edits in a part: the cursor in the editor, else the whole field. */
   placeOf(side, name) {
-    if (name !== "body") return this.element.querySelector(`[data-field="${name}"][data-side="${side}"]`)?.getBoundingClientRect();
-    const sideEditor = this.editors[side] || this.editors.alone;
-    return sideEditor?.coordsAtPos(sideEditor.state.selection.main.head);
+    const area = this.element.querySelector(`[data-field="${name}"][data-side="${side}"]`), sideEditor = this.editors[side] || this.editors.alone;
+    return area ? area.getBoundingClientRect() : sideEditor?.coordsAtPos(sideEditor.state.selection.main.head);
   }
 
   partOf(side, name) { return this.parts.find(part => part.side === side && part.part === name); }
@@ -266,6 +333,7 @@ export class NotePane {
     for (const area of this.element.querySelectorAll("[data-field]")) {
       this.addPart(area.dataset.side, area.dataset.field, content => { area.value = asTyped(area.dataset.field, content); fit(area); });
     }
+    this.showCopies();
   }
 
   onInput({target}) {
@@ -276,22 +344,26 @@ export class NotePane {
     this.showCopies();
   }
 
-  /** A copy button shows while the two versions of its part differ. */
+  /** The copy tools of a field show while its two versions differ. */
   showCopies() {
     for (const middle of this.element.querySelectorAll("[data-copied]")) {
-      const [mine, ai] = SIDES.map(side => this.partOf(side, middle.dataset.copied)?.content);
-      if (middle.dataset.copied !== "place") middle.classList.toggle("is-same", isSame(mine, ai));
+      const name = middle.dataset.copied, [mine, ai] = SIDES.map(side => this.partOf(side, name)?.content);
+      drawWhenChanged(middle, isSame(mine, ai) ? "" : partCopyToolsHTML(name, SIDES.find(side => !this.partOf(side, name).content.length)));
     }
   }
 
   onKey(event) {
     const area = event.target;
-    if (!area.matches?.("[data-title], [data-field]") || event.isComposing) return;
+    if (area.matches?.(".cm-collapsedLines") && ["Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      area.click();
+      return;
+    }
+    if (!area.matches?.('[data-title], [data-field]:not([data-field="body"])') || event.isComposing) return;
     if (event.key === "Enter" && area.dataset.field !== "properties") {
       event.preventDefault();
-      if (area.dataset.title) (this.editors[area.dataset.title] || this.editors.alone)?.focus();
       area.blur();
-      if (area.dataset.title) (this.editors[area.dataset.title] || this.editors.alone)?.focus();
+      this.focusBody(area.dataset.title || area.dataset.side);
     } else if (event.key === "Escape" && area.dataset.title) {
       area.value = titleOf(this.note[area.dataset.title].path);
       fit(area);
@@ -311,19 +383,21 @@ export class NotePane {
   /** Selects the name, as for a note just created. */
   focusTitle() { this.element.querySelector("[data-title]")?.select(); }
 
+  focusBody(side = "mine") { (this.editors.alone || this.editors[side] || this.element.querySelector('[data-field="body"]') || this.element).focus(); }
+
   // ---- The body.
   editorOptions(side) {
     // A closed editor still draws once, when it loses the focus: it keeps the last path of its note.
     let latestPath = this.note[side].path;
     const pathOf = () => latestPath = this.note?.[side]?.path ?? latestPath;
     const {screen} = this, part = this.partOf(side, "body") || this.addPart(side, "body", body => putBody(this.editors[side] || this.editors.alone, body));
+    const {EditorState, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, keymap, search, searchKeymap} = library;
     return {
-      label: `${titleOf(pathOf())}, ${NAME[side]}`,
+      label: `Text in ${NAME[side]}`,
       onChange: body => { if (!isReceiving) part.typed(body); },
       onLink: (link, isByKey) => screen.follow(link, side, pathOf(), isByKey),
       onAddress: address => window.open(address, "_blank", "noopener"),
-      // The link itself shows for a file the KB lacks.
-      resolveImage: target => screen.model().hasFile(side, target) ? fileAddress({side, note: pathOf(), target}) : "",
+      resolveImage: target => this.imageAddress(side, pathOf(), target),
       onFile: async file => {
         try {
           const {name} = await post("/api/kb/change", {operation: "paste", side, type: file.type, name: file.name, content: await encoded(file)});
@@ -332,15 +406,31 @@ export class NotePane {
           return name;
         } catch (error) { toast(error.message); return ""; }
       },
-      snippets: [screen.snippets(), autocompletion({override: [completeLink(screen.model, side)], icons: false}), search({top: true}), closeBrackets(),
+      snippets: [this.isNameRepeated() ? hideRepeatedName(() => titleOf(pathOf())) : [], screen.snippets(),
+        autocompletion({override: [completeLink(screen.model, side)], icons: false}), search({top: true}), closeBrackets(),
         EditorState.languageData.of(() => [{closeBrackets: {brackets: ["(", "[", "{"]}}]), keymap.of([...completionKeymap, ...closeBracketsKeymap, ...searchKeymap])],
     };
   }
 
+  /** The address of an image a note embeds. The link itself shows for a file the KB lacks. */
+  imageAddress(side, note, target) { return this.screen.model().hasFile(side, target) ? fileAddress({side, note, target}) : ""; }
+
+  /** Whether the pane hides a heading that repeats the name: in a comparison, only the one both versions open with. */
+  isNameRepeated() {
+    if (this.view !== "compare") return true;
+    const [headingInMine, headingInAi] = SIDES.map(side => this.note[side].body.slice(0, repeatedNameLength(this.note[side].body, titleOf(this.note[side].path))).trim());
+    return headingInMine === headingInAi;
+  }
+
   drawBody(parent, side, part = "") {
-    const {path, body} = this.note[side];
-    if (!isNote(path)) return this.drawFile(parent, side, path);
-    const view = new EditorView({parent, state: EditorState.create({doc: body, extensions: noteExtensions(this.editorOptions(side))})});
+    const {body} = this.note[side];
+    if (!library) {
+      parent.innerHTML = `${NO_NETWORK}<textarea class="plain-body" data-field="body" data-side="${side}" aria-label="Text">${escapeHtml(body)}</textarea>`;
+      return;
+    }
+    const {EditorSelection, EditorState, EditorView, drawMath, noteExtensions, partPosition} = library;
+    const view = new EditorView({parent, state: EditorState.create({doc: body, selection: EditorSelection.cursor(repeatedNameLength(body, titleOf(this.note[side].path))),
+      extensions: noteExtensions(this.editorOptions(side))})});
     this.editors.alone = view;
     drawMath(view);
     const position = part ? partPosition(body, part) : null;
@@ -353,18 +443,22 @@ export class NotePane {
     return fileAddress({side, key: this.entry.key});
   }
 
-  drawFile(parent, side, path) {
-    if (isImage(path)) {
-      parent.innerHTML = `<img class="picture" src="${escapeHtml(this.addressOf(side))}" alt="${escapeHtml(titleOf(path))}">`;
-    } else if (isPage(path) || /\.pdf$/i.test(path)) {
-      parent.innerHTML = `<iframe class="frame" title="${escapeHtml(titleOf(path))}" src="${escapeHtml(this.addressOf(side))}"></iframe>`;
-    } else parent.innerHTML = `<p class="lead">This kind of file opens in its own app.</p>`;
+  drawFile(parent, side) {
+    const {path} = this.note[side], address = escapeHtml(this.addressOf(side)), title = escapeHtml(titleOf(path));
+    if (isImage(path)) parent.innerHTML = `${inKbHTML(side)}<img class="picture" src="${address}" alt="${title}">`;
+    else if (isPage(path) || /\.pdf$/i.test(path)) {
+      parent.innerHTML = `${inKbHTML(side)}<iframe class="frame" title="${title}" src="${address}"></iframe>`;
+      this.element.querySelector(".paper").classList.add("has-frame");
+    } else parent.innerHTML = `${inKbHTML(side)}<p class="lead">No preview for this file. Open it in a new tab.</p>`;
   }
 
-  drawMerge(parent) {
-    const {note} = this, isEqual = note.mine.body.trim() === note.ai.body.trim();
-    const [mineOptions, aiOptions] = SIDES.map(side => ({doc: note[side].body, extensions: noteExtensions(this.editorOptions(side))}));
-    this.merge = new MergeView({parent, a: mineOptions, b: aiOptions, gutter: false, revertControls: "b-to-a", renderRevertControl: passageButtons,
+  // ---- The comparison side by side.
+  drawSideBySide(parent) {
+    const {note} = this, isEqual = note.mine.body.trim() === note.ai.body.trim(), {EditorView, MergeView, drawMath, noteExtensions} = library;
+    const markLater = EditorView.updateListener.of(() => this.markLater());
+    const [mineOptions, aiOptions] = SIDES.map(side => ({doc: note[side].body, extensions: [noteExtensions(this.editorOptions(side)), markLater]}));
+    this.merge = new MergeView({parent, a: mineOptions, b: aiOptions, gutter: false, revertControls: "b-to-a",
+      renderRevertControl: () => { this.markLater(); return create("div", "passage"); },
       ...(isEqual ? {} : {collapseUnchanged: {margin: 2, minSize: 6}})});
     this.editors = {mine: this.merge.a, ai: this.merge.b};
     // The library copies one way at the press; here each button copies its own way, at the click.
@@ -373,99 +467,248 @@ export class NotePane {
     drawMath(this.merge.b);
   }
 
+  markLater() {
+    this.marking ||= requestAnimationFrame(() => {
+      this.marking = 0;
+      this.markPassages();
+    });
+  }
+
+  /** Marks the tables, the code and the other drawn blocks that differ, since the merge library marks lines alone. Gives each
+   * passage its tools, and the keyboard the stretches of unchanged lines. */
+  markPassages() {
+    if (!this.merge) return;
+    for (const stretch of this.element.querySelectorAll(".cm-collapsedLines:not([role])")) Object.assign(stretch, {role: "button", tabIndex: 0});
+    const {a: mineView, b: aiView, chunks} = this.merge;
+    for (const [view, start, end] of [[mineView, "fromA", "toA"], [aiView, "fromB", "toB"]]) {
+      for (const block of view.contentDOM.querySelectorAll(`:scope > :is(${BLOCKS})`)) {
+        const position = view.posAtDOM(block);
+        block.classList.toggle("is-different", chunks.some(chunk => chunk[start] <= position && position < chunk[end]));
+      }
+    }
+    for (const passage of this.element.querySelectorAll(".passage[data-chunk]")) {
+      const {fromA, toA, fromB, toB} = chunks[passage.dataset.chunk] || {};
+      const hasText = [[mineView, fromA, toA], [aiView, fromB, toB]].some(([view, start, end]) => view.state.sliceDoc(start, Math.max(start, end - 1)).trim());
+      drawWhenChanged(passage, hasText ? copyToolsHTML("passage", fromA === toA ? "mine" : fromB === toB ? "ai" : "", {act: "copy-passage", attributes: {"data-index": passage.dataset.chunk}}) : "");
+    }
+    if (this.passageToFocus && this.focusPassage(this.passageToFocus)) this.passageToFocus = null;
+  }
+
+  focusPassage({index, source}) {
+    const tools = [...this.element.querySelectorAll(`[data-act="copy-passage"][data-source="${source}"]`)];
+    (tools.find(({dataset}) => Number(dataset.index) >= index) || tools.at(-1))?.focus({preventScroll: true});
+    return tools.length > 0;
+  }
+
+  // ---- The comparison in one column, to read: the words of My KB alone are struck, and the ones of AI KB alone underlined.
+  drawInOneColumn(parent) {
+    const {noteLines, createNoteBox, hasMath, loadKatex} = library || PLAIN_DRAWING, {note} = this;
+    const isNameRepeated = this.isNameRepeated();
+    const [mineText, aiText] = SIDES.map(side => {
+      const {body, path} = note[side], n_of_hidden_lines = isNameRepeated ? body.slice(0, repeatedNameLength(body, titleOf(path))).split("\n").length - 1 : 0;
+      return new DrawnText(body, noteLines(body, {resolveImage: target => this.imageAddress(side, path, target)}), n_of_hidden_lines);
+    });
+    const {box, content} = createNoteBox(), changes = differences(mineText.blocks.map(({text}) => text), aiText.blocks.map(({text}) => text));
+    this.passages = changes.map(({before, after}) => ({mine: mineText.linesOf(before), ai: aiText.linesOf(after)}));
+    let nextBlock = 0;
+    for (const [index, {before: [mineFrom, mineTo]}] of changes.entries()) {
+      content.append(...unchangedElements(mineText.elementsOf([nextBlock, mineFrom]), {isFirst: !index}));
+      content.append(this.passageElement(index, mineText, aiText));
+      nextBlock = mineTo;
+    }
+    content.append(...unchangedElements(mineText.elementsOf([nextBlock, mineText.blocks.length]), {isFirst: !changes.length, isLast: true}));
+    parent.className = "one-column";
+    parent.innerHTML = (library ? "" : NO_NETWORK) + (changes.length ? `<p class="legend"><del class="k-gone">Only in ${NAME.mine}</del> <ins class="k-came">Only in ${NAME.ai}</ins></p>` : "");
+    parent.append(box);
+    // A formula shows as written until its library is here.
+    if (!window.katex && SIDES.some(side => hasMath(note[side].body))) loadKatex().then(() => { if (parent.isConnected && window.katex) this.drawInOneColumn(parent); }).catch(() => {});
+  }
+
+  passageElement(index, mineText, aiText) {
+    const {mine, ai} = this.passages[index], element = create("section", "difference");
+    const [mineLines, aiLines] = [mineText.elementsBetween(mine), aiText.elementsBetween(ai)];
+    const hasText = lines => lines.some(line => !line.matches(".k-md-blank"));
+    element.append(...mergeLines(mineLines, aiLines));
+    element.insertAdjacentHTML("beforeend", `<div class="difference-tools">${copyToolsHTML("passage", !hasText(mineLines) ? "mine" : !hasText(aiLines) ? "ai" : "",
+      {act: "copy-passage", attributes: {"data-index": index}})}</div>`);
+    return element;
+  }
+
+  // ---- Copying a passage.
   /** Copies to the other side the passage beside `button`, from the side it names. */
-  async copyPassage(button) {
-    const source = button.dataset.passage, index = Number(button.closest("[data-chunk]").dataset.chunk);
+  async copyPassage({dataset: {source, index}}) {
     await this.flush();
-    const chunk = this.merge?.chunks[index];
-    if (!chunk) return;
+    const passageChange = this.merge ? this.changeOfChunk(source, this.merge.chunks[index]) : this.changeOfLines(source, this.passages[index]);
+    if (!passageChange) return;
+    if (this.merge) this.passageToFocus = {index: Number(index), source};
+    await this.screen.change("copy_passage", {key: this.entry.key, source, ...passageChange});
+  }
+
+  changeOfChunk(source, chunk) {
+    if (!chunk) return null;
     const [sourceView, targetView] = source === "mine" ? [this.merge.a, this.merge.b] : [this.merge.b, this.merge.a];
     const [start, end, toStart, toEnd] = source === "mine" ? [chunk.fromA, chunk.toA, chunk.fromB, chunk.toB] : [chunk.fromB, chunk.toB, chunk.fromA, chunk.toA];
     const base = targetView.state.doc.toString();
     // A passage ends with its line break, except at the end of the note.
     let passage = sourceView.state.sliceDoc(start, Math.max(start, end - 1));
     if (start !== end && toEnd <= base.length) passage += "\n";
-    await this.screen.change("copy_passage", {key: this.entry.key, source, before: base.slice(0, toStart), passage, after: base.slice(Math.min(base.length, toEnd)), base});
+    return {before: base.slice(0, toStart), passage, after: base.slice(Math.min(base.length, toEnd)), base};
   }
 
-  drawLinkingNotes(paper, side) {
-    const model = this.screen.model();
-    const entries = (this.note[side]?.linking_keys || []).map(key => model.entryByKey.get(key)).filter(entry => entry && entry !== this.entry);
+  changeOfLines(source, passageLines) {
+    if (!passageLines) return null;
+    const base = this.note[otherSide(source)].body, [from, to] = passageLines[otherSide(source)], targetLines = linesWithBreaks(base);
+    const before = targetLines.slice(0, from).join(""), after = targetLines.slice(to).join("");
+    let passage = linesWithBreaks(this.note[source].body).slice(...passageLines[source]).join("");
+    if (passage && before && !before.endsWith("\n")) passage = `\n${passage}`;
+    if (passage && after && !passage.endsWith("\n")) passage += "\n";
+    return {before, passage, after, base};
+  }
+
+  drawBacklinks(paper) {
+    const model = this.screen.model(), side = this.view === "ai" ? "ai" : "mine";
+    const entries = (this.note[side].linking_keys || []).map(key => model.entryByKey.get(key)).filter(entry => entry && entry !== this.entry);
     if (!entries.length) return;
-    paper.insertAdjacentHTML("beforeend", `<section class="linking"><h3>Linking notes</h3><ul class="tree">${
+    paper.insertAdjacentHTML("beforeend", `<section class="backlinks"><h3>Backlinks</h3><ul class="tree">${
       entries.map(entry => rowHTML(entry, {side, kinds: this.screen.kinds()})).join("")}</ul></section>`);
   }
+}
 
-  refreshImages() {
-    for (const view of Object.values(this.editors)) view.dispatch({effects: refreshImages.of(null)});
+// ---- The text of a side in the comparison in one column.
+const BLOCKS = ".k-md-pre, .k-md-table-wrap, .k-md-math-display, .k-md-image-block, .k-md-frame";
+const linesWithBreaks = body => body.split(/(?<=\n)/);
+
+/** The drawing without a network: the markdown as written. */
+const PLAIN_DRAWING = {
+  noteLines: plainLines,
+  hasMath: () => false,
+  createNoteBox() {
+    const box = create("div", "is-plain");
+    return {box, content: box};
+  },
+};
+
+/** One version of a note, drawn: its `elements`, one for each line, table or block of code, and among them its `blocks`, the ones
+ * with some text. A range of blocks or of lines is `[from, to]`, the end left out. */
+class DrawnText {
+  constructor(body, elements, n_of_hidden_lines) {
+    const lines = body.split("\n");
+    this.n_of_lines = lines.length;
+    this.elements = elements.map(element => {
+      const from = Number(element.dataset.line) - 1, to = Number(element.dataset.last ?? element.dataset.line);
+      return {element, from, to, text: lines.slice(from, to).join("\n").trimEnd()};
+    }).filter(({from}) => from >= n_of_hidden_lines);
+    this.blocks = this.elements.filter(({text}) => text);
   }
 
-  focusBody() { (this.editors.alone || this.editors.mine)?.focus(); }
+  /** The lines of a range of blocks, with the blank lines around them. */
+  linesOf([first, end]) { return [this.blocks[first - 1]?.to ?? this.elements[0]?.from ?? 0, this.blocks[end]?.from ?? this.n_of_lines]; }
+
+  elementsBetween([from, to]) { return this.elements.filter(drawn => drawn.from >= from && drawn.from < to).map(({element}) => element); }
+
+  elementsOf([first, end]) { return first < end ? this.elementsBetween([this.blocks[first].from, this.blocks[end - 1].to]) : []; }
+}
+
+const N_OF_LINES_AROUND = 2, FEWEST_FOLDED_LINES = 4;
+
+/** The elements both versions share, with a long stretch of them folded away from the passages that differ. */
+function unchangedElements(elements, {isFirst = false, isLast = false}) {
+  const start = isFirst ? 0 : N_OF_LINES_AROUND, end = isLast ? elements.length : elements.length - N_OF_LINES_AROUND, foldedElements = elements.slice(start, Math.max(start, end));
+  const n_of_folded = foldedElements.filter(element => !element.matches(".k-md-blank")).length;
+  if (n_of_folded < FEWEST_FOLDED_LINES || isFirst && isLast) return elements;
+  const details = create("details", "unchanged");
+  details.innerHTML = `<summary>${CHEVRON}${plural(n_of_folded, "unchanged line")}</summary>`;
+  details.append(...foldedElements);
+  return [...elements.slice(0, start), details, ...elements.slice(end)];
 }
 
 // ---- The pieces of the pane.
+export const LOADING = '<p class="empty loading" role="status">Loading…</p>';
+const NO_NETWORK = '<div class="no-network"><p>The editor needs a network. This is the note as plain text.</p><button type="button" class="btn" data-act="reload">Try again</button></div>';
+
+export const failureHTML = error => `<div class="empty" role="alert"><p>${escapeHtml(error.message)}</p><button type="button" class="btn" data-act="retry">Try again</button></div>`;
+
 const asTyped = (name, content) => name === "aliases" ? content.join(", ") : content;
 
 /** A text area as tall as its text. */
 function fit(area) {
   area.style.height = "0";
-  area.style.height = `${area.scrollHeight}px`;
+  area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`;
 }
 
-const copyButton = (source, attribute, what) => {
-  const [className, target, icon] = source === "ai" ? ["take", NAME.mine, iconHTML("toMine")] : ["send", NAME.ai, iconHTML("toAi")];
-  return `<button type="button" class="k-tool ${className}" ${attribute} data-tip="Copy to ${target}" aria-label="Copy the ${what} to ${target}">${icon}</button>`;
-};
-
-const middleHTML = (name, isDifferent) => `<div class="mid" data-copied="${name}">${isDifferent
-  ? copyButton("ai", `data-copy="${name}" data-source="ai"`, name) + copyButton("mine", `data-copy="${name}" data-source="mine"`, name) : ""}</div>`;
-
-function passageButtons() {
-  const buttons = document.createElement("div");
-  buttons.className = "passage";
-  buttons.innerHTML = copyButton("ai", 'data-passage="ai"', "passage") + copyButton("mine", 'data-passage="mine"', "passage");
-  return buttons;
+const drawnHTML = new WeakMap();
+/** Puts `html` in `element` unless it is there already, so that a new reading of the KB leaves the controls in peace. */
+function drawWhenChanged(element, html) {
+  if (drawnHTML.get(element) === html) return;
+  drawnHTML.set(element, html);
+  keepFocus(element, () => { element.innerHTML = html; });
+  drawTools(element);
 }
 
-/** The reason why only one KB has a note, "" when both do. */
-function storyOf({mine, ai}, {kinds}) {
-  if (mine && ai) return "";
-  const author = kinds?.single, isDeletion = author === (mine ? "ai" : "mine");
-  return `${author === "ai" ? "The agent" : "You"} ${isDeletion ? "deleted" : "added"} it`;
+/** The content of a pane's header: the folder, the name and the tools. With a `titleSide` the user edits the name of that side. */
+const headContentHTML = ({title, folder = "", titleSide = "", tools = ""}) => `${BACK}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${titleSide
+  ? `<textarea rows="1" data-title="${titleSide}" spellcheck="false" aria-label="Name">${escapeHtml(title)}</textarea>` : escapeHtml(title)}</h2>${tools}`;
+
+export const paneHeadHTML = head => `<header class="panehead">${headContentHTML(head)}</header>`;
+
+const openToolHTML = address => `<a data-tool="open" href="${escapeHtml(address)}" target="_blank" rel="noopener"></a>`;
+
+/** The name of a side's KB beside its part, where the two versions stand one under the other. */
+const inKbHTML = side => `<span class="in-kb ${side}">${NAME[side]}</span>`;
+
+/** The two tools between the versions of a part of a note, each to make one KB match the other. Where the KB `emptySide` lacks
+ * the part, the match is to delete it. */
+const copyToolsHTML = (what, emptySide, {act, attributes}) => ["ai", "mine"].map(source => {
+  const target = otherSide(source), isDeletion = source === emptySide, action = isDeletion ? "delete" : target === "mine" ? "toMine" : "toAi";
+  return toolHTML(action, {act, className: target === "mine" ? "take" : "send", name: isDeletion ? `Delete from ${NAME[target]}` : `Copy to ${NAME[target]}`,
+    label: isDeletion ? `Delete the ${what} from ${NAME[target]}` : `Copy the ${what} to ${NAME[target]}`, attributes: {"data-source": source, ...attributes}});
+}).join("");
+
+const partCopyToolsHTML = (part, emptySide = "") => copyToolsHTML(FIELDS[part]?.label.toLowerCase() || part, emptySide, {act: "copy-part", attributes: {"data-part": part}});
+
+/** The line above a file that only one KB has, that the user ignores or that the agent never reads. */
+function storyHTML({kinds, left, private: isPrivate}, {mine, ai}) {
+  if (isPrivate) return `<p>${iconHTML("lock")}Private: left out of the agent's searches and AI KB.</p>`;
+  if (left) return `<p>Ignored until ${NAME.mine} or ${NAME.ai} changes.</p>`;
+  if (!kinds?.single) return "";
+  const owner = mine ? "mine" : "ai", isByAgent = kinds.single === "ai";
+  return `<p>Only in ${NAME[owner]}: ${isByAgent ? "the agent" : "you"} ${kinds.single === owner ? "added it" : `deleted it from ${NAME[otherSide(owner)]}`}.</p>`;
 }
 
-/** The three decisions on a difference: change My KB, leave both, change AI KB. `author` is the side that added or deleted a
- * note only one KB has. */
+/** The buttons of the three decisions. `author` is the side that added or deleted a note only one KB has. A note the user has
+ * just written needs no button that deletes it beside its name: its menu has one. */
 function decisionsHTML(note, author) {
-  // The label of the button that makes one KB match the other.
+  const isWrittenByUser = !note.ai && author === "mine";
+  // The button that makes one KB match the other.
   const labelFor = side => !note[otherSide(side)] ? `Delete from ${NAME[side]}${author === otherSide(side) ? " too" : ""}`
     : note[side] ? `Copy to ${NAME[side]}` : `Add to ${NAME[side]}`;
-  return `<div class="decisions"><button type="button" class="btn take" data-decide="ai">${iconHTML("toMine")}${labelFor("mine")}</button>` +
-    `<button type="button" class="btn quiet" data-decide="leave">Leave different</button>` +
-    `<button type="button" class="btn send" data-decide="mine">${labelFor("ai")}${iconHTML("toAi")}</button></div>`;
+  return `<div class="decisions">${isWrittenByUser ? "" : `<button type="button" class="btn" data-act="decide" data-source="ai">${labelFor("mine")}</button>`}` +
+    `<button type="button" class="btn quiet" data-act="ignore">Ignore</button>` +
+    `<button type="button" class="btn" data-act="decide" data-source="mine">${labelFor("ai")}</button></div>`;
 }
 
-/** A path with its folders that differ from the other one's marked. */
-function pathHTML(path, against) {
-  const names = path.split("/"), namesThere = against ? against.split("/") : names;
-  return names.map((name, index) => name === namesThere[index] ? escapeHtml(name) : `<mark>${escapeHtml(name)}</mark>`).join('<span class="slash">/</span>');
+/** The place of a file or a folder in one KB, `[folder, name]`, with the names that differ from the other KB's marked. */
+function placeHTML(side, [folder, name], [folderThere, nameThere]) {
+  const folderNames = folder.split("/").filter(Boolean), folderNamesThere = folderThere.split("/").filter(Boolean);
+  const written = (text, textThere) => text === textThere ? escapeHtml(text) : `<mark>${escapeHtml(text)}</mark>`;
+  return `<div class="place ${side}"><span class="field-name">Place${inKbHTML(side)}</span><p>${
+    [...folderNames.map((folderName, index) => written(folderName, folderNamesThere[index])), written(name, nameThere)].join('<span class="slash">/</span>')}</p></div>`;
 }
 
 /** The pane of a folder that sits in another place of the other KB. */
 export function folderPaneHTML(model, entry, kinds) {
-  const column = side => `<div class="cell head"><div class="who ${side}">${NAME[side]}${[side, "both"].includes(entry.kinds.place) ? '<span class="tag">edited</span>' : ""}</div>` +
-    `<h2>${escapeHtml(nameOf(entry[side]))}</h2><p class="path">${pathHTML(entry[side], entry[otherSide(side)])}</p></div>`;
+  const placeOf = side => placeHTML(side, [folderOf(entry[side]), nameOf(entry[side])], [folderOf(entry[otherSide(side)]), nameOf(entry[otherSide(side)])]);
+  const headHTML = side => `<div class="who ${side}">${NAME[side]}${[side, "both"].includes(entry.kinds.place) ? '<span class="tag">edited</span>' : ""}</div>`;
   const movedFiles = entry.keys.map(key => model.entryByKey.get(key)).filter(Boolean).map(inside => rowHTML(inside, {side: "mine", kinds}));
-  return `<div class="panehead">${BACK}<span class="what">${entry.left ? "Left different" : "Folder in another place"}</span>${entry.left ? "" : decisionsHTML(entry)}</div>` +
-    `<div class="paper"><div class="row three">${column("mine")}${middleHTML("place", true)}${column("ai")}</div>` +
-    `<p class="lead">${movedFiles.length === 1 ? "The file inside follows" : `The ${movedFiles.length} files inside follow`} the folder.</p><ul class="tree inside">${movedFiles.join("")}</ul></div>`;
+  return paneHeadHTML({title: nameOf(entry.mine), folder: folderOf(entry.mine), tools: entry.left ? "" : decisionsHTML(entry)}) +
+    `<div class="paper is-comparison">${entry.left ? `<div class="story">${storyHTML(entry, entry)}</div>` : ""}<div class="both"><div class="three heads">${headHTML("mine")}<div class="mid"></div>${headHTML("ai")}</div>` +
+    `<div class="three">${placeOf("mine")}<div class="mid"></div>${placeOf("ai")}</div></div>` +
+    `<section class="backlinks"><h3>${movedFiles.length === 1 ? "Its file moves with it" : `Its ${movedFiles.length} files move with it`}</h3><ul class="tree">${movedFiles.join("")}</ul></section></div>`;
 }
 
 /** The pane of a page of a project. */
 export function pagePaneHTML({title, type, address}, project) {
   const source = `/pages/${address.split("/").map(encodeURIComponent).join("/")}`;
-  return `<div class="panehead">${BACK}<span class="what">Page of ${escapeHtml(project.name)}</span><a class="k-tool" href="${escapeHtml(source)}" target="_blank" rel="noopener" ` +
-    `data-tip="Open in its own tab" aria-label="Open in its own tab">${iconHTML("open")}</a><button type="button" class="btn primary" data-act="keep">${iconHTML("toMine")}Keep in ${NAME.mine}</button></div>` +
-    `<div class="paper"><div class="cell head"><h2>${escapeHtml(title)}</h2><p class="path">${escapeHtml(project.name)}<span class="slash">/</span>${escapeHtml(type)}</p></div>` +
-    `<iframe class="frame" title="${escapeHtml(title)}" src="${escapeHtml(source)}"></iframe></div>`;
+  return paneHeadHTML({title, folder: `${project.name}/${type}`, tools: `${openToolHTML(source)}<button type="button" class="btn primary" data-act="move-page">Move to ${NAME.mine}</button>`}) +
+    `<div class="paper has-frame"><iframe class="frame" title="${escapeHtml(title)}" src="${escapeHtml(source)}"></iframe></div>`;
 }

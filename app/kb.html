@@ -7,88 +7,130 @@
 <link rel="stylesheet" href="/workspace.css">
 <style>
 /* The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left, the open file on the right. One hue
-   per KB: the colour says whose text it is, on tree marks, column heads, highlighted passages and copy buttons. */
+   per KB: the colour says whose text it is, on tree marks, column heads, highlighted passages and copy tools. A sign or a word
+   beside it says the same without the colour. */
 :root { --mine: light-dark(#1d5fd1, #82b1ff); --ai: light-dark(#a34700, #f2a65f); --accent: light-dark(#2844c4, #9db0ff);
-  --mine-bg: color-mix(in srgb, var(--mine) 12%, transparent); --ai-bg: color-mix(in srgb, var(--ai) 13%, transparent);
-  --mine-text: color-mix(in srgb, var(--mine) 28%, transparent); --ai-text: color-mix(in srgb, var(--ai) 30%, transparent); }
-code, .code { font: 13px/20px var(--mono) !important; }
-.k-tool.take, .btn.take .icon { color: var(--mine); } .k-tool.send, .btn.send .icon { color: var(--ai); }
+  --mine-bg: color-mix(in srgb, var(--mine) 10%, transparent); --ai-bg: color-mix(in srgb, var(--ai) 11%, transparent);
+  --mine-text: color-mix(in srgb, var(--mine) 22%, transparent); --ai-text: color-mix(in srgb, var(--ai) 24%, transparent); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.workspace:not(.narrow) .to-list { display: none; }
+.lead { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.k-tool.take { color: var(--mine); } .k-tool.send { color: var(--ai); }
 @media (hover: hover) and (pointer: fine) { .k-tool.take:hover:not(:disabled) { background: var(--mine-bg); color: var(--mine); } .k-tool.send:hover:not(:disabled) { background: var(--ai-bg); color: var(--ai); } }
 .is-connecting.workspace { grid-template-columns: minmax(0, 1fr); } .is-connecting #side { display: none; }
 
 /* ---- The tree. */
-.kinds { border: 0; margin: 0; padding: 0; display: grid; } .kinds legend, .linking h3, .arrange > span { font: 500 12px/16px var(--sans); color: var(--muted); padding: 0 8px; margin: 0 0 4px; }
+#list:focus, #pane:focus { outline: none; }
+.kinds { display: grid; } .kinds-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); text-align: left; }
 .kind { display: flex; align-items: center; } .kind label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: 8px; cursor: pointer; } .kind label span:first-of-type { flex: 1; }
 .kind input { width: 16px; height: 16px; margin: 0; accent-color: var(--fg); } .kind label .icon { color: var(--muted); }
-.arrange { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .arrange > span { margin: 0; }
-.line.drop { background: var(--mine-bg); box-shadow: inset 0 0 0 1px var(--mine); } .line[data-side="ai"].drop { background: var(--ai-bg); box-shadow: inset 0 0 0 1px var(--ai); }
-#list .line[data-side="mine"] > .folder small, #list > .tree .line[data-side="mine"] .file small { color: var(--ai); } #list > .tree .line[data-side="ai"] small { color: var(--mine); }
+.arrange { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .arrange > span { padding-left: 8px; color: var(--muted); }
+.notice-buttons { display: flex; flex-wrap: wrap; gap: 8px; } #list .empty .btn { margin-top: 16px; } .empty p { margin: 0; } #pane .empty .btn { margin-top: 16px; }
+.line { position: relative; } .line.drop { background: var(--mine-bg); outline: 1px solid var(--mine); } .line[data-side="ai"].drop { background: var(--ai-bg); outline-color: var(--ai); }
 .file.ghost .name { color: var(--muted); font-style: italic; }
-.mark.by-mine { color: var(--mine); } .mark.by-ai { color: var(--ai); } .mark.by-both { color: var(--fg); }
-.more { opacity: 0; width: 32px; } .line:hover .more, .more:focus-visible, .more[aria-expanded="true"] { opacity: 1; } @media (hover: none) { .more { opacity: 1; } }
-@media (hover: hover) and (pointer: fine) { .kind label:hover { background: var(--soft); } }
+.mark.by-mine { color: var(--mine); } .mark.by-ai { color: var(--ai); } .mark.by-both { color: var(--fg); } .by { font-size: 12px; line-height: 16px; color: var(--muted); }
+/* The tool of a row takes the place of its count, so that every count ends on one line. */
+.line > .more { position: absolute; right: 0; opacity: 0; } .line > .more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+.line:has(> .more:is(:focus-visible, [aria-expanded="true"])) .count { visibility: hidden; }
+.line:has(> .more:is(:focus-visible, [aria-expanded="true"])) .marks { transform: translateX(-32px); }
+@media (hover: hover) and (pointer: fine) { .kind label:hover, .kinds-head:hover { background: var(--soft); }
+  .line:hover > .more { opacity: 1; } .line:hover:has(> .more) .count { visibility: hidden; } .line:hover:has(> .more) .marks { transform: translateX(-32px); } .file:hover .marks { background: var(--soft); } }
+@media (hover: none) { .line > .more { position: static; opacity: 1; } .line:has(> .more) .marks { transform: none !important; } .line:has(> .more) .count { visibility: visible !important; } }
+.dragging .more { opacity: 0 !important; }
 
-/* ---- The open file. */
-.who { font: 600 12px/16px var(--sans); display: flex; align-items: center; gap: 8px; } .who.mine { color: var(--mine); } .who.ai { color: var(--ai); }
-.tag { font-weight: 500; border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); }
-.decisions { display: flex; gap: 4px; } .panehead:has(> .decisions) { flex-wrap: wrap; } .panehead:has(> .decisions) > .what { flex-basis: max-content; }
-.three { display: grid; grid-template-columns: minmax(0, 1fr) 80px minmax(0, 1fr); align-items: start; } .mid { display: flex; justify-content: center; align-items: center; gap: 4px; padding-top: 20px; } .mid.is-same > * { visibility: hidden; }
-.titlebar { display: flex; align-items: flex-start; gap: 4px; } .titlebar h2 { flex: 1; } .titlebar .k-tool { margin: -4px 0; }
-.head h2 { font: 600 20px/28px var(--sans); margin: 4px 0 0; overflow-wrap: anywhere; } .head h2.gone { color: var(--muted); }
-.head h2 textarea { display: block; width: 100%; resize: none; overflow: hidden; border: 0; border-radius: 4px; margin: 0; padding: 0; background: transparent; }
-.head h2.renamed textarea { width: auto; max-width: 100%; field-sizing: content; } .three > :first-child .renamed textarea { background: var(--mine-text); } .three > :last-child .renamed textarea { background: var(--ai-text); }
-.path { margin: 0; color: var(--muted); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; } .slash { padding: 0 4px; }
-mark { color: inherit; border-radius: 3px; } .three > :first-child mark { background: var(--mine-text); } .three > :last-child mark { background: var(--ai-text); }
-.index { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 16px; }
-.field { display: grid; gap: 4px; } .field span { font-size: 12px; line-height: 16px; color: var(--muted); } .field textarea { width: 100%; resize: none; overflow: hidden; border: 0; border-radius: 8px; padding: 8px 12px; background: var(--soft); }
-.index-row .field.mine textarea { background: var(--mine-bg); } .index-row .field.ai textarea { background: var(--ai-bg); }
-.lead { margin: 0; color: var(--muted); } .inside { max-width: 560px; }
-.linking { border-top: 1px solid var(--line); padding-top: 16px; } .linking h3 { margin-top: 0; }
-.frame { display: block; width: 100%; height: max(480px, calc(100dvh - 280px)); border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.picture { display: block; max-width: 100%; height: auto; border-radius: 8px; }
-/* A line of prose holds about 75 characters. */
-.body[data-body] > .cm-editor { max-width: 72ch; }
+/* ---- The header of the open file. */
+#pane { container: pane / inline-size; }
+.panehead h2 { flex: 1 1 200px; margin: 0; font: 600 16px/20px var(--sans); overflow-wrap: anywhere; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
+.panehead textarea { display: block; width: calc(100% + 8px); margin: -3px 0 -3px -8px; padding: 2px 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; }
+.panehead:has(.decisions) { flex-wrap: wrap; } .decisions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* The merge view: a passage only one KB has takes that KB's colour, on either side. */
-.cm-mergeView { overflow: visible !important; } .cm-merge-revert { width: 80px !important; } .passage { position: absolute; left: 0; width: 80px; display: flex; justify-content: center; gap: 4px; }
-.passage .k-tool, .mid .k-tool, .cm-merge-revert .passage button { position: relative; width: 36px; border: 0; } .passage .k-tool { margin-top: -8px; background: transparent; } .passage .k-tool::after, .mid .k-tool::after { content: ""; position: absolute; inset: 0 -2px; }
-.cm-merge-a .cm-changedLine, .cm-merge-a .cm-insertedLine, .cm-merge-a .cm-deletedLine { background: var(--mine-bg) !important; } .cm-merge-b .cm-changedLine, .cm-merge-b .cm-insertedLine { background: var(--ai-bg) !important; }
-.cm-merge-a .cm-changedText { background: var(--mine-text) !important; border-radius: 3px; } .cm-merge-b .cm-changedText { background: var(--ai-text) !important; border-radius: 3px; }
-.cm-collapsedLines { background: var(--soft) !important; color: var(--muted) !important; border-radius: 6px; font-size: 12px; padding: 4px 8px !important; } .cm-mergeSpacer { background: transparent !important; }
+/* ---- One column for the note, its properties and its links, and two for a comparison. */
+.paper { grid-template-columns: minmax(0, 640px); justify-content: center; padding: 32px 24px; gap: 24px; } .paper.is-comparison { grid-template-columns: minmax(0, 1200px); padding-top: 0; } .panehead + .paper.is-comparison:has(> .story:not(:empty)) { padding-top: 24px; }
+.story:empty { display: none; } .story p { display: flex; gap: 8px; margin: 0; color: var(--muted); } .story .icon { margin-top: 2px; }
+.one { display: grid; gap: 16px; } .body, .plain-body { --k-note-size: 16px; }
+.properties { display: flex; flex-wrap: wrap; gap: 0 16px; } .field { display: grid; gap: 4px; } .field-name, .who { font: 12px/16px var(--sans); color: var(--muted); }
+.field textarea { display: block; width: 100%; padding: 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; }
+.properties .field { flex: 1 0 100%; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; margin: 0 -8px; } .properties .field-name { padding-left: 8px; } .properties .summary .field-name { display: none; } .properties .summary textarea { grid-column: 1 / -1; font-size: 16px; line-height: 24px; color: var(--muted); }
+.properties .field:has(textarea:placeholder-shown:not(:focus)) { flex: none; } .properties .field:has(textarea:placeholder-shown) .field-name { display: none; } .properties textarea:placeholder-shown:not(:focus) { width: auto; field-sizing: content; font-size: 14px; line-height: 20px; }
+@media (hover: hover) and (pointer: fine) { .properties textarea:hover:not(:focus), .panehead textarea:hover:not(:focus) { background: var(--soft); } }
+.properties textarea:focus, .panehead textarea:focus, .plain-body:focus { border-color: var(--field); outline-offset: 0; }
+.plain-body { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; font: 14px/22px var(--mono); }
+.no-network { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 8px; } .no-network p { margin: 0; }
+.backlinks { border-top: 1px solid var(--line); padding-top: 16px; } .backlinks h3 { font: 600 14px/20px var(--sans); margin: 0 0 8px; } .backlinks .tree { margin: 0 -8px; }
+.paper.has-frame { flex: 1 !important; display: flex; flex-direction: column; } .has-frame:not(.is-comparison) { padding: 0; } .has-frame:not(.is-comparison) > .story:not(:empty), .has-frame > .backlinks { margin: 16px 24px 0; } .has-frame > [data-content] { flex: 1; display: grid; }
+.frame { display: block; flex: 1; width: 100%; height: 100%; min-height: max(480px, calc(100dvh - 200px)); border: 0; background: #fff; } .is-comparison .frame { border: 1px solid var(--line); border-radius: 8px; }
+.picture { display: block; max-width: 100%; height: auto; border-radius: 8px; justify-self: center; }
+.loading { animation: appear 1ms 300ms both; } @keyframes appear { from { opacity: 0; } }
+
+/* ---- The comparison. The user's version is on the left, or above. */
+.both { display: grid; gap: 16px; } .columns { display: contents; }
+.three { display: grid; grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr); align-items: start; } .mid { display: flex; justify-content: center; padding-top: 20px; }
+.heads { position: sticky; top: var(--head-height, 57px); z-index: 3; background: var(--surface); padding: 8px 0; } .who { display: flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; font-size: 14px; line-height: 20px; } .who .k-tool { margin-left: auto; }
+.mine:is(.who, .in-kb) { color: var(--mine); } .ai:is(.who, .in-kb) { color: var(--ai); } .in-kb { display: none; margin-left: 8px; font: 600 12px/16px var(--sans); }
+.tag { font: 500 12px/16px var(--sans); border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); }
+.both .field textarea { border-color: var(--field); } .both .field.mine textarea { border-color: var(--mine); background: var(--mine-bg); } .both .field.ai textarea { border-color: var(--ai); background: var(--ai-bg); }
+.place p { margin: 4px 0 0; padding: 8px 0; overflow-wrap: anywhere; } .slash { padding: 0 4px; color: var(--muted); } mark { color: var(--fg); border-radius: 3px; text-decoration: underline; text-underline-offset: 3px; } .mine mark { background: var(--mine-text); } .ai mark { background: var(--ai-text); }
+
+/* The merge view: a passage only one KB has takes that KB's colour, with a bar beside its lines and a line under its words. */
+[data-comparison] { --k-note-size: 16px; } .cm-mergeView { overflow: visible !important; } .cm-mergeView .cm-content { padding: 0 8px 0 12px !important; } .cm-merge-revert { width: 88px !important; } .passage { position: absolute; left: 0; width: 88px; display: flex; justify-content: center; margin-top: -8px; }
+.passage .k-tool { position: relative; width: 40px; border: 0; background: none; } .cm-merge-a { --kb: var(--mine); --kb-bg: var(--mine-bg); --kb-text: var(--mine-text); } .cm-merge-b { --kb: var(--ai); --kb-bg: var(--ai-bg); --kb-text: var(--ai-text); }
+/* At the end of a note the merge library counts a whole line for a blank one: a lower one makes it realign the sides forever. */
+.cm-mergeView .cm-line.k-md-blank:not(:has(~ .cm-line)) { line-height: 1.5; }
+.cm-mergeView .cm-changedLine { background: none !important; } .cm-mergeView :is(.cm-changedLine:not(.k-md-blank), .is-different) { position: relative; background: var(--kb-bg) !important; }
+.cm-mergeView .cm-changedLine:not(.k-md-blank)::before { content: ""; position: absolute; left: -12px; top: 0; bottom: 0; border-left: 3px solid var(--kb); }
+.cm-mergeView .is-different { margin-left: -12px !important; border-left: 3px solid var(--kb); padding-left: 9px !important; } .cm-mergeView .k-md-pre.is-different { padding-left: 25px !important; border-radius: 0 8px 8px 0; }
+.cm-mergeView .cm-changedText { background: var(--kb-text) !important; border-radius: 3px; text-decoration: underline; text-decoration-color: var(--kb); text-underline-offset: 3px; }
+.cm-collapsedLines { background: var(--soft) padding-box !important; color: var(--muted) !important; border: solid transparent; border-width: 8px 0; border-radius: 8px / 16px; font: 14px/20px var(--sans); padding: 10px 12px !important; } .cm-collapsedLines::before, .cm-collapsedLines::after { content: none !important; } .cm-mergeSpacer { background: transparent !important; }
+
+/* The comparison in one column. */
+.one-column { display: grid; gap: 16px; --k-note-size: 16px; } .is-plain { font: 14px/22px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; } .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: 12px; line-height: 16px; }
+.k-gone { color: var(--mine); background: var(--mine-bg); text-decoration: line-through; } .one-column ins, .k-came { color: var(--ai); background: var(--ai-bg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } del + ins { margin-left: 2px; } :is(.k-gone, .k-came) * { color: inherit; }
+.one-column .k-md-blank { min-height: 1em; } .difference > .k-md-blank:is(:first-child, :nth-last-child(2)) { display: none; }
+.difference { margin: 16px 0; padding-left: 12px; border-left: 2px solid var(--field); } .difference-tools { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 4px 0 0 -8px; white-space: normal; }
+.difference-tools .k-tool { grid-auto-flow: column; gap: 8px; width: auto; padding: 0 8px; } .difference-tools .k-tool::after { content: attr(data-tip); font: 14px/20px var(--sans); }
+.unchanged[open] > summary .chev { transform: rotate(90deg); } .unchanged > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 8px 0; padding: 0 12px; border-radius: 8px; background: var(--soft); color: var(--muted); font: 14px/20px var(--sans); cursor: pointer; }
+@container pane (max-width: 639.98px) { .three { grid-template-columns: minmax(0, 1fr); } .is-comparison .in-kb { display: inline; } .mid { padding: 4px 0; } .mid:empty { display: none; }
+  .three.heads { position: static; grid-template-columns: 1fr 1fr; gap: 16px; } .paper { gap: 16px; }
+  /* The other version stands below. */
+  .mid .k-tool svg { rotate: 90deg; }
+  /* The decisions stay in reach above the dock, on a bar that hides the text behind both. */
+  #pane > .paper:has(> .decisions) { flex: 1 0 auto; display: flex; flex-direction: column; }
+  .paper > .decisions { position: sticky; bottom: calc(-1 * var(--dock-room)); z-index: 3; margin: auto -24px calc(-1 * var(--dock-room)); padding: 8px 24px var(--dock-room); background: var(--surface); border-top: 1px solid var(--line); } .narrow .paper > .decisions { margin-inline: -16px; padding-inline: 16px; } .paper > .decisions .btn { flex: 1 1 auto; padding: 0 8px; } }
+.narrow .panehead > .seg ~ .k-tool:last-child { margin-left: auto; }
+
 /* The panels of the editor: the search in the note and the names that complete a link. */
 .cm-panels { background: var(--surface) !important; color: var(--fg) !important; border-color: var(--line) !important; } .cm-search :is(input:not([type="checkbox"]), button) { font-size: 12px; }
 .cm-tooltip { background: var(--surface) !important; color: var(--fg) !important; border: 1px solid var(--line) !important; border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); overflow: hidden; }
 .cm-tooltip-autocomplete > ul { font: 14px/20px var(--sans) !important; } .cm-tooltip-autocomplete > ul > li { padding: 8px 12px !important; } .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--soft) !important; color: var(--fg) !important; } .cm-completionDetail { color: var(--muted); font-size: 12px; font-style: normal !important; }
 
 /* ---- Settings. */
-.settings { max-width: 720px; gap: 0; } .settings section { display: grid; gap: 12px; padding: 24px 0; } .settings section + section { border-top: 1px solid var(--line); } .settings section:first-child { padding-top: 0; }
-.settings h2 { font: 600 20px/28px var(--sans); margin: 0; } .settings p { margin: 0; max-width: 60ch; text-wrap: pretty; }
-.settings p code { background: var(--soft); border-radius: 4px; padding: 0 4px; }
-.row-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .row-form :is(input, select) { height: 40px; max-width: 100%; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); } .row-form input { flex: 1 1 280px; }
-.folder-chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; } .folder-chip { display: flex; align-items: center; gap: 8px; height: 40px; padding-left: 12px; border: 1px solid var(--line); border-radius: 8px; } .folder-chip > .icon { color: var(--muted); }
-.snippets { width: 100%; height: 360px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); resize: vertical; white-space: pre; tab-size: 2; }
+.paper.settings { gap: 0; } .settings section { display: grid; justify-items: start; gap: 12px; padding: 24px 0; } .settings section + section { border-top: 1px solid var(--line); } .settings section:first-child { padding-top: 0; }
+.settings h1 { font: 600 20px/28px var(--sans); margin: 0; } .settings h3 { font: 600 16px/20px var(--sans); margin: 0; } .settings p { margin: 0; text-wrap: pretty; } .settings p code { background: var(--soft); border-radius: 4px; padding: 0 4px; } .settings .tree { width: 100%; }
+.row-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; } .row-form :is(input, select), #menu form input { height: 40px; max-width: 100%; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); } .row-form input { flex: 1 1 280px; }
+.private-folders { list-style: none; width: 100%; margin: 0; padding: 0; } .private-folders li { display: flex; align-items: center; gap: 8px; padding: 4px 0; } .private-folders .icon { color: var(--muted); }
+.snippets { width: 100%; height: 360px; padding: 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); resize: vertical; white-space: pre; tab-size: 2; }
 
 /* ---- Menus and drags. */
 #menu { position: fixed; z-index: 30; min-width: 200px; max-width: min(360px, calc(100vw - 16px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); padding: 4px; }
 #menu.picking { width: 320px; height: 336px; border-color: transparent; background: transparent; box-shadow: none; }
-#menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; background: transparent; border-radius: 8px; text-align: left; } #menu [role="menuitem"]:is(:hover, :focus-visible) { background: var(--soft); outline: none; } #menu [role="menuitem"] .icon { color: var(--muted); }
-#menu form { display: grid; gap: 12px; padding: 12px; } #menu label { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); } #menu form input { height: 40px; width: 100%; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font-size: 14px; } #menu form .btn { justify-self: end; }
-.chip { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 28px rgb(0 0 0 / .18); } .dragging { user-select: none; cursor: grabbing; } .dragging .more { opacity: 0 !important; }
+#menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; background: transparent; border-radius: 8px; text-align: left; } #menu [role="menuitem"]:is(:hover, :focus-visible) { background: var(--soft); } #menu [role="menuitem"]:focus-visible { outline-offset: -2px; } #menu [role="menuitem"] .icon { color: var(--muted); }
+#menu form { display: grid; gap: 12px; padding: 12px; } #menu label { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); } #menu form input { width: 100%; color: var(--fg); font-size: 14px; } #menu form .btn { justify-self: end; }
+.chip { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 28px rgb(0 0 0 / .18); } .dragging { user-select: none; cursor: grabbing; }
 
-/* ---- A narrow window: two versions side by side scroll sideways. */
-.narrow .decisions { flex-wrap: wrap; } .narrow .paper { overflow-x: auto; } .narrow .paper > :is(.three, .merge) { min-width: 640px; }
-@media (pointer: coarse) { .kind label { min-height: 44px; } .more { width: 44px; } .field textarea, .row-form :is(input, select), #menu form input { font-size: 16px; } }
+@media (pointer: coarse) { .kind label, .kinds-head, #menu [role="menuitem"], .unchanged > summary { min-height: 44px; } .row-form :is(input, select), #menu form input { height: 44px; font-size: 16px; } .panehead textarea, .field textarea, .properties .field textarea, .plain-body { min-height: 44px; font-size: 16px; } .panehead textarea { margin-block: -12px; padding-block: 11px; } }
 </style>
 </head>
 <body class="workspace">
 <aside id="side" aria-label="Notes">
   <header class="sidehead">
     <div class="titlerow"><h1><abbr title="Knowledge base: your notes and the agent's">KB</abbr><small id="kb-name">&nbsp;</small></h1>
-      <button type="button" id="new-note" data-tool="add" data-tip="New note"></button>
       <button type="button" id="undo" data-tool="undo" disabled></button>
       <button type="button" id="redo" data-tool="redo" disabled></button>
+      <button type="button" id="new-note" data-tool="add" data-tip="New note"></button>
       <button type="button" id="settings" data-tool="settings"></button></div>
-    <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search notes and pages" aria-label="Search notes and pages" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
+    <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search notes and pages" aria-label="Search notes and pages" aria-keyshortcuts="/ Meta+K Control+K" autocomplete="off"><kbd>/</kbd></label>
+    <p class="unseen" id="n-of-matches" role="status"></p>
     <div class="seg" id="show" role="group" aria-label="Show"><button type="button" id="only-differences" aria-pressed="true">Differences<span class="count" id="n-of-differences"></span></button><button type="button" id="all-notes" aria-pressed="false">All notes</button></div>
   </header>
   <!-- A row follows its text: a long name, or the place of the note in the other KB, makes it taller. -->
@@ -96,7 +138,7 @@ mark { color: inherit; border-radius: 3px; } .three > :first-child mark { backgr
 </aside>
 <script src="/workspace.js"></script>
 <!-- The headings of a note keep the sizes of the editor. -->
-<main id="pane" data-ui-ignore="same-class type radius inset"><p class="empty">Loading…</p></main>
+<main id="pane" data-ui-ignore="same-class type radius inset"></main>
 <div id="menu" hidden></div>
 <script src="/nav.js"></script>
 <script type="module" src="/kb_screen.js"></script>

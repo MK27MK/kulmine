@@ -1,24 +1,27 @@
 // The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left (`kb_tree.js`), the open file on the
 // right (`kb_note.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
-import {closeOnEscape, escapeHtml, hideTip, post, read, toast} from "/shared.js";
-import {askReason} from "/reason_menu.js";
+import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
-import {iconHTML} from "/actions.js";
-import {comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
-import {DEFAULT_KINDS, KBModel, NAME, isUnder, listHTML, titleOf} from "/kb_tree.js";
-import {NotePane, folderPaneHTML, pagePaneHTML} from "/kb_note.js";
+import {LOADING, NotePane, failureHTML, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
+import {DEFAULT_KINDS, KBModel, NAME, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
 import {snippetExtension} from "/latex_snippets.js";
+import {askReason} from "/reason_menu.js";
+import {closeOnEscape, hideTip, post, read, toast} from "/shared.js";
+import {comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
 
 const POLL_MS = 3000;
 const SEARCH_DELAY_MS = 200;
 const DRAG_START_PX = 5;
 const OPEN_ON_HOVER_MS = 600;
+/** A note opens as plain text when the editor takes longer than this to load. */
+const EDITOR_WAIT_MS = 4000;
 const CHOICES_KEY = "kulmine.kb.choices";
 
 const $ = (selector, element = document) => element.querySelector(selector);
 const listPane = $("#list"), notePane = $("#pane"), searchField = $("#search"), menu = $("#menu");
+listPane.tabIndex = -1;
 
 let model = null;
 let projects = [];
@@ -29,10 +32,14 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY)
 const ui = {
   isOnlyDifferences: saved.isOnlyDifferences ?? true,
   kinds: new Set(saved.kinds || DEFAULT_KINDS),
+  isKindsOpen: saved.isKindsOpen || false,
   arrange: saved.arrange || "mine",
   isOpenByPath: saved.isOpenByPath || {},
-  // The folder of the last page the user kept.
+  isIdsNoticeHidden: saved.isIdsNoticeHidden || false,
+  // The folder of the last page the user moved to My KB.
   pageFolder: saved.pageFolder || "",
+  // The address of the last file read: `/kb` opens it again.
+  lastHash: saved.lastHash || "",
   query: "", matches: [], isSearching: false, selected: null,
   /** Whether a folder of the tree shows its content: the user's choice, else every folder with a difference, and in the
    * whole KB only the ones around the open file. */
@@ -43,20 +50,17 @@ const ui = {
 };
 
 function keepChoices() {
-  const {isOnlyDifferences, kinds, arrange, isOpenByPath, pageFolder} = ui;
-  localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], arrange, isOpenByPath, pageFolder}));
+  const {isOnlyDifferences, kinds, isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash} = ui;
+  localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash}));
 }
 
 // ---- The left side: the list and the controls above it.
 function drawList() {
   const {scrollTop} = listPane;
-  const focused = listPane.contains(document.activeElement) ? JSON.stringify({...document.activeElement.dataset}) : "";
-  listPane.innerHTML = listHTML(model, ui, projects);
+  keepFocus(listPane, () => { listPane.innerHTML = listHTML(model, ui, projects); });
   listPane.scrollTop = scrollTop;
-  if (focused) {
-    [...listPane.querySelectorAll("button, input")].find(control => JSON.stringify({...control.dataset}) === focused)
-      ?.focus({preventScroll: true});
-  }
+  const n_of_matches = ui.query.trim() && !ui.isSearching ? listPane.querySelectorAll(".file").length : null;
+  $("#n-of-matches").textContent = n_of_matches === null ? "" : `${n_of_matches || "No"} ${n_of_matches === 1 ? "match" : "matches"}`;
 }
 
 function drawControls() {
@@ -87,60 +91,98 @@ function selectedIn(hash) {
   if (!address || ["kb", "vault"].includes(address)) return null;
   if (address === "settings") return {isSettings: true};
   if (address.startsWith("page=")) return {page: address.slice(5)};
-  // A page of the app links a note by its path.
-  const entry = model.entryByKey.get(address) || entryAt(address);
+  // A page of the app links a note by its path, which is also the key of a note without an id, after `path:`.
+  const entry = model.entryByKey.get(address) || entryAt(address.replace(/^path:/, ""));
   return entry ? {key: entry.key} : null;
 }
 
 const entryAt = path => model.files.find(({mine}) => mine === path) || model.files.find(({ai}) => ai === path);
 
-/** Keeps the open note open under its new key: a note without an id has its path as key. */
+function keepLastFile() {
+  if (ui.selected?.isSettings) return;
+  ui.lastHash = hashOf(ui.selected);
+  keepChoices();
+}
+
+/** Keeps the selected note selected under its new key: a note without an id has its path as key. */
 function takeKey(key) {
-  ui.selected = {key: openNote = key};
+  ui.selected = {key};
+  if (openNote) openNote = key;
   history.replaceState(null, "", hashOf(ui.selected));
+  keepLastFile();
   pane.follow(key);
 }
 
 const pane = new NotePane(notePane, {
-  model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(),
+  model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(),
 });
 
 async function select(selected, {view = null, part = "", isPushed = true, isTitleFocused = false} = {}) {
   hideTip();
-  const isSameFile = selected?.key && selected.key === ui.selected?.key;
+  const isSameFile = selected?.key && selected.key === ui.selected?.key, previousKey = ui.selected?.key;
   if (isPushed && !isSameFile) history.pushState(null, "", hashOf(selected) || location.pathname);
   ui.selected = selected;
+  keepLastFile();
   document.body.classList.toggle("has-open", Boolean(selected));
   drawList();
+  // A narrow window shows the list or the file: the focus goes along.
+  if (document.body.classList.contains("narrow")) {
+    const row = [...listPane.querySelectorAll("[data-entry]")].find(({dataset}) => dataset.entry === previousKey);
+    (selected ? notePane : row || listPane).focus({preventScroll: Boolean(selected)});
+  }
   await drawPane({view, part});
-  notePane.scrollTop = part ? notePane.scrollTop : 0;
+  if (!part) notePane.scrollTop = 0;
   if (isTitleFocused) pane.focusTitle();
 }
 
+/** Shows `html` in the pane, for all that is not a note. */
+function showInPane(html) {
+  keepFocus(notePane, () => { notePane.innerHTML = html; });
+  drawTools(notePane);
+}
+
 let n_of_openings = 0;
-/** Draws the pane of the selected file, in the given view, else side by side when its two versions differ on the ticked
+/** Draws the pane of the selected file, in the given view, else as a comparison when its two versions differ on the ticked
  * kinds. One version shows alone when they match or the other KB lacks the note. */
 async function drawPane({view = null, part = ""} = {}) {
   const opening = ++n_of_openings, {selected} = ui;
   const entry = model.entryByKey.get(selected?.key);
   const isLeaving = openNote && openNote !== entry?.key;
   if (!entry || entry.keys || isLeaving) pane.close();
-  openNote = null;
-  if (selected?.isSettings) return drawSettings(notePane, model.state, {read, refresh, reloadSnippets, reconnect: showConnection});
+  if (selected?.isSettings) {
+    openNote = null;
+    return drawSettings(notePane, model.state, {read, refresh, reloadSnippets, reconnect: showConnection});
+  }
   if (selected?.page) {
+    openNote = null;
     const project = projects.find(({pages}) => pages.some(({address}) => address === selected.page));
-    if (project) notePane.innerHTML = pagePaneHTML(project.pages.find(({address}) => address === selected.page), project);
-    else notePane.innerHTML = '<p class="empty">This page is no longer in its project.</p>';
+    if (project) showInPane(pagePaneHTML(project.pages.find(({address}) => address === selected.page), project));
+    else showInPane(`${paneHeadHTML({title: ""})}<p class="empty">This page is gone from its project.</p>`);
     return;
   }
-  if (!entry) { notePane.innerHTML = '<p class="empty">Pick a note on the left.</p>'; return; }
-  if (entry.keys) { notePane.innerHTML = folderPaneHTML(model, entry, ui.kinds); return; }
+  if (!entry || entry.keys) {
+    openNote = null;
+    showInPane(entry ? folderPaneHTML(model, entry, ui.kinds) : '<p class="empty">Select a note.</p>');
+    return;
+  }
+  const path = entry.mine || entry.ai;
+  if (openNote !== entry.key) pane.showLoading(path);
+  openNote = null;
   try {
-    const note = await read(`/api/kb/note?key=${encodeURIComponent(entry.key)}`);
+    const [note] = await Promise.all([read(`/api/kb/note?key=${encodeURIComponent(entry.key)}`), editorReady]);
     if (opening !== n_of_openings) return;
-    pane.open(entry, note, view || (!note.mine ? "ai" : note.ai && model.differs(entry, ui.kinds) ? "compare" : "mine"), {part});
+    pane.open(entry, note, view || (model.differs(entry, ui.kinds) ? "compare" : "mine"), {part});
     openNote = entry.key;
-  } catch (error) { notePane.innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`; }
+  } catch (error) {
+    if (opening === n_of_openings) pane.showFailure(path, error);
+  }
+}
+
+/** Draws the open note again in its view, as when the pane takes another width. */
+async function redrawNote() {
+  const {scrollTop} = notePane;
+  await drawPane({view: pane.view});
+  notePane.scrollTop = scrollTop;
 }
 
 /** Reads the KB again. `isRedrawn` draws the open file anew, as after a change made with a button. */
@@ -148,14 +190,15 @@ async function refresh({isRedrawn = false} = {}) {
   const kbState = await read(`/api/kb/state?version=${isRedrawn ? "" : model?.state.version || ""}`);
   if (!kbState) return;
   if (!kbState.kb) return showConnection(kbState);
-  const previousEntry = model?.entryByKey.get(openNote);
+  const previousEntry = model?.entryByKey.get(ui.selected?.key);
   model = new KBModel(kbState);
-  // A copy gives the note an id, so its key changes while its place stays.
-  const entryInSamePlace = previousEntry && !model.entryByKey.has(openNote) && entryAt(previousEntry.ai || previousEntry.mine);
+  // A note gets an id from a copy or from Add ids, so its key changes while its place stays.
+  const entryInSamePlace = previousEntry && !previousEntry.keys && !model.entryByKey.has(previousEntry.key) && entryAt(previousEntry.ai || previousEntry.mine);
   if (entryInSamePlace) takeKey(entryInSamePlace.key);
   draw();
   if (!openNote) {
-    if (isRedrawn && !ui.selected?.isSettings) await drawPane();
+    // The settings and a page of a project stay as they are.
+    if ((isRedrawn || entryInSamePlace) && !ui.selected?.isSettings && !ui.selected?.page) await drawPane();
     return;
   }
   const entry = model.entryByKey.get(openNote);
@@ -188,7 +231,7 @@ async function runChange(operation, parameters) {
   try { answer = await post("/api/kb/change", {operation, ...parameters}); }
   catch (error) {
     toast(error.message);
-    await refresh({isRedrawn: true});
+    await refresh({isRedrawn: true}).catch(() => { /* The next reading finds the server again. */ });
     return null;
   }
   askReason(isHistory ? "" : answer.correction);
@@ -196,16 +239,17 @@ async function runChange(operation, parameters) {
   if (operation === "place" && openNote === parameters.key && answer.note && answer.note !== openNote) takeKey(answer.note);
   await refresh({isRedrawn: !(openNote && TEXT_KEEPING_OPERATIONS.includes(operation))});
   if (isHistory && model.entryByKey.has(answer.note) && answer.note !== ui.selected?.key) await select({key: answer.note});
-  if (isHistory) toast(`${operation === "undo" ? "Undone" : "Done again"}: ${answer.label}`);
+  if (isHistory) toast(`${operation === "undo" ? "Undone" : "Redone"}: ${answer.label}`);
   else if (answer.label) toast(answer.label, () => change("undo"));
   return answer;
 }
 
-/** Opens the note a link leads to. As in Obsidian, a link to a note that does not exist yet creates it. */
+/** Opens the note a link leads to. As in Obsidian, a link to a missing note creates it. */
 async function follow({target, part}, side, path) {
   if (!target) return select({key: ui.selected.key}, {view: side, part});
-  const {key} = await read(`/api/kb/reached?${new URLSearchParams({side, note: path, target})}`);
-  if (key) return select({key}, {view: model.entryByKey.get(key)?.kinds ? null : side, part});
+  const reached = await read(`/api/kb/reached?${new URLSearchParams({side, note: path, target})}`).catch(error => { toast(error.message); return null; });
+  if (!reached) return;
+  if (reached.key) return select({key: reached.key}, {view: model.entryByKey.get(reached.key)?.kinds ? null : side, part});
   const folder = target.includes("/") ? folderOf(target) : folderOf(path);
   const answer = await change("create", {side, folder, name: nameOf(target)});
   if (answer) await select({key: answer.note}, {view: side});
@@ -276,25 +320,21 @@ function closeMenu({isFocusReturned = false} = {}) {
   if (isFocusReturned && menuOpener.isConnected) menuOpener.focus();
 }
 
-const menuItem = (action, icon, label) => `<button type="button" role="menuitem" data-menu-act="${action}">${icon}${label}</button>`;
-const nameForm = (label, name) => `<form><label>${label}<input type="text" value="${escapeHtml(name)}" required autocomplete="off"></label>` +
-  `<button class="btn primary" type="submit">Save</button></form>`;
-
+/** Opens the menu of a file, or of a folder, of one side. */
 function openActions(button) {
   const {menu: kind, entry: key, path, side} = button.dataset;
   menuTarget = {key, path, side};
   const isPrivate = model.state.private.includes(path), isInsidePrivate = model.state.private.some(folder => isUnder(path, folder));
-  const items = kind === "folder"
-    ? [menuItem("new-note", iconHTML("note"), "New note"), menuItem("new-folder", iconHTML("folder"), "New folder"), menuItem("rename", iconHTML("pencil"), "Rename"),
-      menuItem("move", iconHTML("move"), "Move to…"),
-      side === "mine" && (isPrivate || !isInsidePrivate) ? menuItem("private", iconHTML("lock"), isPrivate ? "Let the agent read it" : "Make private") : "",
-      menuItem("delete", iconHTML("trash"), `Delete from ${NAME[side]}`)]
-    : [menuItem("rename", iconHTML("pencil"), "Rename"), menuItem("move", iconHTML("move"), "Move to…"), menuItem("delete", iconHTML("trash"), `Delete from ${NAME[side]}`)];
-  openMenu(button, `<div role="menu">${items.join("")}</div>`);
+  const placeRows = [menuRowHTML("rename"), menuRowHTML("move"), menuRowHTML("delete", {name: `Delete from ${NAME[side]}`})];
+  if (kind === "folder" && side === "mine" && (isPrivate || !isInsidePrivate)) {
+    placeRows.splice(2, 0, menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
+  }
+  const newRows = kind === "folder" ? [menuRowHTML("add", {name: "New note", act: "new-note-here"}), menuRowHTML("add", {name: "New folder", act: "new-folder"})] : [];
+  openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...newRows, ...placeRows].join("")}</div>`);
 }
 
-function askName(label, name, onNamed) {
-  openMenu(menuOpener, nameForm(label, name));
+function askName({label, name = "", button}, onNamed) {
+  openMenu(menuOpener, `<form><label>${label}<input type="text" value="${escapeHtml(name)}" required autocomplete="off"></label><button class="btn primary" type="submit">${button}</button></form>`);
   $("form", menu).addEventListener("submit", event => {
     event.preventDefault();
     const typedName = $("input", menu).value.trim();
@@ -306,35 +346,164 @@ function askName(label, name, onNamed) {
 function askFolder(opener, side, current, onChosen) {
   openMenu(opener, "");
   menu.className = "picking";
-  const folders = model.state.folders[side], added = new Set();
-  openFolderPicker({container: menu, top: 0, animate: false, folders, added, current, kbName: model.state.name,
-    onChoose: folder => { closeMenu(); onChosen(folder); }, onClose: () => closeMenu({isFocusReturned: true})});
+  openFolderPicker({container: menu, top: 0, animate: false, folders: model.state.folders[side], added: new Set(), current, kbName: model.state.name,
+    onChoose: folder => { closeMenu({isFocusReturned: true}); onChosen(folder); }, onClose: () => closeMenu({isFocusReturned: true})});
   placeMenu();
 }
 
-async function runMenuAction(action) {
-  const {key, path, side} = menuTarget, opener = menuOpener;
-  const entry = model.entryByKey.get(key), target = key || `folder:${path}`;
-  const currentPath = entry ? entry[side] : path;
-  if (action === "rename") return askName("Name", entry ? titleOf(currentPath) : nameOf(path), name => change("place", {key: target, side, name}));
-  if (action === "move") return askFolder(opener, side, folderOf(currentPath), folder => change("place", {key: target, side, folder}));
-  if (action === "new-folder") return askName("Name of the new folder", "", name => {
-    ui.isOpenByPath[ui.openingKey(path)] = true;
-    if (ui.isOnlyDifferences) showAll(true);
-    return change("create_folder", {side, folder: path ? `${path}/${name}` : name});
-  });
-  closeMenu({isFocusReturned: true});
-  if (action === "new-note") return createNote(side, path);
-  if (action === "delete") return change("delete", {key: target, side});
-  if (action === "private") {
-    const folders = model.state.private, isPrivate = folders.includes(path);
-    await post("/api/kb/excluded", {folders: isPrivate ? folders.filter(folder => folder !== path) : [...folders, path]}).catch(error => toast(error.message));
-    await refresh({isRedrawn: true});
-  }
+/** The file or the folder whose menu is open: its key for `/api/kb/change`, its side and its path there. */
+function targetOfMenu() {
+  const {key, path, side} = menuTarget, entry = model.entryByKey.get(key);
+  return {key: key || `folder:${path}`, side, path: entry ? entry[side] : path, title: entry ? titleOf(entry[side]) : nameOf(path)};
 }
 
-// ---- A file or a folder dragged to a folder: a copy of its row follows the pointer, which holds it by the point pressed.
-let drag = null, isClickSpent = false;
+async function setPrivateFolders(folders, message, {isUndone = false} = {}) {
+  const previousFolders = model.state.private;
+  try { await post("/api/kb/excluded", {folders}); }
+  catch (error) { toast(error.message); return; }
+  await refresh({isRedrawn: true});
+  toast(isUndone ? `Undone: ${message}` : message, isUndone ? null : () => setPrivateFolders(previousFolders, message, {isUndone: true}));
+}
+
+// ---- The clicks, by the `data-act` of the control.
+function toggleFolder(row) {
+  ui.isOpenByPath[ui.openingKey(row.dataset.toggle)] = row.getAttribute("aria-expanded") !== "true";
+  keepChoices();
+  drawList();
+}
+
+function showAll(isAll) {
+  ui.isOnlyDifferences = !isAll;
+  keepChoices();
+  draw();
+}
+
+/** Sets one of the choices and draws the list with it. */
+function choose(choice) {
+  Object.assign(ui, choice);
+  keepChoices();
+  drawList();
+}
+
+/** Says on a button what it is doing. It ignores the clicks until the list is drawn again, and keeps the focus. */
+function showBusy(button, text) {
+  button.setAttribute("aria-disabled", "true");
+  button.textContent = text;
+}
+
+const HANDLERS = {
+  // The list.
+  "open-note": ({dataset}) => select({key: dataset.entry}),
+  "open-page": ({dataset}) => select({page: dataset.page}),
+  "toggle-folder": (row, clicked) => row.dataset.entry && !clicked.closest(".chev") ? select({key: row.dataset.entry}) : toggleFolder(row),
+  "toggle-kinds": () => choose({isKindsOpen: !ui.isKindsOpen}),
+  "arrange": ({dataset}) => choose({arrange: dataset.arrange}),
+  "hide-ids-notice": () => choose({isIdsNoticeHidden: true}),
+  "show-ignored": () => change("leave", {keys: []}),
+  "copy-kind": ({dataset}) => change("copy_kind", {kind: dataset.copiedKind, source: "ai"}),
+  "copy-all": async button => {
+    showBusy(button, "Copying…");
+    await change("copy_all");
+    drawList();
+  },
+  "backup": async button => {
+    showBusy(button, "Backing up…");
+    const backup = await post("/api/kb/backup", {}).catch(error => ({error: error.message}));
+    toast(backup.error ? `Backup failed. ${backup.error}` : `Backed up ${NAME.mine}`);
+    await refresh();
+    drawList();
+  },
+  "add-ids": async button => {
+    showBusy(button, "Adding ids…");
+    const answer = await post("/api/kb/ids", {}).catch(error => { toast(error.message); return null; });
+    if (answer) toast(`Added ids to ${plural(answer.n_of_notes, "note")}${answer.commit ? ` in commit ${answer.commit.slice(0, 7)}` : ""}`);
+    await refresh({isRedrawn: true});
+    if (ui.selected?.isSettings) await drawPane();
+  },
+  // The open file.
+  "close": () => select(null),
+  "menu": openActions,
+  "view": ({dataset}) => pane.flush().then(() => drawPane({view: dataset.view})),
+  "decide": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source}),
+  "ignore": () => change("leave", {keys: [ui.selected.key]}),
+  "copy-part": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source, parts: [dataset.part]}),
+  "copy-passage": button => pane.copyPassage(button),
+  "move-page": button => askFolder(button, "mine", ui.pageFolder, async folder => {
+    ui.pageFolder = folder;
+    const answer = await change("keep_page", {address: ui.selected.page, folder});
+    projects = (await read("/api/kb/pages")).projects;
+    if (answer) await select({key: answer.note});
+  }),
+  "retry": () => model ? drawPane() : start(),
+  "reload": () => location.reload(),
+  // The menu.
+  "rename": () => {
+    const {key, side, title} = targetOfMenu();
+    askName({label: "Name", name: title, button: "Rename"}, name => change("place", {key, side, name}));
+  },
+  "move": () => {
+    const {key, side, path} = targetOfMenu();
+    askFolder(menuOpener, side, folderOf(path), folder => change("place", {key, side, folder}));
+  },
+  "delete": () => {
+    const {key, side} = targetOfMenu();
+    closeMenu({isFocusReturned: true});
+    return change("delete", {key, side});
+  },
+  "new-note-here": () => {
+    const {side, path} = targetOfMenu();
+    closeMenu({isFocusReturned: true});
+    return createNote(side, path);
+  },
+  "new-folder": () => {
+    const {side, path} = targetOfMenu();
+    askName({label: "Name of the new folder", button: "Create"}, name => {
+      if (ui.isOnlyDifferences) showAll(true);
+      ui.isOpenByPath[ui.openingKey(path)] = true;
+      return change("create_folder", {side, folder: path ? `${path}/${name}` : name});
+    });
+  },
+  "private": () => {
+    const {path, title} = targetOfMenu(), folders = model.state.private;
+    closeMenu({isFocusReturned: true});
+    return folders.includes(path) ? setPrivateFolders(folders.filter(folder => folder !== path), `Let the agent read ${title}`)
+      : setPrivateFolders([...folders.filter(folder => !isUnder(folder, path)), path], `Made ${title} private`);
+  },
+};
+HANDLERS["new-note"] = () => {
+  const side = ui.arrange, path = model.entryByKey.get(ui.selected?.key)?.[side];
+  return createNote(side, path ? folderOf(path) : "");
+};
+
+let isClickSpent = false;
+
+document.addEventListener("click", ({target}) => {
+  const control = target.closest("[data-act]");
+  if (isClickSpent || control?.getAttribute("aria-disabled") === "true") return;
+  if (!menu.hidden && !menu.contains(target)) {
+    const isOpener = control === menuOpener;
+    closeMenu({isFocusReturned: isOpener});
+    if (isOpener) return;
+  }
+  if (control && (model || control.dataset.act === "retry")) HANDLERS[control.dataset.act]?.(control, target);
+});
+listPane.addEventListener("change", ({target}) => {
+  const {kind} = target.dataset;
+  if (!kind) return;
+  ui.kinds[target.checked ? "add" : "delete"](kind);
+  keepChoices();
+  draw();
+});
+searchField.addEventListener("input", () => { if (model) searchFor(searchField.value); });
+$("#only-differences").addEventListener("click", () => showAll(false));
+$("#all-notes").addEventListener("click", () => showAll(true));
+$("#undo").addEventListener("click", () => change("undo"));
+$("#redo").addEventListener("click", () => change("redo"));
+$("#settings").addEventListener("click", () => select({isSettings: true}));
+$("#new-note").addEventListener("click", () => HANDLERS["new-note"]());
+
+// ---- The drag of a file or a folder to a folder. A copy of its row follows the pointer, held by the point pressed.
+let drag = null;
 
 listPane.addEventListener("pointerdown", event => {
   const row = event.target.closest(".line[data-folder] > .folder, .file[data-entry]:not(.ghost)");
@@ -369,8 +538,8 @@ function aimDrag(target) {
   target?.classList.add("drop");
   drag.target = target;
   clearTimeout(drag.hoverTimer);
-  const folder = $(".folder[aria-expanded='false']", target || document.createElement("i"));
-  if (folder) drag.hoverTimer = setTimeout(() => toggleFolder(folder), OPEN_ON_HOVER_MS);
+  const closedFolder = target?.querySelector(".folder[aria-expanded='false']");
+  if (closedFolder) drag.hoverTimer = setTimeout(() => toggleFolder(closedFolder), OPEN_ON_HOVER_MS);
 }
 
 function scrollWhileDragging(pointerY) {
@@ -396,116 +565,47 @@ addEventListener("pointermove", moveDrag);
 addEventListener("pointerup", () => endDrag({isDropped: true}));
 addEventListener("pointercancel", () => endDrag({isDropped: false}));
 
-// ---- Clicks.
-function toggleFolder(row) {
-  ui.isOpenByPath[ui.openingKey(row.dataset.toggle)] = row.getAttribute("aria-expanded") !== "true";
-  keepChoices();
-  drawList();
-}
-
-function showAll(isAll) {
-  ui.isOnlyDifferences = !isAll;
-  keepChoices();
-  draw();
-}
-
-const ACTIONS = {
-  "copy-all": async button => {
-    button.disabled = true;
-    $("span", button).textContent = "Copying…";
-    await change("copy_all");
-    drawList();
-  },
-  "show-left": () => change("leave", {keys: []}),
-  "close": () => select(null),
-  "backup": async () => {
-    const backup = await post("/api/kb/backup", {}).catch(error => ({error: error.message}));
-    toast(backup.error || "kulmine backed up your KB.");
-    await refresh();
-  },
-  "give-ids": async button => {
-    button.disabled = true;
-    button.textContent = "Giving ids…";
-    const answer = await post("/api/kb/ids", {}).catch(error => { toast(error.message); return null; });
-    if (answer) toast(`${plural(answer.n_of_notes, "note")} got an id${answer.commit ? `, in commit ${answer.commit.slice(0, 7)}` : ""}.`);
-    await refresh({isRedrawn: true});
-  },
-  "keep": button => askFolder(button, "mine", ui.pageFolder, async folder => {
-    ui.pageFolder = folder;
-    keepChoices();
-    const answer = await change("keep_page", {address: ui.selected.page, folder});
-    projects = (await read("/api/kb/pages")).projects;
-    if (answer) await select({key: answer.note});
-  }),
-};
-
-function onClick(event) {
-  const control = event.target.closest("button");
-  if (isClickSpent) return;
-  if (!menu.hidden && !menu.contains(event.target) && !control?.dataset.menu) closeMenu();
-  if (!control || !model) return;
-  const {dataset} = control;
-  if (menu.contains(control)) { if (dataset.menuAct) runMenuAction(dataset.menuAct); return; }
-  if (dataset.menu) return openActions(control);
-  if (dataset.toggle && !(dataset.entry && !event.target.closest(".chev"))) return toggleFolder(control);
-  if (dataset.entry) return select({key: dataset.entry});
-  if (dataset.page) return select({page: dataset.page});
-  if (dataset.arrange) { ui.arrange = dataset.arrange; keepChoices(); return drawList(); }
-  if (dataset.view) return pane.flush().then(() => drawPane({view: dataset.view}));
-  if (dataset.decide === "leave") return change("leave", {keys: [ui.selected.key]});
-  if (dataset.decide) return change("copy", {keys: [ui.selected.key], source: dataset.decide});
-  if (dataset.copy) return change("copy", {keys: [ui.selected.key], source: dataset.source, parts: ui.selected.key.startsWith("folder:") ? [] : [dataset.copy]});
-  if (dataset.passage) return pane.copyPassage(control);
-  if (dataset.bulk) return change("copy_kind", {kind: dataset.bulk, source: "ai"});
-  if (dataset.act) return ACTIONS[dataset.act]?.(control);
-}
-
-document.addEventListener("click", onClick);
-listPane.addEventListener("change", event => {
-  const {kind} = event.target.dataset;
-  if (!kind) return;
-  ui.kinds[event.target.checked ? "add" : "delete"](kind);
-  keepChoices();
-  draw();
-});
-searchField.addEventListener("input", () => searchFor(searchField.value));
-$("#only-differences").addEventListener("click", () => showAll(false));
-$("#all-notes").addEventListener("click", () => showAll(true));
-$("#undo").addEventListener("click", () => change("undo"));
-$("#redo").addEventListener("click", () => change("redo"));
-$("#settings").addEventListener("click", () => select({isSettings: true}));
-$("#new-note").addEventListener("click", () => {
-  const side = ui.arrange, path = model.entryByKey.get(ui.selected?.key)?.[side];
-  createNote(side, path ? folderOf(path) : "");
-});
-
 // ---- Keys.
+const isInText = ({target}) => Boolean(target.closest?.("input:not([type=checkbox]), textarea, select, .cm-editor"));
+const isCommand = event => (event.metaKey || event.ctrlKey) && !event.altKey;
+
+function moveInMenu(event) {
+  const menuRows = [...menu.querySelectorAll("[role=menuitem]")], current = menuRows.indexOf(document.activeElement);
+  const next = {ArrowDown: (current + 1) % menuRows.length, ArrowUp: current - 1, Home: 0, End: -1}[event.key];
+  if (!menuRows.length || next === undefined) return false;
+  menuRows.at(next).focus();
+  return true;
+}
+
 addEventListener("keydown", event => {
   if (event.isComposing || !model) return;
-  const isCommand = event.metaKey || event.ctrlKey, key = event.key.toLowerCase();
-  const isInText = event.target.closest?.("input:not([type=checkbox]), textarea, select, .cm-editor");
-  if (isCommand && key === "p" && !event.shiftKey || key === "/" && !isCommand && !isInText) {
+  const key = event.key.toLowerCase(), isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
+  if (isCommand(event) && key === "k" && !event.shiftKey || key === "/" && isPlain && !isInText(event)) {
     event.preventDefault();
+    // A narrow window shows the list again, with its search.
+    if (document.body.classList.contains("narrow") && ui.selected) select(null);
     searchField.focus();
     searchField.select();
   } else if (event.target === searchField && event.key === "Enter") {
     listPane.querySelector(".file")?.click();
   } else if (event.target === searchField && event.key === "Escape") {
     clearSearch();
-  } else if (menu.contains(event.target) && ["ArrowDown", "ArrowUp"].includes(event.key) && $("[role=menuitem]", menu)) {
-    event.preventDefault();
-    const items = [...menu.querySelectorAll("[role=menuitem]")], step = event.key === "ArrowDown" ? 1 : -1;
-    items.at((items.indexOf(document.activeElement) + step) % items.length).focus();
-  } else if ((!isInText || event.target === searchField) && !isCommand && event.key.startsWith("Arrow")) {
+  } else if (menu.contains(event.target)) {
+    // Tab leaves the menu from the tool that opened it.
+    if (event.key === "Tab" && $("[role=menu]", menu)) closeMenu({isFocusReturned: true});
+    else if (moveInMenu(event)) event.preventDefault();
+  } else if (isPlain && event.key.startsWith("Arrow") && (!isInText(event) || event.target === searchField)) {
     if (moveInTree(event, {list: listPane, searchField, toggle: toggleFolder})) event.preventDefault();
-  } else if (!isInText && isCommand && key === "z") {
-    event.preventDefault();
-    change(event.shiftKey ? "redo" : "undo");
-  } else if (!isInText && event.ctrlKey && key === "y") {
-    event.preventDefault();
-    change("redo");
   }
 }, true);
+
+// The editor and the toast with an Undo button take their ⌘Z before the screen does.
+addEventListener("keydown", event => {
+  const key = event.key.toLowerCase();
+  if (event.isComposing || event.defaultPrevented || !model || !isCommand(event) || isInText(event) || !["z", "y"].includes(key)) return;
+  event.preventDefault();
+  change(key === "y" || event.shiftKey ? "redo" : "undo");
+});
 
 // ---- The window.
 addEventListener("popstate", () => { if (model) select(selectedIn(location.hash), {isPushed: false}); });
@@ -513,46 +613,62 @@ addEventListener("beforeunload", event => { if (pane.isPending) { pane.flush(); 
 
 // ---- The start.
 let snippets = [];
+/** Settles once a note can open in the editor, or as plain text when the editor is late. */
+let editorReady = null;
 
 /** Takes the snippets of the KB again. Returns whether they run: the editor keeps the ones it had when they fail. */
 async function reloadSnippets() {
   const {source} = await read("/api/kb/snippets");
+  // The snippets belong to the editor: without a network neither is here.
+  if (!await loadEditor()) return true;
   try {
     snippets = await snippetExtension(source);
     return true;
   } catch (error) {
-    toast(`Your LaTeX snippets fail to run: ${error.message}`);
+    toast(`Fix your LaTeX snippets in KB settings: ${error.message}`);
     return false;
   }
 }
 
 function showConnection(kbState) {
-  model = null;
+  pane.close();
+  openNote = model = null;
   document.body.classList.add("is-connecting");
   drawConnection(notePane, kbState, async () => {
     document.body.classList.remove("is-connecting");
     history.replaceState(null, "", location.pathname);
-    ui.selected = null;
+    ui.lastHash = "";
     await start();
   });
 }
 
 async function start() {
-  const kbState = await read("/api/kb/state");
-  if (!kbState.kb) return showConnection(kbState);
-  model = new KBModel(kbState);
-  if (!kbState.has_agent) ui.isOnlyDifferences = false;
-  await reloadSnippets();
-  ui.selected = selectedIn(location.hash);
-  document.body.classList.toggle("has-open", Boolean(ui.selected));
-  draw();
-  projects = (await read("/api/kb/pages")).projects;
-  drawList();
-  await drawPane();
+  notePane.innerHTML = LOADING;
+  try {
+    const kbState = await read("/api/kb/state");
+    if (!kbState.kb) return showConnection(kbState);
+    model = new KBModel(kbState);
+    if (!kbState.has_agent) ui.isOnlyDifferences = false;
+    const editorLoading = Promise.all([loadEditor(), reloadSnippets().catch(error => toast(error.message))]);
+    editorReady = Promise.race([editorLoading, new Promise(resolve => { setTimeout(resolve, EDITOR_WAIT_MS); })]);
+    // An editor that arrives late takes the place of the plain text.
+    editorLoading.then(([isLoaded]) => { if (isLoaded && $(".no-network", notePane)) redrawNote(); });
+    if (!location.hash && ui.lastHash) history.replaceState(null, "", ui.lastHash);
+    ui.selected = selectedIn(location.hash);
+    document.body.classList.toggle("has-open", Boolean(ui.selected));
+    draw();
+    projects = (await read("/api/kb/pages")).projects;
+    drawList();
+    await drawPane();
+  } catch (error) {
+    model = null;
+    document.body.classList.add("has-open");
+    notePane.innerHTML = failureHTML(error);
+  }
 }
 
 setInterval(() => {
   if (document.visibilityState !== "visible" || !model || drag || !menu.hidden) return;
   refresh().catch(() => { /* The server restarts: the next reading finds it. */ });
 }, POLL_MS);
-start().catch(error => { notePane.innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`; });
+start();

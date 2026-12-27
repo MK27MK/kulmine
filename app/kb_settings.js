@@ -1,15 +1,17 @@
-// The settings of the knowledge base (KB) screen: the folder it reads, the backup of the user's notes to git, the private
-// folders, the LaTeX snippets of the editor. Without a connected KB, the screen asks for its folder first.
-import {escapeHtml, post, toast} from "/shared.js";
-import {isUnder} from "/kb_tree.js";
-import {iconHTML} from "/actions.js";
-import {BACK} from "/tree.js";
+// The settings of the knowledge base (KB) screen: the folder it reads, the ids that match a note across moves, the backup of the user's notes to
+// git, the private folders, the LaTeX snippets of the editor. Without a connected KB, the screen asks for its folder first.
+import {escapeHtml, iconHTML} from "/actions.js";
+import {paneHeadHTML} from "/kb_note.js";
+import {NAME, isUnder, keepFocus} from "/kb_tree.js";
+import {post, toast} from "/shared.js";
 
 const MINUTES = [0, 5, 10, 30, 60];
+const SNIPPETS_FILE = "<code>.kulmine/latex-snippets.js</code>";
+const SAVED_BY_CHANGE = `Your first change saves a copy in ${NAME.mine}, in ${SNIPPETS_FILE}.`;
 const ORIGIN = {
-  kulmine: "These are the snippets of your KB, in <code>.kulmine/latex-snippets.js</code>.",
-  obsidian: "These come from Obsidian's Latex Suite plugin. Your first change here saves them in your KB, in <code>.kulmine/latex-snippets.js</code>.",
-  default: "These are kulmine's own. Your first change here saves them in your KB, in <code>.kulmine/latex-snippets.js</code>.",
+  kulmine: `Snippets from ${NAME.mine}, in ${SNIPPETS_FILE}.`,
+  obsidian: `Snippets from Obsidian's Latex Suite. ${SAVED_BY_CHANGE}`,
+  default: `kulmine's default snippets. ${SAVED_BY_CHANGE}`,
 };
 
 /** Runs a request of the user's, and shows why it failed. */
@@ -22,9 +24,9 @@ async function request(path, body) {
 export function drawConnection(element, {obsidian_folders: knownFolders, connected_name: connectedName = ""}, onConnected) {
   const knownFolderRows = knownFolders.map(path => `<li><div class="line"><button type="button" class="file" data-connect="${escapeHtml(path)}">${iconHTML("folder")}` +
     `<span class="name">${escapeHtml(path.split("/").pop())}<small>${escapeHtml(path)}</small></span></button></div></li>`).join("");
-  element.innerHTML = `<div class="paper settings"><section><h2>My KB</h2><p>Pick your knowledge base (KB), a folder of markdown notes on this computer. kulmine shows it here as My KB, ` +
-    `next to AI KB, the version the agent keeps for itself.</p>${knownFolderRows ? `<ul class="tree">${knownFolderRows}</ul>` : ""}` +
-    `<form class="row-form"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Path of the folder" required autocomplete="off">` +
+  element.innerHTML = `<div class="paper settings"><section><h1>${NAME.mine}</h1><p>Choose the folder of markdown notes to use as ${NAME.mine}, your knowledge base. ` +
+    `The agent keeps its own version beside it, ${NAME.ai}.</p>${knownFolderRows ? `<ul class="tree">${knownFolderRows}</ul>` : ""}` +
+    `<form class="row-form"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Folder path" required autocomplete="off" spellcheck="false">` +
     `<button type="submit" class="btn primary">Connect</button></form>` +
     `${connectedName ? `<button type="button" class="btn" data-keep-kb>Keep ${escapeHtml(connectedName)}</button>` : ""}</section></div>`;
   const connect = async path => { if (await request("/api/kb/connect", {path})) await onConnected(); };
@@ -34,47 +36,58 @@ export function drawConnection(element, {obsidian_folders: knownFolders, connect
     connect(event.target.path.value.trim());
   });
   for (const button of element.querySelectorAll("[data-connect]")) button.addEventListener("click", () => connect(button.dataset.connect));
+  element.querySelector("[data-connect], input").focus();
 }
 
-const backupStatus = ({at, error}) => error ? `The last one stopped: ${error}`
-  : at ? `Last one ${new Date(at * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "No backup from kulmine yet";
+const backupStatus = ({at, error}) => error ? `Backup failed. ${error}`
+  : at ? `Last backup: ${new Date(at * 1000).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"})}` : "No backups yet";
+
+const intervalName = minutes => !minutes ? "Off" : minutes === 60 ? "Every hour" : `Every ${minutes} minutes`;
 
 function backupHTML({is_repository: isRepository, backup}) {
   if (!isRepository) {
-    return `<section><h2>Backup</h2><p>Your KB is not a git repository yet. Run <code>git init</code> in its folder: git then keeps every version of your notes, and ` +
-      `the agent can keep a version of its own.</p></section>`;
+    return `<section><h3>Backup</h3><p>Backups need a git repository. Run <code>git init</code> in the KB's folder. The agent can then keep ${NAME.ai} too.</p></section>`;
   }
   const minutes = [...new Set([...MINUTES, backup.minutes])].sort((first, second) => first - second);
-  const options = minutes.map(choice => `<option value="${choice}"${choice === backup.minutes ? " selected" : ""}>${choice ? `Every ${choice} minutes` : "Off"}</option>`).join("");
-  const reach = backup.has_remote ? "takes the ones you changed on another computer and pushes yours to GitHub"
-    : "on this computer alone until you connect its folder to a GitHub repository with <code>git remote add origin</code>";
-  return `<section><h2>Backup</h2><p>While kulmine is open it commits your notes, ${reach}.</p>` +
-    `<div class="row-form"><select aria-label="How often" data-backup-minutes>${options}</select><button type="button" class="btn" data-backup-now>Back up now</button>` +
-    `<span class="lead" data-backup-status>${escapeHtml(backupStatus(backup))}</span></div></section>`;
+  const options = minutes.map(choice => `<option value="${choice}"${choice === backup.minutes ? " selected" : ""}>${intervalName(choice)}</option>`).join("");
+  const explanation = backup.has_remote ? "While the app is open, kulmine commits your notes at this interval and syncs them with GitHub."
+    : "While the app is open, kulmine commits your notes at this interval. To sync them with GitHub, run <code>git remote add origin URL</code> in the folder.";
+  return `<section><h3>Backup</h3><p>${explanation}</p><div class="row-form"><select aria-label="Backup interval" data-backup-minutes>${options}</select>` +
+    `<button type="button" class="btn" data-backup-now>Back up now</button></div><p class="lead" data-backup-status role="status">${escapeHtml(backupStatus(backup))}</p></section>`;
 }
 
-function privateHTML({private: folders, folders: {mine}}) {
-  const chips = folders.map(folder => `<li class="folder-chip">${iconHTML("lock")}<span>${escapeHtml(folder)}</span>` +
-    `<button type="button" class="k-tool" data-open-folder="${escapeHtml(folder)}" data-tip="Let the agent read it" aria-label="Let the agent read ${escapeHtml(folder)}">` +
-    `${iconHTML("close")}</button></li>`).join("");
-  const foldersToMakePrivate = mine.filter(folder => !folders.some(skipped => isUnder(folder, skipped)));
-  return `<section><h2>Private folders</h2><p>You read and edit these folders here. Sessions and searches of the agent skip them.</p>` +
-    `${chips ? `<ul class="folder-chips">${chips}</ul>` : ""}<form class="row-form" data-private><select aria-label="Folder to make private">` +
-    `${foldersToMakePrivate.map(folder => `<option>${escapeHtml(folder)}</option>`).join("")}</select><button type="submit" class="btn">Make private</button></form></section>`;
+const idsHTML = ({has_agent: hasAgent, has_ids: hasIds}) => !hasAgent || hasIds ? "" : `<section><h3>Note ids</h3>` +
+  `<p>Your notes have no ids yet. An id lets kulmine match the two versions of a note after a move or a rename. It adds one line to each note's properties, in one commit you can revert.</p>` +
+  `<button type="button" class="btn" data-act="add-ids">Add ids</button></section>`;
+
+function privateHTML({private: privateFolders, folders: {mine}}) {
+  const folderRows = privateFolders.map(folder => `<li>${iconHTML("lock")}<span class="name">${escapeHtml(folder)}</span>` +
+    `<button type="button" class="btn" data-open-folder="${escapeHtml(folder)}" aria-label="Let the agent read ${escapeHtml(folder)}">Let the agent read it</button></li>`).join("");
+  const otherFolders = mine.filter(folder => !privateFolders.some(privateFolder => isUnder(folder, privateFolder)));
+  const form = `<form class="row-form" data-private><select aria-label="Folder to make private">${otherFolders.map(folder => `<option>${escapeHtml(folder)}</option>`).join("")}</select>` +
+    `<button type="submit" class="btn">Make private</button></form>`;
+  return `<section><h3>Private folders</h3><p>kulmine leaves these folders out of the agent's searches and ${NAME.ai}. You still see and edit them here.</p>` +
+    `${folderRows ? `<ul class="private-folders">${folderRows}</ul>` : ""}${otherFolders.length ? form : ""}</section>`;
 }
 
-const snippetsHTML = ({source, origin}) => `<section><h2>LaTeX snippets</h2><p>${ORIGIN[origin]}</p>` +
+const snippetsHTML = ({source, origin}) => `<section><h3>LaTeX snippets</h3><p>${ORIGIN[origin]}</p>` +
   `<textarea class="code snippets" spellcheck="false" aria-label="LaTeX snippets">${escapeHtml(source)}</textarea>` +
-  `<div class="row-form"><button type="button" class="btn primary" data-save-snippets disabled>Save snippets</button></div></section>`;
+  `<button type="button" class="btn primary" data-save-snippets disabled>Save</button></section>`;
 
 /** Draws the settings of the connected KB. `actions` are the ones of the screen: `read(path)`, `refresh(options)`,
  * `reloadSnippets()` and `reconnect(kbState)`. */
 export async function drawSettings(element, kbState, actions) {
-  const snippets = await actions.read("/api/kb/snippets");
-  element.innerHTML = `<div class="panehead">${BACK}<span class="what">KB settings</span></div><div class="paper settings">` +
-    `<section><h2>${escapeHtml(kbState.name)}</h2><p class="path">${escapeHtml(kbState.path)}</p>` +
-    `<div class="row-form"><button type="button" class="btn" data-change-kb>Change KB</button></div></section>` +
-    `${backupHTML(kbState)}${privateHTML(kbState)}${snippetsHTML(snippets)}</div>`;
+  const {scrollTop} = element, typedSnippets = element.querySelector(".snippets")?.value;
+  let snippets;
+  try { snippets = await actions.read("/api/kb/snippets"); }
+  catch (error) { toast(error.message); snippets = null; }
+  keepFocus(element, () => {
+    element.innerHTML = paneHeadHTML({title: "KB settings"}) + `<div class="paper settings">` +
+      `<section><h3>${escapeHtml(kbState.name)}</h3><p class="lead">${escapeHtml(kbState.path)}</p>` +
+      `<button type="button" class="btn" data-change-kb>Change KB</button></section>` +
+      `${idsHTML(kbState)}${backupHTML(kbState)}${privateHTML(kbState)}${snippets ? snippetsHTML(snippets) : ""}</div>`;
+  });
+  element.scrollTop = scrollTop;
   const findInSettings = selector => element.querySelector(selector);
 
   findInSettings("[data-change-kb]").addEventListener("click", async () => actions.reconnect({...await actions.read("/api/kb/known"), connected_name: kbState.name}));
@@ -82,36 +95,46 @@ export async function drawSettings(element, kbState, actions) {
     if (await request("/api/kb/backup", {minutes: Number(event.target.value)})) await actions.refresh();
   });
   findInSettings("[data-backup-now]")?.addEventListener("click", async event => {
-    event.target.disabled = true;
+    const button = event.target, status = findInSettings("[data-backup-status]");
+    button.disabled = true;
+    status.textContent = "Backing up…";
     const backup = await request("/api/kb/backup", {});
-    event.target.disabled = false;
-    if (backup) findInSettings("[data-backup-status]").textContent = backupStatus(backup);
+    button.disabled = false;
+    button.focus();
+    status.textContent = backupStatus(backup || kbState.backup);
     await actions.refresh();
   });
 
-  const makePrivate = async folders => {
+  const setPrivateFolders = async folders => {
     if (!await request("/api/kb/excluded", {folders})) return;
     await actions.refresh({isRedrawn: true});
-    const {scrollTop} = element;
     await drawSettings(element, await actions.read("/api/kb/state"), actions);
-    element.scrollTop = scrollTop;
   };
-  findInSettings("[data-private]").addEventListener("submit", event => {
+  findInSettings("[data-private]")?.addEventListener("submit", event => {
     event.preventDefault();
     const folder = event.target.querySelector("select").value;
     // A folder made private covers the ones inside it.
-    if (folder) makePrivate([...kbState.private.filter(skipped => !isUnder(skipped, folder)), folder]);
+    if (folder) setPrivateFolders([...kbState.private.filter(privateFolder => !isUnder(privateFolder, folder)), folder]);
   });
   for (const button of element.querySelectorAll("[data-open-folder]")) {
-    button.addEventListener("click", () => makePrivate(kbState.private.filter(folder => folder !== button.dataset.openFolder)));
+    button.addEventListener("click", () => setPrivateFolders(kbState.private.filter(folder => folder !== button.dataset.openFolder)));
   }
+  if (snippets) bindSnippets(findInSettings, snippets, typedSnippets, actions);
+}
 
+/** Saves the snippets with their button. `typedSnippets` are the ones the user had typed before this drawing. */
+function bindSnippets(findInSettings, {source}, typedSnippets, actions) {
   const area = findInSettings(".snippets"), save = findInSettings("[data-save-snippets]");
-  area.addEventListener("input", () => { save.disabled = area.value === snippets.source; });
+  let savedSource = source;
+  if (typedSnippets !== undefined) area.value = typedSnippets;
+  const showWhetherSaved = () => { save.disabled = area.value === savedSource; };
+  area.addEventListener("input", showWhetherSaved);
+  showWhetherSaved();
   save.addEventListener("click", async () => {
     if (!await request("/api/kb/snippets", {source: area.value})) return;
-    snippets.source = area.value;
-    save.disabled = true;
-    if (await actions.reloadSnippets()) toast("kulmine saved your snippets.");
+    savedSource = area.value;
+    showWhetherSaved();
+    area.focus();
+    if (await actions.reloadSnippets()) toast("Saved the snippets");
   });
 }

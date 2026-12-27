@@ -1,8 +1,7 @@
 // The left side of the knowledge base (KB) screen, as HTML: the kinds of difference to show, one tree for the user's KB and
 // the agent's, the search matches and the pages of every project. `KBModel` answers the questions of the tree and of the note
 // about the KB's files; `kb_screen.js` puts the HTML on the screen and follows its clicks.
-import {escapeHtml} from "/shared.js";
-import {CHEVRON, iconHTML} from "/actions.js";
+import {CHEVRON, escapeHtml, iconHTML, toolHTML} from "/actions.js";
 import {byName, comparable, folderOf, nameOf, plural} from "/tree.js";
 
 export const NAME = {mine: "My KB", ai: "AI KB"};
@@ -13,16 +12,17 @@ export const DEFAULT_KINDS = new Set(["text", "place", "single"]);
 
 /** Each kind of difference, with its name and what it means. */
 export const KINDS = {
-  text: {label: "Text", hint: "The words of the note differ"},
-  place: {label: "Place", hint: "Another folder or another name"},
-  single: {label: "Only in one", hint: "One KB has the note, the other lacks it"},
-  links: {label: "Links", hint: "Same words, different [[links]]"},
-  index: {label: "Index", hint: "Summary, aliases and other properties, used by the search"},
+  text: {label: "Text", hint: "Different text"},
+  place: {label: "Place", hint: "Different folder or name"},
+  single: {label: "In one KB", hint: "Missing from the other KB"},
+  links: {label: "Links", hint: "Same text, different [[links]]"},
+  index: {label: "Properties", hint: "Different summary, aliases or other properties"},
 };
 const ICON_BY_KIND = {text: "pencil", place: "move", links: "links", index: "properties", single: "plus"};
 const iconOfKind = kind => iconHTML(ICON_BY_KIND[kind]);
 const IS_COPIED_IN_BULK = {links: true, index: true};
-const WHO = {mine: "changed by you", ai: "changed by the agent", both: "changed by both"};
+const WHO = {mine: "you changed it", ai: "the agent changed it", both: "both changed it"};
+const PRIVATE = "Private: left out of the agent's searches and AI KB";
 
 // ---- Paths.
 export const isNote = path => /\.md$/i.test(path);
@@ -73,13 +73,36 @@ export class KBModel {
   }
 }
 
-// ---- The marks of a row: one icon for each kind of difference, in the colour of its author.
+// ---- The focus through a redraw.
+const CONTROLS = "button, a[href], input, select, textarea";
+/** The attributes that tell a control from the others, without the ones that change with its state. */
+const identityOf = ({localName, type, dataset: {tip, key, count, ...identity}}) => JSON.stringify([localName, type, identity]);
+
+/** Redraws the content of `element` with `draw`. The control that had the focus gets it back, or else the button now in its
+ * place, so that the next Tab goes on from there. */
+export function keepFocus(element, draw) {
+  const focusedControl = document.activeElement, controlsIn = selector => [...element.querySelectorAll(selector)].filter(control => !control.disabled);
+  if (!element.contains(focusedControl) || !focusedControl.matches(CONTROLS)) return draw();
+  const index = controlsIn("button, a[href]").indexOf(focusedControl), identity = identityOf(focusedControl), {selectionStart} = focusedControl;
+  draw();
+  if (focusedControl.isConnected) return;
+  const twin = controlsIn(CONTROLS).find(control => identityOf(control) === identity), buttons = controlsIn("button, a[href]");
+  (twin || buttons[Math.min(Math.max(index, 0), buttons.length - 1)] || element).focus({preventScroll: true});
+  if (twin?.matches("textarea")) twin.setSelectionRange(selectionStart, selectionStart);
+}
+
+// ---- The marks of a row: one icon for each kind of difference, in the colour of its author, and the author's name when the
+// agent is not the only one.
+const markHTML = (tip, className, icon) => `<span class="mark${className}" role="img" aria-label="${tip}" data-tip="${tip}">${icon}</span>`;
+const privateMarkHTML = () => markHTML(PRIVATE, "", iconHTML("lock"));
+
 export function marksHTML(entry, kinds) {
-  const shown = Object.entries(entry.kinds || {}).filter(([kind]) => kinds.has(kind));
-  return `<span class="marks">${shown.map(([kind, author]) => {
-    const owner = entry.mine ? "mine" : "ai", isSingle = kind === "single";
-    const tip = isSingle ? `Only in ${NAME[owner]}` : `${KINDS[kind].label}: ${WHO[author]}`;
-    return `<span class="mark by-${isSingle ? owner : author}" data-tip="${tip}">${iconOfKind(kind)}</span>`;
+  const shownKinds = Object.entries(entry.kinds || {}).filter(([kind]) => kinds.has(kind)), owner = entry.mine ? "mine" : "ai";
+  const changes = shownKinds.filter(([kind]) => kind !== "single"), isByAgent = changes.every(([, author]) => author === "ai");
+  const author = isByAgent ? "" : changes.every(([, changeAuthor]) => changeAuthor === "mine") ? "You" : "Both";
+  return `<span class="marks">${author && `<span class="by" aria-hidden="true">${author}</span>`}${shownKinds.map(([kind, changeAuthor]) => {
+    const isSingle = kind === "single", tip = isSingle ? `Only in ${NAME[owner]}` : `${KINDS[kind].label}: ${WHO[changeAuthor]}`;
+    return markHTML(tip, ` by-${isSingle ? owner : changeAuthor}`, iconOfKind(kind));
   }).join("")}</span>`;
 }
 
@@ -93,20 +116,20 @@ function placeElsewhere(model, entry, side) {
   return isRenamed ? `${shownFolder}/${name}` : shownFolder;
 }
 
-/** A row that opens a file, as the lists of the tree, of the search and of the linked notes draw it. */
+/** A row that opens a file, as the lists of the tree, of the search and of the backlinks draw it. */
 export function rowHTML(entry, {side, kinds, selectedKey = "", details = "", isGhost = false, more = ""}) {
   const path = entry[side] || entry[otherSide(side)];
-  return `<li><div class="line" data-side="${side}"><button type="button" class="file${isGhost ? " ghost" : ""}" data-entry="${escapeHtml(entry.key)}" data-side="${side}" ` +
+  return `<li><div class="line" data-side="${side}"><button type="button" class="file${isGhost ? " ghost" : ""}" data-act="open-note" data-entry="${escapeHtml(entry.key)}" data-side="${side}" ` +
     `aria-current="${selectedKey === entry.key}">${iconOf(path)}<span class="name">${escapeHtml(titleOf(path))}${details}</span>` +
-    `${entry.private ? `<span class="mark" data-tip="Private: no session reads it">${iconHTML("lock")}</span>` : ""}${entry.left ? "" : marksHTML(entry, kinds)}</button>${more}</div></li>`;
+    `${entry.private ? privateMarkHTML() : ""}${entry.left ? "" : marksHTML(entry, kinds)}</button>${more}</div></li>`;
 }
 
-const moreButton = (menu, {side, path = "", key = ""}, title) =>
-  `<button type="button" class="k-tool more" data-menu="${menu}" data-entry="${escapeHtml(key)}" data-path="${escapeHtml(path)}" data-side="${side}" ` +
-  `aria-haspopup="menu" aria-label="Actions on ${escapeHtml(title)}">${iconHTML("more")}</button>`;
+/** The tool that opens the menu of a file or of a folder of one side. */
+export const moreToolHTML = (menu, {side, path = "", key = "", title, className = ""}) => toolHTML("more", {act: "menu", label: `Actions on ${title}`, className,
+  attributes: {"data-menu": menu, "data-entry": key, "data-path": path, "data-side": side, "aria-haspopup": "menu", "aria-expanded": "false"}});
 
 // ---- The tree.
-function folderNode() { return {folders: new Map(), rows: []}; }
+function folderNode() { return {folders: new Map(), files: []}; }
 
 function nodeAt(root, path) {
   let node = root;
@@ -117,6 +140,11 @@ function nodeAt(root, path) {
   return node;
 }
 
+function emptyTreeHTML(model, ui) {
+  if (ui.isOnlyDifferences) return `<p class="empty">${model.differences.length ? "No differences of the selected kinds." : "No differences."}</p>`;
+  return '<div class="empty"><p>No notes yet.</p><button type="button" class="btn" data-act="new-note">New note</button></div>';
+}
+
 /** The tree with the folders of `ui.arrange`: each file once, at its own place, or at the place that stands for it when this
  * side lacks the file. */
 function treeHTML(model, ui) {
@@ -125,22 +153,22 @@ function treeHTML(model, ui) {
   const shownMoves = model.moves.filter(isShown);
   const shownFiles = model.files.filter(entry => !ui.isOnlyDifferences || isShown(entry)
     || shownMoves.some(move => entry.mine && entry.ai && isUnder(entry.mine, move.mine)));
-  if (!shownFiles.length) return `<p class="empty">${ui.isOnlyDifferences ? "The two KBs match on the kinds you ticked." : "No note here yet."}</p>`;
+  if (!shownFiles.length) return emptyTreeHTML(model, ui);
 
   const root = folderNode();
   if (!ui.isOnlyDifferences) for (const folder of model.state.folders[side]) nodeAt(root, folder);
   for (const entry of shownFiles) {
     const isGhost = !entry[side];
-    nodeAt(root, isGhost ? model.translated(folderOf(entry[there]), there) : folderOf(entry[side])).rows.push({entry, isGhost});
+    nodeAt(root, isGhost ? model.translated(folderOf(entry[there]), there) : folderOf(entry[side])).files.push({entry, isGhost});
   }
   const moveByPath = new Map(shownMoves.map(move => [move[side], move]));
   const selectedEntry = model.entryByKey.get(ui.selected?.key), selectedPath = selectedEntry?.[side] || "";
-  const count = node => node.rows.length + [...node.folders.values()].reduce((total, child) => total + count(child), 0);
+  const count = node => node.files.length + [...node.folders.values()].reduce((total, child) => total + count(child), 0);
 
   const folderHTML = ([name, child], prefix) => {
     let label = name, path = prefix + name;
     // A folder that holds one folder alone shares its row.
-    while (!child.rows.length && child.folders.size === 1 && !moveByPath.has(path)) {
+    while (!child.files.length && child.folders.size === 1 && !moveByPath.has(path)) {
       const [[nextName, grandchild]] = child.folders;
       label += `/${nextName}`;
       path += `/${nextName}`;
@@ -149,10 +177,10 @@ function treeHTML(model, ui) {
     const move = moveByPath.get(path), isPrivate = side === "mine" && model.state.private.some(folder => isUnder(path, folder));
     const isOpen = ui.isOpen(path, {isMoved: Boolean(move), holdsSelected: isUnder(selectedPath, path) && selectedPath !== path});
     const elsewhere = move ? `<small>${NAME[there]}: ${escapeHtml(tailOf(move[there], move[side]))}</small>` : "";
-    return `<li><div class="line" data-folder="${escapeHtml(path)}" data-side="${side}"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" ` +
+    return `<li><div class="line" data-folder="${escapeHtml(path)}" data-side="${side}"><button type="button" class="folder" data-act="toggle-folder" data-toggle="${escapeHtml(path)}" ` +
       `aria-expanded="${isOpen}"${move ? ` data-entry="${escapeHtml(move.key)}" aria-current="${ui.selected?.key === move.key}"` : ""}>${CHEVRON}` +
-      `<span class="name">${escapeHtml(label)}${elsewhere}</span>${isPrivate ? `<span class="mark" data-tip="Private: no session reads it">${iconHTML("lock")}</span>` : ""}` +
-      `${move ? marksHTML(move, ui.kinds) : `<span class="count">${count(child)}</span>`}</button>${moreButton("folder", {side, path}, label)}</div>` +
+      `<span class="name">${escapeHtml(label)}${elsewhere}</span>${isPrivate ? privateMarkHTML() : ""}` +
+      `${move ? marksHTML(move, ui.kinds) : `<span class="count">${count(child)}</span>`}</button>${moreToolHTML("folder", {side, path, title: label, className: "more"})}</div>` +
       `${isOpen ? nodeHTML(child, `${path}/`) : ""}</li>`;
   };
   const fileHTML = ({entry, isGhost}) => {
@@ -160,11 +188,11 @@ function treeHTML(model, ui) {
     const elsewhere = entry.kinds?.place && ui.kinds.has("place") && !entry.left ? placeElsewhere(model, entry, side) : "";
     return rowHTML(entry, {side, kinds: ui.kinds, selectedKey: ui.selected?.key, isGhost,
       details: elsewhere && `<small>${NAME[there]}: ${escapeHtml(elsewhere)}</small>`,
-      more: isGhost ? "" : moreButton("note", {side, key: entry.key}, titleOf(path))});
+      more: isGhost ? "" : moreToolHTML("note", {side, key: entry.key, title: titleOf(path), className: "more"})});
   };
   const nodeHTML = (node, prefix) => {
     const folders = [...node.folders].sort(([first], [second]) => byName(first, second)).map(folder => folderHTML(folder, prefix));
-    const files = node.rows.sort((first, second) => byName(nameOf(first.entry[side] || first.entry[there]), nameOf(second.entry[side] || second.entry[there])));
+    const files = node.files.sort((first, second) => byName(nameOf(first.entry[side] || first.entry[there]), nameOf(second.entry[side] || second.entry[there])));
     return `<ul class="tree">${folders.join("")}${files.map(fileHTML).join("")}</ul>`;
   };
   return nodeHTML(root, "");
@@ -172,35 +200,41 @@ function treeHTML(model, ui) {
 
 // ---- The controls above the tree.
 function kindsHTML(model, ui) {
-  const rows = Object.entries(KINDS).map(([kind, {label, hint}]) => {
+  if (!model.differences.length) return "";
+  const kinds = Object.entries(KINDS), n_of_shown = kinds.filter(([kind]) => ui.kinds.has(kind)).length;
+  const kindRows = kinds.map(([kind, {label, hint}]) => {
     const n_of_differences = model.differences.filter(entry => entry.kinds[kind]).length;
-    const copyAll = IS_COPIED_IN_BULK[kind]
-      ? `<button type="button" class="k-tool take" data-bulk="${kind}"${n_of_differences ? "" : " disabled"} data-tip="Copy ${n_of_differences === 1 ? "it" : `all ${n_of_differences}`} to ${NAME.mine}" ` +
-        `aria-label="Copy the ${label.toLowerCase()} differences to ${NAME.mine}">${iconHTML("toMine")}</button>` : "";
+    const copyTool = IS_COPIED_IN_BULK[kind] ? toolHTML("toMine", {name: `Copy ${n_of_differences > 1 ? `all ${n_of_differences}` : "it"} to ${NAME.mine}`,
+      label: `Copy the ${label.toLowerCase()} differences to ${NAME.mine}`, act: "copy-kind", className: "take",
+      attributes: {"data-copied-kind": kind, disabled: !n_of_differences}}) : "";
     return `<div class="kind"><label data-tip="${hint}"><input type="checkbox" data-kind="${kind}"${ui.kinds.has(kind) ? " checked" : ""}>${iconOfKind(kind)}` +
-      `<span>${label}</span><span class="count">${n_of_differences}</span></label>${copyAll}</div>`;
+      `<span>${label}</span><span class="count">${n_of_differences}</span></label>${copyTool}</div>`;
   });
-  const n_of_left = model.leftEntries.length, n_of_changes = model.agentDifferences.length;
-  return `<fieldset class="kinds"><legend>Show the differences in</legend>${rows.join("")}</fieldset>` +
-    (n_of_left ? `<button type="button" class="btn quiet" data-act="show-left">Show again ${n_of_left} left different</button>` : "") +
-    (n_of_changes ? `<button type="button" class="btn" data-act="copy-all" data-tip="${plural(n_of_changes, "change")} of the agent, in one step you can undo">` +
-      `${iconHTML("toMine")}<span>Copy all to ${NAME.mine}</span></button>` : "");
+  return `<div class="kinds" role="group" aria-label="Show differences in"><button type="button" class="kinds-head" data-act="toggle-kinds" aria-expanded="${ui.isKindsOpen}">${CHEVRON}` +
+    `<span class="name">Show differences in</span><span class="count">${n_of_shown} of ${kinds.length} kinds</span></button>${ui.isKindsOpen ? kindRows.join("") : ""}</div>`;
 }
 
-const arrangeHTML = ui => `<div class="arrange"><span>Folders of</span><div class="seg" role="group" aria-label="Folders of">${
-  ["mine", "ai"].map(side => `<button type="button" data-arrange="${side}" aria-pressed="${ui.arrange === side}">${NAME[side]}</button>`).join("")}</div></div>`;
+function differencesHTML(model, ui) {
+  const n_of_left = model.leftEntries.length, n_of_changes = model.agentDifferences.length;
+  return kindsHTML(model, ui) +
+    (n_of_left ? `<button type="button" class="btn quiet" data-act="show-ignored">Show ${n_of_left} ignored</button>` : "") +
+    (n_of_changes ? `<button type="button" class="btn" data-act="copy-all" data-tip="The agent's ${plural(n_of_changes, "change")}, in one step you can undo">Copy all to ${NAME.mine}</button>` : "");
+}
 
-const noticeHTML = (message, button = "") => `<div class="notice" role="status"><p>${message}</p>${button}</div>`;
+const arrangeHTML = ui => `<div class="arrange"><span id="arrange-label">Folders from</span><div class="seg" role="group" aria-labelledby="arrange-label">${
+  ["mine", "ai"].map(side => `<button type="button" data-act="arrange" data-arrange="${side}" aria-pressed="${ui.arrange === side}">${NAME[side]}</button>`).join("")}</div></div>`;
 
-function noticesHTML({state}) {
+const noticeHTML = (message, buttons = "") => `<div class="notice"><p>${message}</p>${buttons && `<div class="notice-buttons">${buttons}</div>`}</div>`;
+
+function noticesHTML({state}, ui) {
   const notices = [];
-  if (!state.has_ids) {
-    notices.push(noticeHTML("Your notes have no id yet. With one line in its properties, a note stays the same note after you move or rename it, " +
-      "and the two KBs always match it.", '<button type="button" class="btn" data-act="give-ids">Give every note an id</button>'));
+  if (state.has_agent && !state.has_ids && !ui.isIdsNoticeHidden) {
+    notices.push(noticeHTML(`Keep a note matched in ${NAME.mine} and ${NAME.ai} when you move or rename it.`,
+      '<button type="button" class="btn" data-act="add-ids">Add ids</button><button type="button" class="btn quiet" data-act="hide-ids-notice">Not now</button>'));
   }
-  if (state.sync_error) notices.push(noticeHTML(`${NAME.ai} is behind ${NAME.mine}: ${escapeHtml(state.sync_error)}`));
+  if (state.sync_error) notices.push(noticeHTML(`${NAME.ai} is out of date. ${escapeHtml(state.sync_error)}`));
   if (state.backup.error) {
-    notices.push(noticeHTML(`The backup stopped: ${escapeHtml(state.backup.error)}`, '<button type="button" class="btn" data-act="backup">Try again</button>'));
+    notices.push(noticeHTML(`Backup failed. ${escapeHtml(state.backup.error)}`, '<button type="button" class="btn" data-act="backup">Try again</button>'));
   }
   return notices.join("");
 }
@@ -209,36 +243,36 @@ function noticesHTML({state}) {
 const REASON = {meaning: "Close in meaning"};
 
 function matchesHTML(model, ui) {
-  const rows = ui.matches.filter(({key}) => model.entryByKey.has(key)).map(({key, side, path, by, snippet}) => {
+  const matchRows = ui.matches.filter(({key}) => model.entryByKey.has(key)).map(({key, side, path, by, snippet}) => {
     const folder = folderOf(path), details = [folder, snippet || REASON[by]].filter(Boolean);
     return rowHTML(model.entryByKey.get(key), {side, kinds: ui.kinds, selectedKey: ui.selected?.key,
       details: details.map(detail => `<small>${escapeHtml(detail)}</small>`).join("")});
   });
-  if (!rows.length) return `<p class="empty">${ui.isSearching ? "Searching…" : "No note matches."}</p>`;
-  const heading = `<h3>${ui.isSearching ? "Searching…" : "Notes"}</h3>`;
-  return `<div class="group matches">${heading}<ul class="tree">${rows.join("")}</ul></div>`;
+  return matchRows.length ? `<div class="group matches"><h3>Notes</h3><ul class="tree">${matchRows.join("")}</ul></div>` : "";
 }
 
 function pagesHTML(projects, ui) {
   const words = comparable(ui.query).split(/\s+/).filter(Boolean);
   const matching = ({title}) => words.every(word => comparable(title).includes(word));
-  const pageRow = page => `<li><div class="line"><button type="button" class="file" data-page="${escapeHtml(page.address)}" ` +
+  const pageRow = page => `<li><div class="line"><button type="button" class="file" data-act="open-page" data-page="${escapeHtml(page.address)}" ` +
     `aria-current="${ui.selected?.page === page.address}">${iconHTML("html")}<span class="name">${escapeHtml(page.title)}</span></button></div></li>`;
   const folderRow = (path, label, n_of_pages, content) => {
     const isOpen = Boolean(words.length) || ui.isOpen(path, {isMoved: true});
-    return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${CHEVRON}` +
+    return `<li><div class="line"><button type="button" class="folder" data-act="toggle-folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${CHEVRON}` +
       `<span class="name">${escapeHtml(label)}</span><span class="count">${n_of_pages}</span></button></div>${isOpen ? content() : ""}</li>`;
   };
-  const rows = projects.map(project => ({...project, pages: project.pages.filter(matching)})).filter(({pages}) => pages.length)
+  const projectRows = projects.map(project => ({...project, pages: project.pages.filter(matching)})).filter(({pages}) => pages.length)
     .map(({id, name, pages}) => folderRow(`project:${id}`, name, pages.length, () => `<ul class="tree">${
       [...Map.groupBy(pages, page => page.type)].sort(([first], [second]) => byName(first, second)).map(([type, pagesOfType]) =>
         folderRow(`project:${id}/${type}`, type, pagesOfType.length, () => `<ul class="tree">${pagesOfType.map(pageRow).join("")}</ul>`)).join("")}</ul>`));
-  return rows.length ? `<div class="group"><h3>Pages of every project</h3><ul class="tree">${rows.join("")}</ul></div>` : "";
+  return projectRows.length ? `<div class="group"><h3>Pages of every project</h3><ul class="tree">${projectRows.join("")}</ul></div>` : "";
 }
 
 /** The list on the left side. `ui` holds the user's choices, `projects` the pages of every project. */
 export function listHTML(model, ui, projects) {
-  const above = !model.state.has_agent ? "" : (ui.isOnlyDifferences ? kindsHTML(model, ui) : "") + arrangeHTML(ui);
-  const content = ui.query.trim() ? matchesHTML(model, ui) : noticesHTML(model) + above + treeHTML(model, ui);
-  return content + pagesHTML(projects, ui);
+  if (ui.query.trim()) {
+    return matchesHTML(model, ui) + pagesHTML(projects, ui) || `<p class="empty">${ui.isSearching ? "Searching…" : "No matches"}</p>`;
+  }
+  const controls = !model.state.has_agent ? "" : (ui.isOnlyDifferences ? differencesHTML(model, ui) : "") + arrangeHTML(ui);
+  return noticesHTML(model, ui) + controls + treeHTML(model, ui) + pagesHTML(projects, ui);
 }
