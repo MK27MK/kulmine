@@ -206,7 +206,7 @@ class LostPlace(Conflict):
 def find_comment(comments: list[dict], comment_id: str | None) -> dict:
     comment = next((comment for comment in comments if comment["id"] == comment_id), None)
     if comment is None:
-        raise Invalid(f"no comment {comment_id}")
+        raise Invalid("This comment no longer exists.")
     return comment
 
 
@@ -214,7 +214,7 @@ def add_comment(comments: list[dict], place: dict, body: dict, by: str) -> dict:
     """Add the comment of `body` on `place`: the `path` and the `key` of a section, or a `term`."""
     text, quote = (body.get("text") or "").strip(), (body.get("quote") or "").strip()
     if not text:
-        raise Invalid("a comment needs text")
+        raise Invalid("Write a comment.")
     comment = {"id": uuid.uuid4().hex[:8], **place, "by": by, "text": text, "at": now(), "resolved": False}
     if quote:
         comment.update(quote=quote, nth=int(body.get("nth") or 0))
@@ -236,7 +236,7 @@ def settle_comment(comments: list[dict], body: dict) -> None:
 def restore_comment(comments: list[dict], comment: dict) -> None:
     """Put a deleted comment back, in its place by time: the undo of a delete."""
     if not comment.get("id") or any(other["id"] == comment["id"] for other in comments):
-        raise Invalid("no deleted comment to put back")
+        raise Invalid("This comment is already restored.")
     comments.append(comment)
     comments.sort(key=lambda other: other["at"])
 
@@ -277,7 +277,7 @@ def answer_thread(comments: list[dict], comment_id: str, text: str) -> dict:
     thread = next((thread for thread in threads(comments, is_every_one=True)
                    if any(comment["id"] == comment_id for comment in turns(thread))), None)
     if thread is None:
-        raise Invalid(f"no comment {comment_id}")
+        raise Invalid("This comment no longer exists.")
     # The section or the term may have changed name since: the thread keeps its own.
     place = {part: thread[part] for part in ("path", "key", "term") if part in thread}
     answer = add_comment(comments, place, {"text": text, "answers": thread["id"]}, by="agent")
@@ -450,10 +450,10 @@ class Store:
     def current(self, path: str, key: str, text: str | None) -> Section:
         """The section `key` of `path` as the file holds it now; Conflict if its text is no longer `text`."""
         if not is_context(path) or path not in context_files(self.root):
-            raise Invalid(f"{path} is not a markdown file under review in this project")
+            raise Invalid(f"{path} is no longer in the project. Reload the page.")
         section = next((s for s in sections((self.root / path).read_text(encoding="utf-8")) if s.key == key), None)
         if section is None or (text is not None and normal(text) != section.text):
-            raise Conflict(f"{key} changed in {path} since the page loaded it")
+            raise Conflict(f"“{key}” changed in {path}. Review the new text.")
         return section
 
     def approve(self, body: dict) -> None:
@@ -497,7 +497,7 @@ class Store:
         """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
         path = body.get("path") or ""
         if path not in context_files(self.root):
-            raise Invalid(f"{path} is not a markdown file under review in this project")
+            raise Invalid(f"{path} is no longer in the project. Reload the page.")
         part = self.keeping_approvals(path, lambda: disabled.disable(
             self.root, path, body.get("start") or {}, body.get("end") or {}, body.get("text") or "", atomic))
         return {"id": part["id"]}

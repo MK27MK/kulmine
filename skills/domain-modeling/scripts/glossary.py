@@ -223,7 +223,7 @@ class Project:
     def find(self, items: list, name: str, base: str | None) -> Term:
         term = next((t for t in terms(items) if t.name == name), None)
         if term is None or (base is not None and term.hash != base):
-            raise Conflict(f"{name} changed in {GLOSSARY} since the page loaded it")
+            raise Conflict(f"{name} changed in {GLOSSARY}. Review the new text.")
         return term
 
     def save(self, body: dict) -> str:
@@ -234,11 +234,11 @@ class Project:
         avoid = re.sub(r"\s+", " ", body.get("avoid") or "").strip()
         aliases = ", ".join(split(re.sub(r"\s+", " ", body.get("aliases") or "")))
         if not name or "*" in name or "\n" in name:
-            raise Invalid("a term needs a name, without asterisks or line breaks")
+            raise Invalid("Write a term without asterisks or line breaks.")
         if any(a.casefold() == name.casefold() for a in split(aliases)):
-            raise Invalid(f"{name} is the term's name, not an alias of it")
+            raise Invalid(f"{name} is the term's name, so it can't be an alias too.")
         if not definition:
-            raise Invalid("a term needs a definition")
+            raise Invalid("Write a definition.")
         with self.lock:
             items, state = self.read(), self.state()
             old, old_text = body.get("old_name"), ""
@@ -246,8 +246,8 @@ class Project:
                 other = next((t for t in terms(items) if t.name != old
                               and word.casefold() in (n.casefold() for n in t.names())), None)
                 if other is not None:
-                    raise Invalid(f"{word} is already in the glossary" + ("" if other.name.casefold() == word.casefold()
-                                                                          else f", as an alias of {other.name}"))
+                    raise Invalid(f"{word} is already in the glossary" + ("." if other.name.casefold() == word.casefold()
+                                                                          else f", as an alias of {other.name}."))
             new = Term(name, definition, avoid, body.get("section") or "", render(name, definition, avoid, aliases), aliases)
             if old:
                 term = self.find(items, old, body.get("base"))
@@ -284,7 +284,7 @@ class Project:
         with self.lock:
             items, state = self.read(), self.state()
             if any(term.name == text["name"] for term in terms(items)):
-                raise Invalid(f"{text['name']} is already in the glossary")
+                raise Invalid(f"{text['name']} is already in the glossary.")
             restored = Term(text["name"], text["definition"], text["avoid"], body.get("section") or "", render(**text),
                             text["aliases"])
             term_before = next((term for term in terms(items) if term.name == body.get("after")), None)
@@ -325,7 +325,7 @@ class Project:
             else:
                 name = body.get("term") or ""
                 if not any(term.name == name for term in terms(self.read())):
-                    raise Invalid(f"{name} is not in the glossary")
+                    raise Invalid(f"{name} is no longer in the glossary. Reload the page.")
             comment = approvals.add_comment(state["comments"], {"term": name}, body, by="user")
             self.save_state(state)
             return comment
@@ -386,7 +386,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         except ValueError as error:
             return self.json(400, {"error": str(error)})
-        return body if isinstance(body, dict) else self.json(400, {"error": "the request must hold a JSON object"})
+        return body if isinstance(body, dict) else self.json(400, {"error": "The request must hold a JSON object."})
 
     def do_GET(self) -> None:
         self.last_seen[0] = time.time()

@@ -146,7 +146,7 @@ def with_part(path: str, text: str, part: str, value: object) -> str:
         return join_fields(with_field(fields, "aliases", lines), body)
     lines = [line for line in str(value).split("\n") if line.strip()]
     if any(line.strip() == "---" for line in lines) or lines and not FIELD.match(lines[0]):
-        raise kb.Invalid("each property goes on its own line, as `name: value`")
+        raise kb.Invalid("Write each property on its own line, as name: value.")
     kept = [field for field in fields if field[0] in ("id", "summary", "aliases")]
     return join_fields([*kept, *split_fields("---\n" + "\n".join(lines) + "\n---\n")[0]] if lines else kept, body)
 

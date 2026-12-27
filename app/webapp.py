@@ -139,7 +139,7 @@ def rename_page(page: Path, title: str) -> None:
     """Give the page a new `<title>`, the name the home page shows, and keep its date so it keeps its place."""
     title = " ".join(title.split())
     if not title:
-        raise ValueError("a page needs a name")
+        raise ValueError("Type a name.")
     times = page.stat()
     text = page.read_text(encoding="utf-8")
     escaped = html.escape(title, quote=False)
@@ -161,7 +161,7 @@ def delete_page(root: Path, page: Path) -> None:
 def delete_context_file(root: Path, relative: str) -> str:
     """Move a markdown file under review to the trash, where `restore_context_file` finds it again, and return its text."""
     if relative not in approvals.context_files(root):
-        raise ValueError(f"{relative} is not a markdown file under review in this project")
+        raise ValueError(f"{relative} is no longer in the project. Reload the page.")
     trashed_file = trash_folder(root) / "context" / relative
     trashed_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(root / relative, trashed_file)
@@ -175,9 +175,9 @@ def restore_context_file(root: Path, relative: str) -> str:
     context_file = (root / relative).resolve()
     if (not approvals.is_context(relative) or not trashed_file.is_file() or not trashed_file.is_relative_to(trash)
             or not context_file.is_relative_to(root.resolve())):
-        raise ValueError("no such file in the trash")
+        raise ValueError("The deleted file is no longer in the trash.")
     if context_file.exists():
-        raise ValueError("a file with this path exists again")
+        raise ValueError(f"{relative} already exists. Rename or move it, then undo again.")
     context_file.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_file, context_file)
     return context_file.read_text(encoding="utf-8", errors="replace")
@@ -189,9 +189,9 @@ def restore_page(root: Path, relative: str) -> Path:
     trashed_page = (trash / relative).resolve()
     page = (root / PAGES / relative).resolve()
     if not trashed_page.is_file() or not trashed_page.is_relative_to(trash) or not page.is_relative_to((root / PAGES).resolve()):
-        raise ValueError("no such page in the trash")
+        raise ValueError("The deleted page is no longer in the trash.")
     if page.exists():
-        raise ValueError("a page with this path exists again")
+        raise ValueError(f"{page.name} already exists. Rename or move the file, then undo again.")
     page.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_page, page)
     return page
@@ -238,7 +238,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
         if path == "/api/page-data":
             page = page_data.stored_at(self.store.root, urllib.parse.parse_qs(query).get("page", [""])[0])
             if page is None:
-                return self.json(404, {"error": "no such page"})
+                return self.json(404, {"error": "This page no longer exists."})
             return self.json(200, {"collections": page_data.read(page), "file": page.as_uri()})
         if path == "/api/settings":
             return self.send_settings()
@@ -285,7 +285,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
             else:
                 connected_kb = kb.connected()
                 if connected_kb is None:
-                    raise kb.Invalid("no KB connected")
+                    raise kb.Invalid("No KB connected. Connect one on the KB screen.")
                 if self.path == "/api/kb/terms":
                     return self.json(200, {"kb": str(connected_kb), "name": connected_kb.name,
                                            "folders": kb.readable_folders(connected_kb),
@@ -323,7 +323,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
             else:
                 page = page_data.page_file(root, relative)
                 if page is None:
-                    return self.json(404, {"error": "no such page"})
+                    return self.json(404, {"error": "This page no longer exists. Reload the page."})
                 old_title, new_title = page_data.title_of(page), ""
                 if self.path == "/api/pages/rename":
                     rename_page(page, str(body.get("title") or ""))
@@ -403,7 +403,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
         try:
             page = page_data.stored_at(self.store.root, str(body.get("page") or ""))
             if page is None:
-                return self.json(404, {"error": "no such page"})
+                return self.json(404, {"error": "This page no longer exists."})
             doc_id = page_data.write(page, body.get("collection"), body.get("id"), body.get("operation") or "set",
                                      body.get("doc"))
         except (page_data.Invalid, ValueError, OSError) as error:

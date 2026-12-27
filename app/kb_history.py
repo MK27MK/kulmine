@@ -32,7 +32,7 @@ class Write:
 
     def check(self) -> None:
         if text_of(self.file) != self.before:
-            raise kb_module.Changed(f"{self.file.name} changed meanwhile, so this step no longer applies")
+            raise kb_module.Changed(f"{self.file.name} changed meanwhile, so kulmine left it as it is.")
 
     def run(self) -> None:
         if self.after is None:
@@ -57,10 +57,10 @@ class Move:
 
     def check(self) -> None:
         if not self.source.exists():
-            raise kb_module.Changed(f"{self.source.name} is no longer where it was, so this step no longer applies")
+            raise kb_module.Changed(f"{self.source.name} moved meanwhile, so kulmine left it as it is.")
         # On a case-insensitive disk `kelly.md` and `Kelly.md` are one file: that rename is free to go.
         if self.destination.exists() and not self.destination.samefile(self.source):
-            raise kb_module.Invalid(f"{self.destination.stem} is already in {self.destination.parent.name}")
+            raise kb_module.Invalid(f"{self.destination.stem} already exists in {self.destination.parent.name}.")
 
     def run(self) -> None:
         self.destination.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +84,7 @@ class MakeFolder:
 
     def check(self) -> None:
         if self.folder.exists():
-            raise kb_module.Invalid(f"{self.folder.name} is already in {self.folder.parent.name}")
+            raise kb_module.Invalid(f"{self.folder.name} already exists in {self.folder.parent.name}.")
 
     def run(self) -> None:
         self.folder.mkdir(parents=True)
@@ -103,7 +103,7 @@ class RemoveFolder:
 
     def check(self) -> None:
         if not self.folder.is_dir() or any(self.folder.iterdir()):
-            raise kb_module.Changed(f"{self.folder.name} is no longer an empty folder, so this step no longer applies")
+            raise kb_module.Changed(f"{self.folder.name} changed meanwhile, so kulmine left it as it is.")
 
     def run(self) -> None:
         self.folder.rmdir()
@@ -187,14 +187,14 @@ class History:
 
     def undo(self) -> Change:
         if not self.past:
-            raise kb_module.Invalid("nothing to undo")
+            raise kb_module.Invalid("Nothing to undo.")
         run_steps([step.inverse() for step in reversed(self.past[-1].steps)])
         self.future.append(self.past.pop())
         return self.future[-1]
 
     def redo(self) -> Change:
         if not self.future:
-            raise kb_module.Invalid("nothing to redo")
+            raise kb_module.Invalid("Nothing to redo.")
         run_steps(self.future[-1].steps)
         self.past.append(self.future.pop())
         # The next key typed in the same field starts a change of its own.

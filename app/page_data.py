@@ -127,15 +127,15 @@ def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) 
     """Apply `operation` to one document and return its id: `add` makes a new id, `set` replaces, `update` merges, `delete`
     removes."""
     if operation not in OPERATIONS:
-        raise Invalid(f"operation must be one of {', '.join(OPERATIONS)}")
+        raise Invalid(f"The operation must be one of {', '.join(OPERATIONS)}.")
     if not collection or not isinstance(collection, str) or "/" in collection:
-        raise Invalid("collection must be a name without /")
+        raise Invalid("The collection must be a name without a slash.")
     if operation != "delete" and not isinstance(doc, dict):
-        raise Invalid("doc must be a JSON object")
+        raise Invalid("The document must be a JSON object.")
     if operation == "add":
         doc_id = uuid.uuid4().hex[:20]
     if not doc_id or not isinstance(doc_id, str):
-        raise Invalid("id is missing")
+        raise Invalid("The document needs an id.")
     with _lock:
         collections = read(page)
         documents_by_id = collections.setdefault(collection, {})
@@ -279,7 +279,7 @@ def stored_at(root: Path, address: str) -> Path | None:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine page", description=(__doc__ or "").split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    reading = commands.add_parser("data", help="print what the user saved on the page")
+    reading = commands.add_parser("data", help="print the user's replies, comments and marks on the page")
     reading.add_argument("file", type=Path)
     reading.add_argument("collection", nargs="?")
     put = commands.add_parser("put", help="write a document as the agent (ID - makes a new one, JSON null deletes)")

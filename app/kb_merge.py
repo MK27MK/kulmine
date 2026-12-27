@@ -196,7 +196,7 @@ def merged_lines(base: str, user: str, agent: str) -> str:
             file.write_bytes((text if not text or text.endswith("\n") else text + "\n").encode())
         completed = subprocess.run(["git", "merge-file", "-p", "--ours", *map(str, files)], capture_output=True)
     if not 0 <= completed.returncode <= 127:
-        raise kb.Invalid(completed.stderr.decode(errors="replace").strip() or "git could not merge the two texts")
+        raise kb.Invalid("git failed to merge the two versions.")
     text = completed.stdout.decode()
     return text if user.endswith("\n") else text.removesuffix("\n")
 

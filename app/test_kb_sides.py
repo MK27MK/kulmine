@@ -184,7 +184,7 @@ class Editing(TwoSides):
 
     def test_a_rename_carries_the_links_on_its_side_and_undoes_whole(self) -> None:
         rename_reply = self.sides.place(self.key(SHARPE), MINE, name="Sharpe")
-        self.assertIn("Links updated in 1 note.", rename_reply["label"])
+        self.assertIn("updated the links in 1 note", rename_reply["label"])
         self.assertIn("[[Sharpe]]", self.body(self.kb, VOLATILITY))
         self.assertIn("[[Sharpe ratio]]", self.body(self.agent_kb, VOLATILITY))
         self.assertEqual(self.differences(), {"Finance/Quant/Sharpe.md": {"place": MINE}})
@@ -309,7 +309,7 @@ class Copying(TwoSides):
             file = self.agent_kb / path
             file.write_text(note_text.with_part(path, file.read_text(), "summary", f"About {file.stem}."))
         self.commit_agent()
-        self.assertIn("2 notes of My KB took the index of AI KB", self.sides.copy_kind("index", AI)["label"])
+        self.assertEqual(self.sides.copy_kind("index", AI)["label"], "Copied the properties of 2 notes to My KB")
         self.assertEqual(self.differences(), {})
         self.sides.undo()
         self.assertEqual(len(self.differences()), 2)
@@ -345,7 +345,7 @@ class CopyingAll(TwoSides):
         self.commit_agent()
         before = self.snapshot(self.kb)
 
-        self.assertIn("My KB took", self.sides.copy_all()["label"])
+        self.assertIn("Copied 6 changes to My KB", self.sides.copy_all()["label"])
         ours, theirs = self.snapshot(self.kb), self.snapshot(self.agent_kb)
         self.assertEqual(json.loads(ours.pop(".obsidian/app.json")), {"attachmentFolderPath": "0-attachments", "theme": "moon"})
         theirs.pop(".obsidian/app.json")
@@ -374,7 +374,7 @@ class CopyingAll(TwoSides):
             self.rewrite(folder, SHARPE, "Return over volatility.", words)
         self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
         self.assertEqual(self.sides.copy_all()["label"],
-                         "My KB took 1 change of AI KB. Your version stays in 1 more you had changed too.")
+                         "Copied 1 change to My KB, kept your version of 1 note you both changed")
         self.assertEqual(self.body(self.kb, SHARPE), "Return per unit of risk.")
 
     def test_it_says_that_only_the_users_version_was_left(self) -> None:

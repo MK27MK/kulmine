@@ -60,7 +60,7 @@ def offset(source: str, place: dict) -> int:
     if line == len(lines) + 1 and column == 0:
         return len(source)
     if not 1 <= line <= len(lines) or not 0 <= column <= len(lines[line - 1].rstrip("\r")):
-        raise Changed(f"line {line}, column {column} is no longer in the file")
+        raise Changed("The file changed meanwhile. Try again on the new text.")
     return sum(len(text) + 1 for text in lines[:line - 1]) + column
 
 
@@ -192,9 +192,9 @@ def disable(root: Path, path: str, start: dict, end: dict, text: str, atomic) ->
     source = source_of(root, path)
     first, last = offset(source, start), offset(source, end)
     if last <= first:
-        raise Invalid("nothing to disable")
+        raise Invalid("Select some text to disable.")
     if shown(source[first:last]) != shown(text):
-        raise Changed(f"{path} changed since the page loaded it")
+        raise Changed(f"{path} changed meanwhile. Try again on the new text.")
     whole_line = (first == 0 or source[first - 1] == "\n") and (last == len(source) or source[last - 1] == "\n")
     if whole_line and last == len(source) and not source.endswith("\n") and first > 0:
         first -= 1
@@ -224,22 +224,22 @@ def enable(root: Path, part_id: str, atomic, after_line: int | None = None, line
     state = read(root)
     part = next((part for part in state["parts"] if part["id"] == part_id), None)
     if part is None:
-        raise Invalid("no such disabled part")
+        raise Invalid("This part is already enabled.")
     try:
         source = source_of(root, part["path"])
     except OSError:
-        raise Invalid(f"{part['path']} is no longer in the project")
+        raise Invalid(f"{part['path']} is no longer in the project.")
     text = part["text"]
     parts = file_parts(state, part["path"])
     offsets = placed(source, parts)
     if after_line is None:
         if offsets[part_id] is None:
-            raise Lost(f"the place of this part in {part['path']} is gone")
+            raise Lost(f"The place of this part in {part['path']} is gone. Choose a new place.")
         place = offsets[part_id][0]
     else:
         lines = source.split("\n")
         if not 0 <= after_line <= len(lines) or (after_line and shown(lines[after_line - 1]) != shown(line_text or "")):
-            raise Changed(f"{part['path']} changed since the page loaded it")
+            raise Changed(f"{part['path']} changed meanwhile. Try again on the new text.")
         if part["whole_line"]:
             text = text.strip("\n") + "\n"
             place = offset(source, {"line": after_line + 1, "column": 0}) if after_line < len(lines) else len(source)
