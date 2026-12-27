@@ -14,11 +14,11 @@ export const DEFAULT_KINDS = new Set(["text", "place", "single"]);
 export const KINDS = {
   text: {label: "Text", hint: "Different text"},
   place: {label: "Place", hint: "Different folder or name"},
-  single: {label: "In one KB", hint: "Missing from the other KB"},
+  single: {label: "Only in one KB", hint: "Missing from the other KB"},
   links: {label: "Links", hint: "Same text, different [[links]]"},
   index: {label: "Properties", hint: "Different summary, aliases or other properties"},
 };
-const ICON_BY_KIND = {text: "pencil", place: "move", links: "links", index: "properties", single: "plus"};
+const ICON_BY_KIND = {text: "text", place: "place", links: "links", index: "properties", single: "single"};
 const iconOfKind = kind => iconHTML(ICON_BY_KIND[kind]);
 const IS_COPIED_IN_BULK = {links: true, index: true};
 const WHO = {mine: "you changed it", ai: "the agent changed it", both: "both changed it"};
@@ -210,15 +210,15 @@ function kindsHTML(model, ui) {
     return `<div class="kind"><label data-tip="${hint}"><input type="checkbox" data-kind="${kind}"${ui.kinds.has(kind) ? " checked" : ""}>${iconOfKind(kind)}` +
       `<span>${label}</span><span class="count">${n_of_differences}</span></label>${copyTool}</div>`;
   });
-  return `<div class="kinds" role="group" aria-label="Show differences in"><button type="button" class="kinds-head" data-act="toggle-kinds" aria-expanded="${ui.isKindsOpen}">${CHEVRON}` +
-    `<span class="name">Show differences in</span><span class="count">${n_of_shown} of ${kinds.length} kinds</span></button>${ui.isKindsOpen ? kindRows.join("") : ""}</div>`;
+  return `<div class="kinds" role="group" aria-label="Kinds of difference"><button type="button" class="kinds-head" data-act="toggle-kinds" aria-expanded="${ui.isKindsOpen}">${CHEVRON}` +
+    `<span class="name">Kinds of difference</span><span class="count">${n_of_shown} of ${kinds.length}</span></button>${ui.isKindsOpen ? kindRows.join("") : ""}</div>`;
 }
 
 function differencesHTML(model, ui) {
   const n_of_left = model.leftEntries.length, n_of_changes = model.agentDifferences.length;
   return kindsHTML(model, ui) +
-    (n_of_left ? `<button type="button" class="btn quiet" data-act="show-ignored">Show ${n_of_left} ignored</button>` : "") +
-    (n_of_changes ? `<button type="button" class="btn" data-act="copy-all" data-tip="The agent's ${plural(n_of_changes, "change")}, in one step you can undo">Copy all to ${NAME.mine}</button>` : "");
+    (n_of_left ? `<button type="button" class="btn quiet" data-act="stop-ignoring-all">Stop ignoring ${plural(n_of_left, "difference")}</button>` : "") +
+    (n_of_changes ? `<button type="button" class="btn" data-act="copy-all" data-tip="Copy the agent's ${plural(n_of_changes, "change")}">Copy all to ${NAME.mine}</button>` : "");
 }
 
 const arrangeHTML = ui => `<div class="arrange"><span id="arrange-label">Folders from</span><div class="seg" role="group" aria-labelledby="arrange-label">${
@@ -226,12 +226,13 @@ const arrangeHTML = ui => `<div class="arrange"><span id="arrange-label">Folders
 
 const noticeHTML = (message, buttons = "") => `<div class="notice"><p>${message}</p>${buttons && `<div class="notice-buttons">${buttons}</div>`}</div>`;
 
-function noticesHTML({state}, ui) {
+/** The offer to give each note an id, under the notes: the list starts from the differences to read. */
+const idsNoticeHTML = ({state}, ui) => !state.has_agent || state.has_ids || ui.isIdsNoticeHidden ? ""
+  : noticeHTML(`Add an id to each note, so its versions in ${NAME.mine} and ${NAME.ai} stay paired after a move or a rename.`,
+    '<button type="button" class="btn" data-act="add-ids">Add ids</button><button type="button" class="btn quiet" data-act="hide-ids-notice">Not now</button>');
+
+function noticesHTML({state}) {
   const notices = [];
-  if (state.has_agent && !state.has_ids && !ui.isIdsNoticeHidden) {
-    notices.push(noticeHTML(`Keep a note matched in ${NAME.mine} and ${NAME.ai} when you move or rename it.`,
-      '<button type="button" class="btn" data-act="add-ids">Add ids</button><button type="button" class="btn quiet" data-act="hide-ids-notice">Not now</button>'));
-  }
   if (state.sync_error) notices.push(noticeHTML(`${NAME.ai} is out of date. ${escapeHtml(state.sync_error)}`));
   if (state.backup.error) {
     notices.push(noticeHTML(`Backup failed. ${escapeHtml(state.backup.error)}`, '<button type="button" class="btn" data-act="backup">Try again</button>'));
@@ -274,5 +275,5 @@ export function listHTML(model, ui, projects) {
     return matchesHTML(model, ui) + pagesHTML(projects, ui) || `<p class="empty">${ui.isSearching ? "Searching…" : "No matches"}</p>`;
   }
   const controls = !model.state.has_agent ? "" : (ui.isOnlyDifferences ? differencesHTML(model, ui) : "") + arrangeHTML(ui);
-  return noticesHTML(model, ui) + controls + treeHTML(model, ui) + pagesHTML(projects, ui);
+  return noticesHTML(model) + controls + treeHTML(model, ui) + idsNoticeHTML(model, ui) + pagesHTML(projects, ui);
 }

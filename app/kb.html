@@ -89,6 +89,8 @@
 .unchanged[open] > summary .chev { transform: rotate(90deg); } .unchanged > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 8px 0; padding: 0 12px; border-radius: 8px; background: var(--soft); color: var(--muted); font: 14px/20px var(--sans); cursor: pointer; }
 @container pane (max-width: 639.98px) { .three { grid-template-columns: minmax(0, 1fr); } .is-comparison .in-kb { display: inline; } .mid { padding: 4px 0; } .mid:empty { display: none; }
   .three.heads { position: static; grid-template-columns: 1fr 1fr; gap: 16px; } .paper { gap: 16px; }
+  /* A line through the user's words would read as a deletion of theirs. */
+  .one-column .k-gone { text-decoration: underline dashed 1px; text-underline-offset: 3px; }
   /* The other version stands below. */
   .mid .k-tool svg { rotate: 90deg; }
   /* The decisions stay in reach above the dock, on a bar that hides the text behind both. */
@@ -97,7 +99,13 @@
 .narrow .panehead > .seg ~ .k-tool:last-child { margin-left: auto; }
 
 /* The panels of the editor: the search in the note and the names that complete a link. */
-.cm-panels { background: var(--surface) !important; color: var(--fg) !important; border-color: var(--line) !important; } .cm-search :is(input:not([type="checkbox"]), button) { font-size: 12px; }
+.cm-panels { background: var(--surface) !important; color: var(--fg) !important; border-color: var(--line) !important; }
+#pane .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 40px 16px 0; font: 14px/20px var(--sans); } #pane .cm-panels-top { margin-bottom: 16px; } .cm-search > br { flex-basis: 100%; height: 0; }
+#pane .cm-search :is(.cm-textfield, .cm-button) { height: 32px; margin: 0; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--fg); font: inherit; } #pane .cm-search .cm-textfield { flex: 0 1 200px; min-width: 0; }
+#pane .cm-search .cm-button { border-color: transparent; cursor: pointer; } #pane .cm-search :is(.cm-button, [name="close"]):hover { background: var(--soft); }
+#pane .cm-search label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; } .cm-search label:has(:is([name="re"], [name="word"])) { display: none !important; }
+#pane .cm-search [name="close"] { top: 0; right: 0; width: 32px; height: 32px; border-radius: 8px; font-size: 20px; cursor: pointer; }
+@media (pointer: coarse) { #pane .cm-search :is(.cm-textfield, .cm-button, [name="close"]) { height: 44px; } }
 .cm-tooltip { background: var(--surface) !important; color: var(--fg) !important; border: 1px solid var(--line) !important; border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); overflow: hidden; }
 .cm-tooltip-autocomplete > ul { font: 14px/20px var(--sans) !important; } .cm-tooltip-autocomplete > ul > li { padding: 8px 12px !important; } .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--soft) !important; color: var(--fg) !important; } .cm-completionDetail { color: var(--muted); font-size: 12px; font-style: normal !important; }
 

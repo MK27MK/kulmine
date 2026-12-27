@@ -123,9 +123,31 @@ class Comparing(TwoSides):
         self.assertEqual(self.differences(), {})
         self.rewrite(self.agent_kb, SHARPE, "Excess return", "Mean excess return")
         self.assertEqual(self.differences(), {SHARPE: {"text": AI}})
+        self.assertEqual(self.sides.leave([self.key(SHARPE)])["label"], "Ignored Sharpe ratio")
+
+    def test_the_user_shows_again_one_of_the_differences_they_left(self) -> None:
+        self.rewrite(self.agent_kb, SHARPE, "Return over volatility.", "Excess return over volatility.")
+        self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
         self.sides.leave([self.key(SHARPE)])
-        self.sides.leave([])
+        self.sides.leave([self.key(KELLY)])
+        self.assertEqual(self.sides.stop_leaving([self.key(SHARPE)])["label"], "Stopped ignoring Sharpe ratio")
         self.assertEqual(self.differences(), {SHARPE: {"text": AI}})
+        self.sides.undo()
+        self.assertEqual(self.differences(), {})
+
+    def test_the_label_of_a_copy_names_the_part_it_changes(self) -> None:
+        key, first_summary = self.key(SHARPE), self.sides.note(self.key(SHARPE))[AI]["summary"]
+        self.sides.edit(key, AI, "summary", "Excess return.", first_summary)
+        self.assertEqual(self.sides.copy([key], AI, ["summary"])["label"], "Copied the summary of Sharpe ratio to My KB")
+        self.sides.edit(key, AI, "summary", "", "Excess return.")
+        self.assertEqual(self.sides.copy([key], AI, ["summary"])["label"], "Deleted the summary of Sharpe ratio from My KB")
+        user_text = self.sides.note(key)[MINE]["body"]
+        self.assertEqual(self.sides.copy_passage(key, AI, "", "", user_text, user_text)["label"], "Deleted the passage from My KB")
+
+    def test_the_passage_of_a_match_reads_without_markdown(self) -> None:
+        self.rewrite(self.kb, SHARPE, "Return over volatility.", "## Use\n\n- **Return** over [[Kelly|the odds]], `mean` / $\\sigma$.\n\n| a_b | c |\n|---|---|")
+        [match] = [match for match in self.sides.search("mean") if match["path"] == SHARPE]
+        self.assertIn("Use Return over the odds, mean / \\sigma. a_b c", match["snippet"])
 
     def test_the_search_finds_names_words_and_the_agents_own_notes(self) -> None:
         (self.agent_kb / "lessons").mkdir()

@@ -86,14 +86,8 @@ class Part {
 let isReceiving = false;
 
 function putBody(view, body) {
-  const shown = view.state.doc.toString();
-  if (shown === body) return;
-  let start = 0, end = 0;
-  const shortest = Math.min(shown.length, body.length);
-  while (start < shortest && shown[start] === body[start]) start++;
-  while (end < shortest - start && shown.at(-1 - end) === body.at(-1 - end)) end++;
   isReceiving = true;
-  try { view.dispatch({changes: {from: start, to: shown.length - end, insert: body.slice(start, body.length - end)}}); }
+  try { library.putText(view, body); }
   finally { isReceiving = false; }
 }
 
@@ -119,6 +113,9 @@ function hideRepeatedName(titleNow) {
   const isAtStart = ({state}) => state.selection.main.empty && state.field(hiddenLength) > 0 && state.selection.main.head === state.field(hiddenLength);
   return [hiddenLength, keepCursorAfter, keymap.of([{key: "Backspace", run: isAtStart}])];
 }
+
+/** The words of the editor's search panel, by CodeMirror's own. */
+const SEARCH_PHRASES = {next: "Next", previous: "Previous", all: "Select all", "match case": "Match case", replace: "Replace", "replace all": "Replace all", close: "Close"};
 
 // Typing `[[` offers the files of that KB, `![[` its images, pages and PDFs too.
 const completeLink = (model, side) => context => {
@@ -153,10 +150,14 @@ const viewOf = ({kinds}, {mine, ai}, view) => !mine ? "ai" : !ai || !kinds ? "mi
 export class NotePane {
   constructor(element, screen) {
     Object.assign(this, {element, screen, parts: [], editors: {}, merge: null, note: null, entry: null, view: "mine", isStacked: false,
+      // The parts of closed notes that the KB has yet to receive, as after a stop of the web app.
+      unsavedParts: new Set(),
       // The passages of the comparison in one column, each with its lines on both sides.
-      passages: [], marking: 0, passageToFocus: null});
+      passages: [], marking: 0, passageToFocus: null,
+      // The key of the note whose unchanged lines stay in view: a passage the user has copied would fold away with them.
+      unfoldedKey: ""});
     element.tabIndex = -1;
-    addEventListener("pagehide", () => { for (const part of this.parts) if (part.isPending) part.send({keepalive: true}); });
+    addEventListener("pagehide", () => { for (const part of this.waitingParts) part.send({keepalive: true}); });
     element.addEventListener("input", event => this.onInput(event));
     element.addEventListener("focusout", event => { if (event.target.matches("[data-title]")) this.rename(event.target); });
     element.addEventListener("keydown", event => this.onKey(event));
@@ -170,7 +171,9 @@ export class NotePane {
 
   get isNarrow() { return this.element.clientWidth < NARROWEST_SIDE_BY_SIDE_PX; }
 
-  get isPending() { return this.parts.some(part => part.isPending); }
+  get waitingParts() { return [...this.unsavedParts, ...this.parts].filter(part => part.isPending); }
+
+  get isPending() { return this.waitingParts.length > 0; }
 
   /** A number that grows with each save: a reading of the note begun before one is out of date after it. */
   get n_of_saves() { return this.parts.reduce((total, part) => total + part.n_of_saves + Number(part.isPending), 0); }
@@ -178,10 +181,19 @@ export class NotePane {
   /** Follows the open note to its new key. */
   follow(key) { for (const part of this.parts) part.key = key; }
 
-  /** Saves the parts the user typed in. */
-  flush() { return Promise.all(this.parts.map(part => part.save())); }
+  /** Saves the parts the user typed in, the ones of a closed note included. */
+  async flush() {
+    await Promise.all([...this.unsavedParts, ...this.parts].map(part => part.save()));
+    for (const part of this.unsavedParts) if (!part.isPending) this.unsavedParts.delete(part);
+  }
 
   close() {
+    for (const part of this.parts) {
+      if (!part.isPending) continue;
+      // The fields of the part go away with the note, so a late answer of the KB has no place to show.
+      part.show = () => {};
+      this.unsavedParts.add(part);
+    }
     this.flush();
     this.merge?.destroy();
     this.editors.alone?.destroy();
@@ -203,10 +215,15 @@ export class NotePane {
 
   /** Shows the file of `entry`, whose two versions are in `note`, in the view `mine`, `ai` or `compare`. */
   open(entry, note, view, {part = ""} = {}) {
-    const isWriting = Boolean(document.activeElement?.closest(".cm-editor") && this.element.contains(document.activeElement));
-    this.close();
-    Object.assign(this, {entry, note, view: viewOf(entry, note, view), isStacked: this.isNarrow});
+    const focusedControl = document.activeElement, isWriting = Boolean(focusedControl?.closest(".cm-editor") && this.element.contains(focusedControl));
+    // The tools of a passage come back after the comparison has drawn itself.
+    if (focusedControl?.matches('[data-act="copy-passage"]') && !this.passageToFocus) {
+      this.passageToFocus = {index: Number(focusedControl.dataset.index), source: focusedControl.dataset.source};
+    }
+    if (this.unfoldedKey !== entry.key) this.unfoldedKey = "";
     keepFocus(this.element, () => {
+      this.close();
+      Object.assign(this, {entry, note, view: viewOf(entry, note, view), isStacked: this.isNarrow});
       this.element.innerHTML = '<header class="panehead"></header><div class="paper"></div>';
       const paper = this.element.querySelector(".paper");
       paper.innerHTML = '<div class="story" data-story></div><div data-content></div>';
@@ -407,7 +424,7 @@ export class NotePane {
         } catch (error) { toast(error.message); return ""; }
       },
       snippets: [this.isNameRepeated() ? hideRepeatedName(() => titleOf(pathOf())) : [], screen.snippets(),
-        autocompletion({override: [completeLink(screen.model, side)], icons: false}), search({top: true}), closeBrackets(),
+        autocompletion({override: [completeLink(screen.model, side)], icons: false}), search({top: true}), EditorState.phrases.of(SEARCH_PHRASES), closeBrackets(),
         EditorState.languageData.of(() => [{closeBrackets: {brackets: ["(", "[", "{"]}}]), keymap.of([...completionKeymap, ...closeBracketsKeymap, ...searchKeymap])],
     };
   }
@@ -459,7 +476,7 @@ export class NotePane {
     const [mineOptions, aiOptions] = SIDES.map(side => ({doc: note[side].body, extensions: [noteExtensions(this.editorOptions(side)), markLater]}));
     this.merge = new MergeView({parent, a: mineOptions, b: aiOptions, gutter: false, revertControls: "b-to-a",
       renderRevertControl: () => { this.markLater(); return create("div", "passage"); },
-      ...(isEqual ? {} : {collapseUnchanged: {margin: 2, minSize: 6}})});
+      ...(isEqual || this.unfoldedKey ? {} : {collapseUnchanged: {margin: 2, minSize: 6}})});
     this.editors = {mine: this.merge.a, ai: this.merge.b};
     // The library copies one way at the press; here each button copies its own way, at the click.
     parent.querySelector(".cm-merge-revert").addEventListener("mousedown", event => { event.stopImmediatePropagation(); event.preventDefault(); }, true);
@@ -511,12 +528,16 @@ export class NotePane {
     const {box, content} = createNoteBox(), changes = differences(mineText.blocks.map(({text}) => text), aiText.blocks.map(({text}) => text));
     this.passages = changes.map(({before, after}) => ({mine: mineText.linesOf(before), ai: aiText.linesOf(after)}));
     let nextBlock = 0;
+    const appendUnchanged = (blockRange, ends) => {
+      const elements = mineText.elementsOf(blockRange);
+      content.append(...(this.unfoldedKey ? elements : unchangedElements(elements, ends)));
+    };
     for (const [index, {before: [mineFrom, mineTo]}] of changes.entries()) {
-      content.append(...unchangedElements(mineText.elementsOf([nextBlock, mineFrom]), {isFirst: !index}));
+      appendUnchanged([nextBlock, mineFrom], {isFirst: !index});
       content.append(this.passageElement(index, mineText, aiText));
       nextBlock = mineTo;
     }
-    content.append(...unchangedElements(mineText.elementsOf([nextBlock, mineText.blocks.length]), {isFirst: !changes.length, isLast: true}));
+    appendUnchanged([nextBlock, mineText.blocks.length], {isFirst: !changes.length, isLast: true});
     parent.className = "one-column";
     parent.innerHTML = (library ? "" : NO_NETWORK) + (changes.length ? `<p class="legend"><del class="k-gone">Only in ${NAME.mine}</del> <ins class="k-came">Only in ${NAME.ai}</ins></p>` : "");
     parent.append(box);
@@ -541,6 +562,7 @@ export class NotePane {
     const passageChange = this.merge ? this.changeOfChunk(source, this.merge.chunks[index]) : this.changeOfLines(source, this.passages[index]);
     if (!passageChange) return;
     if (this.merge) this.passageToFocus = {index: Number(index), source};
+    this.unfoldedKey = this.entry.key;
     await this.screen.change("copy_passage", {key: this.entry.key, source, ...passageChange});
   }
 
@@ -666,7 +688,7 @@ const partCopyToolsHTML = (part, emptySide = "") => copyToolsHTML(FIELDS[part]?.
 /** The line above a file that only one KB has, that the user ignores or that the agent never reads. */
 function storyHTML({kinds, left, private: isPrivate}, {mine, ai}) {
   if (isPrivate) return `<p>${iconHTML("lock")}Private: left out of the agent's searches and AI KB.</p>`;
-  if (left) return `<p>Ignored until ${NAME.mine} or ${NAME.ai} changes.</p>`;
+  if (left) return `<p>Ignored until ${NAME.mine} or ${NAME.ai} changes.</p><button type="button" class="btn" data-act="stop-ignoring">Stop ignoring</button>`;
   if (!kinds?.single) return "";
   const owner = mine ? "mine" : "ai", isByAgent = kinds.single === "ai";
   return `<p>Only in ${NAME[owner]}: ${isByAgent ? "the agent" : "you"} ${kinds.single === owner ? "added it" : `deleted it from ${NAME[otherSide(owner)]}`}.</p>`;

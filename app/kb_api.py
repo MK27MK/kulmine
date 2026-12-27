@@ -215,6 +215,7 @@ class KBRoutes:
             "copy_kind": lambda: sides.copy_kind(words("kind"), source),
             "copy_all": sides.copy_all,
             "leave": lambda: sides.leave(listed("keys")),
+            "stop_leaving": lambda: sides.stop_leaving(listed("keys")),
             "keep_page": lambda: self.keep_page(sides, words("address"), words("folder")),
             "undo": sides.undo, "redo": sides.redo}
         operation = operations.get(words("operation"))

@@ -135,6 +135,11 @@ async function select(selected, {view = null, part = "", isPushed = true, isTitl
   if (isTitleFocused) pane.focusTitle();
 }
 
+/** Gives the focus to the pane when the focused control has left the screen, so that the next key goes on from there. */
+function keepFocusOnScreen() {
+  if (document.activeElement === document.body && notePane.checkVisibility()) notePane.focus({preventScroll: true});
+}
+
 /** Shows `html` in the pane, for all that is not a note. */
 function showInPane(html) {
   keepFocus(notePane, () => { notePane.innerHTML = html; });
@@ -151,7 +156,7 @@ async function drawPane({view = null, part = ""} = {}) {
   if (!entry || entry.keys || isLeaving) pane.close();
   if (selected?.isSettings) {
     openNote = null;
-    return drawSettings(notePane, model.state, {read, refresh, reloadSnippets, reconnect: showConnection});
+    return drawSettings(notePane, model.state, {read, refresh, reloadSnippets, reconnect: showConnection, togglePrivate});
   }
   if (selected?.page) {
     openNote = null;
@@ -169,6 +174,8 @@ async function drawPane({view = null, part = ""} = {}) {
   if (openNote !== entry.key) pane.showLoading(path);
   openNote = null;
   try {
+    // A text the web app has yet to save, as after a stop, reaches the note before its reading.
+    await pane.flush();
     const [note] = await Promise.all([read(`/api/kb/note?key=${encodeURIComponent(entry.key)}`), editorReady]);
     if (opening !== n_of_openings) return;
     pane.open(entry, note, view || (model.differs(entry, ui.kinds) ? "compare" : "mine"), {part});
@@ -216,7 +223,7 @@ async function refresh({isRedrawn = false} = {}) {
 // ---- Changes. Each one waits for the one before, then its label shows with a button to undo it.
 let running = Promise.resolve();
 // These leave the text of a note as it is: its editor stays, with the cursor in it.
-const TEXT_KEEPING_OPERATIONS = ["place", "leave", "create_folder"];
+const TEXT_KEEPING_OPERATIONS = ["place", "create_folder"];
 
 function change(operation, parameters = {}) {
   const next = running.then(() => runChange(operation, parameters));
@@ -239,6 +246,7 @@ async function runChange(operation, parameters) {
   if (operation === "place" && openNote === parameters.key && answer.note && answer.note !== openNote) takeKey(answer.note);
   await refresh({isRedrawn: !(openNote && TEXT_KEEPING_OPERATIONS.includes(operation))});
   if (isHistory && model.entryByKey.has(answer.note) && answer.note !== ui.selected?.key) await select({key: answer.note});
+  keepFocusOnScreen();
   if (isHistory) toast(`${operation === "undo" ? "Undone" : "Redone"}: ${answer.label}`);
   else if (answer.label) toast(answer.label, () => change("undo"));
   return answer;
@@ -330,7 +338,10 @@ function openActions(button) {
     placeRows.splice(2, 0, menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
   }
   const newRows = kind === "folder" ? [menuRowHTML("add", {name: "New note", act: "new-note-here"}), menuRowHTML("add", {name: "New folder", act: "new-folder"})] : [];
-  openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...newRows, ...placeRows].join("")}</div>`);
+  // The open note of a narrow window covers Undo and Redo, at the top of the list.
+  const isListCovered = notePane.contains(button) && document.body.classList.contains("narrow");
+  const historyRows = isListCovered ? ["undo", "redo"].filter(operation => model.state[operation]).map(operation => menuRowHTML(operation)) : [];
+  openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...historyRows, ...newRows, ...placeRows].join("")}</div>`);
 }
 
 function askName({label, name = "", button}, onNamed) {
@@ -362,7 +373,18 @@ async function setPrivateFolders(folders, message, {isUndone = false} = {}) {
   try { await post("/api/kb/excluded", {folders}); }
   catch (error) { toast(error.message); return; }
   await refresh({isRedrawn: true});
+  if (ui.selected?.isSettings) await drawPane();
+  keepFocusOnScreen();
   toast(isUndone ? `Undone: ${message}` : message, isUndone ? null : () => setPrivateFolders(previousFolders, message, {isUndone: true}));
+}
+
+/** Makes a folder of My KB private, or lets the agent read it again. */
+function togglePrivate(folder) {
+  const privateFolders = model.state.private, folderName = nameOf(folder);
+  // A private folder covers the folders inside it.
+  return privateFolders.includes(folder)
+    ? setPrivateFolders(privateFolders.filter(privateFolder => privateFolder !== folder), `Let the agent read ${folderName}`)
+    : setPrivateFolders([...privateFolders.filter(privateFolder => !isUnder(privateFolder, folder)), folder], `Made ${folderName} private`);
 }
 
 // ---- The clicks, by the `data-act` of the control.
@@ -399,7 +421,7 @@ const HANDLERS = {
   "toggle-kinds": () => choose({isKindsOpen: !ui.isKindsOpen}),
   "arrange": ({dataset}) => choose({arrange: dataset.arrange}),
   "hide-ids-notice": () => choose({isIdsNoticeHidden: true}),
-  "show-ignored": () => change("leave", {keys: []}),
+  "stop-ignoring-all": () => change("stop_leaving", {keys: model.leftEntries.map(({key}) => key)}),
   "copy-kind": ({dataset}) => change("copy_kind", {kind: dataset.copiedKind, source: "ai"}),
   "copy-all": async button => {
     showBusy(button, "Copying…");
@@ -426,6 +448,7 @@ const HANDLERS = {
   "view": ({dataset}) => pane.flush().then(() => drawPane({view: dataset.view})),
   "decide": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source}),
   "ignore": () => change("leave", {keys: [ui.selected.key]}),
+  "stop-ignoring": () => change("stop_leaving", {keys: [ui.selected.key]}),
   "copy-part": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source, parts: [dataset.part]}),
   "copy-passage": button => pane.copyPassage(button),
   "move-page": button => askFolder(button, "mine", ui.pageFolder, async folder => {
@@ -450,6 +473,8 @@ const HANDLERS = {
     closeMenu({isFocusReturned: true});
     return change("delete", {key, side});
   },
+  "undo": () => stepInHistory("undo"),
+  "redo": () => stepInHistory("redo"),
   "new-note-here": () => {
     const {side, path} = targetOfMenu();
     closeMenu({isFocusReturned: true});
@@ -464,12 +489,17 @@ const HANDLERS = {
     });
   },
   "private": () => {
-    const {path, title} = targetOfMenu(), folders = model.state.private;
+    const {path} = targetOfMenu();
     closeMenu({isFocusReturned: true});
-    return folders.includes(path) ? setPrivateFolders(folders.filter(folder => folder !== path), `Let the agent read ${title}`)
-      : setPrivateFolders([...folders.filter(folder => !isUnder(folder, path)), path], `Made ${title} private`);
+    return togglePrivate(path);
   },
 };
+
+function stepInHistory(operation) {
+  closeMenu({isFocusReturned: true});
+  return change(operation);
+}
+
 HANDLERS["new-note"] = () => {
   const side = ui.arrange, path = model.entryByKey.get(ui.selected?.key)?.[side];
   return createNote(side, path ? folderOf(path) : "");
@@ -655,8 +685,15 @@ async function start() {
     editorLoading.then(([isLoaded]) => { if (isLoaded && $(".no-network", notePane)) redrawNote(); });
     if (!location.hash && ui.lastHash) history.replaceState(null, "", ui.lastHash);
     ui.selected = selectedIn(location.hash);
-    document.body.classList.toggle("has-open", Boolean(ui.selected));
     draw();
+    // A wide window opens the first note of the list, as Context opens its first file.
+    const firstRow = listPane.querySelector(".tree .file[data-entry]");
+    if (!ui.selected && firstRow && !document.body.classList.contains("narrow")) {
+      ui.selected = {key: firstRow.dataset.entry};
+      history.replaceState(null, "", hashOf(ui.selected));
+      drawList();
+    }
+    document.body.classList.toggle("has-open", Boolean(ui.selected));
     projects = (await read("/api/kb/pages")).projects;
     drawList();
     await drawPane();

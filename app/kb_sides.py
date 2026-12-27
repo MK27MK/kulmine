@@ -40,6 +40,7 @@ DRAFT_PREFIX = "draft:"
 PARTS_BY_KIND = {"text": ("body",), "links": ("body",), "index": note_text.INDEX_PARTS}
 # The names the KB screen shows.
 NAME_BY_KIND = {"text": "text", "links": "links", "index": "properties"}
+NAME_BY_PART = {"properties": "other properties", "body": "text"}
 NAME_OF_SIDE = {MINE: "My KB", AI: "AI KB"}
 SUFFIX_BY_PASTED_TYPE = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
                          "image/svg+xml": ".svg", "image/avif": ".avif", "application/pdf": ".pdf", "text/html": ".html"}
@@ -500,7 +501,7 @@ class KBSides:
                     self._copy_pair(comparison, draft, self._pair(comparison, key), source, parts)
             note = keys[0] if len(keys) == 1 else ""
             steps = [*draft.steps, *(self._settings_steps(new_folder_by_folder) if source == AI else [])]
-            return self._run(Change(label or copy_label(comparison, keys[0], source), steps, note))
+            return self._run(Change(label or copy_label(comparison, keys[0], source, parts), steps, note))
 
     def _copy_pair(self, comparison: Comparison, draft: Draft, pair: Pair, source: str, parts: list[str]) -> None:
         source_path, target_path = pair.path(source), pair.path(other(source))
@@ -572,7 +573,9 @@ class KBSides:
             passage = Translation(comparison.version_by_side[source], draft.version, target_path_by_path).of(
                 passage, source_path, target_path)
             draft.write(target_path, note_text.with_part(target_path, text, "body", before + passage + after))
-            return self._run(Change(f"Copied the passage to {NAME_OF_SIDE[other(source)]}", draft.steps, key))
+            target_name = NAME_OF_SIDE[other(source)]
+            label = f"Copied the passage to {target_name}" if passage.strip() else f"Deleted the passage from {target_name}"
+            return self._run(Change(label, draft.steps, key))
 
     def copy_kind(self, kind: str, source: str) -> dict:
         """Copy one kind of difference on every note that has it and that the user did not leave different."""
@@ -630,17 +633,28 @@ class KBSides:
         return set(filter(None, listing.split("\0")))
 
     def leave(self, keys: Iterable[str]) -> dict:
-        """Stop showing these differences until one of the two sides changes again; no key shows all of them again."""
+        """Stop showing these differences until one of the two sides changes again."""
         with self.lock:
-            comparison = self.comparison()
-            keys = list(keys)
-            signature_by_key = {key: signature for key, signature in self.signature_by_left_key().items()
-                                if comparison.kinds_by_key.get(key)} if keys else {}
-            signature_by_key.update((key, comparison.signature(key)) for key in keys if comparison.kinds_by_key.get(key))
-            content = json.dumps(signature_by_key, indent=2, ensure_ascii=False) + "\n"
-            step = Write(self.kb / LEFT, text_of(self.kb / LEFT), content)
-            label = "Ignored the differences until either version changes" if keys else "Showed the ignored differences again"
-            return self._run(Change(label, [step] if step.before != step.after else [], keys[0] if keys else ""))
+            comparison, keys = self.comparison(), list(keys)
+            signature_by_key = {key: comparison.signature(key) for key in keys if comparison.kinds_by_key.get(key)}
+            return self._write_left(comparison, keys, self.signature_by_left_key() | signature_by_key, "Ignored")
+
+    def stop_leaving(self, keys: Iterable[str]) -> dict:
+        """Show these differences again."""
+        with self.lock:
+            comparison, keys = self.comparison(), list(keys)
+            signature_by_key = {key: signature for key, signature in self.signature_by_left_key().items() if key not in keys}
+            return self._write_left(comparison, keys, signature_by_key, "Stopped ignoring")
+
+    def _write_left(self, comparison: Comparison, changed_keys: list[str], signature_by_left_key: dict[str, str],
+                    verb: str) -> dict:
+        """Save the differences the user leaves, without stale differences. `verb` opens the label of the change."""
+        kept_signature_by_key = {key: signature for key, signature in signature_by_left_key.items()
+                                 if comparison.kinds_by_key.get(key)}
+        content = json.dumps(kept_signature_by_key, indent=2, ensure_ascii=False) + "\n"
+        step = Write(self.kb / LEFT, text_of(self.kb / LEFT), content)
+        subject = shown_title(comparison, changed_keys[0]) if len(changed_keys) == 1 else f"{len(changed_keys)} differences"
+        return self._run(Change(f"{verb} {subject}", [step] if step.before != step.after else [], next(iter(changed_keys), "")))
 
     # ---- A page of a project that becomes a note.
     def keep_page(self, root: Path, relative: str, folder: str) -> dict:
@@ -719,7 +733,7 @@ def readable_text(version: Version, path: str) -> str:
     if note_text.is_html(path):
         return note_text.words_of_html(text)
     summary, aliases, body = (note_text.part_of(path, text, part) for part in ("summary", "aliases", "body"))
-    return "\n".join([str(summary), *aliases, str(body)]).strip()
+    return "\n".join([str(summary), *aliases, note_text.words_of_markdown(str(body))]).strip()
 
 
 def matching_snippet(text: str, words: list[str]) -> str:
@@ -743,13 +757,27 @@ def place_name(folder: str) -> str:
     return folder or "the root folder"
 
 
-def copy_label(comparison: Comparison, key: str, source: str) -> str:
-    target_name = NAME_OF_SIDE[other(source)]
+def shown_title(comparison: Comparison, key: str) -> str:
+    """The name of the note, or of the moved folder, with this key."""
     if key in comparison.move_by_key:
-        return f"Copied the place of {name_of(comparison.move_by_key[key].mine)} to {target_name}"
+        return name_of(comparison.move_by_key[key].mine)
     pair = comparison.pair_by_key.get(key)
-    name = stem_of(pair.any_path) if pair else "the note"
+    return stem_of(pair.any_path) if pair else "the note"
+
+
+def copy_label(comparison: Comparison, key: str, source: str, parts: list[str]) -> str:
+    target_name, title = NAME_OF_SIDE[other(source)], shown_title(comparison, key)
+    if key in comparison.move_by_key:
+        return f"Copied the place of {title} to {target_name}"
+    pair = comparison.pair_by_key.get(key)
     if pair and pair.path(source) is None:
-        return f"Deleted {name} from {target_name}"
-    return f"Copied {name} to {target_name}"
+        return f"Deleted {title} from {target_name}"
+    if parts and pair:
+        copied_names = " and ".join(NAME_BY_PART.get(part, part) for part in parts)
+        source_path = pair.path(source)
+        source_text = comparison.version_by_side[source].text(source_path)
+        if not any(part == "place" or note_text.part_of(source_path, source_text, part) for part in parts):
+            return f"Deleted the {copied_names} of {title} from {target_name}"
+        return f"Copied the {copied_names} of {title} to {target_name}"
+    return f"Copied {title} to {target_name}"
 

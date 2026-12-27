@@ -75,7 +75,7 @@ const snippetsHTML = ({source, origin}) => `<section><h3>LaTeX snippets</h3><p>$
   `<button type="button" class="btn primary" data-save-snippets disabled>Save</button></section>`;
 
 /** Draws the settings of the connected KB. `actions` are the ones of the screen: `read(path)`, `refresh(options)`,
- * `reloadSnippets()` and `reconnect(kbState)`. */
+ * `reloadSnippets()`, `reconnect(kbState)` and `togglePrivate(folder)`. */
 export async function drawSettings(element, kbState, actions) {
   const {scrollTop} = element, typedSnippets = element.querySelector(".snippets")?.value;
   let snippets;
@@ -105,20 +105,12 @@ export async function drawSettings(element, kbState, actions) {
     await actions.refresh();
   });
 
-  const setPrivateFolders = async folders => {
-    if (!await request("/api/kb/excluded", {folders})) return;
-    await actions.refresh({isRedrawn: true});
-    await drawSettings(element, await actions.read("/api/kb/state"), actions);
-  };
   findInSettings("[data-private]")?.addEventListener("submit", event => {
     event.preventDefault();
     const folder = event.target.querySelector("select").value;
-    // A folder made private covers the ones inside it.
-    if (folder) setPrivateFolders([...kbState.private.filter(privateFolder => !isUnder(privateFolder, folder)), folder]);
+    if (folder) actions.togglePrivate(folder);
   });
-  for (const button of element.querySelectorAll("[data-open-folder]")) {
-    button.addEventListener("click", () => setPrivateFolders(kbState.private.filter(folder => folder !== button.dataset.openFolder)));
-  }
+  for (const button of element.querySelectorAll("[data-open-folder]")) button.addEventListener("click", () => actions.togglePrivate(button.dataset.openFolder));
   if (snippets) bindSnippets(findInSettings, snippets, typedSnippets, actions);
 }
 

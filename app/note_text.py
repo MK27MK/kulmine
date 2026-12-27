@@ -207,8 +207,24 @@ def link_targets(text: str) -> list[str]:
 SHOWN_LINK = re.compile(r"!?\[\[([^\]|#^\\\n]+)[^\]|\n]*?(?:\\?\|([^\]\n]*))?\]\]")
 
 
+def with_shown_names(text: str) -> str:
+    """The text with the shown name of each [[link]] in its place."""
+    return SHOWN_LINK.sub(lambda link: link.group(2) or link.group(1).split("/")[-1], text)
+
+
 def without_links(text: str) -> str:
     """The words of the text as a reader sees them, each link by its shown name, without case or spacing: two texts equal
     here differ in their links alone."""
-    shown = SHOWN_LINK.sub(lambda link: link.group(2) or link.group(1).split("/")[-1], text)
-    return " ".join(shown.split()).casefold()
+    return " ".join(with_shown_names(text).split()).casefold()
+
+
+MARKDOWN_LINK_OR_IMAGE = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
+TABLE_RULE = re.compile(r"^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t:-]*$", re.MULTILINE)
+LINE_MARK = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+|(?:```|~~~).*$)", re.MULTILINE)
+WORD_MARK = re.compile(r"\*{1,3}|~~|==|`|\$|\||(?<!\w)_+|_+(?!\w)")
+
+
+def words_of_markdown(text: str) -> str:
+    """The words of a note's body without the markdown around them, for a search."""
+    shown_text = MARKDOWN_LINK_OR_IMAGE.sub(r"\1", with_shown_names(text))
+    return WORD_MARK.sub("", LINE_MARK.sub("", TABLE_RULE.sub("", shown_text)))
