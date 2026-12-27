@@ -85,7 +85,7 @@ SETTINGS = (
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
     Setting("commit_notes", GIT, "Note on each commit",
             "Adds a git note with the session and the agent to each commit an agent makes on this computer. Run "
-            "kulmine blame FILE:LINE to trace a line of code to your request.",
+            "`kulmine blame FILE:LINE` to trace a line of code to your request.",
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}

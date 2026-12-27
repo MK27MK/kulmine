@@ -51,20 +51,7 @@ The layer "Your project" holds the harness files of the open project. `hooks/ins
 
 ## The interface of the app
 
-`app/actions.js` holds the icon, the name and the key of every action, and `app/test_actions.py` refuses an icon or a tool drawn in another file. The place of an action decides its form:
-
-| Place | Form | Code |
-|---|---|---|
-| Beside the thing it acts on | Icon alone, with the name and the key in the tooltip | `toolHTML`, or `data-tool` in HTML |
-| In a menu | Icon and name | `menuRowHTML` |
-| At the end of a task, like Save, or for many things at once, like Approve all | Name alone | `.btn` |
-
-- Name in `label` the thing a tool acts on, as in "Delete Cart": a screen reader reads the tools without the rows around them.
-- Keep one order in a title row: Undo, Redo, the tools of the screen, Comments. "To review" comes before "All".
-- Tell a state by a shape or a word, and by colour only on top of them.
-- Take colours and controls from `app/workspace.css`, and the toast, the tooltip and the side panel from `app/shared.js`. The pages under `/pages/` use the second file too.
-- Draw markdown for reading with `app/note_document.js` and for writing with `app/note_editor.js`: both follow the same rules.
-- Give each screen a loading, an empty and an error state, and keep the focus where it was after a redraw.
+[DESIGN.md](DESIGN.md) holds the rules of the app's screens: the form of each action, the states of a screen, the words, and the files with the shared pieces.
 
 ## Tests
 

@@ -1,0 +1,77 @@
+---
+version: alpha
+name: kulmine
+description: A quiet, document-first web app in black, white and grey.
+omitted:
+  - section: colors
+    reason: "`app/workspace.css` defines them."
+  - section: typography
+    reason: "`app/workspace.css` defines it."
+  - section: spacing
+    reason: "`app/workspace.css` defines it."
+  - section: rounded
+    reason: "`app/workspace.css` defines them."
+  - section: motion
+    reason: "`app/shared.js` defines it."
+  - section: components
+    reason: "`app/workspace.css` and `app/shared.js` define them."
+---
+
+# Design of kulmine's web app
+
+## Overview
+
+The user comes to read, approve and correct their own files, so the text of a file is the largest thing on the screen and every control stays beside the text it acts on.
+
+- Show a markdown file as one formatted document, never as a card per section.
+- Draw markdown for reading with `@app/note_document.js` and for writing with `@app/note_editor.js`: both follow the same rules.
+- Start each screen from the next thing to do: "To review" comes before "All", and Home names the file to start with.
+- Give each screen a loading, an empty and an error state. An error says the cause and offers "Try again".
+
+## Colors
+
+Every colour comes from the variables at the top of `@app/workspace.css`, each with its light and its dark value.
+
+- Keep the controls black, white and grey. The kinds of file on the Architecture screen are the only marks in colour.
+- Tell a state by a shape or a word, and add a colour only on top of them.
+
+## Layout
+
+- Keep one order in a title row: Undo, Redo, the tools of the screen, Comments.
+- Use rows on a phone where a wide window has cards, and one pane at a time where it has two.
+- Leave room for the dock, `--dock-room`, under the last line of a page.
+
+## Motion
+
+- Animate only the changed element, for at most 200 ms.
+- Drop every animation under `prefers-reduced-motion`.
+
+## Voice & Content Strategy
+
+The texts follow `@hooks/writing/rules.md`.
+
+- Label a button with its verb and its object, as in "Approve all".
+- Start the description of a part of kulmine with a verb, as in "Checks the agent's work before you see it."
+- Use one word for one thing on every screen: "to review", "My KB" for the user's knowledge base, "AI KB" for the agent's.
+- Leave out a subtitle that repeats the title.
+
+## Components
+
+`@app/actions.js` holds the icon, the name and the key of every action, and `app/test_actions.py` refuses an icon or a tool drawn in another file. The place of an action decides its form:
+
+| Place | Form | Code |
+|---|---|---|
+| Beside the thing it acts on | Icon alone, with the name and the key in the tooltip | `toolHTML`, or `data-tool` in HTML |
+| In a menu | Icon and name | `menuRowHTML` |
+| At the end of a task, like Save, or for many things at once, like Approve all | Name alone | `.btn` |
+
+- Name in `label` the thing a tool acts on, as in "Delete Cart": a screen reader reads the tools without the rows around them.
+- Take the controls from `@app/workspace.css`, and the toast, the tooltip and the side panel from `@app/shared.js`. The pages under `/pages/` use the second file too.
+- Give every change an Undo, with `Changes` of `@app/changes.js`, in place of a question before it.
+
+## Do's and Don'ts
+
+- Keep the focus on the same thing after a redraw, and give it back to the opener when a panel closes.
+- Make every action reachable with the keyboard, and at least 44 px wide on a touch screen.
+- Give an action the same key on every screen: ⌘K and / open the search, ⌘Z takes back the last change.
+- Check a change in light and in dark, at 1440 px and at 390 px.
