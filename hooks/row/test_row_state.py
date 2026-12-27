@@ -45,7 +45,7 @@ class RowState(unittest.TestCase):
         self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 0, "glossary": 0})
         comment_id = self.comment_on(self.page)
         self.assertEqual(self.row_state()["nOfComments"]["pages"], 1)
-        self.run_python("app/page_data.py", "reply", str(self.page), comment_id, "Because.")
+        self.run_python("app/corrections.py", "answer", f"page:{comment_id}", "Because.")
         self.assertEqual(self.row_state()["nOfComments"]["pages"], 0)
 
     def test_a_comment_on_another_project_does_not_count(self) -> None:
@@ -56,10 +56,13 @@ class RowState(unittest.TestCase):
         self.assertEqual(self.row_state()["nOfComments"]["pages"], 0)
 
     def test_the_open_comments_of_the_user_count_on_the_context_screen_and_in_the_glossary(self) -> None:
-        comments = [{"id": "1", "by": "user", "resolved": False}, {"id": "2", "by": "user", "resolved": True},
-                    {"id": "3", "by": "agent", "resolved": False}]
-        (self.repository / ".kulmine" / "approvals.json").write_text(
-            json.dumps({"files": {}, "comments": comments, "glossary": {"approved": {}, "comments": comments}}))
+        def comments_on(**place: str) -> list[dict]:
+            return [{"id": comment_id, **place, "by": by, "text": "Why?", "at": "2026-12-01T10:00:00Z", "resolved": is_resolved}
+                    for comment_id, by, is_resolved in (("1", "user", False), ("2", "user", True), ("3", "agent", False))]
+
+        (self.repository / ".kulmine" / "approvals.json").write_text(json.dumps({
+            "files": {}, "comments": comments_on(path="README.md", key="Shop"),
+            "glossary": {"approved": {}, "comments": comments_on(term="Order")}}))
         self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 1, "glossary": 1})
 
     def test_the_verifier_off_leaves_the_rest_of_the_row(self) -> None:

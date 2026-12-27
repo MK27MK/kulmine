@@ -5,7 +5,8 @@ Two events:
 
 - `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`, or `HARNESS_EDIT_JUDGE` for a harness file),
   per file, with the file's name when the call creates an agent hook. The hook skips throwaway code
-  (`is_scratch`) and the files other than Markdown, HTML and code.
+  (`is_scratch`), the files other than Markdown, HTML and code, and the notes the agent keeps for itself in the user's
+  KB (`is_agent_note`).
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
   `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
   (`PUBLISH_JUDGE`), per text: a turn may open many issues, so the call after a refusal is a rewrite only when it keeps
@@ -130,6 +131,15 @@ def new_hook_name(event: dict) -> str:
     return agent_hook_name(str((event.get("tool_input") or {}).get("file_path") or ""))
 
 
+def is_agent_note(note: Path) -> bool:
+    """Whether the file is a note the agent keeps for itself in the user's KB: `hooks/kb/check_agent_notes.py` checks it
+    against rules of its own."""
+    # Loading this module takes 70 ms, and most calls touch no note.
+    sys.path.insert(0, str(HOOKS / "kb"))
+    from agent_notes import kind_of  # noqa: PLC0415
+    return bool(kind_of(note))
+
+
 def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
     """The judge, the target, the judged text and the text a fix is checked against, or None for a call no judge
     reads."""
@@ -139,6 +149,8 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
         file_path = str(tool_input.get("file_path") or "")
         suffix, session_folder = Path(file_path).suffix.lower(), Path(event.get("cwd") or os.getcwd()).resolve()
         if suffix not in PROSE_SUFFIXES and (suffix not in CODE_SUFFIXES or is_scratch(file_path, session_folder)):
+            return None
+        if suffix == ".md" and is_agent_note(Path(file_path)):
             return None
         added_text = str(tool_input.get("new_string") if tool_name == "Edit" else tool_input.get("content") or "")
         try:
@@ -161,25 +173,24 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
     return None
 
 
-def state_path(session: str) -> Path:
+def state_path(judge_name: str, session: str) -> Path:
     plugin_data = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine")
-    return plugin_data / "text-judge" / (re.sub(r"[^\w-]", "_", session) + ".json")
+    return plugin_data / judge_name / (re.sub(r"[^\w-]", "_", session) + ".json")
 
 
-def load_state(session: str, turn: str | None) -> dict:
+def load_state(state_file: Path, turn: str | None) -> dict:
     try:
-        state = json.loads(state_path(session).read_text())
+        state = json.loads(state_file.read_text())
     except (OSError, ValueError):
         state = {}
     return state if turn and state.get("turn") == turn else {"turn": turn}
 
 
-def save_state(session: str, state: dict) -> bool:
+def save_state(state_file: Path, state: dict) -> bool:
     """Whether `state` was saved: a hook that cannot count its blocks never blocks."""
-    path = state_path(session)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(state))
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps(state))
     except OSError:
         return False
     return True
@@ -190,20 +201,28 @@ def listed(violations: list[dict]) -> str:
                      for violation in violations)
 
 
-def judged_violations(judge: dict, event: dict, judged_text: str) -> list[dict]:
-    """The violations the judge finds, each with a quote found in `judged_text`."""
+def call_seen_by_judge(event: dict, judged_text: str) -> dict:
+    """The part of the tool call the judge reads."""
     tool_name = str(event.get("tool_name") or "")
     tool_input = {"text": judged_text} if tool_name.startswith("mcp__") else event.get("tool_input")
     hook_name = new_hook_name(event)
-    arguments = json.dumps({**({"new_hook_name": hook_name} if hook_name else {}),
-                            "tool_name": tool_name, "tool_input": tool_input}, ensure_ascii=False)
-    verdict = ask_judge(judge_prompt(judge).replace("$ARGUMENTS", arguments), VIOLATIONS_SCHEMA)
+    return {**({"new_hook_name": hook_name} if hook_name else {}), "tool_name": tool_name, "tool_input": tool_input}
+
+
+def judged_violations(judge: dict, judge_input: dict, judged_text: str) -> list[dict]:
+    """The violations the judge finds in `judge_input`, each with a quote found in `judged_text`."""
+    prompt = judge_prompt(judge).replace("$ARGUMENTS", json.dumps(judge_input, ensure_ascii=False))
+    verdict = ask_judge(prompt, VIOLATIONS_SCHEMA)
     if not verdict or verdict["ok"]:
         return []
-    judged = flat(judged_text)
-    return [violation for violation in verdict.get("violations") or []
-            if isinstance(violation, dict) and flat(str(violation.get("quote", ""))) and
-            flat(str(violation["quote"])) in judged]
+    return still_open([violation for violation in verdict.get("violations") or []
+                       if isinstance(violation, dict) and flat(str(violation.get("quote", "")))], judged_text)
+
+
+def still_open(violations: list[dict], text: str) -> list[dict]:
+    """The violations whose quote is in the text."""
+    flat_text = flat(text)
+    return [violation for violation in violations if flat(str(violation["quote"])) in flat_text]
 
 
 def log_unresolved(event: dict, target: str, violations: list[dict]) -> None:
@@ -244,11 +263,9 @@ def open_violations(event: dict, state: dict) -> tuple[str, list[dict]] | None:
     blocks = state.setdefault("blocks_by_target", {}).setdefault(target, [])
     record = earlier_block(blocks, event, judged_text) or {"violations": [], "n_of_blocks": 0}
     if record["violations"]:
-        checked = flat(checked_text)
-        record["violations"] = [violation for violation in record["violations"]
-                                if flat(violation["quote"]) in checked]
+        record["violations"] = still_open(record["violations"], checked_text)
     elif record["n_of_blocks"] < MAX_BLOCKS_PER_TARGET:
-        record["violations"] = judged_violations(judge, event, judged_text)
+        record["violations"] = judged_violations(judge, call_seen_by_judge(event, judged_text), judged_text)
     if not record["violations"]:
         return None
     if record["n_of_blocks"] >= MAX_BLOCKS_PER_TARGET:
@@ -277,10 +294,10 @@ def main() -> None:
         return
     if not isinstance(event, dict) or not event.get("session_id"):
         return
-    session = event["session_id"]
-    state = load_state(session, turn_id(event.get("transcript_path")))
+    state_file = state_path("text-judge", event["session_id"])
+    state = load_state(state_file, turn_id(event.get("transcript_path")))
     found = open_violations(event, state)
-    if save_state(session, state) and found:
+    if save_state(state_file, state) and found:
         print(json.dumps(hook_output(event, *found), ensure_ascii=False))
 
 

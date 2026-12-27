@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import datetime
+import itertools
 import json
 import subprocess
 import threading
@@ -20,7 +21,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import ai_copy
+import corrections
 import kb as kb_module
+import kb_edits
 import kb_ids
 import kb_merge
 import kb_version
@@ -34,9 +37,6 @@ from kb_version import File, Translation, Version, folder_of, is_under, joined, 
 LEFT = Path(".kulmine") / "left-different.json"
 FOLDER_PREFIX = "folder:"
 DRAFT_PREFIX = "draft:"
-# The trailer of a commit the user made on the agent's branch from the KB screen: the next edit of the same note joins
-# it, until GitHub has it.
-EDIT_TRAILER = "Kulmine-Edit: "
 PARTS_BY_KIND = {"text": ("body",), "links": ("body",), "index": note_text.INDEX_PARTS}
 # The names the KB screen shows.
 NAME_OF_SIDE = {MINE: "My KB", AI: "AI KB"}
@@ -270,11 +270,13 @@ class KBSides:
         return Draft(self.root_by_side[side], version)
 
     def _run(self, change: Change) -> dict:
-        """Run the change and commit the part on the agent's side."""
+        """Run the change and commit the part on the agent's side. The answer names the correction the change makes, for
+        the screen to ask the user the reason; "" when the change leaves the agent's text as it was."""
+        correction_id = ""
         if change.steps:
             self.history.run(change)
-            self._commit_agent_side(change)
-        return self._answer(change)
+            correction_id = self._commit_agent_side(change)
+        return {**self._answer(change), "correction": correction_id}
 
     @staticmethod
     def _answer(change: Change) -> dict:
@@ -293,19 +295,23 @@ class KBSides:
             self._commit_agent_side(change)
             return self._answer(change)
 
-    def _commit_agent_side(self, change: Change) -> None:
+    def _commit_agent_side(self, change: Change) -> str:
         """Commit the change's files on the agent's branch, those alone: the agent may have a piece of work open there.
-        The edits of one note, one after the other, stay one commit."""
+        The edits of one note, one after the other, stay one commit until the user explains it or maintenance treats it.
+        Returns the id of the correction the commit makes."""
         copy = self.root_by_side[AI]
         paths = sorted({str(file.relative_to(copy)) for file in change.files if file.is_relative_to(copy)})
         if not paths:
-            return
-        trailer = EDIT_TRAILER + (change.note or paths[0])
-        head_message = ai_copy.git(copy, "log", "-1", "--format=%B").strip()
-        is_on_github = ai_copy.git(copy, "merge-base", "--is-ancestor", "HEAD", ai_copy.REMOTE_AI,
-                                   check=False) is not None
-        is_amended = head_message.endswith(trailer) and not is_on_github
-        subject = head_message.split("\n")[0] if is_amended else change.label.rstrip(".")
+            return ""
+        trailer = kb_edits.EDIT_TRAILER + (change.note or paths[0])
+
+        def is_edit_to_rewrite(commit: str) -> bool:
+            """Whether the commit is the user's edit of the same note, still on this computer alone."""
+            return ai_copy.git(copy, "log", "-1", "--format=%B", commit).strip().endswith(trailer) \
+                and ai_copy.git(copy, "merge-base", "--is-ancestor", commit, ai_copy.REMOTE_AI, check=False) is None
+
+        is_amended = is_edit_to_rewrite("HEAD") and not corrections.is_closed(self._last_correction_id())
+        subject = ai_copy.git(copy, "log", "-1", "--format=%s").strip() if is_amended else change.label.rstrip(".")
         listing = "\0".join(paths)
         pathspec = ["--pathspec-from-file=-", "--pathspec-file-nul"]
         self._with_lock_retries(lambda: ai_copy.git(copy, "--literal-pathspecs", "add", "-A", *pathspec, stdin=listing))
@@ -315,9 +321,21 @@ class KBSides:
             input=listing, capture_output=True, text=True)
         if committed.returncode != 0:
             raise ai_copy.Invalid(committed.stderr.strip() or "git could not commit your change on the agent's side")
-        if ai_copy.git(copy, "rev-parse", "HEAD^{tree}") == ai_copy.git(copy, "rev-parse", "HEAD~1^{tree}"):
-            # An edit and its undo leave nothing to commit.
-            ai_copy.git(copy, "reset", "-q", "--soft", "HEAD~1")
+        # A note back to its text before one of the user's last edits takes back that edit and the ones after it: an edit the
+        # user explained is a commit of its own, and so is the change that undoes it.
+        tree = ai_copy.git(copy, "rev-parse", "HEAD^{tree}")
+        for n_of_edits in itertools.count(1):
+            commit_before = f"HEAD~{n_of_edits}"
+            if ai_copy.git(copy, "rev-parse", f"{commit_before}^{{tree}}") == tree:
+                ai_copy.git(copy, "reset", "-q", "--soft", commit_before)
+                return ""
+            if not is_edit_to_rewrite(commit_before):
+                return self._last_correction_id()
+
+    def _last_correction_id(self) -> str:
+        """The correction the last commit of the agent's branch makes; "" when it makes none."""
+        edit_id = kb_edits.last_edit_id(self.kb)
+        return corrections.full_id("kb", edit_id) if edit_id else ""
 
     @staticmethod
     def _with_lock_retries(run_git: Callable[[], object]) -> None:

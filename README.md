@@ -38,16 +38,16 @@ What reaches you has been used by someone other than its author. A turn that cha
 
 Every change lands in a commit, and the commit leads back to its agent. A turn that leaves files of its own uncommitted goes back to the agent, which commits them, on a new branch when you are on the default one. On your computer a git note names the session and the subagent behind each commit (`git log --notes=kulmine`), except for the commits of a quiet script or a background command. The commit message stays as written, and the notes stay on your computer unless you push with `--mirror`. `kulmine blame FILE:LINE` goes from a line of code to its session, your request behind it and the command to reopen the session. It traces older commits too, for as long as Claude Code keeps the transcripts: 30 days, unless you raise `cleanupPeriodDays` in its settings.
 
-What the agent starts from is checked too. Project context no person approved (docs, decisions, issues, glossary terms) counts as a proposal: when the agent reads it, it hears which sections no person approved, and it checks their claims against the code before building on them. You approve each section, compare it with the text you approved before, or leave a comment for the agent on the Context screen (`kulmine review`, or `context-review`).
+What the agent starts from is checked too. Project context no person approved (docs, decisions, issues, glossary terms) counts as a proposal: when the agent reads it, it hears which sections no person approved, and it checks their claims against the code before building on them. You approve each section, compare it with the text you approved before, or leave a comment for the agent in kulmine's web app (`kulmine review`, or `context-review`). Harness files get the same review.
 
 `/kulmine:maintenance` keeps all of it true while the code moves on. It checks the docs, decisions, glossary, harness files and issues against the code and commits the fixes on a branch for you to merge. With a KB connected it also restructures the notes in AI KB, so a search finds each subject in one place, for you to take with one click. It deletes the branches of merged work, on your computer and on GitHub, and their worktrees after a week without use, and lists the command that brings each one back within 30 days. The decisions that are yours, like the fate of a branch nobody merged or a rule against a mistake the agent keeps making, wait for you on one page. Type `/kulmine:maintenance run every two days` once in the Claude desktop app, and it runs by itself while the app is open.
 
 All of it lives in one local web app per project. The **Open kulmine** button above the prompt opens that app, and so does `kulmine open` in a terminal. When you leave comments on the project in the app, a second button counts them and puts the request to answer them in your prompt box. The dock at the bottom of the app's window leads to its five sections:
 
 - **Home** shows the project's kulmine pages as cards, which you open, rename or delete.
-- **Context** holds the project's markdown files in a folder tree on the left and the open one on the right, for you to approve section by section, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms.
+- **Context** holds the project context (docs, decisions and every other markdown file outside the harness files) in a folder tree on the left and the open file on the right, for you to approve section by section, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms.
 - **KB** is your knowledge base (KB), the folder of notes you and the agent share.
-- **Architecture** draws the layers of kulmine, each part with its files, and the moments of a session in which it acts.
+- **Architecture** draws your project's harness files and the layers of kulmine, each file at its part and at the moment of a session in which it acts. Open a harness file of your project there to approve its sections, compare them with the text you approved, comment on them, disable a part or delete the file.
 - **Settings** turns the parts on and off.
 
 Connect the KB once with `kulmine kb connect`, which offers the folders Obsidian has opened, or from the app. Any folder of markdown notes works, and Obsidian can still open it. kulmine reads every note in it, which `self-improvement` builds on before it explains something, except the folders you exclude, like health records or a diary (`kulmine kb exclude FOLDER`, or from the app). A self-improvement page links each technical term to your note on it: hover to read and edit the note, follow its links to other notes and go back, save it into the KB, or keep the note the agent proposes when you have none.
@@ -64,9 +64,11 @@ The KB screen is where you write your notes, My KB, and compare them with the ag
 - **Private folders.** You read and write there the folders you exclude, while no session of the agent opens them.
 - **Backup.** While the app is open it commits your notes at the interval you choose, takes the ones you changed on another computer and pushes yours, in place of the Obsidian Git plugin.
 
+Each correction you make teaches the agent. A correction is a comment on a page, a section, a term or a screen, a change to a note of AI KB, a glossary term you rewrite, a page you rename or delete, a markdown file you delete, an instruction you turn off, or an objection in the chat. After each change in the web app, a small field beside it asks you the reason: write it, or ignore it and carry on. The agent answers your comments in their threads when you ask it to, and `/kulmine:maintenance` reads the rest: it groups the corrections with the same cause and fixes the instruction behind them, so you make each one once. `kulmine corrections` lists the open ones.
+
 The agent learns from its mistakes too. Show it the same task done badly and done well, as two branches or two commits, and `self-improvement` finds the causes in the sessions behind the bad one and writes the procedure that avoids them. Two fresh agents then redo the task, one with the procedure and one without, and only the lines that made the difference stay.
 
-For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `critique` (an honest opinion on your last idea), `page-comments` (an answer to each comment you leave on a page, and a fix for its cause) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills). You start `wait-what`, `critique` and `orchestrate` yourself, as in `/kulmine:critique`; the agent starts the others when they fit.
+For the rest of the climb there's `researching` (primary sources), `domain-modeling` (a `GLOSSARY.md` with its own interactive page), `wait-what` (for a reply that didn't land), `handoff` (the brief for the next session, without what its instructions already say), `critique` (an honest opinion on your last idea) and `orchestrate` (jobs too big for one agent). The first three are adapted from Matt Pocock's [skills](https://github.com/mattpocock/skills). You start `wait-what`, `critique` and `orchestrate` yourself, as in `/kulmine:critique`; the agent starts the others when they fit.
 
 ## Installation
 
@@ -98,9 +100,21 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The agent comments on the issue it works on at three moments: a decision that changes the expected result, a block that needs you, and the result. A hook holds an issue in progress until the comment is there, when the agent opens its pull request or moves it to review or to done.
 
-Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context, the notes from your KB, the result comments on issues, the commits and the session on each commit. There you also choose between long-term solutions and an MVP. The choices are saved under `settings` in the `.kulmine/config.json` at the repository's root: they hold in its worktrees too and apply at once, also in the open sessions.
+Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context, the notes from your KB, the result comments on issues, the commits and the session on each commit. The choices are saved under `settings` in the `.kulmine/config.json` at the repository's root: they hold in its worktrees too and apply at once, also in the open sessions.
 
 Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the result comments, the commits and the session on each, the notes from your KB and the guides. `KULMINE_JUDGE_MODEL` names the model of the model checks, `haiku` by default.
+
+### Project files
+
+Your direction for a project lives in three files at its root, and `project-files` writes and updates them with you. Say "write the project files", or just state the change ("from now on speed comes before new features").
+
+- `PRODUCT.md` holds the vision, the target user, the milestone, the features out of scope, your priorities in order and, under `Scale`, how much to build ahead of growth. Every session starts with it.
+- `DESIGN.md` holds the visual identity and the interface rules, in the [format of Google Labs](https://github.com/google-labs-code/design.md). A project without an interface skips it.
+- `SECURITY.md` holds the threat model. A project with nothing to protect skips it. In a public repository it opens with the way to report a vulnerability, since GitHub shows the file to visitors as the security policy.
+
+The agent reads the last two when it opens the files they govern. Claude Code's own imports and path rules bring the three files to it, so they work in cloud sessions and without kulmine. You approve them on the Context screen.
+
+Without a `Scale` section in `PRODUCT.md`, the agent prefers solutions that last as the project grows. A project with `"solutions": "mvp"` in its settings keeps building MVPs until it has one.
 
 ## Cloud sessions
 

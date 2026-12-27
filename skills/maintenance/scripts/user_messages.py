@@ -1,12 +1,9 @@
-#!/usr/bin/env python3
-"""Print the messages the user typed in the project's Claude Code sessions, oldest first, each after the agent's words it
-answers. Maintenance looks for the user's repeated corrections in them.
+"""The messages the user typed in the project's Claude Code sessions, each after the agent's words it answers. The
+collection of the user's corrections (`app/corrections.py`) lists them, for maintenance to find the corrections made in
+a chat.
 
-    user_messages.py [--since YYYY-MM-DD] [--root DIR]
-
-Without `--since` it starts at the commit the last run checked (`refs/kulmine/maintenance`), or MAX_DAYS days ago when
-that commit is older or missing. A message counts when the user sent it from the project's folder or from one of its
-worktrees. The messages of another repository inside the project's folder stay out: its owner may be somebody else.
+A message counts when the user sent it from the project's folder or from one of its worktrees. The messages of another
+repository inside the project's folder stay out: its owner may be somebody else.
 
 The transcripts' format is internal to Claude Code and changes between versions, so the script skips each unreadable
 entry.
@@ -14,13 +11,11 @@ entry.
 
 from __future__ import annotations
 
-import argparse
 import os
 import re
 import sys
 import time
 from collections.abc import Iterator
-from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -58,10 +53,15 @@ def is_in_repository(folder: Path, root: Path) -> bool:
     return folder_checkout is not None and common_folder(folder_checkout).is_relative_to(common_folder(root))
 
 
+def oldest_time() -> float:
+    """MAX_DAYS days ago, when the reading starts at the earliest."""
+    return time.time() - MAX_DAYS * 24 * 3600
+
+
 def last_check(root: Path) -> float:
     """The time of the commit the last run checked, or MAX_DAYS days ago when that commit is older or missing."""
     commit_time = git(root, "log", "-1", "--format=%ct", "refs/kulmine/maintenance", "--") or "0"
-    return max(float(commit_time), time.time() - MAX_DAYS * 24 * 3600)
+    return max(float(commit_time), oldest_time())
 
 
 def reply_words(agent_line: bytes) -> str:
@@ -106,26 +106,3 @@ def project_messages(root: Path, since: float) -> list[Message]:
             if not checkouts.isdisjoint((folder, *folder.parents)) and is_in_repository(folder, root):
                 message_by_key.setdefault((message.sent_at, message.words), message)
     return sorted(message_by_key.values())
-
-
-def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Print the messages the user typed in the project's Claude Code sessions.")
-    parser.add_argument("--since", type=datetime.fromisoformat, metavar="YYYY-MM-DD",
-                        help=f"the first day to read (default: the day of the last checked commit, at most {MAX_DAYS} "
-                             "days ago)")
-    parser.add_argument("--root", default=".", help="a folder of the project (default: the current one)")
-    arguments = parser.parse_args(argv)
-    root = main_checkout(arguments.root)
-    if root is None:
-        parser.error(f"{arguments.root} is outside a git repository")
-    since = arguments.since.timestamp() if arguments.since else last_check(root)
-    messages = project_messages(root, since)
-    for sent_at, session, reply, words in messages:
-        print(f"{datetime.fromtimestamp(sent_at):%Y-%m-%d %H:%M}, session {session}",
-              *([f"  agent: {reply}"] if reply else []), f"  user: {words}\n", sep="\n")
-    print(f"{len(messages)} messages since {datetime.fromtimestamp(since):%Y-%m-%d}.")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

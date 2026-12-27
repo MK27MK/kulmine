@@ -15,6 +15,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -51,7 +52,12 @@ class Glossary(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(folder.name).resolve() / "bookshop"
+        self.root.mkdir()
+        # The user's changes to the terms land among their corrections, in the folder of the app's state.
+        home_patch = mock.patch.object(glossary.corrections.page_data, "HOME", self.root.parent / "state")
+        home_patch.start()
+        self.addCleanup(home_patch.stop)
         (self.root / "GLOSSARY.md").write_text(SOURCE)
         self.project = glossary.Project(self.root)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), glossary.Handler)
@@ -201,14 +207,10 @@ class Glossary(unittest.TestCase):
                                             "before": shelf_per_author["approved"]})
         self.assertEqual(self.term(self.get("/api/glossary"), "Shelf"), shelf_per_author)
 
-    def test_the_agent_reads_open_comments_and_replies_from_the_command_line(self) -> None:
+    def test_the_answer_of_the_agent_resolves_the_comment(self) -> None:
         self.post("/api/glossary/comment", {"term": "Shelf", "text": "One per genre is wrong, we mix genres."})
-        run = lambda *args: subprocess.run([sys.executable, "-I", str(HERE / "glossary.py"), *args, "--root", str(self.root)],
-                                           capture_output=True, text=True, check=True).stdout
-        open_comments = [json.loads(line) for line in run("comments").splitlines()]
-        self.assertEqual([c["text"] for c in open_comments], ["One per genre is wrong, we mix genres."])
-        run("reply", open_comments[0]["id"], "Dropped the genre rule.")
-        self.assertEqual(run("comments"), "")
+        [comment] = self.term(self.get("/api/glossary"), "Shelf")["comments"]
+        glossary.corrections.answer(self.root, f"glossary:{comment['id']}", "Dropped the genre rule.")
         thread = self.term(self.get("/api/glossary"), "Shelf")["comments"]
         self.assertEqual([(c["by"], c["resolved"]) for c in thread], [("user", True), ("agent", False)])
 
