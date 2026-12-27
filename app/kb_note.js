@@ -6,7 +6,7 @@ import {differences, mergeLines} from "/note_changes.js";
 import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
 import {post, tellFailure, toast} from "/shared.js";
-import {BACK, comparable, folderOf, nameOf, plural} from "/tree.js";
+import {BACK, LOADING, comparable, failureHTML, folderOf, nameOf, plural} from "/tree.js";
 
 const SAVE_DELAY_MS = 500;
 const RETRY_DELAY_MS = 5000;
@@ -623,10 +623,7 @@ function unchangedElements(elements, {isFirst = false, isLast = false}) {
 }
 
 // ---- The pieces of the pane.
-export const LOADING = '<p class="empty loading" role="status">Loading…</p>';
 const NO_NETWORK = '<div class="no-network"><p>The editor needs a network. This is the note as plain text.</p><button type="button" class="btn" data-act="reload">Try again</button></div>';
-
-export const failureHTML = error => `<div class="empty" role="alert"><p>${escapeHtml(error.message)}</p><button type="button" class="btn" data-act="retry">Try again</button></div>`;
 
 const asTyped = (name, content) => name === "aliases" ? content.join(", ") : content;
 

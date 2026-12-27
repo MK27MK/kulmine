@@ -5,7 +5,7 @@ import {escapeHtml} from "/actions.js";
 import {GLOSSARY, isToReview, isWaitingPart} from "/context_part.js";
 import {create, plainLines} from "/note_lines.js";
 import {hideTip, toast} from "/shared.js";
-import {BACK, folderOf, nameOf} from "/tree.js";
+import {BACK, LOADING, failureHTML, folderOf, nameOf} from "/tree.js";
 
 export const $ = (selector, element = document) => element.querySelector(selector);
 export const $$ = (selector, element = document) => [...element.querySelectorAll(selector)];
@@ -49,7 +49,7 @@ export class ReviewPane {
     if (this.path !== path) {
       Object.assign(this, {path, parts: [], openKeys: new Set(), keysWithoutChanges: new Set()});
       // Until the new file is here, no control of the file before it stays on the screen.
-      this.element.innerHTML = `${this.headHTML("")}<p class="empty" role="status">Loading…</p>`;
+      this.element.innerHTML = this.headHTML("") + LOADING;
     }
     try { await this.refresh(); } catch (error) {
       if (this.path === path) this.showFailure(error);
@@ -60,8 +60,7 @@ export class ReviewPane {
 
   showFailure(error) {
     this.parts = [];
-    this.element.innerHTML = `${this.headHTML("")}<div class="empty" role="alert"><p>${escapeHtml(error.message)}</p>` +
-      '<button type="button" class="btn" data-act="retry">Try again</button></div>';
+    this.element.innerHTML = this.headHTML("") + failureHTML(error);
   }
 
   close() { this.path = ""; }

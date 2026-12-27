@@ -3,13 +3,13 @@
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
 import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
-import {LOADING, NotePane, failureHTML, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
+import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import {DEFAULT_KINDS, KBModel, NAME, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
 import {closeOnEscape, hideTip, post, read, toast} from "/shared.js";
-import {comparable, folderOf, moveInTree, nameOf, plural} from "/tree.js";
+import {LOADING, comparable, failureHTML, folderOf, moveInTree, nameOf, plural} from "/tree.js";
 
 const POLL_MS = 3000;
 const SEARCH_DELAY_MS = 200;

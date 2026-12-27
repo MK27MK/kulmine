@@ -54,7 +54,7 @@ code, .code { font: 13px/20px var(--mono); }
 .workspace:not(.narrow) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); } .workspace:not(.narrow) > .dock :is(a, button) { width: 44px; }
 .workspace:not(.narrow) > #pane { --dock-room: 24px; }
 .panehead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 57px; padding: 8px 16px 8px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
-.panehead .what { flex: 1; color: var(--muted); } .to-list { display: none; }
+.panehead .what { flex: 1; color: var(--muted); } .workspace:not(.narrow) .to-list { display: none; }
 .paper { padding: 24px; display: grid; gap: 16px; align-content: start; }
 /* The edge the user drags to give the list more room. */
 #resizer { position: absolute; z-index: 5; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; }
@@ -76,6 +76,9 @@ code, .code { font: 13px/20px var(--mono); }
 @media (hover: hover) and (pointer: fine) { .folder:hover, .file:hover { background: var(--soft); } }
 .notice { display: grid; gap: 8px; justify-items: start; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); } .notice p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 32px 8px; margin: 0; text-align: center; text-wrap: balance; }
+.empty p { margin: 0; } #pane .empty .btn { margin-top: 16px; }
+/* The loading message waits, and a file that opens within 300 ms skips it. */
+.loading { animation: appear 1ms 300ms both; } @keyframes appear { from { opacity: 0; } }
 
 /* ---- A narrow window shows the list or the open file. */
 .narrow.workspace { grid-template-columns: minmax(0, 1fr); } .narrow #side { border-right: 0; } .narrow #resizer { display: none; }

@@ -32,7 +32,8 @@ The user comes to read, approve and correct their own files, so the text of a fi
 
 Every colour comes from the variables at the top of `@app/workspace.css`, each with its light and its dark value.
 
-- Keep the controls black, white and grey. The kinds of file on the Architecture screen are the only marks in colour.
+- Keep the controls black, white and grey.
+- Use a colour for a link, for a kind of file on the Architecture screen, and for the owner of a text on the KB screen: blue for the user, orange for the agent.
 - Tell a state by a shape or a word, and add a colour only on top of them.
 
 ## Layout
