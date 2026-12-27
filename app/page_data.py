@@ -52,7 +52,7 @@ PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
 # The screens of the app that take comments, by the address of their store.
 SCREEN_BY_ADDRESS = {"@screen/architecture": Path(__file__).resolve().parent / "architecture.html"}
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
-OPERATIONS = ("add", "set", "update", "delete")
+OPERATIONS = ("add", "set", "update", "delete", "take_back")
 _lock = threading.Lock()
 
 
@@ -125,12 +125,12 @@ def read(page: Path) -> dict:
 
 def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) -> str:
     """Apply `operation` to one document and return its id: `add` makes a new id, `set` replaces, `update` merges, `delete`
-    removes."""
+    removes, `take_back` removes a comment or a reply until the agent answers it."""
     if operation not in OPERATIONS:
         raise Invalid(f"The operation must be one of {', '.join(OPERATIONS)}.")
     if not collection or not isinstance(collection, str) or "/" in collection:
         raise Invalid("The collection must be a name without a slash.")
-    if operation != "delete" and not isinstance(doc, dict):
+    if operation not in ("delete", "take_back") and not isinstance(doc, dict):
         raise Invalid("The document must be a JSON object.")
     if operation == "add":
         doc_id = uuid.uuid4().hex[:20]
@@ -139,7 +139,9 @@ def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) 
     with _lock:
         collections = read(page)
         documents_by_id = collections.setdefault(collection, {})
-        if operation == "delete":
+        if operation == "take_back" and is_answered(collections, collection, doc_id):
+            raise Invalid("The agent has already answered, so your comment stays.")
+        if operation in ("delete", "take_back"):
             documents_by_id.pop(doc_id, None)
         elif operation == "update":
             documents_by_id[doc_id] = {**documents_by_id.get(doc_id, {}), **doc}
@@ -164,6 +166,15 @@ def thread(collections: dict, comment_id: str) -> list[dict]:
     later = [reply for reply in (collections.get("replies") or {}).values()
              if isinstance(reply, dict) and reply.get("comment") == comment_id]
     return turns + sorted(later, key=lambda reply: str(reply.get("at", "")))
+
+
+def is_answered(collections: dict, collection: str, message_id: str) -> bool:
+    """Whether the agent wrote in the thread after this message of the user, a comment or a reply."""
+    if collection == "comments":
+        return any(turn["role"] == "agent" for turn in thread(collections, message_id))
+    reply = (collections.get("replies") or {}).get(message_id) or {}
+    turns = thread(collections, reply.get("comment", ""))
+    return reply in turns and any(turn["role"] == "agent" for turn in turns[turns.index(reply) + 1:])
 
 
 def comment_threads(every_thread: bool = False) -> list[dict]:

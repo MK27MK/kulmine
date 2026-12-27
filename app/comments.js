@@ -290,13 +290,8 @@ export function startComments({store, button, views = null, findButton = () => b
     } else stopWriting();
     focusThread({id: isReply ? fieldId : id});
     const takeBack = async () => {
-      const comment = comments.find(({id: commentId}) => commentId === (isReply ? fieldId : id));
-      // An answer of the agent stays, and so does the message it answers.
-      if (comment && thread(comment).at(-1).role === "agent") {
-        toast(`The agent has answered, so your ${isReply ? "reply" : "comment"} stays`);
-        return;
-      }
-      await store.save(collection, "delete", id, saved);
+      // The web app refuses once the agent has answered, also when the answer has yet to reach this screen.
+      await store.save(collection, "take_back", id, saved);
       // A text the user has started since stays.
       if (textByComment[fieldId]?.trim()) return;
       textByComment[fieldId] = message.text;
@@ -304,7 +299,7 @@ export function startComments({store, button, views = null, findButton = () => b
       render();
       if (list) controlOf(threadOf(fieldId), "write").focus();
     };
-    toast(isReply ? "Reply sent" : "Comment sent", () => takeBack().catch(tellFailure));
+    toast(isReply ? "Reply sent" : "Comment sent", () => takeBack().catch(error => toast(error.message)));
   }
 
   async function remove(comment) {

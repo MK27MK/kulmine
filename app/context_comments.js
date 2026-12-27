@@ -60,6 +60,7 @@ class JoinedStore {
     const part = partOfId(section), {path, comment} = this.commentById.get(id || openerId) || part;
     const send = (action, body) => post(`/api/${path === GLOSSARY ? "glossary" : "review"}/${action}`, body);
     if (operation === "delete") return send("resolve", {id, delete: true});
+    if (operation === "take_back") return send("resolve", {id, take_back: true});
     if (operation === "set") return send("restore-comment", {comment});
     if (openerId) return send("comment", {answers: openerId, text});
     return send("comment", {...(path === GLOSSARY ? {term: part.key} : part), quote, nth, text});

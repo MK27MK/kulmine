@@ -193,6 +193,18 @@ class Store(unittest.TestCase):
             self.store.resolve({"id": reply["id"]})
         self.assertEqual(self.store.threads(is_harness=False), [])
 
+    def test_a_sent_comment_is_taken_back_until_the_agent_answers(self) -> None:
+        sent_comment = {"path": "README.md", "key": "Shop › Opening hours", "text": "Wrong"}
+        self.store.resolve({"id": self.store.comment(sent_comment)["id"], "take_back": True})
+        self.assertEqual(self.store.threads(is_harness=False), [])
+        opener = self.store.comment(sent_comment)
+        self.store.reply(opener["id"], "Fixed")
+        with self.assertRaises(approvals.Conflict):
+            self.store.resolve({"id": opener["id"], "take_back": True})
+        follow_up = self.store.comment({"answers": opener["id"], "text": "Sunday too"})
+        self.store.resolve({"id": follow_up["id"], "take_back": True})
+        self.assertEqual([reply["text"] for reply in self.thread()["replies"]], ["Fixed"])
+
     def test_answers_saved_before_threads_existed_keep_their_question(self) -> None:
         def saved(comment_id: str, by: str, at: int, resolved: bool, key: str = "Shop") -> dict:
             return {"id": comment_id, "path": "README.md", "key": key, "by": by, "text": comment_id, "at": f"2026-01-0{at}", "resolved": resolved}

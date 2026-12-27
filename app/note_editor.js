@@ -2,6 +2,8 @@
 // cursor is on show their markdown. Math goes between `$…$` (inline) and `$$…$$` (display) and renders with KaTeX.
 // Built on CodeMirror 6 and the Lezer markdown parser, loaded from esm.sh. Import this module with `import()`: without a
 // network it fails, and note_preview.js and kb_note.js show the note in a plain text area.
+import {differences} from "/note_changes.js";
+
 const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
 /** One more package of the editor, `@codemirror/merge@6.12.1`, built on the same copies of the packages below. */
@@ -944,17 +946,26 @@ export function noteExtensions({label, onChange, onLink, onAddress, resolveImage
 /** Draw the math of an editor made with `noteExtensions` once KaTeX arrives. */
 export const drawMath = view => loadKatex().then(() => view.dispatch({effects: katexLoaded.of(null)})).catch(() => {});
 
-/** Brings a text from the knowledge base (KB) into an editor. Only the part that differs changes, so the cursor stays with its
+/** The change of an editor that turns `before`, its text from `offset` on, into `after`, without the characters the two share at
+ * their start and at their end. */
+function shortestChange(before, after, offset) {
+  let n_of_equal_first = 0, n_of_equal_last = 0;
+  const shortest = Math.min(before.length, after.length);
+  while (n_of_equal_first < shortest && before[n_of_equal_first] === after[n_of_equal_first]) n_of_equal_first++;
+  while (n_of_equal_last < shortest - n_of_equal_first && before.at(-1 - n_of_equal_last) === after.at(-1 - n_of_equal_last)) n_of_equal_last++;
+  return {from: offset + n_of_equal_first, to: offset + before.length - n_of_equal_last, insert: after.slice(n_of_equal_first, after.length - n_of_equal_last)};
+}
+
+/** Brings a text from the knowledge base (KB) into an editor. Only the lines that differ change, so the cursor stays with its
  * words, and the user's undo skips it. */
 export function putText(view, text) {
-  const shownText = view.state.doc.toString();
-  if (shownText === text) return;
-  let n_of_equal_first = 0, n_of_equal_last = 0;
-  const shortest = Math.min(shownText.length, text.length);
-  while (n_of_equal_first < shortest && shownText[n_of_equal_first] === text[n_of_equal_first]) n_of_equal_first++;
-  while (n_of_equal_last < shortest - n_of_equal_first && shownText.at(-1 - n_of_equal_last) === text.at(-1 - n_of_equal_last)) n_of_equal_last++;
-  view.dispatch({annotations: Transaction.addToHistory.of(false),
-    changes: {from: n_of_equal_first, to: shownText.length - n_of_equal_last, insert: text.slice(n_of_equal_first, text.length - n_of_equal_last)}});
+  // Each line with its line break, the last one without.
+  const linesOf = wholeText => wholeText.split(/(?<=\n)/);
+  const shownLines = linesOf(view.state.doc.toString()), lines = linesOf(text), offsets = [0];
+  for (const line of shownLines) offsets.push(offsets.at(-1) + line.length);
+  const changes = differences(shownLines, lines).map(({before, after}) =>
+    shortestChange(shownLines.slice(...before).join(""), lines.slice(...after).join(""), offsets[before[0]]));
+  if (changes.length) view.dispatch({annotations: Transaction.addToHistory.of(false), changes});
 }
 
 /** Open an editor in `parent`, with the options of `noteExtensions`. */
