@@ -246,7 +246,8 @@ document.addEventListener("click", event => {
     return harnessFiles.comments.writeOn(row);
   }
   if (piece) pressPiece(piece);
-  else if (!target.closest("#tip")) hideExplanation();
+  // A match of the search has just opened the explanation of its piece.
+  else if (!target.closest("#tip, #matches")) hideExplanation();
 });
 
 // ---- The map comes from the app, and again when the user returns to this tab: a choice in Settings may have changed it.
@@ -310,7 +311,7 @@ async function readMap() {
     takeMap(map);
     build();
     settle();
-    await harnessFiles.refreshPlace();
+    harnessFiles.drawAbout();
   } catch (error) {
     if (lastMapJson) return;
     $("#error").textContent = `The architecture failed to load. ${error.message}`;
@@ -348,7 +349,7 @@ addEventListener("popstate", async () => {
   if (!state.view) return;
   show(viewAt(location.hash), isByKeyboard() || isStill.matches);
   reveal();
-  if (pathInAddress() !== harnessFiles.openPath) await harnessFiles.open(pathInAddress(), {isPushed: false});
+  if (pathInAddress() !== harnessFiles.openPath) await harnessFiles.open(pathInAddress(), {historyMethod: ""});
 });
 
 history.scrollRestoration = "manual";
@@ -371,7 +372,7 @@ async function start() {
     history.replaceState(null, "", `#${state.layers[place.layer]?.slug ?? "layers"}`);
     settle();
   }
-  if (path) await harnessFiles.open(path, {isPushed: false});
+  if (path) await harnessFiles.open(path, {historyMethod: ""});
   reveal();
 }
 start().catch(error => toast(error.message));
