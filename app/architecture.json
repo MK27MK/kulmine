@@ -273,13 +273,17 @@
           ]
         },
         {
-          "setting": "solutions",
+          "name": "Project files",
+          "summary": "Your direction for the project in three files: PRODUCT.md, DESIGN.md and SECURITY.md.",
           "pieces": [
             {
-              "file": "rules/solutions/long-term.md",
-              "name": "Long-term or MVP",
-              "says": "The guide of the choice in force: a solution that lasts, or the least that solves the problem.",
-              "files": ["rules/solutions/mvp.md"]
+              "file": "skills/project-files/SKILL.md",
+              "says": "Writes and updates the three files with you: vision and priorities, look of the interface, threats."
+            },
+            {
+              "file": "rules/solutions.md",
+              "name": "Solutions",
+              "says": "Asks for solutions that last, until the project's PRODUCT.md has a Scale section to give the agent instead."
             },
             {
               "file": "rules/behavior.md",
@@ -314,7 +318,12 @@
             {
               "file": "hooks/context/mark_unapproved_context.py",
               "name": "Mark unapproved sections",
-              "says": "Names the sections the agent just read that nobody approved, so it checks them first."
+              "says": "Names the context nobody approved, so the agent checks it before building on it.",
+              "at": {
+                "SessionStart": "Names the sections of PRODUCT.md that nobody approved: the agent gets the file without reading it.",
+                "SubagentStart": "Names them to every subagent too.",
+                "PostToolUse": "Names the sections the agent just read that nobody approved."
+              }
             },
             {
               "file": "rules/context.md",

@@ -98,9 +98,21 @@ Want to push it further? [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The agent comments on the issue it works on at three moments: a decision that changes the expected result, a block that needs you, and the result. A hook holds an issue in progress until the comment is there, when the agent opens its pull request or moves it to review or to done.
 
-Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context, the notes from your KB, the result comments on issues, the commits and the session on each commit. There you also choose between long-term solutions and an MVP. The choices are saved under `settings` in the `.kulmine/config.json` at the repository's root: they hold in its worktrees too and apply at once, also in the open sessions.
+Each project turns parts of kulmine on and off on the app's Settings screen (`kulmine open settings`): the verifier, the checks on replies, writing and sources, the marks on unreviewed context, the notes from your KB, the result comments on issues, the commits and the session on each commit. The choices are saved under `settings` in the `.kulmine/config.json` at the repository's root: they hold in its worktrees too and apply at once, also in the open sessions.
 
 Three environment variables turn parts off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` the checks, the result comments, the commits and the session on each, the notes from your KB and the guides. `KULMINE_JUDGE_MODEL` names the model of the model checks, `haiku` by default.
+
+### Project files
+
+Your direction for a project lives in three files at its root, and `project-files` writes and updates them with you. Say "write the project files", or just state the change ("from now on speed comes before new features").
+
+- `PRODUCT.md` holds the vision, the target user, the milestone, the features out of scope, your priorities in order and, under `Scale`, how much to build ahead of growth. Every session starts with it.
+- `DESIGN.md` holds the visual identity and the interface rules, in the [format of Google Labs](https://github.com/google-labs-code/design.md). A project without an interface skips it.
+- `SECURITY.md` holds the threat model. A project with nothing to protect skips it. In a public repository it opens with the way to report a vulnerability, since GitHub shows the file to visitors as the security policy.
+
+The agent reads the last two when it opens the files they govern. Claude Code's own imports and path rules bring the three files to it, so they work in cloud sessions and without kulmine. You approve them on the Context screen.
+
+Without a `Scale` section in `PRODUCT.md`, the agent prefers solutions that last as the project grows. A project with `"solutions": "mvp"` in its settings keeps building MVPs until it has one.
 
 ## Cloud sessions
 

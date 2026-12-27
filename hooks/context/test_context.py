@@ -49,6 +49,15 @@ class Hook(unittest.TestCase):
         text = self.read("AGENTS.md")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("«Agents › Rules» (never approved)", text)
 
+    def test_a_session_starts_with_the_marks_on_the_product_file_it_imports(self) -> None:
+        for event in ("SessionStart", "SubagentStart"):
+            self.assertIsNone(self.run_hook({"hook_event_name": event}))
+        (self.root / "PRODUCT.md").write_text("# Product\n\n## Scale\n\nBuild for one shop.\n")
+        for event in ("SessionStart", "SubagentStart"):
+            hook_output = self.run_hook({"hook_event_name": event})["hookSpecificOutput"]
+            self.assertEqual(hook_output["hookEventName"], event)
+            self.assertIn("«Product › Scale» (never approved)", hook_output["additionalContext"])
+
     def test_reading_unreviewed_context_with_the_shell_marks_it(self) -> None:
         bash = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash",
                               "tool_input": {"command": "sed -n 1,40p AGENTS.md | head"}})
@@ -131,11 +140,22 @@ class Hook(unittest.TestCase):
         self.assertIn("any of its 30 sections", mark)
         self.assertLess(len(mark), 200)
 
+    def approve(self, path: str) -> None:
+        store = mark_unapproved_context.approvals.Store(self.root)
+        store.approve_file({"path": path, "sections": {s["key"]: s["text"] for s in store.file_status(path)}})
+
+    def test_a_mark_on_many_changed_sections_stays_whole(self) -> None:
+        sections = [f"## Question {number}\n\n" + "Yes, for every order. " * 100 for number in range(30)]
+        (self.root / "PRODUCT.md").write_text("\n\n".join(sections))
+        self.approve("PRODUCT.md")
+        (self.root / "PRODUCT.md").write_text("\n\n".join(section.replace("Yes", "No") for section in sections))
+        mark = self.run_hook({"hook_event_name": "SessionStart"})["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("«Question 29» (changed since its approval)", mark)
+        self.assertIn("Approved text of «Question 0»:\n## Question 0\n\nYes", mark)
+        self.assertLessEqual(len(mark), 10_000)
+
     def test_approved_context_is_not_marked(self) -> None:
-        sys.path.insert(0, str(HERE.parents[1] / "skills" / "context-review" / "scripts"))
-        import approvals
-        store = approvals.Store(self.root)
-        store.approve_file({"path": "AGENTS.md", "sections": {s["key"]: s["text"] for s in store.file_status("AGENTS.md")}})
+        self.approve("AGENTS.md")
         self.assertIsNone(self.read("AGENTS.md"))
 
     def read_from_linear(self, tool_name: str, tool_input: dict, agent_issues: set[str]) -> str:

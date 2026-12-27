@@ -21,20 +21,20 @@ import settings  # noqa: E402
 
 SCRIPT = re.search(r"<script>(.*?)</script>", (HERE / "settings.html").read_text(encoding="utf-8"), re.S)[1]
 # The least of a browser the script needs: one element for each selector, new controls each time the script draws the parts of
-# kulmine, two radio buttons for "Solutions", and an app that gives one of `answers` to each request.
+# kulmine, three radio buttons for "Verifier", and an app that gives one of `answers` to each request.
 BROWSER = """
 const element = () => ({
   setAttribute(name, text) { this[name] = text; },
   addEventListener(name, handler) { this[`on${name}`] = handler; },
 });
-const elements = {}, drawings = [], radios = [{ value: "long-term" }, { value: "mvp" }];
+const elements = {}, drawings = [], radios = [{ value: "auto" }, { value: "always" }, { value: "off" }];
 const controls = () => Object.entries(elements).filter(([selector]) => selector.startsWith("#setting-"));
 elements["#layers"] = { ...element(), set innerHTML(markup) {
   drawings.push(markup);
   for (const [selector] of controls()) delete elements[selector];
 } };
 const document = { ...element(), querySelector: selector => elements[selector] ??= element(),
-  querySelectorAll: selector => selector === 'input[name="solutions"]' ? radios : [] };
+  querySelectorAll: selector => selector === 'input[name="verification"]' ? radios : [] };
 const tab = element(), addEventListener = tab.addEventListener.bind(tab), setTimeout = () => {}, clearTimeout = () => {};
 const fetch = async () => { const answer = answers.shift(); return { ok: !answer.error, json: async () => answer }; };
 const print = shown => console.log(JSON.stringify(shown));
@@ -95,9 +95,9 @@ class SettingsScreen(unittest.TestCase):
     def test_a_refused_choice_goes_back(self) -> None:
         self.assertEqual(self.printed([self.answer(), {"error": "the disk is full"}], """
             radios[0].checked = false; radios[1].checked = true;
-            await elements["#layers"].onchange({ target: { name: "solutions", value: "mvp" } });
+            await elements["#layers"].onchange({ target: { name: "verification", value: "always" } });
             print([radios.map(radio => radio.checked), elements["#toast-text"].textContent]);"""),
-                         [[[True, False], "the disk is full"]])
+                         [[[True, False, False], "the disk is full"]])
 
 
 if __name__ == "__main__":

@@ -74,10 +74,6 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
     """One file of a part, with its kind, its name, the files that go with it and the moments it acts in, in the order of
     the hooks: `snapshot` puts them in that of the session."""
     file, name, files = words["file"], words.get("name"), [words["file"], *words.get("files", [])]
-    solutions = settings.chosen("solutions", root)
-    if file.startswith("rules/solutions/") and solutions != settings.OFF:
-        file = f"rules/solutions/{solutions}.md"
-        files.sort(key=lambda guide: guide != file)
     tools_by_moment = tools_by_moment_by_file.get(file) or {moment: [] for moment in words.get("at", {})}
     if file.endswith("/SKILL.md"):
         kind, name = "skill", Path(file).parent.name
