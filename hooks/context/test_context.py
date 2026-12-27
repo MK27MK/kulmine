@@ -49,6 +49,15 @@ class Hook(unittest.TestCase):
         text = self.read("AGENTS.md")["hookSpecificOutput"]["additionalContext"]
         self.assertIn("«Agents › Rules» (never approved)", text)
 
+    def test_a_session_starts_with_the_marks_on_the_product_file_it_imports(self) -> None:
+        for event in ("SessionStart", "SubagentStart"):
+            self.assertIsNone(self.run_hook({"hook_event_name": event}))
+        (self.root / "PRODUCT.md").write_text("# Product\n\n## Scale\n\nBuild for one shop.\n")
+        for event in ("SessionStart", "SubagentStart"):
+            hook_output = self.run_hook({"hook_event_name": event})["hookSpecificOutput"]
+            self.assertEqual(hook_output["hookEventName"], event)
+            self.assertIn("«Product › Scale» (never approved)", hook_output["additionalContext"])
+
     def test_reading_unreviewed_context_with_the_shell_marks_it(self) -> None:
         bash = self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Bash",
                               "tool_input": {"command": "sed -n 1,40p AGENTS.md | head"}})

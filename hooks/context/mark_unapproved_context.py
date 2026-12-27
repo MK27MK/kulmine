@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Tell the agent which context no person has approved, when it reads it.
+"""Tell the agent which context no person has approved, when it reads it and when a session starts with it.
 
 Context and its review status come from `skills/context-review/scripts/approvals.py`: the sections of the project's
 markdown files and the terms of its glossary, each approved by a person on the Context screen or not. The guide that
 unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
-`deny_approval_writes.py` keeps the agent from approving. `PostToolUse`:
+`deny_approval_writes.py` keeps the agent from approving.
+
+`SessionStart` and `SubagentStart`: the unreviewed sections of `PRODUCT.md` (`IMPORTED`), which a project's `CLAUDE.md` or
+`AGENTS.md` imports, so its text reaches the agent without a read. `PostToolUse`:
 
 - on `Read`, and on `Bash` for each file a command names to print it (`cat`, `head`, `sed -n`, as `hooks/shell.py`
   reads them): the unreviewed sections of the file just read, with the approved text of the changed ones. A command that
@@ -37,6 +40,7 @@ import shell  # noqa: E402
 
 APPROVED_TEXT_LIMIT = 600
 MAX_NAMED_SECTIONS = 8
+IMPORTED = "PRODUCT.md"
 # The characters of a line that tell its document from the others: files that share a phrase hold fewer in common.
 N_OF_MATCHED_CHARACTERS = 40
 READ_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__(get_issue|RetrieveEntities)$")
@@ -155,7 +159,11 @@ def main() -> None:
         return
     store = approvals.Store(root)
     tool_input = event.get("tool_input") or {}
-    if name in {"PostToolUse", "PostToolUseFailure"} and event.get("tool_name") in {"Read", "Bash"}:
+    if name in {"SessionStart", "SubagentStart"}:
+        mark = after_read(store, IMPORTED)
+        if mark:
+            output(name, mark)
+    elif name in {"PostToolUse", "PostToolUseFailure"} and event.get("tool_name") in {"Read", "Bash"}:
         keys_by_path = printed_sections(root, command_output(event)) if event["tool_name"] == "Bash" else {}
         relative_paths = dict.fromkeys(approvals.relative(root, file_path) for file_path in named_files(event))
         marks = [after_read(store, path, None if path in relative_paths else keys_by_path[path])
