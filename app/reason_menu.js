@@ -74,8 +74,8 @@ function show() {
   closeLater(SHOWN_MS);
 }
 
-/** Puts the menu at the bottom of the window, above the toast and in the column of the change. A change at that height sends it to
- * the top. */
+/** Puts the menu at the bottom of the window, above the toast and in the column of the change. Over a change at
+ * that height it moves right above the change. */
 function putInPlace() {
   if (!menu.isConnected) return;
   const toastTop = document.querySelector(".k-ui-toast:not(:empty)")?.getBoundingClientRect().top ?? Infinity;
@@ -89,7 +89,7 @@ function putInPlace() {
   // A change inside a bar, such as the file open over the map, keeps the menu inside that bar.
   const [roomLeft, roomRight] = centrePx > rightBarPx ? [rightBarPx, clientWidth] : centrePx < left ? [0, left] : [left, rightBarPx];
   const leftPx = Math.max(roomLeft + GAP_PX, Math.min(centrePx - menuWidth / 2, roomRight - GAP_PX - menuWidth));
-  Object.assign(menu.style, {left: `${leftPx}px`, top: `${isOverPlace ? UNDER_TITLE_ROW_PX : highestPx}px`});
+  Object.assign(menu.style, {left: `${leftPx}px`, top: `${isOverPlace ? Math.max(UNDER_TITLE_ROW_PX, place.top - GAP_PX - menu.offsetHeight) : highestPx}px`});
 }
 
 /** Closes the menu after `delay`. A reason in the field keeps it open. */

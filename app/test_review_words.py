@@ -25,6 +25,7 @@ registerHooks({resolve(address, context, next) {
 }});
 const {badgeOf, newAnswerOf} = await import("/comments.js");
 const {nameOfSection, plainText} = await import("/context_part.js");
+const {withMarks} = await import("/note_lines.js");
 """
 
 
@@ -59,6 +60,21 @@ class ReviewWords(unittest.TestCase):
         }
         self.assertEqual(self.value_of(f"{json.dumps(list(words_by_markdown))}.map(plainText)"), list(words_by_markdown.values()))
         self.assertEqual(self.value_of('nameOfSection({key: "(top of the file)", heading: "(top of the file)"})'), "Top of the file")
+
+    def test_a_disabled_passage_takes_the_bullet_only_with_the_whole_item(self) -> None:
+        source = "1. Order received\n2. **Order** shipped"
+        for selected, removed in {
+            "Order rec": "Order rec",
+            "1. Order rec": "Order rec",
+            "Order received": "1. Order received",
+            "received\n2. **Order": "received\n2. **Order**",
+            "Order** shipped": "2. **Order** shipped",
+            "Order** ship": "**Order** ship",
+        }.items():
+            with self.subTest(selected=selected):
+                selected_from = source.index(selected)
+                positions = self.value_of(f"withMarks({json.dumps(source)}, {{from: {selected_from}, to: {selected_from + len(selected)}}})")
+                self.assertEqual(source[positions["from"]:positions["to"]], removed)
 
 
 if __name__ == "__main__":

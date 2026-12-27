@@ -211,7 +211,9 @@ export class FilePane extends ReviewPane {
     for (const part of section.disabled) {
       const line = !part.whole_line && $(`[data-line="${part.line}"]`, element);
       if (line) {
-        const partButton = Object.assign(create("button", "k-disabled"), {type: "button", textContent: part.text, ariaLabel: `Enable ${part.text}`});
+        // The spaces around the words keep them apart from the text beside them.
+        const words = plainText(part.text), [spaceBefore] = /^\s*/.exec(part.text), [spaceAfter] = /\s*$/.exec(part.text);
+        const partButton = Object.assign(create("button", "k-disabled"), {type: "button", textContent: `${spaceBefore}${words}${spaceAfter}`, ariaLabel: `Enable ${words}`});
         Object.assign(partButton.dataset, {act: "enable", part: part.id, tip: "Enable"});
         insertAt(line, this.lineStarts[part.line - 1] + part.column, partButton);
         continue;

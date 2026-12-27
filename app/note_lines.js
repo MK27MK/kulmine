@@ -59,18 +59,25 @@ export function sourceRange(range, root) {
 const PAIRED_MARKS = ["**", "__", "~~", "==", "*", "_", "`"];
 
 /** The positions that also take the marks left empty by a removal: the asterisks around a bold text, the address of a link, and
- * the bullet of an item whose whole text goes. */
+ * the bullet of an item whose whole text goes. An item that keeps some of its text keeps its bullet. */
 export function withMarks(source, {from, to}) {
   let isWider = true;
   while (isWider) {
     const mark = PAIRED_MARKS.find(pair => source.endsWith(pair, from) && source.startsWith(pair, to));
     const address = source[from - 1] === "[" && /^\]\([^)\n]*\)/.exec(source.slice(to));
-    isWider = Boolean(mark || address);
+    // A removal from the first letter of "**Order** shipped" on takes the closing mark, so the opening one goes too.
+    const isCutInTwo = pairedMark => source.slice(from, to).split(pairedMark).length % 2 === 0;
+    const openingMark = PAIRED_MARKS.find(pairedMark => source.endsWith(pairedMark, from) && isCutInTwo(pairedMark));
+    const closingMark = PAIRED_MARKS.find(pairedMark => source.startsWith(pairedMark, to) && isCutInTwo(pairedMark));
+    isWider = Boolean(mark || address || openingMark || closingMark);
     if (mark) [from, to] = [from - mark.length, to + mark.length];
+    else if (openingMark) from -= openingMark.length;
+    else if (closingMark) to += closingMark.length;
     else if (address) [from, to] = [from - 1, to + address[0].length];
   }
   const lineFrom = source.lastIndexOf("\n", from - 1) + 1, isAtLineEnd = to === source.length || source[to] === "\n";
-  if (isAtLineEnd && /^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?$/.test(source.slice(lineFrom, from))) from = lineFrom;
+  const [bullet = ""] = /^[^\S\n]*([-*+]|\d+[.)])[^\S\n]+(\[[ xX]\][^\S\n]+)?/.exec(source.slice(lineFrom)) || [], textFrom = lineFrom + bullet.length;
+  if (from <= textFrom) from = isAtLineEnd ? lineFrom : textFrom;
   return {from, to};
 }
 
