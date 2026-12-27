@@ -43,6 +43,9 @@ INTERFACE_FILES = (*(f"*.{suffix}" for suffix in ("html", "css", "scss", "less",
                                                   "storyboard", "xib", "xaml", "qml")), "*.xcassets/*",
                    ":!.kulmine/", ":!vendor/", ":!docs/")
 MAINTENANCE_SKILL = "skills/maintenance/SKILL.md"
+# The names of the languages a project is likely to choose, by their ISO 639-1 code. Any other shows its code.
+LANGUAGE_BY_CODE = {"de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "ja": "Japanese",
+                    "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "zh": "Chinese"}
 
 
 class Invalid(ValueError):
@@ -161,8 +164,8 @@ def linear_sign_in_state(project: Project) -> State:
 
 
 def languages_state(project: Project) -> State:
-    issues, work, chat = (project.languages[use] for use in ("tracker", "work", "chat"))
-    chat = "the language you write in" if chat == "adaptive" else chat
+    name_by_code = {**LANGUAGE_BY_CODE, "adaptive": "the language you write in"}
+    issues, work, chat = (name_by_code.get(project.languages[use], project.languages[use]) for use in ("tracker", "work", "chat"))
     return State(READY, f"Issues in {issues}, code and commits in {work}, chat in {chat}")
 
 

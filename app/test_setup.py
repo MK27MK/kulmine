@@ -150,6 +150,11 @@ class States(OnAThrowawayComputer):
         self.assertEqual((product_state.status, product_state.n_of_unapproved), (READY, 3))
         self.assertIn("PRODUCT.md, 3 to review", self.run_command()[1])
 
+    def test_the_languages_have_their_names(self) -> None:
+        self.write(".kulmine/config.json", {"language": {"tracker": "it", "work": "sw"}})
+        self.assertEqual(self.states()["languages"].detail,
+                         "Issues in Italian, code and commits in sw, chat in the language you write in")
+
     def test_linear_misses_the_first_piece_the_project_lacks(self) -> None:
         for config, servers, phrase in (({"tracker": None}, {}, "No workspace"),
                                         ({"tracker": {"kind": "linear", "team": "SHOP"}}, {}, "Team SHOP has no workspace"),
