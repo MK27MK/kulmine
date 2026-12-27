@@ -76,6 +76,19 @@ class JudgeText(unittest.TestCase):
     def test_clean_text_passes(self):
         self.assertIsNone(self.write("We cache the answer.\n"))
 
+    def test_the_texts_of_a_json_file_are_judged_and_its_settings_cost_no_judgment(self):
+        map_file = self.home / "map.json"
+
+        def write_map(source):
+            map_file.write_text(source)
+            return self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Write", "cwd": str(self.home),
+                                  "tool_input": {"file_path": str(map_file), "content": source}})
+        self.assertIsNone(write_map('{"timeout": 5, "file": "app/kb.py"}'))
+        self.assertEqual(self.n_of_judge_calls(), 0)
+        self.assertIn("in order to", write_map('{"says": "It caches in order to save time."}')["reason"])
+        self.assertIsNone(write_map('{"says": "It caches the answer."}'))
+        self.assertEqual(self.n_of_judge_calls(), 1)
+
     def test_a_fix_is_checked_by_code_and_raises_nothing_new(self):
         self.assertIn("in order to", self.write("We cache it in order to save time.\n")["reason"])
         self.assertIsNone(self.write("We cache it to save time at this point in time.\n"))

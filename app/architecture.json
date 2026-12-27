@@ -439,7 +439,7 @@
               "file": "hooks/writing/check_written_text.py",
               "name": "Check the names",
               "says": "Sends back a vague name like `df`, or an em dash.",
-              "files": ["hooks/writing/stand_ins.py"]
+              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
