@@ -69,6 +69,11 @@
                                         workspace for the OAuth app the agent signs with and writes the project's
                                         MCP server; --me takes your personal API key, and the agent writes as you
 
+  kulmine cloud secret                  walks you through the form that gives the project's cloud sessions its Linear
+                                        credential: puts each field's text on the clipboard, the secret hidden
+  kulmine cloud brief | test            prints the instructions for the cloud session that creates the project's
+                                        cloud environment, or for the one that checks it
+
 Every open, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
 
@@ -85,6 +90,7 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "issue-tracking" / "scripts" / "linear.py",
+            "cloud": PLUGIN / "skills" / "cloud-sessions" / "scripts" / "cloud.py",
             "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py",
             "blame": PLUGIN / "hooks" / "git" / "blame.py"}
 

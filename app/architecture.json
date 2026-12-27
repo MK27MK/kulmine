@@ -511,6 +511,15 @@
               "name": "kulmine linear",
               "says": "Connects the project to its own Linear workspace.",
               "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
+            },
+            {
+              "file": "skills/cloud-sessions/SKILL.md",
+              "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB."
+            },
+            {
+              "file": "skills/cloud-sessions/scripts/cloud.py",
+              "name": "kulmine cloud",
+              "says": "Walks you through the form for the Linear credential and writes the instructions for the cloud sessions that set up and check the environment."
             }
           ]
         },

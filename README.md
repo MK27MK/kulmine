@@ -130,6 +130,8 @@ Then give the [Claude GitHub App](https://github.com/apps/claude/installations/s
 kulmine kb ai sync
 ```
 
+Then ask Claude, in a session on your computer, to set up the project's cloud sessions. It prepares the cloud environment, and you approve it with a button. For the Linear credential, `kulmine cloud secret` walks you through the form and puts each field's text on your clipboard, with the secret hidden. The credential stays outside the sessions: the agent can only use it. A test session then checks that kulmine, Linear and your KB answer.
+
 Start each session on the project alone: a session opened on several repositories loads no project hooks, and kulmine stays off. At its start the agent attaches the KB's repository, and kulmine clones the notes beside the project, without the attachments and the folders you excluded, and connects them. If the agent doesn't attach it, ask it to clone the repository into the session.
 
 Every commit the agent makes on `ai` goes to GitHub at once, from the cloud and from your computer, so the two never drift apart. Your own branch is only read.

@@ -42,20 +42,7 @@ The command checks that the credential reaches the team in `.kulmine/config.json
 
 ## Cloud sessions
 
-A cloud session starts without `~/.config/kulmine/linear.json` and skips the `headersHelper` of a repository. There the credential is a network secret of the session's cloud environment: Anthropic's proxy adds it to each request for Linear after the request leaves the session. The proxy sends one secret per host, so each workspace needs an environment of its own.
-
-Saving the secret is the user's step. Ask the user to:
-
-1. Open the project's cloud environment for editing at <https://claude.ai/code>, then **Network secrets** and **Add secret**.
-2. Choose the type OAuth 2.0 client credentials for the agent's own user, or Bearer for a personal API key.
-3. Allow the secret on `mcp.linear.app`.
-4. For the agent's own user, enter the app's client ID and secret, the token address `https://api.linear.app/oauth/token` and the scopes `read,write`. Other scopes can make Linear revoke the token on the user's computer.
-5. Start a new session: an open one keeps the servers it started with.
-
-When git ignores `.mcp.json` and `.kulmine/config.json`:
-
-- Have the environment's setup script write both in the folder above the clone, `/home/user`.
-- Give the server its `type` and `url` alone.
+A cloud session starts without `~/.config/kulmine/linear.json` and skips the `headersHelper` of a repository. There the credential is a network secret of the project's cloud environment. Anthropic's proxy sends one secret per host, so each workspace needs an environment of its own. Set it up with the `kulmine:cloud-sessions` skill.
 
 ## Session start
 
