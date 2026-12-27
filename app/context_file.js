@@ -6,7 +6,7 @@ import {$, $$, ReviewPane} from "/context_pane.js";
 import {approveAllHTML, changedHTML, commentToolHTML, idOfPart, isToReview, isWaitingPart, ringHTML} from "/context_part.js";
 import {mergeLines} from "/note_changes.js";
 import {create, insertAt, sourceRange, withMarks} from "/note_lines.js";
-import {closeOnEscape, post, read} from "/shared.js";
+import {closeOnEscape, hideToast, post, read} from "/shared.js";
 import {nameOf, plural} from "/tree.js";
 
 const BULLET = /^\s*([-*+]|\d+[.)])\s/;
@@ -30,6 +30,12 @@ function lastLineOfItem(lines, number) {
     lastNumber = nextNumber;
   }
   return lastNumber;
+}
+
+/** Takes the line numbers off drawn lines that are out of the file, such as the approved text beside the one of now. */
+function withoutNumbers(lines) {
+  for (const line of lines.flatMap(line => [line, ...$$("[data-line]", line)])) delete line.dataset.line;
+  return lines;
 }
 
 /** The bar that shows while the user picks the line a part goes after. */
@@ -143,7 +149,7 @@ export class FilePane extends ReviewPane {
     element.innerHTML = `<div class="part-head">${ringHTML(section, name)}<span class="part-tools">${changedHTML(section, isShowingChanges)}${commentToolHTML(section, name)}${foldTool}</span></div>` +
       '<div class="part-text"></div>';
     const textElement = $(".part-text", element), heading = key === TOP_OF_FILE ? Object.assign(create("p", "part-label"), {textContent: name}) : lines[0];
-    const shownLines = status === "changed" ? mergeLines(this.noteDocument.noteLines(section.approved), lines) : lines;
+    const shownLines = status === "changed" ? mergeLines(withoutNumbers(this.noteDocument.noteLines(section.approved)), lines) : lines;
     heading.dataset.heading = "";
     $(".ring", element).after(heading);
     textElement.append(...shownLines.filter(line => line !== heading));
@@ -159,8 +165,7 @@ export class FilePane extends ReviewPane {
     if (!this.screen.hasSwitches) return;
     for (const line of $$(".cm-line[data-line]", textElement)) {
       const number = Number(line.dataset.line), lineText = this.lineAt(number);
-      const isItem = BULLET.test(lineText) && line.matches(".k-md-item, .is-plain *") && !line.matches(".k-gone");
-      if (isItem) line.prepend(createSwitch(true, lineText.replace(BULLET, ""), {first: number, last: lastLineOfItem(lines, number)}));
+      if (BULLET.test(lineText)) line.prepend(createSwitch(true, lineText.replace(BULLET, ""), {first: number, last: lastLineOfItem(lines, number)}));
     }
   }
 
@@ -168,7 +173,7 @@ export class FilePane extends ReviewPane {
   addDisabledParts({disabled}, element) {
     const textElement = $(".part-text", element);
     for (const part of [...disabled].sort((firstPart, secondPart) => (firstPart.column ?? 0) - (secondPart.column ?? 0))) {
-      const line = !part.whole_line && $$(`[data-line="${part.line}"]`, element).findLast(drawnLine => !drawnLine.closest(".k-gone"));
+      const line = !part.whole_line && $(`[data-line="${part.line}"]`, element);
       if (line) {
         const partButton = Object.assign(create("button", "k-disabled"), {type: "button", textContent: part.text, ariaLabel: `Enable ${part.text}`});
         Object.assign(partButton.dataset, {act: "enable", part: part.id, tip: "Enable"});
@@ -176,9 +181,7 @@ export class FilePane extends ReviewPane {
         continue;
       }
       const block = create("div", "k-disabled"), numberAbove = part.after_line ?? part.line;
-      block.append(createSwitch(false, part.text, {part: part.id}), ...this.noteDocument.noteLines(part.text));
-      // The lines of the part are out of the file: they have no number in it.
-      for (const drawnLine of $$("[data-line]", block)) delete drawnLine.dataset.line;
+      block.append(createSwitch(false, part.text, {part: part.id}), ...withoutNumbers(this.noteDocument.noteLines(part.text)));
       let lineAbove = [...textElement.children].findLast(({dataset}) => dataset.line && Number(dataset.line) <= numberAbove);
       // Several parts after one line keep the file's order.
       while (lineAbove?.nextElementSibling?.matches(".k-disabled")) lineAbove = lineAbove.nextElementSibling;
@@ -281,6 +284,7 @@ export class FilePane extends ReviewPane {
 
   startPlacing(id) {
     this.stopPlacing();
+    hideToast();
     this.placedPart = id;
     // The line can be in a folded section, so every one shows its text until the part has its place.
     this.wasOnlyWaiting = this.screen.isOnlyWaiting();
