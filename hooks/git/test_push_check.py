@@ -211,8 +211,9 @@ class Pushes(Repository):
         sha = self.git("rev-parse", "HEAD")
         self.git("update-ref", "refs/kulmine/before-rewrite", sha)
         self.git("notes", "--ref=refs/notes/kulmine", "add", "-m", "Session: s1", sha)
-        self.assert_stopped("refs/kulmine/before-rewrite", "refs/notes/kulmine", "without --mirror",
-                            pushed=self.push("--mirror", "origin"))
+        printed = self.assert_stopped("refs/kulmine/before-rewrite", "refs/notes/kulmine", "without --mirror",
+                                      pushed=self.push("--mirror", "origin"))
+        self.assertNotIn("privacy allow", printed)
         self.assertNotIn("kulmine", self.git("for-each-ref", folder=self.remote))
 
     def test_a_false_alarm_goes_through_once_the_user_allows_it(self) -> None:
@@ -326,16 +327,33 @@ class Installation(Repository):
     def test_a_tracked_folder_of_hooks_is_left_alone(self) -> None:
         self.write_hook("#!/bin/sh\n", self.root / "githooks" / "pre-push")
         self.git("config", "core.hooksPath", "githooks")
-        self.assertIn("git tracks", self.start_session()["systemMessage"])
-        self.assertEqual(self.start_session(), {})
+        for _ in range(2):
+            self.assertIn("Git tracks", self.start_session()["systemMessage"], "each session warns")
         self.assertEqual((self.root / "githooks" / "pre-push").read_text(), "#!/bin/sh\n")
 
     def test_a_missing_folder_of_hooks(self) -> None:
-        self.git("config", "core.hooksPath", str(self.root / "gone"))
-        self.assertIn("git config --unset core.hooksPath", self.start_session()["systemMessage"])
-        self.assertFalse((self.root / "gone").exists())
-        self.git("config", "--unset", "core.hooksPath")
-        self.assertIn("checks each push", self.start_session()["systemMessage"])
+        """The setting can sit in the repository's configuration and in the one of a worktree at the same time."""
+        main, side = self.root, self.base / "side"
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.git("worktree", "add", "-q", "-b", "side", str(side))
+        self.git("config", "--local", "core.hooksPath", str(main / "gone"))
+        self.git("config", "--worktree", "core.hooksPath", str(main / "gone"), folder=side)
+        for folder in (main, side, side):
+            self.assertIn("kulmine privacy install", self.start_session(folder)["systemMessage"])
+        self.assertFalse((main / "gone").exists())
+        self.assertEqual(self.privacy("install"), (0, "kulmine checks each push from this repository.\n"))
+        for self.root, branch in ((main, "main"), (side, "side")):
+            self.commit("team.md", f"{ADDRESS}\n")
+            self.assert_stopped("team.md:1", pushed=self.push("origin", branch))
+
+    def test_a_folder_of_hooks_another_branch_has_stays_set(self) -> None:
+        self.git("worktree", "add", "-q", "-b", "side", str(self.base / "side"))
+        self.write_hook("#!/bin/sh\n", self.base / "side" / "githooks" / "pre-push")
+        self.git("config", "core.hooksPath", "githooks")
+        exit_code, answer = self.privacy("install")
+        self.assertEqual(exit_code, 1)
+        self.assertIn("Another worktree has the folder", answer)
+        self.assertEqual(self.git("config", "core.hooksPath"), "githooks")
 
     def test_a_push_without_kulmine_says_it_went_unchecked(self) -> None:
         self.start_session()
@@ -374,12 +392,14 @@ class Kinds(unittest.TestCase):
                        "lin_api_" + letters, "AIza" + letters + "abc", PRIVATE_KEY,
                        ".".join(("eyJ" + letters, "eyJ" + letters, letters)),
                        f"postgres://shop:{RANDOM}@" + "db.shop.io/orders", f"DB_PASSWORD={RANDOM}",
-                       f'"client_secret": "{RANDOM}"', f"token: '{RANDOM}'"):
+                       f'"client_secret": "{RANDOM}"', f"token: '{RANDOM}'",
+                       "DATABASE_PASSWORD=" + "hT7#kQ9zLm2pX4vB", 'password: "' + 'hunter2horse9Battery"'):
             self.assertEqual(kinds(secret), [personal_data.SECRET], secret)
 
     def test_text_that_only_looks_secret(self) -> None:
         for line in ("postgres://user:password@db.shop.io", "https://user:hunter2x@localhost/", "sk-learn-is-a-python-library-name",
                      "token = read_token_from_environment(name)", "API_KEY=your-api-key-goes-here-please", "password: ${PASSWORD}",
+                     "password = Form1.PasswordField", "password: str = Field1()",
                      'secret_name = "orders/production/database"', "cache_token_count = usage.cache_read_input_tokens"):
             self.assertEqual(kinds(line), [], line)
 

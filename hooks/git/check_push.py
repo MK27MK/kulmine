@@ -279,7 +279,7 @@ def report(found: dict[Match, list[Place]]) -> str:
     """The personal data by kind, with the places to fix."""
     lines = []
     for match, places in sorted(found.items(), key=lambda entry: entry[0].kind):
-        lines.append(f"  {match.kind}: {match.text}   [{match.code}]")
+        lines.append(f"  {match.kind}: {match.text}{'' if match.kind == LOCAL_REF else f'   [{match.code}]'}")
         lines += [f"    {place}" for place in places[:MAX_PLACES_SHOWN]]
         if len(places) > MAX_PLACES_SHOWN:
             lines.append(f"    and {counted(len(places) - MAX_PLACES_SHOWN, 'more place')}")
@@ -291,7 +291,7 @@ def way_out(found: dict[Match, list[Place]], commits: list[str]) -> str:
     commits_to_fix = {place.commit for places in found.values() for place in places if place.commit}
     steps = []
     if any(match.kind == LOCAL_REF for match in found):
-        steps.append("Push your branches by name, without --mirror: this ref stays on your computer.")
+        steps.append("Push your branches by name, without --mirror: this ref holds your sessions or the history before a rewrite.")
     if any(match.kind == EMAIL and any(place.where in ("author", "committer") for place in places)
            for match, places in found.items()):
         steps.append("Give your commits a public address first: git config user.email ID+NAME@users.noreply.github.com\n"
@@ -303,8 +303,9 @@ def way_out(found: dict[Match, list[Place]], commits: list[str]) -> str:
         base = f"{oldest[:8]}^" if git("log", "-1", "--format=%P", oldest).strip() else "--root"
         steps.append(f"Rewrite the commits above: git rebase -i {base}, with `edit` on each. A new commit that deletes the\n"
                      "    text would still publish the old one.")
-    codes = " ".join(match.code for match in found)
-    steps.append(f"False alarm? Let it through for good in this repository: {command()} privacy allow {codes}")
+    codes = " ".join(match.code for match in found if match.kind != LOCAL_REF)
+    if codes:
+        steps.append(f"False alarm? Let it through for good in this repository: {command()} privacy allow {codes}")
     return "\n".join(f"  - {step}" for step in steps)
 
 
@@ -335,7 +336,7 @@ def check(remote: str, url: str, refs: list[PushedRef]) -> int:
             f" Your list of private names is empty: fill it with `{command()} privacy words suggest`.")
         tell(f"no personal data in the {counted(len(commits), 'new commit')} for {name}.{hint}")
         return 0
-    tell(f"push stopped. It would publish {counted(len(found), 'piece')} of personal data on {name}:\n\n"
+    tell(f"push stopped. {counted(len(found), 'thing')} would become public on {name}:\n\n"
          f"{report(found)}\n\n{way_out(found, commits)}")
     if is_visible is None:
         print(f"  - Its host gave no answer on who can read {name}. If it is private: "

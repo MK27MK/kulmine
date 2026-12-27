@@ -10,7 +10,8 @@ The hook belongs to the whole repository, its worktrees included. It finds kulmi
 configuration folder. Each session writes that file again, because an update of the plugin changes its folder.
 
 kulmine leaves a hook alone when git tracks its folder (`core.hooksPath` inside the repository), since the block would end in
-a commit, and when `core.hooksPath` names a missing folder. It tells the user so once per repository.
+a commit. When `core.hooksPath` names a missing folder git runs no hook at all: `kulmine privacy install`, a command of the
+user, removes the setting. Each session warns the user until the check is on.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -29,7 +29,6 @@ from repository import checkout, common_folder, git  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[2]
 PLUGIN_PATH = CONFIG_FOLDER / "plugin-path"
-TOLD = "kulmine.push-check-told"  # The git setting with the last obstacle the user heard about.
 MOVED = "pre-push.before-kulmine"
 SHELL = re.compile(r"#!\s*\S*?(?:/env\s+(?:-S\s+)?)?(?:/|\b)(?:ba|da|z|k)?sh\b")
 
@@ -64,6 +63,10 @@ class Obstacle(Exception):
     """The reason kulmine leaves the repository's hook alone, with the step for the user."""
 
 
+class MissingFolder(Obstacle):
+    """`core.hooksPath` names a missing folder, so git runs no hook."""
+
+
 def hook_file(root: Path) -> Path:
     """The `pre-push` hook git runs in the checkout at `root`."""
     folder = root / (git(root, "rev-parse", "--git-path", "hooks") or ".git/hooks").strip()
@@ -72,13 +75,24 @@ def hook_file(root: Path) -> Path:
     if git_folder in folder.resolve().parents:
         return hook
     if not folder.is_dir():
-        raise Obstacle(f"git runs no hook here, because `core.hooksPath` names a missing folder, {folder}. Without the "
-                       f"setting kulmine can check your pushes: `git config --unset core.hooksPath`")
+        raise MissingFolder(f"git runs no hook here, because `core.hooksPath` names a missing folder, {folder}")
     folder_checkout = checkout(str(folder))
     if folder_checkout and git(folder_checkout, "check-ignore", "-q", str(hook.resolve())) is None:
         raise Obstacle(f"git tracks this repository's hooks, in {folder}, so kulmine added nothing to them. Run "
                        f"`kulmine privacy check` before you push")
     return hook
+
+
+def forget_missing_folders(root: Path) -> None:
+    """Remove `core.hooksPath` from the repository's configuration and from the one of each worktree, where it names a folder
+    that every worktree lacks: a folder missing on one branch may be there on another."""
+    worktrees = [Path(line.partition(" ")[2]) for line in (git(root, "worktree", "list", "--porcelain") or "").splitlines()
+                 if line.startswith("worktree ")]
+    for scope, checkouts in (("--local", [root]), ("--worktree", worktrees)):
+        for folder in filter(Path.is_dir, checkouts):
+            hooks_path = (git(folder, "config", scope, "--type=path", "--get", "core.hooksPath") or "").strip()
+            if hooks_path and not any((worktree / hooks_path).is_dir() for worktree in worktrees):
+                git(folder, "config", scope, "--unset-all", "core.hooksPath")
 
 
 def with_block(script: str) -> str:
@@ -135,12 +149,12 @@ def main() -> None:
         message = INSTALLED if install(root) else None
     except Obstacle as obstacle:
         reason = str(obstacle)
-        if (git(root, "config", "--get", TOLD) or "").strip() == reason:
-            return
-        subprocess.run(["git", "-C", str(root), "config", TOLD, reason], capture_output=True)
-        message = f"your pushes from this repository go without a check for personal data: {reason}."
+        if isinstance(obstacle, MissingFolder):
+            reason += ". Run `kulmine privacy install` in your terminal: it removes the setting and turns the check on"
+        message = (f"kulmine: your pushes from this repository go without a check for personal data. {reason[0].upper()}"
+                   f"{reason[1:]}. To do without the check, turn it off on the Settings screen (`kulmine open settings`).")
     if message:
-        print(json.dumps({"systemMessage": message if message is INSTALLED else f"kulmine: {message}"}))
+        print(json.dumps({"systemMessage": message}))
 
 
 if __name__ == "__main__":

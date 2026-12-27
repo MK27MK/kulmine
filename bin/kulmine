@@ -70,7 +70,8 @@
                                         and remove NAME... change the list
   kulmine privacy check [REVISION...]   looks for personal data in commits, by default the ones no remote has
   kulmine privacy allow CODE...         lets a false alarm of a stopped push through, in this repository
-  kulmine privacy install               adds the check to the repository's pre-push hook, as each session does
+  kulmine privacy install               adds the check to the repository's pre-push hook, as each session does, and
+                                        removes a core.hooksPath that names a missing folder
 
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for the OAuth app the agent signs with and writes the project's

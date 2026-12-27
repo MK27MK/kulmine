@@ -68,6 +68,10 @@ PLACEHOLDER_PASSWORD = re.compile(r"(?i)pass(?:word|wd)?\d*|secret|postgres|chan
 ASSIGNED = re.compile(
     r"(?i:api[_-]?key|access[_-]?key|secret|token|passw(?:or)?d|credential)[\w-]{0,30}[\"']?\s{0,3}(?::=|[:=])\s{0,3}[\"']?"
     r"([A-Za-z0-9+/_=.~-]{20,512})(?![A-Za-z0-9+/_=.~(\[-])")
+# A password a person chose: too short or too plain to look random, but with small and capital letters and digits.
+CHOSEN_PASSWORD = re.compile(
+    r"(?i:passw(?:or)?d|passphrase)[\w-]{0,30}[\"']?\s{0,3}[:=]\s{0,3}[\"']?"
+    r"((?=\S*[a-z])(?=\S*[A-Z])(?=\S*\d)[^\s\"'`<>{}()\[\]$,;.]{10,128})(?=[\"'\s,;]|$)")
 MIN_BITS_PER_CHAR = 3.7  # The Shannon entropy that tells a random string from an identifier.
 
 # The home folders of machines nobody owns: containers, cloud sessions, build servers.
@@ -176,7 +180,7 @@ def secrets_in(line: str) -> Iterator[Match]:
         is_local = "." not in host or host.startswith("127.") or is_example(host.lower())
         if not is_local and not PLACEHOLDER_PASSWORD.fullmatch(password):
             yield Match.of(SECRET, password, cut(password))
-    for found in ASSIGNED.finditer(line):
-        secret = found.group(1)
-        if is_random(secret) and not any(secret in known or known in secret for known in known_secrets):
+    assigned_secrets = [*filter(is_random, ASSIGNED.findall(line)), *CHOSEN_PASSWORD.findall(line)]
+    for secret in dict.fromkeys(assigned_secrets):
+        if not any(secret in known or known in secret for known in known_secrets):
             yield Match.of(SECRET, secret, cut(secret))

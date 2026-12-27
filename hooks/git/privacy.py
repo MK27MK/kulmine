@@ -3,7 +3,8 @@
 
 `check [REVISION...]` looks for personal data in commits, by default the ones no remote has; `words` prints the user's list of
 private words, and `words add`, `words remove` and `words suggest` change it; `allow CODE...` lets a match through in this
-repository, from the user's own terminal only; `install` adds the check to this repository's `pre-push` hook.
+repository, from the user's own terminal only; `install` adds the check to this repository's `pre-push` hook, and removes a
+`core.hooksPath` that names a missing folder, since git runs no hook under it.
 
 `words suggest` proposes the names this computer knows: the repositories where the user opened Claude Code that are private or
 have no remote, the folders inside them where a session started, the private repositories of their GitHub account, and the
@@ -26,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_push import (ALLOWED, Failed, counted, git, git_setting, is_public, places_by_match,  # noqa: E402
                         report, texts_of, web_address)
-from install_push_check import Obstacle, install  # noqa: E402
+from install_push_check import MissingFolder, Obstacle, forget_missing_folders, install  # noqa: E402
 from personal_data import MIN_WORD_CHARS, WORDS_FILE, PersonalData, is_private, private_words, save_words  # noqa: E402
 from repository import checkout, main_checkout  # noqa: E402
 
@@ -60,8 +61,8 @@ def opened_folders() -> list[Path]:
 
 
 def remote_addresses(root: Path) -> list[str]:
-    remote_config = subprocess.run(["git", "-C", str(root), "config", "--get-regexp", r"^remote\..*\.url$"], capture_output=True,
-                               encoding="utf-8", errors="replace")
+    remote_config = subprocess.run(["git", "-C", str(root), "config", "--get-regexp", r"^remote\..*\.url$"],
+                                   capture_output=True, encoding="utf-8", errors="replace")
     return [address for line in remote_config.stdout.splitlines() if (address := web_address(line.partition(" ")[2]))]
 
 
@@ -96,8 +97,9 @@ def private_project_names() -> dict[str, str]:
 def private_github_names() -> dict[str, str]:
     """The private repositories of the user's GitHub account, when `gh` is signed in."""
     try:
-        private_repositories = subprocess.run(["gh", "repo", "list", "--visibility", "private", "--limit", "500", "--json", "name"],
-                                capture_output=True, text=True, timeout=20)
+        private_repositories = subprocess.run(
+            ["gh", "repo", "list", "--visibility", "private", "--limit", "500", "--json", "name"],
+            capture_output=True, text=True, timeout=20)
         return {repository["name"]: "private repository on GitHub" for repository in json.loads(private_repositories.stdout)}
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return {}
@@ -224,10 +226,13 @@ def add_hook() -> int:
     if root is None:
         print("kulmine: open a git repository first.", file=sys.stderr)
         return 1
+    forget_missing_folders(root)
     try:
         install(root)
     except Obstacle as obstacle:
-        print(f"kulmine: {obstacle}.", file=sys.stderr)
+        hooks_path_hint = (" Another worktree has the folder, or the setting is outside this repository: `git config "
+                           "--show-origin core.hooksPath` tells where." if isinstance(obstacle, MissingFolder) else "")
+        print(f"kulmine: {obstacle}.{hooks_path_hint}", file=sys.stderr)
         return 1
     print("kulmine checks each push from this repository.")
     return 0
