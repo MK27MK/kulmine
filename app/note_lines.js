@@ -95,6 +95,52 @@ export function insertAt(root, position, element) {
   else root.append(element);
 }
 
+const lineNumber = ({dataset}) => Number(dataset.line);
+
+/** The drawn lines of a note, found by their numbers in the source. A table, a block of code and the properties are one drawn line
+ * with rows inside. */
+export class DrawnLines {
+  constructor(lines) { this.places = lines.map(line => ({line, first: lineNumber(line), last: Number(line.dataset.last ?? line.dataset.line), innerLines: null})); }
+
+  innerLinesOf(place) {
+    place.innerLines ??= place.last > place.first ? [...place.line.querySelectorAll("[data-line]")] : [];
+    return place.innerLines;
+  }
+
+  /** The drawn pieces of the source lines from `first` to `last`, without the blank lines around them: the rows alone of a block with
+   * other lines too, or of every block when `isByRow`. */
+  piecesOf({first, last}, isByRow = false) {
+    const pieces = [];
+    let low = 0, high = this.places.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (this.places[middle].last < first) low = middle + 1;
+      else high = middle;
+    }
+    for (const place of this.places.slice(low)) {
+      if (place.first > last) break;
+      const isWhole = !isByRow && place.first >= first && place.last <= last;
+      const coveredRows = isWhole ? [] : this.innerLinesOf(place).filter(row => lineNumber(row) >= first && lineNumber(row) <= last);
+      // An entry of a list is inside the row of its property.
+      if (coveredRows.length) pieces.push(...coveredRows.filter(row => !coveredRows.includes(row.parentElement.closest("[data-line]"))));
+      else pieces.push(place.line);
+    }
+    while (pieces[0]?.matches(".k-md-blank")) pieces.shift();
+    while (pieces.at(-1)?.matches(".k-md-blank")) pieces.pop();
+    return pieces;
+  }
+
+  /** The drawn lines around the end of the line `sourceLineNumber`, `{above, below}`, each null at an end of the note. Inside a
+   * block, and at its foot when `isByRow`, they are rows. */
+  around(sourceLineNumber, isByRow = false) {
+    const placeIndex = this.places.findLastIndex(({first}) => first <= sourceLineNumber), place = this.places[placeIndex];
+    if (!place) return {above: null, below: this.places[0]?.line ?? null};
+    const blockRows = place.last > sourceLineNumber || isByRow ? this.innerLinesOf(place) : [];
+    if (!blockRows.length) return {above: place.line, below: this.places[placeIndex + 1]?.line ?? null};
+    return {above: blockRows.findLast(row => lineNumber(row) <= sourceLineNumber) ?? null, below: blockRows.find(row => lineNumber(row) > sourceLineNumber) ?? null};
+  }
+}
+
 /** The markdown as written, one element for each line, with the interface of `noteLines` in note_document.js. */
 export function plainLines(source) {
   let offset = 0;

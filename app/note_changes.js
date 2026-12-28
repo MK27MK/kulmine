@@ -88,6 +88,22 @@ export function mergeLines(linesBefore, linesNow) {
   return [...linesNow.flatMap(line => [...goneAt(line), line]), ...goneAt(null)];
 }
 
+/** Marks the changes between two versions of one paragraph, list item or table row, `piecesNow` since `piecesBefore`, and
+ * places the removed lines on the page among the present ones. Returns all the pieces in order. */
+export function mergeVersions(piecesBefore, piecesNow) {
+  if (piecesBefore.length === 1 && piecesNow.length === 1 && piecesBefore[0].localName === piecesNow[0].localName) {
+    markInside(piecesBefore[0], piecesNow[0]);
+    return piecesNow;
+  }
+  const pieces = mergeLines(piecesBefore, piecesNow);
+  let above = null;
+  for (const piece of pieces) {
+    if (!piecesNow.includes(piece)) above ? above.after(piece) : piecesNow[0].before(piece);
+    above = piece;
+  }
+  return pieces;
+}
+
 function markInside(before, now) {
   const [rowsBefore, rowsNow] = [before, now].map(block => [...block.querySelectorAll(ROWS)]);
   if (rowsNow.length) {
@@ -96,7 +112,8 @@ function markInside(before, now) {
       if (!rowsNow.includes(row)) above ? above.after(row) : rowsNow[0].before(row);
       above = row;
     }
-  } else if (now.cells && now.cells.length === before.cells.length) [...now.cells].forEach((cell, column) => markWords(before.cells[column], cell));
+  // A cell of a new column has no earlier text, so all of its words are new.
+  } else if (now.cells) [...now.cells].forEach((cell, column) => markWords(before.cells[column] ?? create("td", ""), cell));
   else markWords(before, now);
 }
 

@@ -33,8 +33,8 @@ export class HarnessFiles {
     this.filePane = new FilePane(pane, {
       isOnlyWaiting: () => this.isOnlyWaiting, showOnlyWaiting: isOnlyWaiting => this.showOnlyWaiting(isOnlyWaiting), make: change => this.changes.make(change),
       open: (path, options) => this.open(path, options), readFiles: () => this.readFiles(), takeFiles: answer => this.takeFiles(answer),
-      commentOn: element => this.comments.writeOn(element), tint: () => this.comments.tint(),
-      openLink: (path, partKey) => this.openLink(path, partKey), nextPath: () => this.nextPath(), hasSwitches: true,
+      commentOn: (firstPiece, options) => this.comments.writeOn(firstPiece, options), tint: () => this.comments.tint(),
+      openLink: (path, partKey) => this.openLink(path, partKey), nextPath: () => this.nextPath(), canDisable: true,
       closeButton: toolHTML("close"), aboutHTML: path => this.aboutHTML(path)});
     this.changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => this.openPath, open: (path, options) => this.open(path, options),
       refresh: async () => { if (this.openPath) await this.filePane.refresh(); }});

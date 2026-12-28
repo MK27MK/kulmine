@@ -2,7 +2,8 @@
 // heading the term is under). The user approves, edits, adds and deletes terms, sees the changes since their approval and comments.
 import {escapeHtml, toolHTML} from "/actions.js";
 import {$, ReviewPane} from "/context_pane.js";
-import {GLOSSARY, changedHTML, commentToolHTML, idOfPart, isToReview, ringHTML} from "/context_part.js";
+import {GLOSSARY, changedHTML, commentToolHTML, idOfPart, ringHTML} from "/context_part.js";
+import {isToReview} from "/context_tree.js";
 import {mergeLines} from "/note_changes.js";
 import {create} from "/note_lines.js";
 import {post, read} from "/shared.js";
@@ -14,6 +15,10 @@ const NEW_TERM = "";
 const FIELDS = ["name", "aliases", "avoid", "definition"];
 /** The fewest terms that make the letters worth their room. */
 const FEWEST_BY_LETTER = 30;
+
+/** The approval each term had before its latest one, by the name of the term. When the ring takes an approval back, the term shows its
+ * changes since the earlier one again. */
+const earlierApprovalByName = new Map();
 
 const textsOf = term => Object.fromEntries(FIELDS.map(field => [field, term[field] || ""]));
 
@@ -78,6 +83,8 @@ export class GlossaryPane extends ReviewPane {
     return names.map(name => ({name: name || "Other", terms: shownTerms.filter(term => groupOf(term) === name)})).filter(({terms}) => terms.length);
   }
 
+  shownParts() { return this.groups().flatMap(({terms}) => terms); }
+
   drawContent() {
     const termsToReview = this.parts.filter(isToReview), groups = this.groups().filter(({terms}) => terms.length), isEmpty = !groups.length && !this.formByName.has(NEW_TERM);
     const views = this.hasTopics ? `<div class="seg" role="group" aria-label="Group by"><button type="button" data-act="by-letter" aria-pressed="${!this.isByTopic}">A–Z</button>` +
@@ -111,7 +118,7 @@ export class GlossaryPane extends ReviewPane {
     const {name, status, approved} = term, element = this.partElement(name), isShowingChanges = !this.keysWithoutChanges.has(name);
     element.classList.toggle("is-waiting", isToReview(term));
     element.classList.toggle("is-without-changes", !isShowingChanges);
-    element.innerHTML = `<div class="part-head">${ringHTML(term, name)}<span class="part-tools">${changedHTML(term, isShowingChanges)}${commentToolHTML(term, name)}` +
+    element.innerHTML = `<div class="part-head">${ringHTML(this.tree.nodeAt(term.key), name)}<span class="part-tools">${status === "changed" ? changedHTML(isShowingChanges) : ""}${commentToolHTML(term, name)}` +
       `${toolHTML("edit", {key: "E", label: `Edit ${name}`})}</span></div><div class="part-text definition"></div>`;
     const lines = this.linesOf(term), shownLines = status === "changed" ? mergeLines(this.linesOf(textsOf(approved)), lines) : lines;
     const heading = lines.find(line => line.matches(".term-name"));
@@ -146,28 +153,29 @@ export class GlossaryPane extends ReviewPane {
   }
 
   /** Scrolls to a term or to a group. A link names a term in any case, or by an alias. */
-  reveal(key) {
+  reveal(key, focusSelector) {
     const group = $(`[data-group="${CSS.escape(key)}"]`, this.element);
     if (group && !this.partOf(key)) return group.scrollIntoView({block: "start"});
     const isNamed = ({name, aliases}) => [name, ...(aliases || "").split(",")].some(word => collator.compare(word.trim(), key) === 0);
     const linkedTerm = this.partOf(key) || this.parts.find(isNamed);
-    if (linkedTerm) super.reveal(linkedTerm.key);
+    if (linkedTerm) super.reveal(linkedTerm.key, focusSelector);
   }
 
   // ---- Approving.
-  approve(terms) {
+  approve(nodes) {
+    const terms = nodes.map(({part}) => part);
     return this.screen.make({
       label: `Approved ${terms.length === 1 ? terms[0].name : plural(terms.length, "term")}`, key: terms[0].name,
       run: async () => {
         await this.decide(terms, true);
-        this.keepEarlierApprovals(terms);
+        for (const {name, approved} of terms) earlierApprovalByName.set(name, approved);
       },
       takeBack: () => this.decide(terms, false),
     });
   }
 
-  sendBack(term) {
-    const termWithEarlierApproval = {...term, approved: this.earlierApprovalOf(term)};
+  sendBack({part: term}) {
+    const termWithEarlierApproval = {...term, approved: earlierApprovalByName.get(term.name) ?? null};
     return this.screen.make({label: `Moved ${term.name} back to review`, key: term.name,
       run: () => this.decide([termWithEarlierApproval], false), takeBack: () => this.decide([term], true)});
   }

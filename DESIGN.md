@@ -70,6 +70,16 @@ The texts follow `@hooks/writing/rules.md`.
 - Take the controls from `@app/workspace.css`, and the toast, the tooltip and the side panel from `@app/shared.js`. The pages under `/pages/` use the second file too.
 - Give every change an Undo, with `Changes` of `@app/changes.js`, in place of a question before it.
 
+The user approves a file under review as a whole, by section, or by element of a section (a paragraph, a list item, a table row). `@app/context_gutter.js` places these controls:
+
+- Put approvals at the left of the text and every other tool at the right, so the eye scans one column to see the work left.
+- Give a ring one shape for each state: empty, a dash for a part approved, a check for all approved. A press approves the rest, and on a check takes the approval back.
+- Keep the ring of each heading always in view, and show the ring and the tools of an element under the pointer, with the focus or after a tap: a ring beside each line would bury the text.
+- Draw the gutter line only along the text still to review, and darken it along all the text a ring under the pointer or with the focus approves.
+- Place the controls over the page, so the text stays still when they show.
+- Count sections alone: a long list is one thing to review.
+- Move with J and K to the next and the previous text to review. From a ring, → goes to its first element, ← to the node around it, ↑ and ↓ to the ones beside it. A approves and C comments on the current one.
+
 ## Do's and Don'ts
 
 - Keep the focus on the same thing after a redraw, and give it back to the opener when a panel closes.

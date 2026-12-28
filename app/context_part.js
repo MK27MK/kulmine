@@ -1,7 +1,8 @@
 // The pieces that a file under review shows on the Context and the Architecture screens. For each part of it, a section or a term
-// of the glossary: the ring that shows whether the user approved the part and approves it, its tools and its address on the
-// page. For the row of the file: its marks.
+// of the glossary, and for each element of a section: the ring that shows whether the user approved the text and approves it, and its
+// name. For each part also its tools and its address on the page. For the row of the file: its marks.
 import {escapeHtml, iconHTML, toolHTML} from "/actions.js";
+import {APPROVED, PARTLY_APPROVED, WAITING, isToReview} from "/context_tree.js";
 import {folderOf, nameOf, plural} from "/tree.js";
 
 export const GLOSSARY = "GLOSSARY.md";
@@ -15,26 +16,36 @@ export const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of t
 
 /** The mark that starts a list item. */
 export const BULLET = /^\s*([-*+]|\d+[.)])\s/;
+/** The words of a table row, `Express, 9.90 EUR`, and any other line as it is. The divider under the column names becomes empty. */
+const wordsOfRow = line => /^\s*\|.*\|\s*$/.test(line) ? line.trim().slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.trim()).filter(cell => cell && !/^:?-+:?$/.test(cell)).join(", ") : line;
+const withoutFence = line => /^\s*(`{3,}|~{3,})[^`]*$/.test(line) ? "" : line;
 /** Some markdown as the words the open file shows for it, on one line. An asterisk without its pair, as in `src/**`, stays. */
-export const plainText = markdown => markdown.split("\n").map(line => line.replace(BULLET, "").replace(/^\s*(#+|>|\[[ xX]\])\s/, "")).join(" ")
+export const plainText = markdown => markdown.split("\n").map(line => wordsOfRow(withoutFence(line)).replace(BULLET, "").replace(/^\s*(#+|>|\[[ xX]\])\s/, "")).join(" ")
   .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
   .replace(/(?<![\w/*])(`+|\*\*|__|\*)(?=\S)(.*?\S)\1/g, "$2").replace(/\s+/g, " ").trim();
 
-export const isToReview = part => part.status !== "approved";
 export const isWaitingPart = part => isToReview(part) || part.n_of_open_threads > 0;
 
+const NAMES_BY_KIND = {item: "list item", row: "table row", code: "code block", html: "HTML block"};
+/** The name of an element of a section: its first words in quotation marks, or its kind for a text without words, like a picture. */
+export const nameOfElement = ({name, kind}) => name ? `“${name}”` : `this ${NAMES_BY_KIND[kind] ?? kind}`;
+
 // ---- The controls of a part called `name`.
-/** The ring beside a part: empty until the user approves the part as it reads now, a check from then on. */
-export const ringHTML = (part, name) => toolHTML(isToReview(part) ? "approve" : "unapprove", {className: "ring", label: `Approve ${name}`,
-  attributes: {"aria-pressed": String(!isToReview(part))}});
+const RINGS_BY_STATE = {[WAITING]: {action: "approve", pressed: "false"}, [PARTLY_APPROVED]: {action: "approveRest", pressed: "mixed"}, [APPROVED]: {action: "unapprove", pressed: "true"}};
+/** The ring beside the text of a node of the tree: empty until the user approves some of the text as it reads now, a dash while
+ * they have approved a part of it, a check once they have approved it all. */
+export function ringHTML({state}, name, {className = "", attributes = {}} = {}) {
+  const {action, pressed} = RINGS_BY_STATE[state];
+  return toolHTML(action, {className: `ring ${className}`.trim(), label: `Approve ${name}`, act: state === APPROVED ? "unapprove" : "approve", attributes: {"aria-pressed": pressed, ...attributes}});
+}
 
 /** The tool that comments on a whole part, with the number of its open threads. */
 export const commentToolHTML = ({n_of_open_threads: n_of_open}, name) => toolHTML("comment",
   {key: "C", label: `Comment on ${name}${n_of_open ? `, ${n_of_open} open` : ""}`, attributes: {"data-count": n_of_open || undefined}});
 
 /** The button that shows and hides the changes since the approval of a part. */
-export const changedHTML = (part, isShown) => part.status === "changed"
-  ? `<button type="button" class="changed" data-act="changes" aria-pressed="${isShown}" data-tip="${isShown ? "Hide" : "Show"} the changes since your approval">Changed</button>` : "";
+export const changedHTML = isShown =>
+  `<button type="button" class="changed" data-act="changes" aria-pressed="${isShown}" data-tip="${isShown ? "Hide" : "Show"} the changes since your approval">Changed</button>`;
 
 export const approveAllHTML = parts => parts.length > 1 ? `<button type="button" class="btn" data-act="approve-all">Approve all ${parts.length}</button>` : "";
 

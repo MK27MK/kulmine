@@ -1,5 +1,5 @@
-/* A file under review, on the Context and the Architecture screens: one column of text, with a ring beside each section or term
-   that shows whether the user approved it, and approves it. */
+/* A file under review, on the Context and the Architecture screens: one column of text, with the approvals at its left and the other
+   tools at its right. A ring shows whether the user approved the text beside it, and approves it. */
 :root { --del-fg: light-dark(#b42318, #ff8a80); --del-bg: light-dark(#fde8e7, #3a1614); --ins-fg: light-dark(#067647, #6fdc9a); --ins-bg: light-dark(#e3f6ea, #0f2e1c); }
 /* The comments open at the right of the window, and the open file moves aside to stay in sight. */
 @media (min-width: 860px) { :root:has(> .k-ui-panel) { --comments-room: 400px; } }
@@ -27,46 +27,48 @@
 
 /* ---- A part: a section of a file or a term. */
 .part { position: relative; padding: 0 0 24px var(--gutter); scroll-margin: calc(var(--head-height, 57px) + 8px) 0 var(--dock-room); }
-.part-head { position: sticky; z-index: 2; top: var(--head-height, 57px); display: flex; align-items: flex-start; gap: 8px; margin-left: calc(-1 * var(--gutter)); background: var(--surface); }
-.part-head > [data-heading] { flex: 1; margin: 0; padding-block: calc((40px - 1lh) / 2) !important; }
+.part-head { position: sticky; z-index: 2; top: var(--head-height, 57px); display: flex; align-items: flex-start; gap: calc(var(--gutter) - var(--tool)); margin-left: calc(-1 * var(--gutter)); background: var(--surface); }
+.part-head > [data-heading] { flex: 1; margin: 0; padding-block: calc((var(--tool) - 1lh) / 2) !important; }
 .part-label { color: var(--muted); font: 14px/20px var(--sans); }
 .part-tools { flex: none; display: flex; align-items: center; }
 [data-act="fold"][aria-expanded="true"] svg { transform: rotate(90deg); }
 .part-text { padding-top: 4px; } .part-text:empty { display: none; }
 
-/* The ring: a circle to fill with the check of an approval. */
-.ring::before { content: ""; position: absolute; width: 20px; height: 20px; border: 1.5px solid var(--fg); border-radius: 50%; }
-.k-tool.ring svg { width: 14px; height: 14px; opacity: 0; } .ring[aria-pressed="true"]::before { border-color: transparent; } .k-tool.ring[aria-pressed="true"] svg { width: 18px; height: 18px; opacity: 1; }
-/* A click on the ring approves the text along this line. */
-.part.is-waiting::before { content: ""; position: absolute; left: 19.25px; top: 34px; bottom: 6px; width: 1.5px; background: var(--line); }
-.part.is-waiting:has(.ring:focus-visible)::before { background: var(--fg); }
-@media (hover: hover) and (pointer: fine) { .k-tool.ring:hover svg { opacity: 1; } .part.is-waiting:has(.ring:hover)::before { background: var(--fg); transition: background-color var(--fast); } }
+/* The ring: a circle to fill with the check of an approval, or with the dash of an approval in part. */
+#pane { --tool: 40px; } @media (pointer: coarse) { #pane { --tool: 44px; } }
+.ring::before { content: ""; position: absolute; width: 20px; height: 20px; border: 1.5px solid var(--fg); border-radius: 50%; background: var(--surface); } .k-tool.ring svg { position: relative; width: 14px; height: 14px; opacity: 0; }
+.ring[aria-pressed="true"]::before { border-color: transparent; background: none; } .k-tool.ring[aria-pressed="true"] svg { width: 18px; height: 18px; } .k-tool.ring:is([aria-pressed="true"], [aria-pressed="mixed"]) svg { opacity: 1; }
+/* The line along the text still to review, in the middle of the column of the rings. A border keeps its colour where the system
+   replaces the backgrounds. */
+.review-line, .term.is-waiting::before { position: absolute; left: calc(var(--tool) / 2 - .75px); width: 0; border-left: 1.5px solid var(--line); } .term.is-waiting::before { content: ""; top: 42px; bottom: 8px; }
+.review-line.is-lit, .term.is-waiting:has(.ring:focus-visible)::before { border-color: var(--fg); }
+@media (hover: hover) and (pointer: fine) { .k-tool.ring[aria-pressed="false"]:hover svg { opacity: 1; } .term.is-waiting:has(.ring:hover)::before { border-color: var(--fg); } }
+
+/* The controls of the elements lie over the page, and those of the current one alone show and take the pointer. The sticky heading
+   covers them. */
+.part-controls { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
+.element-ring, .element-tool { position: absolute !important; width: var(--tool) !important; opacity: 0; } .element-ring { left: 0; } .element-tool { right: 0; }
+:is(.element-ring, .element-tool):is(.is-current, :focus-visible), .element-tool[data-act="enable"] { opacity: 1; pointer-events: auto; }
+/* The text keeps the room of the tools at its right. */
+.has-element-tools .part-text, .part-text > .k-disabled, .part-text > :has(.k-disabled:is(tr, .k-md-property, .k-md-code-line)) { padding-right: calc(var(--tool) + 8px) !important; } .has-element-tools .part-text > * { padding-right: 0 !important; }
 
 /* ---- The changes since the approval: a removed word is struck and an added one underlined, so each shows without its colour. */
 .changed { position: relative; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--muted); font: 500 12px/16px var(--sans); } .changed[aria-pressed="true"] { color: var(--fg); background: var(--soft); }
 .changed::after { content: ""; position: absolute; inset: -8px 0; }
-.part-text .k-gone, .part-head del { color: var(--del-fg); background: var(--del-bg); text-decoration: line-through; } .part-text .k-gone * { color: inherit; }
+.part-text .k-gone, .part-head del { color: var(--del-fg); background: var(--del-bg); text-decoration: line-through; } .part-text .k-gone * { color: inherit; } .part-text .k-md-blank.k-gone { background: none; }
 .part ins, .part .k-came { color: var(--ins-fg); background: var(--ins-bg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } .part del + ins { margin-left: 2px; }
 .is-without-changes .k-gone { display: none; } .part.is-without-changes del + ins { margin-left: 0; } .is-without-changes :is(ins, .k-came) { color: inherit; background: none; text-decoration: none; }
 
-/* ---- A disabled part stays in its place, struck through, until it is enabled again. In an instruction file, a switch in the
-   gutter disables each list item. */
-.k-disabled { position: relative; color: var(--muted); text-decoration: line-through; } button.k-disabled { padding: 0; border: 0; background: none; font: inherit; text-align: left; } .k-disabled * { color: inherit; }
-.part-text .cm-line { position: relative; }
-.switch { position: absolute; z-index: 1; left: calc(-1 * var(--gutter) + 6px); top: 4px; width: 28px; height: 16px; padding: 0; border: 1px solid var(--muted); border-radius: 8px; background: var(--surface); opacity: 0; }
-.switch::before { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); } .switch::after { content: ""; position: absolute; inset: -5px -7px; }
-.switch[aria-checked="true"] { border-color: var(--fg); background: var(--fg); } .switch[aria-checked="true"]::before { left: 14px; background: var(--surface); }
-.switch:focus-visible, .k-disabled > .switch { opacity: 1; }
-@media (hover: hover) and (pointer: fine) { .cm-line:hover > .switch { opacity: 1; } button.k-disabled:hover { color: var(--fg); } }
-@media (hover: none) { .switch { opacity: 1; } }
-/* On a touch screen each list item is as high as its switch is to press, so two switches stay apart. */
-@media (pointer: coarse) { :is(.cm-line, .k-disabled):has(> .switch) { padding-block: 10px !important; } .switch { top: 14px; } .switch::after { inset: -15px -9px; }
+/* ---- A disabled part stays in its place, struck through, until the user enables it again. */
+.k-disabled { color: var(--muted); text-decoration: line-through; } button.k-disabled { padding: 0; border: 0; background: none; font: inherit; text-align: left; } .k-disabled * { color: inherit; }
+@media (hover: hover) and (pointer: fine) { button.k-disabled:hover { color: var(--fg); } }
+/* On a touch screen each disabled part is as tall as a touch target, so the tools of two parts stay apart. */
+@media (pointer: coarse) { .part-text { padding-top: 12px; } .part-text > .k-disabled:not(.k-md-blank) { padding-block: 10px !important; }
   .changed::after { inset: -11px 0; } .outline button { min-height: 44px; align-items: center; } }
-@media (forced-colors: active) { .switch[aria-checked="true"] { background: Highlight; forced-color-adjust: none; } }
 .lost { border: 1px dashed var(--faint); border-radius: 12px; padding: 16px; display: grid; gap: 8px; } .lost h3 { margin: 0; font: 600 14px/20px var(--sans); }
 .lost-part { display: flex; align-items: center; gap: 12px; } .lost-part span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); text-decoration: line-through; }
-/* While the user picks a line, a click on a line only places the part: the switches and the struck parts rest. */
-.placing :is(.switch, button.k-disabled, .part-tools, .ring) { pointer-events: none; } .placing [data-line] { cursor: pointer; }
+/* While the user picks a line, a click on a line only places the part: the controls and the struck parts rest. */
+.placing :is(.element-tool, button.k-disabled, .part-tools, .ring) { pointer-events: none; } .placing :is(.element-ring, .element-tool).is-current { opacity: 0; } .placing [data-line] { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) { .placing [data-line]:not(:has([data-line]:hover)):hover { background: var(--soft); box-shadow: inset 0 -2px 0 var(--fg); } }
 .placing-bar { position: fixed; z-index: 50; left: calc(50% + var(--projects-width, 0px) / 2); bottom: var(--dock-room); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
 .placing-bar span { flex: 1; } .placing-bar .btn { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--bg) 40%, transparent); } .placing-bar kbd { font: 12px/16px var(--mono); opacity: .7; }
@@ -83,7 +85,6 @@
 .group-name { margin: 0 0 8px var(--gutter); font: 600 20px/28px var(--sans); } .terms { scroll-margin-top: calc(var(--head-height, 57px) + 8px); }
 .term { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; column-gap: 16px; padding: 8px 0; margin-left: 0; } .term + .term { border-top: 1px solid var(--line); }
 .term .part-head { display: contents; } .term .ring { grid-area: 1 / 1; } .term .term-name { grid-area: 1 / 1; padding-left: var(--gutter) !important; font-weight: 600; } .term .part-text { grid-area: 1 / 2; padding: 8px 0; } .term .part-tools { grid-area: 1 / 3; align-self: start; }
-.term.is-waiting::before { top: 42px; bottom: 8px; }
 .words { margin: 4px 0 0; font: 14px/20px var(--sans); color: var(--muted); overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) { .term .k-tool[data-act="edit"] { opacity: 0; } .term:is(:hover, :focus-within) .k-tool[data-act="edit"] { opacity: 1; } }
 .term:has(.edit) { display: block; padding: 16px 0 16px var(--gutter); }
@@ -93,14 +94,12 @@
 .buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; font: 14px/20px var(--sans); } .buttons .hint { flex: 1 1 160px; color: var(--muted); }
 @media (pointer: coarse) { .edit :is(input, textarea) { font-size: 16px; } }
 
-/* ---- A wide pane has the outline beside the text, and a narrow one gives the text its whole width: the ring stands before the
-   heading and the switches at the right edge. */
+/* ---- A wide pane has the outline beside the text. In a narrow one the columns of the controls take the margins of the page. */
 @container pane (min-width: 1000px) { #pane .paper:has(> .outline) { grid-template-columns: minmax(0, 688px) 200px; } .outline { display: block; } }
 @container pane (max-width: 560px) {
-  #pane .paper { --gutter: 0px; padding: 16px; } .panehead [data-act="nextToReview"] { display: none; }
-  .part-head { gap: 0; } .part-head .ring { margin-left: -12px; } .part.is-waiting::before { left: -8px; top: 40px; }
-  .term { grid-template-columns: minmax(0, 1fr) auto; } .term .ring { justify-self: start; } .term .term-name { padding-left: 32px !important; } .term .part-text { grid-area: 2 / 1 / 3 / 3; padding: 0; } .term .part-tools { grid-area: 1 / 2; }
-  .switch { left: auto; right: 0; } .cm-line:has(> .switch), .k-disabled:has(> .switch) { padding-right: 44px !important; }
+  #pane .paper { --gutter: 44px; padding: 16px 16px 16px 0; } .panehead [data-act="nextToReview"] { display: none; }
+  #pane .paper:has(.has-element-tools) { padding-right: 0; } .reading:has(.has-element-tools) > :not(.document) { margin-right: 16px; } .has-element-tools .part-text { padding-right: 44px !important; }
+  .term { grid-template-columns: minmax(0, 1fr) auto; } .term .ring { justify-self: start; } .term .part-text { grid-area: 2 / 1 / 3 / 3; padding: 0 0 0 var(--gutter); } .term .part-tools { grid-area: 1 / 2; }
 }
 /* Without room beside the name and the tools, the views of the text and the main action share a row under them. */
 .narrow .panehead .seg { order: 1; } .narrow .panehead > .btn { order: 2; margin-left: auto; }

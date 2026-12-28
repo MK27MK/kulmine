@@ -24,6 +24,8 @@ const DRAWINGS = {
   comments: BUBBLE,
   comment: `${BUBBLE}<path d="M13 8.5v7M9.5 12h7"/>`,
   disable: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+  enable: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+  dash: '<path d="M6 12h12"/>',
   trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -63,6 +65,7 @@ const DRAWINGS = {
 /** Each action by its id: its icon, its name, and its key where the key works on every screen that has the action. */
 export const ACTIONS = {
   approve: {icon: "check", name: "Approve", key: "A"},
+  approveRest: {icon: "dash", name: "Approve the rest", key: "A"},
   unapprove: {icon: "check", name: "Move back to review"},
   fold: {icon: "next", name: "Show the text"},
   undo: {icon: "undo", name: "Undo", key: "⌘Z"},
@@ -70,6 +73,7 @@ export const ACTIONS = {
   comments: {icon: "comments", name: "Comments"},
   comment: {icon: "comment", name: "Comment"},
   disable: {icon: "disable", name: "Disable"},
+  enable: {icon: "enable", name: "Enable"},
   delete: {icon: "trash", name: "Delete"},
   edit: {icon: "pencil", name: "Edit"},
   rename: {icon: "pencil", name: "Rename"},
