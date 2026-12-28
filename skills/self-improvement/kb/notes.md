@@ -5,9 +5,7 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 ## Your know-how
 
 - Read the KB's map (`0-mappa` or `0-map` at its top, where it has one) before you create or move a note, and pick the folder by its rules.
-- Update your branch as soon as a session changes your knowledge of a field, so the KB mirrors your current abilities.
-- Prioritize the know-how on meta-tasks, the ways you carry out tasks ([learning.md](learning.md)): a task admits several good procedures, and the case decides the best one.
-- Write a job with several phases as a map, and each smaller meta-task it reuses (copywriting, motion design) as a note of its own, by the [rules on know-how](../../hooks/kb/rules.md): a hook checks the notes against them.
+- Write a job with several phases as a map, and each smaller meta-task it reuses (copywriting, motion design) as a note of its own, by the [rules on know-how](../../../hooks/kb/rules.md): a hook checks the notes against them.
 - Write the steps of the meta-task in their order, and for each choice its deciding criterion.
 - Look for the pattern a job shares with the earlier ones at every level: the strategy (the goal and its audience), the structure (the order and the weight of the parts), the craft (the execution).
 - Read two of the user's own notes on a way of working before you write.
@@ -26,7 +24,7 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 
 - Follow the view or decision a note records when you choose for the user.
 - Name the note you followed.
-- Say the choice is yours when the KB is silent on it.
+- Say the choice is yours when no note covers it.
 - Tell the user when a note contradicts a primary source.
 - Settle the contradiction with the user before you build on either.
 - Propose a note for each decision, rule of thumb or way of doing the job a session settles.

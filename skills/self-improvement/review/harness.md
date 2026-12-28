@@ -2,7 +2,7 @@
 
 kulmine hands the agent its rules for harness files on the session's first edit of one, and a model check reads each edit against them. That check sees one edit at a time; this review reads every harness file at once.
 
-The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude/skills/kulmine` points). The error types they name: `rules/common-errors.md` there.
+The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude/skills/kulmine` points). Each names the error type it prevents, a heading of `rules/common-errors.md` there.
 
 `kulmine harness` prints the project's harness files, without the libraries copied into `vendor/`.
 
@@ -34,7 +34,8 @@ The hook keeps an agent from writing text into a `CLAUDE.md`; this part moves th
 ## Review
 
 - Read the rules, then every listed file.
-- Look for the faults no single edit shows: one rule in two files (Repetition), the same rule in different words across files (Lack of generality), a rule in a file its cases never pass through, a rule a hook, a test or a type could enforce left as prose (placement), and an example taken from the project itself (Context overfitting).
+- Look through the files for one error type at a time: a single reading for every type misses faults.
+- Look above all for the faults no single edit shows: one rule in two files (Repetition), the same rule in different words across files (Lack of generality), a rule in a file its cases never pass through, a rule a hook, a test or a type could enforce left as prose (placement), and an example taken from the project itself (Context overfitting).
 - Check each claim of a file about the code (a path, a command, a field) against the code: a stale claim misleads every session.
 - Give the faults with one cause one fix: move the rule up to the file the cases share and delete its copies.
 - Commit each fix on its own on a branch named for the review, with the error type in the commit message, for the user to review and merge.

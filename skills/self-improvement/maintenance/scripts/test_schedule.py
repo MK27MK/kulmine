@@ -1,5 +1,5 @@
-"""The scheduled task finds its instructions through a command in its prompt. If the command broke, no run would find it, and
-nobody would notice."""
+"""The scheduled task finds its instructions through its prompt. If the prompt broke, no run would find them, and nobody would
+notice."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "maintenance.md"
-PLUGIN = INSTRUCTIONS.parents[2]
+PLUGIN = INSTRUCTIONS.parents[3]
 KULMINE = PLUGIN / "bin" / "kulmine"
 
 
@@ -28,9 +28,9 @@ class ScheduleTest(unittest.TestCase):
                                                   encoding="utf-8").stdout
                     self.assertEqual(printed_text, INSTRUCTIONS.read_text(encoding="utf-8"))
 
-    def test_the_command_in_the_prompt_prints_the_instructions(self):
-        text = INSTRUCTIONS.read_text(encoding="utf-8")
-        self.assert_prints_the_instructions(re.search(r"^> .*?Run `(cat .+?)` and follow", text, re.M)[1])
+    def test_the_setup_recognizes_the_prompt(self):
+        prompt = re.search(r"with the prompt `(.+?) <the project's folder>`", INSTRUCTIONS.read_text(encoding="utf-8"))[1]
+        self.assertIn(f'MAINTENANCE_INVOCATION = "{prompt}"', (PLUGIN / "app" / "setup.py").read_text(encoding="utf-8"))
 
     def test_a_task_created_before_the_merge_of_the_skills_finds_the_instructions(self):
         """Its prompt prints the file of the `maintenance` skill, whose text names the command that prints the instructions."""

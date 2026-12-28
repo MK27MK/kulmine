@@ -26,7 +26,7 @@
 | `glossary` | `kulmine:domain-modeling` |
 | `verify` | [verify-skill.md](verify-skill.md) |
 | `cloud` | [cloud-sessions.md](cloud-sessions.md) |
-| `maintenance` | "The schedule" in [maintenance.md](../self-improvement/maintenance.md), with the main checkout, the first folder of `git worktree list`, as the project's folder |
+| `maintenance` | "The schedule" in [maintenance.md](../self-improvement/maintenance/maintenance.md), with the main checkout, the first folder of `git worktree list`, as the project's folder |
 
 - Write every missing file of the step from the code and the project's own texts before you ask the user anything.
 - Mark in every text, also the glossary and the verify skill, each point only the user can settle, by "Content" in [project-files.md](project-files.md).

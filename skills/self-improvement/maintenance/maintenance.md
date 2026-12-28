@@ -2,8 +2,26 @@
 
 After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
 
+## Permissions
+
+The user who starts a run, by hand or with a scheduled task, asks for these actions:
+
+- Commit on the run's own branch, push it and open a draft pull request.
+- Update the issue tracker.
+- Delete the branches and worktrees the script lists as finished.
+- Restructure your own branch of the KB.
+- Commit on the branch `agents-md` of the user's other projects.
+- Fix the causes of the user's corrections: a cause in kulmine on a branch of its own in kulmine's checkout.
+
+The user's answers on the pages of the runs add these:
+
+- Delete the branches and files the user gives up.
+- Merge a branch the user wants into the run's branch.
+- Commit the kulmine rules the user accepts on a branch in kulmine's checkout.
+
 ## The run
 
+- Work in the project's folder the arguments name, or in the current one.
 - Carry out the user's new answers on the earlier pages: `kulmine page data <file> replies`, for each `.kulmine/pages/report/maintenance-*.html`.
 - Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
 - Fix at once each fault of a text or an issue proven by the code or git, one commit per cause.
@@ -21,8 +39,9 @@ After a run the project's context, harness files and issues match today's code, 
 ## Docs and harness files
 
 - Check each claim in docs, decisions, glossary and other markdown against the code or its source.
+- Look in each of these texts for the common AI errors (`rules/common-errors.md` in kulmine's checkout) and fix them.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
-- Do the [harness review](harness-review.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
+- Do the [harness review](../review/harness.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
 
 ## The user's other projects
 
@@ -32,19 +51,19 @@ After a run the project's context, harness files and issues match today's code, 
 - Work on the branch `agents-md` of each project with a `move` line, cut from the branch in that line or brought up to date with it.
 - Keep that branch in a worktree under the project's `.claude/worktrees/`.
 - Settle a conflict in a `CLAUDE.md` with the import alone in it and the later change (a line added, rewritten or deleted) in its `AGENTS.md`.
-- Move there the files of the `move` lines, named after `--move`, by "CLAUDE.md" in the [harness review](harness-review.md).
+- Move there the files of the `move` lines, named after `--move`, by "CLAUDE.md" in the [harness review](../review/harness.md).
 - Remove the worktree after the commit.
 - Leave `agents-md` unpushed, for the user to merge.
 
 ## KB
 
-With a KB connected (`kulmine kb show`), restructure and tidy it in your own branch of it: [kb.md](kb.md).
+With a KB connected (`kulmine kb show`), restructure and tidy it in your own branch of it: [upkeep.md](../kb/upkeep.md).
 
 ## Issues
 
 - Correct each state and blocker git contradicts.
 - Ask the user about each issue duplicated, overtaken by events or in progress for a month without a change.
-- Give every other issue the title and label [issues.md](../config/issues.md) asks for, one of the team's existing projects, and the relation to each issue it blocks.
+- Give every other issue the title and label [issues.md](../../config/issues.md) asks for, one of the team's existing projects, and the relation to each issue it blocks.
 - Run without an issue of your own: one every two days would bury the user's.
 
 ## Branches and worktrees
@@ -62,14 +81,14 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 ## The user's corrections
 
-- Read the user's open comments, changes and chat messages (`kulmine corrections`), and fix their causes by [corrections.md](corrections.md).
+- Read the user's open comments, changes and chat messages (`kulmine corrections`), and fix their causes by [corrections.md](../review/corrections.md).
 - Put the fixes of the project's harness files on this run's branch.
 
 ## Failed checks
 
-- For each unresolved check (`~/.kulmine/*-unresolved.jsonl`) and failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) since the last run, look for others like it in the month before.
+- For each unresolved check (`~/.kulmine/*-unresolved.jsonl`) and failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) since the last run, look for others of its error type in the month before.
 - Propose a rule only for a mistake several sessions repeat, with the failures it would have prevented and its file: one of kulmine's when any project would meet the mistake.
-- Write an accepted rule by the same procedure as the fix of a correction.
+- Write an accepted rule by "The fix" in [corrections.md](../review/corrections.md).
 
 ## The page
 
@@ -78,12 +97,12 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
 - Give each branch `agents-md` of another project that waits for the user its merge command.
+- Name the error type most frequent in the corrections and failed checks since the last run, with the fix against it.
 - Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
 
 ## The schedule
 
-When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
+When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project:
 
-> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/self-improvement/maintenance.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, delete the branches and worktrees its script lists as finished, restructure your own branch of my knowledge base, move the text of each CLAUDE.md of my other projects into its AGENTS.md on a branch `agents-md` of that project, and fix the causes of my corrections: a cause in kulmine on a branch of its own in kulmine's checkout. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
-
-Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.
+- Create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with the prompt `/kulmine:self-improvement maintenance <the project's folder>`.
+- Ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.

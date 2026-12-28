@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tell the agent which context no person has approved, when it reads it and when a session starts with it.
 
-Context and its review status come from `skills/self-improvement/scripts/approvals.py`: the sections of the project's
+Context and its review status come from `skills/self-improvement/review/scripts/approvals.py`: the sections of the project's
 markdown files and the terms of its glossary, each approved by a person in kulmine's web app or not. For a section with some
 approved elements (a paragraph, a list item, a table row) the hook names the others. The guide that
 unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
@@ -33,7 +33,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "self-improvement" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "self-improvement" / "review" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "config" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import approvals  # noqa: E402

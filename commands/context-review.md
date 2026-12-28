@@ -4,4 +4,4 @@ argument-hint: "[file]"
 disable-model-invocation: true
 ---
 
-Load the `kulmine:self-improvement` skill and follow its `context-review.md`. The user's request: $ARGUMENTS
+Load the `kulmine:self-improvement` skill and follow its `review/context.md`. The user's request: $ARGUMENTS

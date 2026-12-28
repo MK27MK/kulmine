@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
-sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "review" / "scripts"))
 import settings  # noqa: E402
 from repository import checkout  # noqa: E402
 

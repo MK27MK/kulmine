@@ -1,6 +1,6 @@
 """The `CLAUDE.md` files whose text waits to move into their `AGENTS.md`, in every project of the app's sidebar.
 
-`kulmine harness claude-md --everywhere` prints them for the maintenance (`skills/self-improvement/maintenance.md`). The
+`kulmine harness claude-md --everywhere` prints them for the maintenance (`skills/self-improvement/maintenance/maintenance.md`). The
 maintenance moves each one on a branch cut from the project's default branch, so this module reads the files on that branch
 and not in the folder the user has open. A file somebody else is changing comes with the reason to leave it alone: a move
 would collide with that change.

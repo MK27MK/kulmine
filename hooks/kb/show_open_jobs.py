@@ -3,7 +3,7 @@
 
 `SessionStart`: lists the state files in `.kulmine/jobs/` of the checkout around the session's folder whose frontmatter
 says `status: open`, each with its title and the map it follows. A job is work with several phases, and its state file holds
-the decisions taken, open and to review (`skills/self-improvement/jobs.md`). Silent without an open job.
+the decisions taken, open and to review (`skills/self-improvement/jobs/job.md`). Silent without an open job.
 """
 
 from __future__ import annotations
