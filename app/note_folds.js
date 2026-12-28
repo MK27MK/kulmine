@@ -1,6 +1,6 @@
 // Folds the unchanged lines of a note compared side by side, `23 unchanged lines`, and keeps each block widget (a table, a
 // picture, an HTML block) whole: the merge library folds by lines alone, and hides a widget that a fold cuts in two.
-import {Decoration, EditorView, StateEffect, StateField, WidgetType, livePreview} from "/note_editor.js";
+import {Decoration, EditorView, Prec, StateEffect, StateField, WidgetType, livePreview} from "/note_editor.js";
 
 const N_OF_LINES_AROUND = 2, FEWEST_FOLDED_LINES = 6;
 const unfold = StateEffect.define();
@@ -69,6 +69,8 @@ export function foldUnchanged(merge) {
       },
       provide: field => EditorView.decorations.from(field),
     });
-    view.dispatch({effects: StateEffect.appendConfig.of(folds)});
+    // Of two blocks that begin at the same position the editor draws the one with the higher precedence, and a fold may begin
+    // at the hidden name of the note, at a table or at an HTML block.
+    view.dispatch({effects: StateEffect.appendConfig.of(Prec.highest(folds))});
   }
 }
