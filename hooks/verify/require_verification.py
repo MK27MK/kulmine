@@ -48,7 +48,6 @@ from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, 
 from settings import OFF, chosen  # noqa: E402
 from transcript import AGENT_TASKS, is_writing_tool, writing_calls, written_by_session  # noqa: E402
 from user_requests import judged_messages, latest_requests, read_entries, without_middle  # noqa: E402
-from verify_skill import has_verify_skill  # noqa: E402
 
 VERIFIER = "kulmine:verifier"
 MAX_ROUNDS = 3
@@ -359,14 +358,13 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
     return None
 
 
-def verification_state(root: Path) -> dict | None:
-    """The verification of the session in the checkout `root`, for the row above the prompt (`hooks/row/`), or None while
-    the project's verifier is off."""
+def verification_state() -> dict | None:
+    """The verification of the session, for the row above the prompt (`hooks/row/`), or None while the project's verifier is
+    off."""
     verification_choice = chosen("verification")
     if verification_choice == OFF:
         return None
-    return {"choice": verification_choice,"hasSkill": has_verify_skill(root, Path.cwd()),
-            "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
+    return {"choice": verification_choice, "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
 
 
 def send(hook_output: dict | None) -> None:

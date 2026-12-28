@@ -1,40 +1,52 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import type { RowState } from '../../types'
+import type { RowState, SetupStep } from '../../types'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const SWITCH_FILE = '/data/verify/off/s1'
-const SKILL_REQUEST = 'Write the verify skill.'
 const NO_COMMENTS = { pages: 0, context: 0, glossary: 0 }
-const VERIFIED = { choice: 'auto', hasSkill: true, isSwitchedOff: false } as const
-const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS }
+const VERIFIED = { choice: 'auto', isSwitchedOff: false } as const
+const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS, nextStep: null }
+const PROJECT_STEP: SetupStep = {
+  key: 'project', words: 'Prepare the project', benefit: 'The agent reads the code.', screen: '',
+  request: '/kulmine:setup project', nOfStepsLeft: 2,
+}
+const LINEAR_STEP: SetupStep = {
+  key: 'linear', words: 'Connect Linear', benefit: 'Gives each piece of work an issue.', screen: '/settings#linear',
+  request: '', nOfStepsLeft: 1,
+}
 
 type Project = RowState | null | 'no python3'
-type AppRun = { exitCode: number; stdout: string }
+type CommandEnd = { exitCode: number; stdout: string; stderr?: string }
 
 // Stands for the engine: a project whose row script answers `project.row`, prints nothing (null, no repository) or can't
-// run ('no python3'), an app command that ends as `appRun`, and a prompt box that holds `draft` or, under an open
-// dialog, takes no text (null). The stand-in for the script reads the switch file too.
-const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, appRun = { exitCode: 0, stdout: '' } as AppRun } = {}) => {
+// run ('no python3'), a `kulmine` command that ends as `commandEnd`, and a prompt box that holds `draft` or, under an open
+// dialog, takes no text (null). The stand-in for the script reads the switch file too, and leaves out the skipped steps.
+const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, commandEnd = { exitCode: 0, stdout: '' } as CommandEnd, laterStep = null as SetupStep | null } = {}) => {
   const clock = mock.clock(on)
   const isSwitchedOff = row !== null && row !== 'no python3' && row.verification?.isSwitchedOff
   const project = { row }
-  const seen = { nOfAppRuns: 0, switchFile: isSwitchedOff ? SWITCH_FILE : null, draft, toasts: [] as string[] }
+  const seen = { commands: [] as string[], switchFile: isSwitchedOff ? SWITCH_FILE : null, draft, toasts: [] as string[] }
+  const skippedKeys = new Set<string>()
   on('session.start', (_: any, start: any) => ({ cwd: start.cwd }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
   on('process.hookEnv', () => ({ value: { CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_PLUGIN_DATA: '/data' } }))
   on('process.run', (_: any, command: any) => {
     if (project.row === 'no python3') throw new Error(project.row)
-    if (command.argv.at(-1) === '--open') {
-      seen.nOfAppRuns += 1
-      return { value: { ...appRun, stderr: '' } }
+    const [, script, ...commandWords] = command.argv
+    if (script.endsWith('/bin/kulmine')) {
+      seen.commands.push(commandWords.join(' '))
+      const [, change, stepKey] = commandWords
+      if (commandEnd.exitCode === 0 && change === 'skip') skippedKeys.add(stepKey)
+      if (commandEnd.exitCode === 0 && change === 'restore') skippedKeys.delete(stepKey)
+      return { value: { stderr: '', ...commandEnd } }
     }
     const verification = project.row?.verification && { ...project.row.verification, isSwitchedOff: seen.switchFile !== null }
-    return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, verification }) : '', stderr: '' } }
+    const nextStep = [project.row?.nextStep, laterStep].find(step => step && !skippedKeys.has(step.key)) ?? null
+    return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, verification, nextStep }) : '', stderr: '' } }
   })
   on('fs.write', (_: any, file: any) => { seen.switchFile = file.path; return { value: undefined } })
   on('fs.remove', () => { seen.switchFile = null; return { value: undefined } })
-  on('fs.read', (_: any, file: any) => ({ value: file.path.endsWith('/hooks/verify/skill_request.md') ? `${SKILL_REQUEST}\n` : '' }))
   on('prompt.read', () => ({ value: { text: seen.draft ?? '', cursor: seen.draft?.length ?? 0 } }))
   on('prompt.fill', (_: any, addition: any) => {
     if (seen.draft === null) return { isFilled: false }
@@ -47,10 +59,12 @@ const engine = async ($: any, on: any, row: Project, { draft = '' as string | nu
   return { clock, project, seen }
 }
 
-const mount = ($: any, surface: string) =>
-  $.ui.mount({ plugin: 'kulmine', surface, component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false } })
+const mount = ($: any, surface: string, bodyColumns = 120) =>
+  $.ui.mount({ plugin: 'kulmine', surface, component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, bodyColumns } })
 
 const labelOf = async (ui: any, key: string) => (await ui.find({ key }))?.props.label
+
+const textOf = async (ui: any) => (await ui.find({ key: 'kulmine-row' })).text
 
 const withComments = (nOfComments: Partial<RowState['nOfComments']>): RowState =>
   ({ ...ROW, nOfComments: { ...NO_COMMENTS, ...nOfComments } })
@@ -60,14 +74,14 @@ for (const surface of SURFACES) {
     const { seen } = await engine($, on, ROW)
     const ui = await mount($, surface)
     await ui.press({ key: 'open-app' })
-    expect(seen.nOfAppRuns).toBe(1)
+    expect(seen.commands).toEqual(['open --open'])
     expect(seen.toasts).toEqual([])
     await ui.unmount()
   })
 
   test(`an app that does not start says why (${surface})`, async ($: any, on: any) => {
     const reason = "Could not start kulmine's web app: this machine refused a port"
-    const { seen } = await engine($, on, ROW, { appRun: { exitCode: 1, stdout: `${reason}\n` } })
+    const { seen } = await engine($, on, ROW, { commandEnd: { exitCode: 1, stdout: `${reason}\n` } })
     const ui = await mount($, surface)
     await ui.press({ key: 'open-app' })
     expect(seen.toasts).toEqual([reason])
@@ -101,12 +115,59 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`a press asks for the missing verify skill in the prompt box (${surface})`, async ($: any, on: any) => {
-    const { seen } = await engine($, on, { ...ROW, verification: { ...VERIFIED, hasSkill: false } })
+  test(`a step for the agent puts its request in the prompt box (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, { ...ROW, nextStep: PROJECT_STEP })
     const ui = await mount($, surface)
-    await ui.press({ key: 'verify-skill-request' })
-    await ui.press({ key: 'verify-skill-request' })
-    expect(seen.draft).toBe(SKILL_REQUEST)
+    const stepButton = await ui.find({ key: 'next-step' })
+    expect(stepButton.props.label).toBe('Prepare the project')
+    expect(stepButton.props.variant).toBe('primary')
+    expect(await textOf(ui)).toContain('2 steps left')
+    await ui.press({ key: 'next-step' })
+    await ui.press({ key: 'next-step' })
+    expect(seen.draft).toBe('/kulmine:setup project')
+    expect(seen.commands).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`a step for the user opens its screen of the web app (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, { ...ROW, nextStep: LINEAR_STEP })
+    const ui = await mount($, surface)
+    expect(await textOf(ui)).toContain('1 step left')
+    await ui.press({ key: 'next-step' })
+    expect(seen.commands).toEqual(['open settings#linear --open'])
+    expect(seen.draft).toBe('')
+    await ui.unmount()
+  })
+
+  test(`a skipped step can come back until the next one takes its place (${surface})`, async ($: any, on: any) => {
+    const { clock, seen } = await engine($, on, { ...ROW, nextStep: PROJECT_STEP }, { laterStep: LINEAR_STEP })
+    const ui = await mount($, surface)
+    expect(await labelOf(ui, 'skip-step')).toContain('Skip')
+    await ui.press({ key: 'skip-step' })
+    expect(await textOf(ui)).toContain('Skipped: Prepare the project')
+    expect(await ui.find({ key: 'next-step' })).toBeUndefined()
+    await ui.press({ key: 'undo-skip' })
+    expect(await labelOf(ui, 'next-step')).toBe('Prepare the project')
+    await ui.press({ key: 'skip-step' })
+    await clock.advance(10_000)
+    expect(await ui.find({ key: 'undo-skip' })).toBeUndefined()
+    expect(await labelOf(ui, 'next-step')).toBe('Connect Linear')
+    await ui.press({ key: 'skip-step' })
+    await clock.advance(10_000)
+    expect(await ui.find({ key: 'next-step' })).toBeUndefined()
+    expect(await ui.find({ key: 'skip-step' })).toBeUndefined()
+    expect(await textOf(ui)).not.toContain('left')
+    expect(seen.commands).toEqual(['setup skip project', 'setup restore project', 'setup skip project', 'setup skip linear'])
+    await ui.unmount()
+  })
+
+  test(`a step that can't be skipped stays and says why (${surface})`, async ($: any, on: any) => {
+    const reason = 'kulmine setup: config.json is not valid JSON, so nothing was saved'
+    const { seen } = await engine($, on, { ...ROW, nextStep: LINEAR_STEP }, { commandEnd: { exitCode: 1, stdout: '', stderr: `${reason}\n` } })
+    const ui = await mount($, surface)
+    await ui.press({ key: 'skip-step' })
+    expect(seen.toasts).toEqual([reason])
+    expect(await labelOf(ui, 'next-step')).toBe('Connect Linear')
     await ui.unmount()
   })
 
@@ -120,16 +181,15 @@ for (const surface of SURFACES) {
   })
 
   test(`a resumed session keeps verification off until a press (${surface})`, async ($: any, on: any) => {
-    const { seen } = await engine($, on, { ...ROW, verification: { ...VERIFIED, hasSkill: false, isSwitchedOff: true } })
+    const { seen } = await engine($, on, { ...ROW, verification: { ...VERIFIED, isSwitchedOff: true } })
     const ui = await mount($, surface)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('Off for this session')
-    expect(await ui.find({ key: 'verify-skill-request' })).toBeUndefined()
+    expect(await labelOf(ui, 'verification-toggle')).toContain('Off in this session')
     await ui.press({ key: 'verification-toggle' })
     expect(seen.switchFile).toBe(null)
     expect(await labelOf(ui, 'verification-toggle')).toContain('When needed')
     await ui.press({ key: 'verification-toggle' })
     expect(seen.switchFile).toBe(SWITCH_FILE)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('Off for this session')
+    expect(await labelOf(ui, 'verification-toggle')).toContain('Off in this session')
     await ui.unmount()
   })
 }
@@ -148,11 +208,26 @@ test('the row follows the comments while the session is open', async ($: any, on
 })
 
 test('a phone gets no button for an app it cannot reach', async ($: any, on: any) => {
-  await engine($, on, ROW)
+  const { clock, project } = await engine($, on, { ...ROW, nextStep: LINEAR_STEP })
   const ui = await mount($, 'mobile')
   expect(await ui.find({ key: 'open-app' })).toBeUndefined()
+  expect(await ui.find({ key: 'next-step' })).toBeUndefined()
   expect(await labelOf(ui, 'verification-toggle')).toContain('When needed')
+  project.row = { ...ROW, nextStep: PROJECT_STEP }
+  await clock.advance(20_000)
+  expect(await labelOf(ui, 'next-step')).toBe('Prepare the project')
   await ui.unmount()
+})
+
+test('a narrow window hides the text beside the switch of the verifier', async ($: any, on: any) => {
+  await engine($, on, ROW)
+  const wideRow = await mount($, 'desktop', 120)
+  expect(await textOf(wideRow)).toContain('When needed')
+  await wideRow.unmount()
+  const narrowRow = await mount($, 'desktop', 48)
+  expect(await textOf(narrowRow)).not.toContain('When needed')
+  expect(await labelOf(narrowRow, 'verification-toggle')).toBe('Verifier: When needed')
+  await narrowRow.unmount()
 })
 
 test('a press of the switch draws the row again and no reply of the chat', async ($: any, on: any) => {
@@ -168,7 +243,7 @@ test('a press of the switch draws the row again and no reply of the chat', async
   })
   const row = await mount($, 'desktop')
   await row.press({ key: 'verification-toggle' })
-  expect(await labelOf(row, 'verification-toggle')).toContain('Off for this session')
+  expect(await labelOf(row, 'verification-toggle')).toContain('Off in this session')
   expect((await reply.find({ type: 'Text' })).text).toBe('Done.')
   expect(nOfReplyDraws).toBe(1)
   await row.unmount()

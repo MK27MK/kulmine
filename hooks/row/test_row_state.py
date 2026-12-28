@@ -26,7 +26,7 @@ class RowState(unittest.TestCase):
         self.environment = {**os.environ, "HOME": str(self.home), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                             "CLAUDE_PLUGIN_DATA": str(self.home / "data"), "KULMINE_APP_HOME": str(self.home / "app"),
                             "KULMINE_CONFIG_HOME": str(self.home / "config")}
-        for switch in ("KULMINE_VERIFY", "KULMINE_HOOKS"):
+        for switch in ("KULMINE_VERIFY", "KULMINE_HOOKS", "CLAUDE_CODE_REMOTE"):
             self.environment.pop(switch, None)
 
     def run_python(self, script: str, *arguments: str, folder: Path | None = None) -> str:
@@ -67,7 +67,43 @@ class RowState(unittest.TestCase):
 
     def test_the_verifier_off_leaves_the_rest_of_the_row(self) -> None:
         self.environment["KULMINE_VERIFY"] = "off"
-        self.assertEqual(self.row_state(), {"verification": None, "nOfComments": {"pages": 0, "context": 0, "glossary": 0}})
+        row_state = self.row_state()
+        self.assertIsNone(row_state["verification"])
+        self.assertEqual(row_state["nOfComments"], {"pages": 0, "context": 0, "glossary": 0})
+        self.assertEqual(row_state["nextStep"]["key"], "project")
+
+    def test_the_row_proposes_the_steps_of_the_setup_one_at_a_time(self) -> None:
+        first_step = self.row_state()["nextStep"]
+        self.assertEqual(set(first_step), {"key", "words", "benefit", "screen", "request", "nOfStepsLeft"})
+        self.assertEqual((first_step["words"], first_step["request"], first_step["screen"], first_step["nOfStepsLeft"]),
+                         ("Prepare the project", "/kulmine:setup project", "", 3))
+        self.run_python("app/setup.py", "skip", "project")
+        second_step = self.row_state()["nextStep"]
+        self.assertEqual((second_step["key"], second_step["request"], second_step["screen"], second_step["nOfStepsLeft"]),
+                         ("kb", "", "/kb#settings", 2))
+        self.run_python("app/setup.py", "skip", "kb")
+        self.run_python("app/setup.py", "skip", "linear")
+        self.assertIsNone(self.row_state()["nextStep"])
+        self.run_python("app/setup.py", "restore", "kb")
+        self.assertEqual(self.row_state()["nextStep"]["key"], "kb")
+
+    def test_a_cloud_session_proposes_only_the_step_the_agent_carries_out(self) -> None:
+        self.environment["CLAUDE_CODE_REMOTE"] = "true"
+        only_step = self.row_state()["nextStep"]
+        self.assertEqual((only_step["key"], only_step["nOfStepsLeft"]), ("project", 1))
+        self.run_python("app/setup.py", "skip", "project")
+        self.assertIsNone(self.row_state()["nextStep"])
+
+    def test_a_configuration_with_a_mistake_leaves_the_rest_of_the_row(self) -> None:
+        self.comment_on(self.page)
+        for config_text in ("{", "[]", '{"tracker": {"kind": "linear", "team": 3, "workspace": ["shop"]}}'):
+            (self.repository / ".kulmine" / "config.json").write_text(config_text)
+            with self.subTest(config_text):
+                row_state = self.row_state()
+                self.assertEqual(row_state["verification"]["choice"], "auto")
+                self.assertEqual(row_state["nOfComments"]["pages"], 1)
+        (self.repository / ".kulmine" / "config.json").write_text("{")
+        self.assertIsNone(self.row_state()["nextStep"])
 
     def test_a_folder_outside_a_repository_has_no_row(self) -> None:
         self.assertIsNone(self.row_state(self.home))
