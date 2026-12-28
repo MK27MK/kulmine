@@ -14,9 +14,10 @@
 - Number the notes in order of first appearance.
 - Reuse a source's number, without the `id`, when you cite it again.
 
-## Competence
+## Starting point
 
-Assess the user's competence in the domain from their prompt and their KB, and start the page at the edge of that competence. A prompt that circles the field's terms or misuses them, with nothing in their KB on the topic, asks for the words first; notes on the topic and a prompt that uses the field's terms correctly let the page start where the notes stop.
+- Judge the user's knowledge of the topic from their prompt and their KB, and start the page where it ends.
+- Start from the field's terms when the prompt misuses or paraphrases them and the KB has no note on the topic.
 
 ## Content
 
