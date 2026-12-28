@@ -116,13 +116,15 @@ HARNESS_EDIT_JUDGE = {
 # and context, and the reader of this note is an agent of the field.
 KNOW_HOW_JUDGE = {
     "surface": "the know-how the agent keeps for its next sessions",
-    "target": "`note`, the whole text of a note on a kind of job",
+    "target": "`note`, the whole text of a note on a meta-task or of the map of a job",
     "sources": ["hooks/kb/rules.md#Know-how"],
-    "scope": ("Judge the text below the frontmatter, in its own language. Code already counts the words: leave the length "
-              "out. A line breaks the rules when it tells the story of one job (its client, its files, its measurements "
-              "before and after, its votes or its defects), or when it holds only for that job's material without saying so. "
-              "These are fine: a threshold for every job, the name of a book, a standard, a tool or a source, a link, an "
-              "example of a few words, and a criterion you would only word better. "
+    "scope": ("Judge the text below the frontmatter, in its own language. Code already checks the folder, the links, the "
+              "length and the labels of a map's phases: leave those out. A line breaks the rules when it tells the story of "
+              "one job (its client, its files, its measurements before and after, its votes or its defects), or when it "
+              "holds only for that job's material without saying so. In a map, a detail outside the phases breaks them when "
+              "it serves one phase alone. These are fine: a step of the procedure, a question a phase asks, a threshold for "
+              "every job, the name of a book, a standard, a tool or a source, a link, an example of a few words, and a "
+              "criterion you would only word better. "
               + LISTED_VIOLATIONS + " Write in `rewrite` the general criterion the quote holds, in the note's language, "
               "or an empty string when it holds none."),
     "fix": "rewrite the note: ...",

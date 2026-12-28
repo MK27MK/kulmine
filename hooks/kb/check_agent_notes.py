@@ -5,11 +5,11 @@
 folder of the agent's branch. The commits also show the notes a script wrote, absent from the command's own words. Only
 the agent's own notes count (`agent_notes.kind_of`).
 
-Code measures the limits first (`agent_notes.measured_faults`). A know-how note within them goes to a model judge
-(`KNOW_HOW_JUDGE`), and the next version is checked by code alone for the words the judge quoted, as in
-`hooks/judge/judge_text.py`. A version already checked is skipped when a commit brings it back. After
-`MAX_BLOCKS_PER_NOTE` blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`. A know-how
-note without faults gets a reminder, once a turn: only its effect on another job shows whether it helps.
+Code checks the folder, the links, the lengths and the form of a job's map first (`agent_notes.measured_faults`). A
+know-how note without those faults goes to a model judge (`KNOW_HOW_JUDGE`), and the next version is checked by code alone
+for the words the judge quoted, as in `hooks/judge/judge_text.py`. A version already checked is skipped when a commit brings it back. After `MAX_BLOCKS_PER_NOTE`
+blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`. A know-how note without faults gets
+a reminder, once a turn: only its effect on another job shows whether it helps.
 """
 
 from __future__ import annotations
@@ -51,9 +51,9 @@ def committed_files(event: dict, copy: Path) -> list[Path]:
     return [copy / name for name in dict.fromkeys((names or "").split("\0")) if name.strip()]
 
 
-def open_faults(markdown: str, kind: str, record: dict) -> list[str]:
+def open_faults(markdown: str, kind: str, note: str, copy: Path, record: dict) -> list[str]:
     """The faults to send back for this version of the note. Updates the violations `record` keeps for the next one."""
-    faults = agent_notes.measured_faults(markdown, kind)
+    faults = agent_notes.measured_faults(markdown, kind, note, copy)
     if faults or kind != agent_notes.KNOW_HOW:
         return faults
     if record["violations"]:
@@ -80,12 +80,13 @@ def faults_by_note(event: dict, copy: Path, state: dict) -> dict[str, list[str]]
         if record.get("checked_version") == version:
             continue
         record["checked_version"] = version
-        faults = open_faults(markdown, kind, record)
+        path_in_copy = note.resolve().relative_to(copy).as_posix()
+        faults = open_faults(markdown, kind, path_in_copy, copy, record)
         if faults and record["n_of_blocks"] >= MAX_BLOCKS_PER_NOTE:
             log_unresolved(event, str(note), [{"fault": fault} for fault in faults])
             continue
         record["n_of_blocks"] += bool(faults)
-        faults_to_send[note.resolve().relative_to(copy).as_posix()] = faults
+        faults_to_send[path_in_copy] = faults
     return faults_to_send
 
 

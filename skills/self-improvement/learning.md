@@ -2,7 +2,7 @@
 
 The phase starts when the user asks to learn a job together and ends when its result convinces them. You learn the job by doing it, and the user follows your discoveries on the work itself.
 
-Each task of the job has a meta-task: the procedure for carrying it out. When the task is to create a website, the meta-task is your way of creating it. Several procedures can be good, so learn a meta-task through its choices and the deciding criterion of each choice.
+Each task of the job has a meta-task: the procedure for carrying it out. When the task is to create a website, the meta-task is your way of creating it. Several procedures can be good, so learn a meta-task through its choices and the deciding criterion of each choice. A job with several phases has a map of them and a state file: [jobs.md](jobs.md).
 
 ## The result first
 
@@ -12,7 +12,8 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 
 ## Study and practice
 
-- List the job's tasks before the first version.
+- List the job's phases and their tasks before the first version, down to the ones the user has never reached.
+- Write them as a map as soon as you have studied them ([notes.md](notes.md)).
 - Read your know-how on the meta-task of each one in the knowledge base (KB).
 - Read the field's `0-resources` note ([resources.md](resources.md)).
 - Study the meta-tasks the KB leaves open: a guide gives the criteria, a finished work the choices a professional made, its making-of the technique.
