@@ -7,6 +7,7 @@ After a run the project's context, harness files and issues match today's code, 
 The user who starts a run, by hand or with a scheduled task, asks for these actions:
 
 - Commit on the run's own branch, push it and open a draft pull request.
+- Commit fixes of texts on the branches of issues ready for review, and push those with a remote copy.
 - Update the issue tracker.
 - Delete the branches and worktrees the script lists as finished.
 - Restructure your own branch of the KB.
@@ -41,6 +42,21 @@ The user's answers on the pages of the runs add these:
 - Look in each of these texts for the common AI errors (`rules/common-errors.md` in kulmine's checkout) and fix them.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - Do the [harness review](../review/harness.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
+
+## Branches ready for review
+
+The work of an issue waits for the user's merge on a branch of its own, like the work the Todo run (`kulmine:implement-todos`) leaves each night. Checked there, it reaches the default branch with its texts already right.
+
+- Take each branch with commits the default one lacks whose issue is In Review, or has a result comment that calls the work ready in a team without that state.
+- Skip a branch whose latest commit is the one in `refs/kulmine/branches/<branch>`: an earlier run checked it.
+- Leave a branch where an agent is still at work to the next run.
+- Check by "Docs and harness files" the texts the branch changes and the texts its code makes wrong, from `git diff <default>...<branch>`.
+- Commit each fix on that branch, in a worktree you remove afterwards.
+- Fix a fault the default branch has too on this run's branch.
+- When a branch builds on another, commit the fix on the first one with the fault.
+- Report a fault in the branch's code in a comment on its issue.
+- After the check, run `git update-ref refs/kulmine/branches/<branch> <its latest commit>`.
+- Delete the reference of a branch that is gone, with `git update-ref -d`.
 
 ## The user's other projects
 
@@ -95,6 +111,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
+- Name the branch beside each fix made on the branch of an issue.
 - Give each branch `agents-md` of another project that waits for the user its merge command.
 - Name the error type most frequent in the corrections and failed checks since the last run, with the fix against it.
 - Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
