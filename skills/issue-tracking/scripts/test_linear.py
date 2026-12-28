@@ -233,9 +233,7 @@ class StatusTest(unittest.TestCase):
             self.assertIn("`mcp__linear-acme__*`", status)
             self.assertIn("Load the `kulmine:issue-tracking` skill", status)
             self.assertNotIn("run `kulmine linear`", status)
-            guide = Path(linear.CLOUD_GUIDE)
-            self.assertIn(str(guide), status)
-            self.assertIn("## Cloud sessions", guide.read_text(encoding="utf-8"))
+            self.assertIn("`kulmine:cloud-sessions`", status)
 
     def test_silent_without_a_tracker(self):
         with tempfile.TemporaryDirectory() as d:

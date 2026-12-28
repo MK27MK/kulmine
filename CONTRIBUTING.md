@@ -14,22 +14,9 @@ For the `kulmine` command in the terminal, link the clone's `bin/kulmine` into y
 
 ## Working on kulmine in a cloud session
 
-A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Create a cloud environment for this repository at [claude.ai/code](https://claude.ai/code), with this setup script and your own workspace, team and KB:
+A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Ask Claude, in a session on your computer, to set up the cloud sessions of this repository: the `cloud-sessions` skill leads you through it.
 
-```bash
-#!/bin/bash
-set -eu
-mkdir -p ~/.claude/skills /home/user/.kulmine
-ln -sfn /home/user/kulmine ~/.claude/skills/kulmine
-cat > /home/user/.kulmine/config.json <<'EOF'
-{"tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"}, "kb": {"repository": "you/notes"}}
-EOF
-cat > /home/user/.mcp.json <<'EOF'
-{"mcpServers": {"linear-acme": {"type": "http", "url": "https://mcp.linear.app/mcp"}}}
-EOF
-```
-
-The session loads kulmine from its own clone, so it runs the branch it works on. The two files go in the folder above the clone, where Claude Code and kulmine look for them after the clone itself. Then add the Linear credential to the environment, as [Cloud sessions](skills/issue-tracking/linear-configuration.md#cloud-sessions) explains.
+The environment's setup script, which `kulmine cloud brief` writes from your configuration, links kulmine to the session's own clone, so the session runs the branch it works on. It puts `.kulmine/config.json` and `.mcp.json` in the folder above the clone, where Claude Code and kulmine look for them after the clone itself.
 
 ## Hooks
 

@@ -57,7 +57,7 @@ def sections(note: str, text: str) -> list[str]:
     sys.path.insert(0, str(HERE))
     import kb  # noqa: PLC0415
 
-    title = " / ".join(Path(note).with_suffix("").parts)
+    title = " / ".join(kb.folders_and_name(note))
     fields = kb.frontmatter(text)
     head = " ".join(filter(None, [title, " ".join(fields.get("aliases") or []), str(fields.get("summary") or "")]))  # type: ignore[arg-type]
     body = kb.FRONTMATTER.sub("", text)
