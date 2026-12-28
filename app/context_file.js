@@ -8,7 +8,7 @@ import {$, $$, ReviewPane} from "/context_pane.js";
 import {TOP_OF_FILE, changedHTML, commentToolHTML, idOfPart, isWaitingPart, nameOfElement, nameOfSection, plainText, ringHTML} from "/context_part.js";
 import {isToReview} from "/context_tree.js";
 import {mergeVersions} from "/note_changes.js";
-import {DrawnLines, create, insertAt, sourceRange, withMarks} from "/note_lines.js";
+import {DrawnLines, create, elementOfLine, insertAt, sourceRange, withMarks} from "/note_lines.js";
 import {closeOnEscape, hideToast, post, read} from "/shared.js";
 import {nameOf, plural} from "/tree.js";
 
@@ -310,7 +310,7 @@ export class FilePane extends ReviewPane {
   drawDisabledParts(section, drawnLines, element) {
     const textElement = $(".part-text", element), piecesById = this.disabledPiecesById(section), entries = [];
     for (const part of section.disabled) {
-      const line = !part.whole_line && $(`[data-line="${part.line}"]`, element);
+      const line = !part.whole_line && elementOfLine(element, part.line);
       if (line) {
         // The spaces around the words keep them apart from the text beside them.
         const words = plainText(part.text), [spaceBefore] = /^\s*/.exec(part.text), [spaceAfter] = /\s*$/.exec(part.text);

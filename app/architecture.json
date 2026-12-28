@@ -38,7 +38,7 @@
               "file": "app/kb.html",
               "name": "My KB and AI KB",
               "says": "Shows the two KBs in one tree, with the two versions of each note side by side.",
-              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_settings.js"]
+              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/note_folds.js", "app/kb_settings.js"]
             },
             {
               "file": "app/kb_ids.py",
@@ -320,7 +320,7 @@
               "file": "app/context.html",
               "name": "Context screen",
               "says": "Shows the project's docs, decisions and glossary as formatted documents, for you to approve by section, paragraph or list item.",
-              "files": ["app/context.css", "app/context_screen.js", "app/context_pane.js", "app/context_file.js", "app/context_tree.js", "app/context_gutter.js", "app/context_glossary.js", "app/context_part.js", "app/note_document.js", "app/note_changes.js", "app/note_lines.js", "app/context_search.js", "app/context_comments.js"]
+              "files": ["app/context.css", "app/context_screen.js", "app/context_pane.js", "app/context_file.js", "app/context_tree.js", "app/context_gutter.js", "app/context_glossary.js", "app/context_part.js", "app/note_document.js", "app/note_drawing.js", "app/note_html.js", "app/note_changes.js", "app/note_lines.js", "app/context_search.js", "app/context_comments.js"]
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",

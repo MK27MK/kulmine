@@ -74,7 +74,8 @@ SCRIPTS = ("/nav.js", "/workspace.js", "/tree.js", "/context_screen.js", "/conte
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
            "/passages.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
-           "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js")
+           "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js",
+           "/note_drawing.js", "/note_html.js", "/note_folds.js")
 STYLES = ("/workspace.css", "/context.css", "/architecture.css")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
@@ -118,6 +119,24 @@ def pages(root: Path) -> list[dict]:
         found.append({"path": str(relative), "type": TYPE_BY_OLD_TYPE.get(folder, folder),
                       "title": html.unescape(" ".join(title[1].split())) if title else page.stem, "modified": page.stat().st_mtime})
     return sorted(found, key=lambda page: -page["modified"])
+
+
+def project_image(root: Path, address: str) -> Path | None:
+    """The image a markdown file of the project shows, from its path relative to the root; None for any other file. Only an
+    image git tracks or would track counts, so an ignored file, which may hold a secret, stays out."""
+    try:
+        project_root = root.resolve()
+        image = (project_root / address.lstrip("/")).resolve()
+        if image.suffix.casefold() not in kb.MIME_TYPE_BY_SUFFIX or not image.is_relative_to(project_root) or not image.is_file():
+            return None
+        path_in_project = image.relative_to(project_root)
+        if {".git", ".kulmine"} & {part.casefold() for part in path_in_project.parts}:
+            return None
+        trackable_paths = subprocess.run(["git", "-C", str(project_root), "--literal-pathspecs", "ls-files", "-co", "--exclude-standard", "--",
+                                          str(path_in_project)], capture_output=True, check=True, timeout=20).stdout
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return None
+    return image if trackable_paths.strip() else None
 
 
 def marked_pages(root: Path) -> list[dict]:
@@ -245,6 +264,12 @@ class Handler(kb_api.KBRoutes, review.Handler):
         if path == "/api/architecture":
             root = self.store.root
             return self.json(200, {"project": settings.project_name(root), **architecture.snapshot(root)})
+        if path == "/api/context/image":
+            image_file = project_image(self.store.root, urllib.parse.parse_qs(query).get("path", [""])[0])
+            if image_file is None:
+                # A file often shows an image the project lacks: with 204 the page shows its description and the console stays clean.
+                return self.send(204, b"", "text/plain")
+            return self.send_sandboxed_file(image_file, kb.MIME_TYPE_BY_SUFFIX[image_file.suffix.casefold()])
         if path == "/api/kb":
             return self.json(200, kb.snapshot())
         if path == "/api/kb/known":

@@ -51,7 +51,15 @@ const stateObserver = new MutationObserver(copyToolStates);
 for (const id of REPEATED_TOOLS) stateObserver.observe(document.getElementById(id), {attributes: true, attributeFilter: ["disabled", "data-count", "aria-label"]});
 
 /** The path of a file that a file in `folder` links to as `address`. */
-export const pathOfLink = (address, folder) => decodeURIComponent(new URL(address, `http://project/${folder ? `${folder}/` : ""}`).pathname.slice(1));
+export const pathOfLink = (address, folder) => decodeURIComponent(new URL(address, `http://project/${folder ? `${encodeURI(folder)}/` : ""}`).pathname.slice(1));
+
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+/** The address of an image that a file in `folder` shows, empty for a target that is no image of the project. */
+function addressOfImage(target, folder) {
+  let imagePath;
+  try { imagePath = pathOfLink(target, folder); } catch { return ""; }
+  return IMAGE_FILE.test(imagePath) ? `/api/context/image?${new URLSearchParams({path: imagePath})}` : "";
+}
 
 /** The base of the two panes. `screen` runs the changes with `make`, gives the user's choices, writes a comment on some text of the
  * pane with `commentOn` (`writeOn` in `context_comments.js`), tints the commented passages with `tint` after a redraw, opens a file
@@ -111,7 +119,8 @@ export class ReviewPane {
   /** Loads the drawing of the notes, with the formulas when one of `texts` has some. A formula shows as written while its library
    * fails to load. */
   async loadDrawing(texts) {
-    this.noteDocument = await documentReady;
+    const noteDocument = await documentReady, resolveImage = target => addressOfImage(target, folderOf(this.path));
+    this.noteDocument = {...noteDocument, noteLines: source => noteDocument.noteLines(source, {resolveImage})};
     if (texts.some(text => this.noteDocument.hasMath(text))) await this.noteDocument.loadKatex().catch(() => {});
   }
 
