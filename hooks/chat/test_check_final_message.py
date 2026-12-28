@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -56,9 +57,21 @@ def write_transcript(entries):
     return transcript.name
 
 
-def run_hook(event, script=SCRIPT):
+# A stand-in for `claude -p`: the user asks for an answer when the prompt holds "tell me" or "explain to me".
+FAKE_JUDGE = Path(TRANSCRIPTS.name) / "judge.py"
+FAKE_JUDGE.write_text("""#!/usr/bin/env python3
+import json, sys
+messages = sys.stdin.read().rpartition("as a JSON string: ")[2]
+is_ok = "tell me" in messages or "explain to me" in messages
+print(json.dumps({"type": "result", "is_error": False, "structured_output": {"ok": is_ok}}))
+""")
+FAKE_JUDGE.chmod(0o755)
+
+
+def run_hook(event, script=SCRIPT, judge=FAKE_JUDGE):
     completed = subprocess.run(
-        [sys.executable, str(script)], input=json.dumps(event), capture_output=True, text=True, check=True
+        [sys.executable, str(script)], input=json.dumps(event), capture_output=True, text=True, check=True,
+        env={**os.environ, "KULMINE_JUDGE_COMMAND": str(judge), "CLAUDE_PLUGIN_DATA": TRANSCRIPTS.name}
     )
     return json.loads(completed.stdout) if completed.stdout.strip() else None
 
@@ -249,6 +262,40 @@ class Hook(unittest.TestCase):
         self.assertIn("Keep each result the user already had that your change altered", decision["reason"])
         self.assertIn("Keep your reason for leaving the field's standard", decision["reason"])
         self.assertIn("the line on the features an MVP leaves out", decision["reason"])
+
+    def test_an_opinion_asked_without_a_question_mark_gets_the_limit_of_an_answer(self):
+        for request in ("tell me which width you would pick", "explain to me how the width works, then add it"):
+            path = write_transcript([
+                user(request),
+                assistant(tool("Write", file_path="editor.html", content="x")),
+                tool_result(),
+                assistant(text(LONG_REPORT)),
+            ])
+            event = {"transcript_path": path, "last_assistant_message": LONG_REPORT}
+            self.assertIsNone(run_hook(event), request)
+            too_long = "word " * (MAX_ANSWER_CHARS // 4)
+            self.assertIn(f"over the limit of {MAX_ANSWER_CHARS}",
+                          run_hook({**event, "last_assistant_message": too_long})["reason"])
+
+    def test_without_a_verdict_a_request_without_a_question_mark_asks_for_a_change(self):
+        path = write_transcript([
+            user("tell me which width you would pick"),
+            assistant(tool("Write", file_path="editor.html", content="x")),
+            tool_result(),
+            assistant(text(LONG_REPORT)),
+        ])
+        event = {"transcript_path": path, "last_assistant_message": LONG_REPORT}
+        self.assertIn("report of finished work", run_hook(event, judge="/no/such/judge")["reason"])
+
+    def test_a_turn_that_only_reads_gets_the_limit_of_an_answer(self):
+        for command in ("grep -rn 'git commit' docs", "sort prices.csv > /tmp/prices.csv && head /tmp/prices.csv"):
+            path = write_transcript([
+                user("look at how the width works"),
+                assistant(tool("Bash", command=command)),
+                tool_result(),
+                assistant(text(LONG_REPORT)),
+            ])
+            self.assertIsNone(run_hook({"transcript_path": path, "last_assistant_message": LONG_REPORT}), command)
 
     def test_a_background_task_notification_is_not_the_users_message(self):
         message = "The toggle is on the settings page and the verifier passed it."

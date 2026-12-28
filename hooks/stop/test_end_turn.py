@@ -13,12 +13,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
-for folder in ("judge", "stop", "verify"):
+for folder in ("chat", "judge", "stop", "verify"):
     sys.path.insert(0, str(HOOKS / folder))
 from call_judge import CHECKS_OFF_NOTICE, JUDGE_TIMEOUT_SECONDS, SIGNED_OUT  # noqa: E402
-from end_turn import (CHECK_SCRIPTS, MAX_BLOCKS, MAX_MESSAGE_BLOCKS, MESSAGE_SCRIPTS,  # noqa: E402
-                      SCRIPT_TIMEOUT_SECONDS, VERIFY_SCRIPT, VERIFY_TIMEOUT_NOTICE, VERIFY_TIMEOUT_SECONDS,
-                      script_answer)
+from end_turn import (CHECK_SCRIPTS, FINAL_MESSAGE_SCRIPT, MAX_BLOCKS, MAX_MESSAGE_BLOCKS,  # noqa: E402
+                      SCRIPT_TIMEOUT_SECONDS, TIMEOUT_SECONDS_BY_SCRIPT, VERIFY_SCRIPT, VERIFY_TIMEOUT_NOTICE, script_answer)
+from check_final_message import REQUEST_TIMEOUT_SECONDS  # noqa: E402
 from code_snapshot import MAX_DIFF_SECONDS  # noqa: E402
 from require_verification import SKIP_NOTICE, SKIP_TIMEOUT_SECONDS  # noqa: E402
 
@@ -42,6 +42,8 @@ if mode == "signed out":
 is_ok = mode == "pass" or (mode == "fix" and "<findings>" in prompt)
 verdict = {"ok": True} if is_ok else {"ok": False, "reason": "kulmine: rewrite your last chat message: drop the offer.",
                                       "fault": "the reply offers more work"}
+if "ask for a text to read" in prompt:
+    verdict = {"ok": False}
 if "needs the verifier" in prompt:
     verdict = {"ok": bool(skip_reason), "reason": skip_reason, "is_small": "rough" not in skip_reason}
 print(json.dumps({"type": "result", "is_error": False, "structured_output": verdict}))
@@ -257,7 +259,7 @@ class EndTurn(unittest.TestCase):
         self.assertIsNone(self.stop())
 
     def test_the_user_is_told_when_the_verifier_script_runs_out_of_time(self):
-        for script, answer in ((VERIFY_SCRIPT, {"systemMessage": VERIFY_TIMEOUT_NOTICE}), (MESSAGE_SCRIPTS[0], {})):
+        for script, answer in ((VERIFY_SCRIPT, {"systemMessage": VERIFY_TIMEOUT_NOTICE}), (FINAL_MESSAGE_SCRIPT, {})):
             with self.subTest(script=script):
                 self.assertEqual(script_answer(script, "{}", timeout_seconds=0.001), answer)
 
@@ -310,10 +312,11 @@ class EndTurn(unittest.TestCase):
 
     def test_the_longest_run_fits_in_the_time_of_the_hook(self):
         [[entry]] = [group["hooks"] for group in json.loads((HOOKS / "hooks.json").read_text())["hooks"]["Stop"]]
-        longest_run_seconds = (VERIFY_TIMEOUT_SECONDS + (len(CHECK_SCRIPTS) - 1) * SCRIPT_TIMEOUT_SECONDS
-                               + JUDGE_TIMEOUT_SECONDS)
+        longest_run_seconds = JUDGE_TIMEOUT_SECONDS + sum(
+            TIMEOUT_SECONDS_BY_SCRIPT.get(script, SCRIPT_TIMEOUT_SECONDS) for script in CHECK_SCRIPTS)
         self.assertLess(longest_run_seconds, entry["timeout"])
-        self.assertLess(MAX_DIFF_SECONDS + SKIP_TIMEOUT_SECONDS, VERIFY_TIMEOUT_SECONDS)
+        self.assertLess(MAX_DIFF_SECONDS + SKIP_TIMEOUT_SECONDS, TIMEOUT_SECONDS_BY_SCRIPT[VERIFY_SCRIPT])
+        self.assertLess(REQUEST_TIMEOUT_SECONDS, TIMEOUT_SECONDS_BY_SCRIPT[FINAL_MESSAGE_SCRIPT])
 
 
 class RunHook(unittest.TestCase):

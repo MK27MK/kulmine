@@ -234,7 +234,7 @@ def ignored_edits(root: Path, transcript_path: str | None, moment: float) -> lis
     paths = set()
     for entry in read_entries(transcript_path):
         for block in (entry.get("message") or {}).get("content") or []:
-            if isinstance(block, dict) and is_writing_tool(block) and (block.get("input") or {}).get("file_path"):
+            if isinstance(block, dict) and is_writing_tool(entry, block) and (block.get("input") or {}).get("file_path"):
                 file = Path(block["input"]["file_path"]).resolve()
                 if root in file.parents and changed_at(file) > moment:
                     paths.add(str(file.relative_to(root)))

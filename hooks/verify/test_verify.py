@@ -792,9 +792,9 @@ class Classification(unittest.TestCase):
 class WritingTools(unittest.TestCase):
     def test_a_linear_write_is_work_and_a_read_is_not(self):
         for tool_name in ("save_issue", "CreateIssue", "BulkUpdateIssue", "PostComment", "UpsertProjectUpdateDraft"):
-            self.assertTrue(is_writing_tool({"name": f"mcp__linear-acme__{tool_name}"}), tool_name)
+            self.assertTrue(is_writing_tool({}, {"name": f"mcp__linear-acme__{tool_name}"}), tool_name)
         for tool_name in ("get_issue", "RetrieveEntities", "SearchEntities", "ListIssues"):
-            self.assertFalse(is_writing_tool({"name": f"mcp__linear-acme__{tool_name}"}), tool_name)
+            self.assertFalse(is_writing_tool({}, {"name": f"mcp__linear-acme__{tool_name}"}), tool_name)
 
 
 if __name__ == "__main__":

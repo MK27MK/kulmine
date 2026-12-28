@@ -51,16 +51,18 @@ from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
 COMMIT_SCRIPT = "git/require_commit.py"
-MESSAGE_SCRIPTS = ["chat/check_final_message.py", "sources/require_user_sources.py"]
+FINAL_MESSAGE_SCRIPT = "chat/check_final_message.py"
+MESSAGE_SCRIPTS = [FINAL_MESSAGE_SCRIPT, "sources/require_user_sources.py"]
 # Every script this hook runs, for the web app's map of kulmine (`app/architecture.py`).
 CHECK_SCRIPTS = [VERIFY_SCRIPT, COMMIT_SCRIPT, *MESSAGE_SCRIPTS]
 # One rewrite only: Claude Code shows every attempt, so each block leaves another version of the message on screen.
 MAX_MESSAGE_BLOCKS = 1
 MAX_BLOCKS = 6
-# `hooks.json` gives this hook 240 s. Its longest run takes 225: 75 for the verifier's script, 45 of them for its own
-# question to a model, 20 for each of the other three scripts and 90 for the judge of the message.
-VERIFY_TIMEOUT_SECONDS = 75
+# `hooks.json` gives this hook 280 s. Its longest run takes 265: 75 for the verifier's script and 60 for the check of the
+# final message, 45 and 40 of them for their own question to a model, 20 for each of the other two scripts and 90 for the
+# judge of the message.
 SCRIPT_TIMEOUT_SECONDS = 20
+TIMEOUT_SECONDS_BY_SCRIPT = {VERIFY_SCRIPT: 75, FINAL_MESSAGE_SCRIPT: 60}
 VERIFY_TIMEOUT_NOTICE = ("kulmine ran out of time before it could tell whether this turn needs the verifier, so the "
                          "turn went unverified.")
 UNRESOLVED_LOG = Path.home() / ".kulmine" / "stop-unresolved.jsonl"
@@ -115,8 +117,9 @@ def new_turn() -> dict:
             "judge_request": None, "verify_notice": None, "told_notice": None}
 
 
-def script_answer(script: str, event_text: str, timeout_seconds: float = SCRIPT_TIMEOUT_SECONDS) -> dict:
+def script_answer(script: str, event_text: str, timeout_seconds: float | None = None) -> dict:
     """The JSON a check script prints, or {} when it prints none or fails."""
+    timeout_seconds = timeout_seconds or TIMEOUT_SECONDS_BY_SCRIPT.get(script, SCRIPT_TIMEOUT_SECONDS)
     try:
         completed = subprocess.run([sys.executable, str(HOOKS / "run_hook.py"), script], input=event_text,
                                    capture_output=True, text=True, timeout=timeout_seconds)
@@ -175,7 +178,7 @@ def decision(event: dict, state: dict) -> dict | None:
     """The hook's output for this attempt to end the turn. Updates `state`."""
     event_text = json.dumps(event, ensure_ascii=False)
     has_blocks_left = state["n_of_blocks"] < MAX_BLOCKS
-    verify_answer = script_answer(VERIFY_SCRIPT, event_text, VERIFY_TIMEOUT_SECONDS)
+    verify_answer = script_answer(VERIFY_SCRIPT, event_text)
     if verify_answer:
         state["verify_notice"] = verify_answer.get("systemMessage")
     verify_reason = block_reason(verify_answer)

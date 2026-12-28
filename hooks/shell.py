@@ -13,13 +13,15 @@ import glob
 import os
 import re
 import shlex
+from contextlib import suppress
 from functools import lru_cache
+from itertools import dropwhile
 from pathlib import Path, PurePath
 from typing import Iterator, Mapping, NamedTuple
 
-from repository import checkout
+from repository import GIT, checkout, is_scratch
 
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1(?P<rest>[^\n]*)\n(?P<body>.*?)\n[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(?P<tag>\w+)\1(?P<rest>[^\n]*)\n(?P<body>.*?)(?:(?<=\n)|\n)[ \t]*(?P=tag)[ \t]*(?=\n|$)", re.S)
 # Quoted text, or the signs `shlex` reads otherwise than a shell: a line break, which ends a command, a line break after a
 # backslash, a comment, and the number of a redirect, as in `2>`.
 UNQUOTED_SIGN = re.compile(r"""(?P<quoted>'[^']*'|"(?:\\.|[^"\\])*"|\\[^\n])|(?P<end>\n)|\\\n|(?<![^\s;&|()])#[^\n]*|"""
@@ -49,6 +51,30 @@ INTERPRETER = re.compile(r"\b(?:python3?|node)\b")
 SCRIPT_WRITE = re.compile(
     r"""open\(\s*['"]([^'"]+)['"]\s*,\s*['"][wax]|Path\(\s*['"]([^'"]+)['"]\s*\)\.write_|"""
     r"""(?:writeFileSync|appendFileSync|writeFile|File\.write)\(\s*['"]([^'"]+)['"]""")
+# A line of Python or Node that writes, moves or deletes a file.
+WRITING_CODE = re.compile(
+    r"\bopen\([^()\n]*,\s*[\"'][wax]|\.write_(text|bytes)\(|writeFile|(appendFile|copyFile|mkdir|rm|unlink)Sync\("
+    r"|\b(shutil|os)\.(copy|move|rmtree|remove|rename|replace)|\.unlink\(")
+# The words of a command that writes: git, other programs, package managers, formatters, a redirect, a line of code.
+WRITE_WORDS = re.compile(
+    GIT + r"(commit|push|merge|rebase|reset|checkout|switch|pull|stash(?!\s+(list|show))|apply|am|cherry-pick|revert"
+    r"|restore|mv|rm|clean)\b"
+    r"|\b(sed|perl)\s+-\w*i|\b(rm|mv|cp|ln|tee|mkdir|touch|chmod|rsync|patch|unzip|tar)(?!\S)|\s(-delete|--fix|--write)\b"
+    r"|\b(curl|wget)\b[^;&|\n]*\s-\w*[oO]|\b(npm|pnpm|yarn|bun|uv|pip3?|cargo|poetry)\s+(add|i|install|remove|update|version)\b"
+    r"|(^|\s)(?!-)[\w-]*(fmt|format)(?!:check|[\w./=-])"
+    r"|>>?\s*(?!/dev/null)[\w./~$\"']|" + WRITING_CODE.pattern)
+# Programs that write only through a redirect, whatever words they are given.
+READ_ONLY_PROGRAMS = READERS | {"awk", "basename", "cd", "cmp", "column", "comm", "cut", "date", "diff", "dirname", "du", "echo",
+                                "egrep", "fgrep", "file", "grep", "head", "jq", "ls", "man", "printf", "pwd", "rg", "sed", "sort",
+                                "stat", "test", "tr", "tree", "type", "uniq", "wc", "which", "["}
+# Programs whose every path is a file they write, and the ones that write the last path alone.
+FILE_WRITERS = {"chmod", "mkdir", "mv", "rm", "touch"}
+COPIERS = {"cp", "ln", "rsync"}
+# Programs that hand their arguments to a shell of another computer or container.
+REMOTE_SHELLS = {"docker", "kubectl", "podman", "ssh"}
+# Options with which a program that writes only reports. `git merge --stat` merges all the same.
+REPORT_OPTIONS = {"--check", "--diff", "--dry-run"}
+LISTING_OPTION_BY_ARCHIVER = {"tar": re.compile(r"-?[a-zA-Z]*t[a-zA-Z]*|--list"), "unzip": re.compile(r"-[a-zA-Z]*[lptvZ][a-zA-Z]*")}
 # Options whose next argument is a script, not a file.
 SCRIPT_OPTIONS = {"-e", "-f", "--expression", "--file"}
 
@@ -328,30 +354,92 @@ def written_paths(command: str, cwd: str = ".") -> list[str]:
     """The files the command writes: redirect targets, `tee`, `dd of=`, `curl -o` and `wget -O` targets, files edited in
     place, the files a `git apply` or `patch` changes, and the files a Python or Node script opens for writing by a literal
     path, inline (`-c`, `-e`) or fed by a heredoc."""
-    paths = []
-    for step in steps_from(command, cwd):
-        program, arguments = step.program, step.arguments
-        written_names = step.targets + [next(filter(None, groups)) for script in step.inputs
-                                        for groups in SCRIPT_WRITE.findall(script)]
-        if program in {"tee", "sponge", "ed", "ex"}:
-            written_names += [argument for argument in arguments if not argument.startswith("-")]
-        elif program == "dd":
-            written_names += [argument[3:] for argument in arguments if argument.startswith("of=")]
-        elif program == "curl":
-            written_names += option_value(arguments, "-o", "--output")
-            if "-O" in arguments or "--remote-name" in arguments:
-                written_names += [PurePath(argument.split("?")[0]).name for argument in arguments
-                                  if argument.startswith(("http://", "https://"))]
-        elif program == "wget":
-            written_names += option_value(arguments, "-O", "--output-document")
-        elif program in {"git", "patch"}:
-            written_names += applied_patch_paths(step)
-            if HEREDOC.search(command) and (program == "patch" or "apply" in arguments):
-                written_names += patched_paths(command)
-        elif is_in_place(program, arguments):
-            written_names += file_arguments(arguments)
-        paths += [placed(name, step.folder) for name in written_names if name]
+    return [path for step in steps_from(command, cwd) for path in paths_written_by(step, command)]
+
+
+def paths_written_by(step: Step, command: str) -> list[str]:
+    """The files one step of the command writes."""
+    program, arguments = step.program, step.arguments
+    written_names = step.targets + [next(filter(None, groups)) for script in step.inputs
+                                    for groups in SCRIPT_WRITE.findall(script)]
+    if program in {"tee", "sponge", "ed", "ex"}:
+        written_names += [argument for argument in arguments if not argument.startswith("-")]
+    elif program == "dd":
+        written_names += [argument[3:] for argument in arguments if argument.startswith("of=")]
+    elif program == "curl":
+        written_names += option_value(arguments, "-o", "--output")
+        if "-O" in arguments or "--remote-name" in arguments:
+            written_names += [PurePath(argument.split("?")[0]).name for argument in arguments
+                              if argument.startswith(("http://", "https://"))]
+    elif program == "wget":
+        written_names += option_value(arguments, "-O", "--output-document")
+    elif program in {"git", "patch"}:
+        written_names += applied_patch_paths(step)
+        if HEREDOC.search(command) and (program == "patch" or "apply" in arguments):
+            written_names += patched_paths(command)
+    elif is_in_place(program, arguments):
+        written_names += file_arguments(arguments)
+    paths = [placed(name, step.folder) for name in written_names if name]
     return [path for path in paths if not path.startswith("/dev/")]
+
+
+def writes_files(command: str, cwd: str) -> bool:
+    """Whether the command writes a file the session keeps, outside the temporary folders. It looks for the words that
+    write (`WRITE_WORDS`) in the programs the command runs, since a pattern to search for or a text to print may hold them
+    too. A command that does not parse writes when it holds one."""
+    if not WRITE_WORDS.search(command):
+        return False
+    if not steps(command):
+        return True
+    root = Path(cwd).resolve()
+
+    def temporary_scripts(step: Step) -> list[str]:
+        """The code of the temporary script a step runs: the agent writes one to edit files, so its code tells what the
+        step does. The command may have written it, in a heredoc, and deleted it since."""
+        file = next((placed(name, step.folder) for name in step.arguments if not name.startswith("-")), "")
+        if not file or is_kept(file):
+            return []
+        bodies = [heredoc["body"] for heredoc in HEREDOC.finditer(command)]
+        with suppress(OSError):
+            bodies.append(Path(file).read_text(encoding="utf-8", errors="replace"))
+        return bodies
+
+    def is_kept(path: str) -> bool:
+        # `$(mktemp -d)` leaves its variable without a value (`steps_from`).
+        return not (path.startswith("/$") and "mktemp" in command) and not is_scratch(path, root)
+
+    def is_writing(step: Step) -> bool:
+        paths = paths_written_by(step, command)
+        if any(map(is_kept, paths)):
+            return True
+        program, arguments = step.program, step.arguments
+        if program in READ_ONLY_PROGRAMS or (paths and program in {"curl", "dd", "tee", "wget"}):
+            return False
+        if INTERPRETER.match(program):
+            scripts = step.inputs + temporary_scripts(step)
+            if scripts:
+                # The paths the code spells out are in `paths`.
+                return any(WRITING_CODE.search(SCRIPT_WRITE.sub("", script)) for script in scripts)
+        names = [argument for argument in arguments if not argument.startswith("-")]
+        if program in FILE_WRITERS | COPIERS:
+            written_names = names[-1:] if program in COPIERS else names[1:] if program == "chmod" else names
+            return "--dry-run" not in arguments and (
+                not names or any(is_kept(placed(name, step.folder)) for name in written_names))  # `xargs` gives none.
+        if program in LISTING_OPTION_BY_ARCHIVER:
+            return not (arguments and LISTING_OPTION_BY_ARCHIVER[program].fullmatch(arguments[0]))
+        if program in REMOTE_SHELLS and any(writes_files(argument, cwd) for argument in names if " " in argument):
+            return True
+        if program == "curl":
+            return bool(re.search(r"\s-\w*[oO] (?!/dev/)", f" {' '.join(arguments)} "))
+        if program == "find":
+            run_command = dropwhile(lambda argument: not argument.startswith("-exec"), arguments)
+            return "-delete" in arguments or writes_files(shlex.join([*run_command][1:]), step.folder)
+        if REPORT_OPTIONS & set(arguments) and (program != "git" or "apply" in arguments):
+            return False
+        words = ["TEXT" if re.search(r"\s", word) else word for word in [program, *arguments]]
+        return bool(WRITE_WORDS.search(" ".join(words) + " "))
+
+    return any(map(is_writing, steps_from(command, cwd)))
 
 
 def read_paths(command: str, cwd: str) -> list[str]:
