@@ -42,17 +42,28 @@ final class WebWindow: NSObject, NSWindowDelegate {
     }
 
     func show(message: String, button title: String, action: @escaping () -> Void) {
-        webView = nil
-        titleObservation = nil
-        window.title = "kulmine"
         onMessageButton = action
-        let label = NSTextField(wrappingLabelWithString: message)
-        label.alignment = .center
-        label.isSelectable = true
         let button = NSButton(title: title, target: self, action: #selector(pressMessageButton))
         button.keyEquivalent = "\r"
         button.controlSize = .large
-        let messageStack = NSStackView(views: [label, button])
+        show(message, above: button)
+    }
+
+    func show(progress message: String) {
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.startAnimation(nil)
+        show(message, above: spinner)
+    }
+
+    private func show(_ message: String, above control: NSView) {
+        webView = nil
+        titleObservation = nil
+        window.title = "kulmine"
+        let label = NSTextField(wrappingLabelWithString: message)
+        label.alignment = .center
+        label.isSelectable = true
+        let messageStack = NSStackView(views: [label, control])
         messageStack.orientation = .vertical
         messageStack.spacing = 16
         messageStack.translatesAutoresizingMaskIntoConstraints = false
@@ -88,6 +99,10 @@ final class Browser: NSObject {
     private var rootByPort: [Int: String] = [:]
     /// The project that takes the main window as soon as its first screen arrives.
     private weak var loadingView: WKWebView?
+    /// The screens of the last session in the projects still to open, by the folder of the project.
+    private var savedScreenByRoot: [String: Session.Screen] = [:]
+    /// The scrolled positions that a view takes back once its screen has loaded.
+    private var placeByView: [WKWebView: String] = [:]
     private let configuration = WKWebViewConfiguration()
     private static let lastProjectKey = "last-project"
 
@@ -158,6 +173,71 @@ final class Browser: NSObject {
         }
     }
 
+    // MARK: The session an update restarts
+
+    private var allViews: [WKWebView] { Array(projectViews.values) + pageTabs.compactMap(\.webView) }
+
+    func session() async -> Session {
+        var session = Session()
+        for (port, view) in projectViews {
+            guard let screen = await savedScreen(of: view, port: port) else { continue }
+            if view === mainWindow.webView { session.shownScreen = screen } else { session.otherScreens.append(screen) }
+        }
+        session.otherScreens += savedScreenByRoot.values
+        for tab in pageTabs {
+            guard let view = tab.webView, let port = view.url?.port, let page = await savedScreen(of: view, port: port) else { continue }
+            if tab === frontWindow { session.frontPage = session.pages.count }
+            session.pages.append(page)
+        }
+        return session
+    }
+
+    private func savedScreen(of view: WKWebView, port: Int) async -> Session.Screen? {
+        guard let root = rootByPort[port], let address = view.url else { return nil }
+        let place = await answer(of: view, to: "return updates.placeOnScreen()") as? String
+        return Session.Screen(root: root, address: address.absoluteString, place: place)
+    }
+
+    /// Opens the session again: the project that was shown, and every page in its tab. The other projects open on the screen the
+    /// user left once the user goes to them.
+    func open(_ session: Session) async {
+        savedScreenByRoot = Dictionary(session.otherScreens.map { ($0.root, $0) }) { first, _ in first }
+        if let screen = session.shownScreen {
+            savedScreenByRoot[screen.root] = screen
+            await attempt { [self] in show(try await Kulmine.address(ofProject: screen.root), root: screen.root) }
+        } else {
+            await openLastProject()
+        }
+        var openedTabs: [Int: WebWindow] = [:]
+        for (position, page) in session.pages.enumerated() {
+            guard let server = try? await Kulmine.address(ofProject: page.root), let port = server.port else { continue }
+            rootByPort[port] = page.root
+            load(page, from: server, in: openTab(with: configuration))
+            openedTabs[position] = pageTabs.last
+        }
+        let frontTab = session.frontPage.flatMap { openedTabs[$0] }
+        (frontTab ?? mainWindow).window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Loads a saved screen from the project's server, also when the server has a new port.
+    private func load(_ screen: Session.Screen, from server: URL, in view: WKWebView) {
+        guard var address = URLComponents(string: screen.address) else { return }
+        address.port = server.port
+        placeByView[view] = screen.place
+        view.load(URLRequest(url: address.url ?? server))
+    }
+
+    func hasUnsavedText() async -> Bool {
+        for view in allViews where await answer(of: view, to: "return updates.hasUnsavedText()") as? Bool == true { return true }
+        return false
+    }
+
+    /// Runs a script on the module `updates.js` of a screen. Nil when the screen has none, as while it loads.
+    private func answer(of view: WKWebView, to script: String, with arguments: [String: Any] = [:]) async -> Any? {
+        try? await view.callAsyncJavaScript("const updates = await import('/updates.js'); " + script, arguments: arguments,
+                                            contentWorld: .page)
+    }
+
     // MARK: Addresses
 
     /// Opens an address of a kulmine server: a page in a tab, a screen in the main window. Another program's address is
@@ -182,11 +262,13 @@ final class Browser: NSObject {
         let isOpen = projectViews[port] != nil
         let projectView = projectViews[port] ?? makeView(with: configuration)
         projectViews[port] = projectView
-        let isReturn = isOpen && url.path == "/" && url.fragment == nil && mainWindow.webView !== projectView
+        let isHome = url.path == "/" && url.fragment == nil
+        let isReturn = isOpen && isHome && mainWindow.webView !== projectView
+        let savedScreen = savedScreenByRoot.removeValue(forKey: root)
         // The project on screen stays until the next one has something to show, so the window never goes blank between them.
         loadingView = isReturn || mainWindow.webView == nil ? nil : projectView
         if loadingView == nil { mainWindow.show(projectView) }
-        if !isReturn { projectView.load(URLRequest(url: url)) }
+        if let savedScreen, isHome { load(savedScreen, from: url, in: projectView) } else if !isReturn { projectView.load(URLRequest(url: url)) }
         mainWindow.window.makeKeyAndOrderFront(nil)
     }
 
@@ -221,8 +303,7 @@ final class Browser: NSObject {
     /// Pings the servers of the open projects, since an unused server stops, and restarts the servers that stopped anyway, as
     /// after a night of sleep.
     func keepServersRunning() async {
-        let shownViews = Array(projectViews.values) + pageTabs.compactMap(\.webView)
-        for port in Set(shownViews.compactMap { $0.url?.port }) {
+        for port in Set(allViews.compactMap { $0.url?.port }) {
             guard let root = rootByPort[port], let url = URL(string: "http://127.0.0.1:\(port)/"),
                   await Kulmine.server(at: url)?.root != root else { continue }
             await restartServer(of: root, from: port)
@@ -240,7 +321,7 @@ final class Browser: NSObject {
         guard let address = try? await Kulmine.address(ofProject: root), let port = address.port else { return }
         rootByPort[port] = root
         guard port != oldPort else { return }
-        for view in Array(projectViews.values) + pageTabs.compactMap(\.webView) where view.url?.port == oldPort {
+        for view in allViews where view.url?.port == oldPort {
             guard let url = view.url, var movedAddress = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
             movedAddress.port = port
             if let movedURL = movedAddress.url { view.load(URLRequest(url: movedURL)) }
@@ -248,21 +329,38 @@ final class Browser: NSObject {
         projectViews[port] = projectViews.removeValue(forKey: oldPort)
     }
 
-    private func tell(_ message: String) {
+    // MARK: Dialogs
+
+    var isShowingDialog: Bool { ([mainWindow] + pageTabs).contains { $0.window.attachedSheet != nil } }
+
+    func tell(_ message: String, details: String = "") {
         let alert = NSAlert()
         alert.messageText = message
+        alert.informativeText = details
         alert.beginSheetModal(for: frontWindow.window)
+    }
+
+    func answer(to alert: NSAlert) async -> NSApplication.ModalResponse {
+        await alert.beginSheetModal(for: frontWindow.window)
     }
 }
 
-// MARK: - The sidebar's request for a folder
+// MARK: - The requests of a screen
 
 extension Browser: WKScriptMessageHandlerWithReply {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        // Only kulmine's own screens may open the dialog, never a site embedded in a page.
-        guard message.body as? String == "choose-folder", message.frameInfo.isMainFrame,
-              ["127.0.0.1", "localhost"].contains(message.frameInfo.securityOrigin.host) else { return (nil, "unknown request") }
-        return (await chooseFolder() ?? NSNull(), nil)
+        // Only kulmine's own screens may ask, never a site embedded in a page.
+        guard message.frameInfo.isMainFrame, ["127.0.0.1", "localhost"].contains(message.frameInfo.securityOrigin.host)
+        else { return (nil, "unknown request") }
+        switch message.body as? String {
+        case "choose-folder":
+            return (await chooseFolder() ?? NSNull(), nil)
+        case "restart-server":
+            if let port = message.webView?.url?.port, let root = rootByPort[port] { await restartServer(of: root, from: port) }
+            return (NSNull(), nil)
+        default:
+            return (nil, "unknown request")
+        }
     }
 }
 
@@ -299,6 +397,11 @@ extension Browser: WKNavigationDelegate {
         guard webView === loadingView else { return }
         loadingView = nil
         mainWindow.show(webView)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let place = placeByView.removeValue(forKey: webView) else { return }
+        Task { _ = await answer(of: webView, to: "updates.returnTo(place)", with: ["place": place]) }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

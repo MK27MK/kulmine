@@ -52,8 +52,9 @@ code, .code { font: 13px/20px var(--mono); }
 .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 8px 0 var(--dock-room); padding: 8px 8px var(--dock-room); display: flex; flex-direction: column; gap: 16px; }
 .scroll > * { flex: none; }
 #pane { min-height: 0; overflow: auto; scroll-padding: 72px 0 var(--dock-room); background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } #pane > * { flex: none; }
-/* The dock stands at the foot of the list, off the text of the open file. */
-.workspace:not(.narrow) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); } .workspace:not(.narrow) > .dock :is(a, button) { width: 44px; }
+/* The dock stands at the foot of the list, off the text of the open file: 266 px fit the narrowest list. */
+.workspace:not(.narrow) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); gap: 0; } .workspace:not(.narrow) > .dock :is(a, button) { width: 40px; }
+@media (pointer: coarse) { .workspace:not(.narrow) > .dock :is(a, button) { width: 44px; } }
 .workspace:not(.narrow) > #pane { --dock-room: 24px; }
 .panehead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 57px; padding: 8px 16px 8px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .panehead .what { flex: 1; color: var(--muted); } .workspace:not(.narrow) .to-list { display: none; }

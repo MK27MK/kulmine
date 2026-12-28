@@ -71,7 +71,7 @@ SCREENS = {"/": HERE / "home.html", "/context": HERE / "context.html", "/kb": HE
 # Screens that joined another one or changed name.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow"}
-SCRIPTS = ("/nav.js", "/projects.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
+SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
            "/context_pane.js", "/changes.js", "/context_search.js", "/context_comments.js",
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_plates.js",
            "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js",
@@ -102,6 +102,16 @@ def loaded_version() -> str:
 
 
 VERSION = loaded_version()
+
+
+def web_app_version() -> str | None:
+    """The version of the code a screen runs: the server's, and the scripts, styles and screens it reads from the disk. None
+    when the server is older than its code on the disk, because the new screens need the new server. A screen that finds
+    another version loads itself again (`updates.js`)."""
+    if VERSION != loaded_version():
+        return None
+    files = sorted((file.name, file.stat().st_mtime_ns) for file in HERE.iterdir() if file.suffix in (".js", ".css", ".html"))
+    return hashlib.sha256(json.dumps([VERSION, files]).encode()).hexdigest()[:16]
 
 
 def with_tools(html: bytes) -> bytes:
@@ -222,7 +232,8 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.send(403, b"forbidden", "text/plain")
         self.last_seen[0] = time.time()
         if path == "/api/ping":
-            return self.json(200, {"root": str(self.store.root), "pid": os.getpid(), "version": VERSION})
+            return self.json(200, {"root": str(self.store.root), "pid": os.getpid(), "version": VERSION,
+                                   "web_app": web_app_version()})
         if path in SCREENS:
             return self.send(200, with_projects(SCREENS[path].read_bytes(), self.store.root), "text/html")
         if path in NEW_PATH_BY_OLD_PATH:

@@ -386,13 +386,13 @@
               "file": "app/desktop.py",
               "name": "kulmine app",
               "says": "Gives the web app a window of its own on macOS, with your projects beside it and each page in a tab.",
-              "files": ["app/desktop/main.swift", "app/desktop/Windows.swift", "app/desktop/Kulmine.swift", "app/desktop/icon.icns"]
+              "files": ["app/desktop/main.swift", "app/desktop/Windows.swift", "app/desktop/Kulmine.swift", "app/desktop/Updater.swift", "app/desktop/icon.icns"]
             },
             {
               "file": "app/workspace.css",
               "name": "Workspace",
               "says": "Gives every screen the same look, and each action the same icon and name.",
-              "files": ["app/workspace.js", "app/tree.js", "app/actions.js", "app/changes.js"]
+              "files": ["app/workspace.js", "app/tree.js", "app/actions.js", "app/changes.js", "app/updates.js"]
             },
             {
               "file": "bin/kulmine",

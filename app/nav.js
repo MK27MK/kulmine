@@ -48,4 +48,5 @@ body:not(.workspace) { padding-bottom: var(--dock-room); }
   dock.innerHTML = `${sectionLinks.slice(0, -1).join("")}<hr aria-hidden="true">${sectionLinks.at(-1)}`;
   document.body.append(dock);
   import("/shared.js");
+  import("/updates.js");
 }

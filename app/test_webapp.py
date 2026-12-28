@@ -105,6 +105,20 @@ class WebApp(AppCase):
                 self.assertEqual(response.headers.get_content_type(), "text/css", style)
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
+    def test_the_version_of_the_app_changes_with_a_screen_and_waits_for_a_server_with_the_new_code(self) -> None:
+        def version() -> str | None:
+            return json.loads(self.get("/api/ping")[1])["web_app"]
+        screens = Path(self.folder.name) / "screens"
+        screens.mkdir()
+        (screens / "home.html").write_text("")
+        with mock.patch.object(webapp, "HERE", screens), mock.patch.object(webapp, "VERSION", webapp.loaded_version()):
+            earlier_version = version()
+            self.assertEqual(version(), earlier_version)
+            (screens / "home.css").write_text("")
+            self.assertNotIn(version(), (None, earlier_version))
+            with mock.patch.object(webapp, "loaded_version", return_value="newer"):
+                self.assertIsNone(version())
+
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
         pages = json.loads(self.get("/api/pages")[1])["pages"]
         self.assertEqual([(p["path"], p["type"], p["title"]) for p in pages],

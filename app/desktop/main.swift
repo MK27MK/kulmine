@@ -3,35 +3,58 @@ import AppKit
 import WebKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    private static let serverCheckSeconds: TimeInterval = 5 * 60
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    private static let checkSeconds: TimeInterval = 5 * 60
+    private static let checkTitle = "Check for Updates…"
     private lazy var browser = Browser()
-    private var isOpenedOnAddress = false
+    private lazy var updater = Updater(browser: browser)
+    private var hasLaunched = false
+    /// The addresses to open once the launch ends.
+    private var waitingAddresses: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
         browser.mainWindow.window.makeKeyAndOrderFront(nil)
-        if !isOpenedOnAddress { Task { await browser.openLastProject() } }
-        // After an update of kulmine the next launch has the new app.
-        Task { try? await Kulmine.run("app", "update") }
-        Timer.scheduledTimer(withTimeInterval: Self.serverCheckSeconds, repeats: true) { [browser] _ in
-            Task { await browser.keepServersRunning() }
+        Task { await launch() }
+        Timer.scheduledTimer(withTimeInterval: Self.checkSeconds, repeats: true) { [weak self] _ in
+            Task { await self?.check() }
         }
+    }
+
+    private func launch() async {
+        if await updater.updateAtLaunch(openingAddresses: { [self] in waitingAddresses }) { return }
+        if let session = Session.taken() {
+            waitingAddresses = session.addresses + waitingAddresses
+            if session.shownScreen != nil || !session.pages.isEmpty { await browser.open(session) }
+        }
+        hasLaunched = true
+        await open(waitingAddresses)
     }
 
     /// The addresses `kulmine open` sends, and the folders the user drops on the app's icon.
     func application(_ application: NSApplication, open urls: [URL]) {
-        isOpenedOnAddress = true
-        Task {
-            for url in urls {
-                if url.isFileURL { await browser.addProject(at: url.path) } else { await browser.open(Kulmine.webAddress(url)) }
-            }
-            if browser.mainWindow.webView == nil { await browser.openLastProject() }
+        if hasLaunched { Task { await open(urls) } } else { waitingAddresses += urls }
+    }
+
+    private func open(_ urls: [URL]) async {
+        for url in urls {
+            if url.isFileURL { await browser.addProject(at: url.path) } else { await browser.open(Kulmine.webAddress(url)) }
         }
+        if browser.mainWindow.webView == nil { await browser.openLastProject() }
+    }
+
+    private func check() async {
+        guard hasLaunched else { return }
+        await browser.keepServersRunning()
+        await updater.check(on: .timer)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        Task { await browser.refreshShownServer() }
+        guard hasLaunched else { return }
+        Task {
+            await browser.refreshShownServer()
+            await updater.check(on: .returnToApp)
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -43,6 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Menu
 
+    /// Gives the menu item of the updates the title of the action it performs now.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(checkForUpdates) { menuItem.title = updater.isUpdateReady ? "Restart to Update…" : Self.checkTitle }
+        return true
+    }
+
+    @objc private func checkForUpdates() { Task { await updater.check(on: .menu) } }
     @objc private func addProject() { Task { await browser.addProject() } }
     @objc private func goBack() { browser.frontView?.goBack() }
     @objc private func goForward() { browser.frontView?.goForward() }
@@ -68,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.items = [
             submenu("kulmine", [
                 item("About kulmine", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+                item(Self.checkTitle, #selector(checkForUpdates)),
                 .separator(),
                 item("Hide kulmine", #selector(NSApplication.hide), "h"),
                 item("Hide Others", #selector(NSApplication.hideOtherApplications), "h", [.command, .option]),

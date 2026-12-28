@@ -92,14 +92,24 @@ enum Kulmine {
         return printed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The address of the project's server, which starts when it is not running.
+    /// The address of the project's server, which starts when it is not running. Two starts at once would compete for the
+    /// server's port, so a second request waits for the first.
+    @MainActor
     static func address(ofProject root: String) async throws -> URL {
-        let printed = try await run("open", "--no-open", "--root", root)
-        // A failure to start is printed too: kulmine keeps the exit code at 0 for the agent.
-        guard let start = printed.range(of: "http://127.0.0.1:", options: .backwards),
-              let url = URL(string: String(printed[start.lowerBound...])) else { throw CommandFailure(reason: printed) }
-        return url
+        if let serverStart = serverStartByRoot[root] { return try await serverStart.value }
+        let serverStart = Task {
+            let printed = try await run("open", "--no-open", "--root", root)
+            // A failure to start is printed too: kulmine keeps the exit code at 0 for the agent.
+            guard let range = printed.range(of: "http://127.0.0.1:", options: .backwards),
+                  let url = URL(string: String(printed[range.lowerBound...])) else { throw CommandFailure(reason: printed) }
+            return url
+        }
+        serverStartByRoot[root] = serverStart
+        defer { serverStartByRoot[root] = nil }
+        return try await serverStart.value
     }
+
+    @MainActor private static var serverStartByRoot: [String: Task<URL, Error>] = [:]
 
     /// The projects of the sidebar, by name.
     static func projects() async throws -> [String] {

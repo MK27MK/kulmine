@@ -11,6 +11,7 @@ import {createStore} from "/page_store.js";
 import {startComments} from "/comments.js";
 import {startMarks} from "/later.js";
 import {select, startSelectionToolbar} from "/selection_toolbar.js";
+import "/updates.js";
 
 addStyle(`
   /* A surface of its own keeps the bar readable on a page of any colour. */
