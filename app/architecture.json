@@ -182,6 +182,13 @@
               "says": "Lets you comment on any passage of a page, a file or this map."
             },
             {
+              "file": "hooks/row/comment_on_reply.tsx",
+              "name": "Comment on a reply",
+              "says": "Lets you comment on a reply of the agent from the row above the prompt while its turn goes on, and shows you the answer there.",
+              "files": ["hooks/row/read_answers.tsx", "app/session_comments.py"],
+              "at": { "Render": "Draws the field for your comment and the agent's answer under the row." }
+            },
+            {
               "file": "app/reason_menu.js",
               "name": "Reason for a change",
               "says": "Asks you why after you change the agent's work. The answer is optional."

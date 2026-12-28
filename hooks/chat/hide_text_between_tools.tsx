@@ -27,6 +27,8 @@ const hiddenMessages = atom({ plugin: 'kulmine', key: 'hiddenMessages' } as cons
 const wasSentBack = atom({ plugin: 'kulmine', key: 'wasSentBack' } as const, false)
 
 const MAX_HIDDEN = 2000
+// How far back `readShownReplies` looks: a long session costs more to read.
+const MAX_MESSAGES = 1000
 
 // A complete block drawn while the turn runs. The list of them, in drawing order, tells apart two messages with the same
 // text, when the agent resends a reply unchanged. It is a plain variable because the engine refuses state writes while
@@ -58,6 +60,19 @@ async function clearTurn($: EngineInterface) {
 export async function markIdle($: EngineInterface) {
   await update($, isTurnRunning, () => false).catch(() => undefined)
   await clearTurn($)
+}
+
+// The last replies the chat shows, newest first, each once: a turn's own hidden texts stay out, also while it runs.
+export async function readShownReplies($: EngineInterface): Promise<string[]> {
+  const messages = await $.session.messages({ last: MAX_MESSAGES })
+  if (!Array.isArray(messages)) return []
+  const hiddenBlocks = await read($, hiddenReplies)
+  const runningBlocks = (await read($, isTurnRunning)) ? (await read($, turnReplies)).flat().map(fingerprint) : []
+  const shownReplies = messages
+    .filter(({ role, text }) => role === 'assistant' && normalize(text))
+    .map(({ text }) => text.trim())
+    .filter(text => ![...hiddenBlocks, ...runningBlocks].includes(fingerprint(text)))
+  return [...new Set(shownReplies.reverse())]
 }
 
 // The turn's last streamed reply is its final one: hide the others, and start the next turn empty.

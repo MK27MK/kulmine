@@ -1,12 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import type { RowState, SetupStep } from '../../types'
+import type { RowState, SessionAnswer, SetupStep } from '../../types'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const SWITCH_FILE = '/data/verify/off/s1'
-const NO_COMMENTS = { pages: 0, context: 0, glossary: 0 }
+const NO_COMMENTS = { pages: 0, context: 0, glossary: 0, sessions: 0 }
 const VERIFIED = { choice: 'auto', isSwitchedOff: false } as const
-const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS, nextStep: null }
+const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS, answers: [], nextStep: null }
 const PROJECT_STEP: SetupStep = {
   key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:config project', reason: '', nOfStepsLeft: 2,
 }
@@ -18,17 +18,24 @@ const SECURITY_PART: SetupStep = {
   reason: 'login.py deals with sign-ins, passwords or payments.', nOfStepsLeft: 0,
 }
 
+const ANSWERS: SessionAnswer[] = [
+  { id: 'c1', quote: 'The tests pass.', comment: 'Which ones?', answer: 'The ones of the cart.' },
+  { id: 'c2', quote: 'Done.', comment: 'Say what.', answer: 'A reply now names its result.' },
+]
+const REPLIES = ['First reply.', 'I look at the cart.', 'The cart takes a coupon.']
+
 type Project = RowState | null | 'no python3'
 type CommandEnd = { exitCode: number; stdout: string; stderr?: string }
 
 // Stands for the engine: a project whose row script answers `project.row`, prints nothing (null, no repository) or can't
 // run ('no python3'), a `kulmine` command that ends as `commandEnd`, and a prompt box that holds `draft` or, under an open
-// dialog, takes no text (null). The stand-in for the script reads the switch file too, and leaves out the skipped steps.
-const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, commandEnd = { exitCode: 0, stdout: '' } as CommandEnd, laterStep = null as SetupStep | null } = {}) => {
+// dialog, takes no text (null). The transcript holds `REPLIES`, a turn's request streams the one at its index, and the user selected `selected`. After a click in a terminal the keyboard stays in the prompt box (`isPromptFocused`),
+// where a pane takes it while the box is empty. The stand-in for the script reads the switch file too, and leaves out the skipped steps.
+const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, commandEnd = { exitCode: 0, stdout: '' } as CommandEnd, laterStep = null as SetupStep | null, selected = '', isPromptFocused = false } = {}) => {
   const clock = mock.clock(on)
   const isSwitchedOff = row !== null && row !== 'no python3' && row.verification?.isSwitchedOff
   const project = { row }
-  const seen = { commands: [] as string[], switchFile: isSwitchedOff ? SWITCH_FILE : null, draft, toasts: [] as string[] }
+  const seen = { commands: [] as string[], switchFile: isSwitchedOff ? SWITCH_FILE : null, draft, toasts: [] as string[], comments: [] as string[], openPane: '' }
   const skippedKeys = new Set<string>()
   on('session.start', (_: any, start: any) => ({ cwd: start.cwd }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
@@ -43,12 +50,36 @@ const engine = async ($: any, on: any, row: Project, { draft = '' as string | nu
       if (commandEnd.exitCode === 0 && change === 'restore') skippedKeys.delete(stepKey)
       return { value: { stderr: '', ...commandEnd } }
     }
+    if (script.endsWith('/app/session_comments.py')) {
+      seen.comments.push([command.init.env.CLAUDE_CODE_SESSION_ID, ...commandWords, command.init.stdin].filter(Boolean).join(' '))
+      if (commandEnd.exitCode === 0 && project.row && commandWords[0] === 'mark-read') {
+        project.row = { ...project.row, answers: project.row.answers.filter(answer => answer.id !== commandWords[1]) }
+      }
+      return { value: { stderr: '', ...commandEnd } }
+    }
     const verification = project.row?.verification && { ...project.row.verification, isSwitchedOff: seen.switchFile !== null }
     const nextStep = [project.row?.nextStep, laterStep].find(step => step && !skippedKeys.has(step.key)) ?? null
     return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, verification, nextStep }) : '', stderr: '' } }
   })
   on('fs.write', (_: any, file: any) => { seen.switchFile = file.path; return { value: undefined } })
   on('fs.remove', () => { seen.switchFile = null; return { value: undefined } })
+  on('ui.selection', () => ({ value: selected ? { text: selected, requestId: 'r1' } : undefined }))
+  on('ui.focus', { plugin: '*' }, (_: any, move: any) => {
+    const holdsKeyboard = move.requestId === seen.openPane ? !seen.draft : !isPromptFocused
+    return holdsKeyboard ? {} : { deny: 'the site holds no keyboard' }
+  })
+  on('ui.open', (_: any, pane: any) => { seen.openPane = pane.id; return { value: { isPlaced: true } } })
+  on('ui.close', () => { seen.openPane = ''; return { value: undefined } })
+  on('session.messages', () => ({
+    value: ['Add a coupon', ...REPLIES].map((text, position) => ({ role: position ? 'assistant' : 'user', text, toolUses: [] })),
+  }))
+  on('turn.start', (_: any, turn: any) => ({ turnId: turn.turnId }))
+  on('turn.complete', () => ({ text: '' }))
+  on('turn.step', async function* (_: any, request: any) {
+    const text = REPLIES[request.index] ?? ''
+    yield { kind: 'text', index: 0, text }
+    return { turnId: request.turnId, index: request.index, answer: text, toolUses: [], stopReason: 'end_turn', usage: null }
+  })
   on('prompt.read', () => ({ value: { text: seen.draft ?? '', cursor: seen.draft?.length ?? 0 } }))
   on('prompt.fill', (_: any, addition: any) => {
     if (seen.draft === null) return { isFilled: false }
@@ -209,6 +240,109 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
+
+for (const surface of SURFACES) {
+  test(`a comment on an earlier reply is saved without a message to the agent (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, ROW)
+    const ui = await mount($, surface)
+    await ui.press({ key: 'comment' })
+    expect((await ui.find({ key: 'comment-field' })).text).toContain('On the reply: The cart takes a coupon.')
+    for (const _ of REPLIES) await ui.press({ key: 'earlier-reply' })
+    expect(seen.toasts).toEqual(['This is the first reply'])
+    await ui.input({ key: 'comment-text', text: '  ' })
+    expect(seen.comments).toEqual([])
+    await ui.input({ key: 'comment-text', text: 'Too vague.' })
+    expect(seen.comments).toEqual(['s1 add {"quote":"First reply.","text":"Too vague."}'])
+    expect(await ui.find({ key: 'comment-field' })).toBeUndefined()
+    expect(seen.draft).toBe('')
+    await ui.unmount()
+  })
+
+  test(`a comment is on the selected passage (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, ROW, { selected: 'takes a coupon' })
+    const ui = await mount($, surface)
+    await ui.press({ key: 'comment' })
+    expect((await ui.find({ key: 'comment-field' })).text).toContain('On your selection: takes a coupon')
+    await ui.input({ key: 'comment-text', text: 'One alone?' })
+    await ui.press({ key: 'comment' })
+    await ui.press({ key: 'earlier-reply' })
+    await ui.input({ key: 'comment-text', text: 'Good.' })
+    expect(seen.comments).toEqual([
+      's1 add {"quote":"takes a coupon","text":"One alone?"}',
+      's1 add {"quote":"The cart takes a coupon.","text":"Good."}',
+    ])
+    await ui.unmount()
+  })
+
+  test(`a comment that can't be saved stays in the field and says why (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, ROW, { commandEnd: { exitCode: 1, stdout: '', stderr: 'kulmine: no space left\n' } })
+    const ui = await mount($, surface)
+    await ui.press({ key: 'comment' })
+    await ui.input({ key: 'comment-text', text: 'Too vague.' })
+    expect(seen.toasts).toEqual(['kulmine: no space left'])
+    expect((await ui.find({ key: 'comment-text' })).props.value).toBe('Too vague.')
+    await ui.press({ key: 'cancel-comment' })
+    expect(await ui.find({ key: 'comment-field' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`the user reads the answers one at a time (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, { ...ROW, answers: ANSWERS })
+    const ui = await mount($, surface)
+    expect(await labelOf(ui, 'read-answers')).toBe('Read 2 answers')
+    expect(await ui.find({ key: 'answer' })).toBeUndefined()
+    await ui.press({ key: 'read-answers' })
+    const firstAnswer = (await ui.find({ key: 'answer' })).text
+    for (const words of ['The tests pass.', 'Which ones?', 'The ones of the cart.']) expect(firstAnswer).toContain(words)
+    await ui.press({ key: 'mark-read' })
+    expect(await labelOf(ui, 'read-answers')).toBe('Read 1 answer')
+    expect((await ui.find({ key: 'answer' })).text).toContain('A reply now names its result.')
+    await ui.press({ key: 'mark-read' })
+    expect(await ui.find({ key: 'read-answers' })).toBeUndefined()
+    expect(await ui.find({ key: 'answer' })).toBeUndefined()
+    expect(seen.comments).toEqual(['s1 mark-read c1', 's1 mark-read c2'])
+    await ui.unmount()
+  })
+}
+
+for (const draft of ['', 'Now the footer']) {
+  test(`after a click in a terminal the field is in a pane (prompt box: "${draft}")`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, ROW, { isPromptFocused: true, draft })
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'comment' })
+    expect(await ui.find({ key: 'comment-field' })).toBeUndefined()
+    expect(seen.toasts).toEqual(draft ? ['Click the field to write your comment'] : [])
+    const pane = await $.ui.mount({
+      plugin: 'kulmine', component: 'Pane', surface: 'terminal', requestId: seen.openPane,
+      props: { title: 'Comment', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+    })
+    await pane.input({ key: 'comment-text', text: 'Which coupon?' })
+    expect(seen.comments).toEqual(['s1 add {"quote":"The cart takes a coupon.","text":"Which coupon?"}'])
+    expect([seen.openPane, seen.draft]).toEqual(['', draft])
+    await pane.unmount()
+    await ui.unmount()
+  })
+}
+
+test('a comment skips the texts the chat hides, while the turn runs and after it', async ($: any, on: any) => {
+  const { seen } = await engine($, on, ROW)
+  const ui = await mount($, 'desktop')
+  const commentedReply = async () => {
+    await ui.press({ key: 'comment' })
+    return (await ui.find({ key: 'comment-field' })).text
+  }
+  await $.turn.start({ turnId: 'turn', text: 'go' })
+  for (const index of [1, 2]) {
+    for await (const _ of $.turn.step({ turnId: 'turn', index, model: 'opus', messageCount: 1 })) void _
+  }
+  expect(await commentedReply()).toContain('First reply.')
+  await $.turn.complete({ turnId: 'turn', reason: 'answer', answer: REPLIES[2], durationMs: 1 })
+  expect(await commentedReply()).toContain('The cart takes a coupon.')
+  await ui.press({ key: 'earlier-reply' })
+  expect((await ui.find({ key: 'comment-field' })).text).toContain('First reply.')
+  expect(seen.toasts).toEqual([])
+  await ui.unmount()
+})
 
 test('the row follows the comments while the session is open', async ($: any, on: any) => {
   const { clock, project } = await engine($, on, ROW)

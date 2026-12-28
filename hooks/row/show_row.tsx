@@ -4,11 +4,14 @@ import type { EngineInterface, Register, RenderInput, Timer } from 'claude-code'
 import type { CommentPlace, RowState } from '../../types'
 import { drawVerification } from '../verify/toggle_verification'
 import { addToPrompt } from './add_to_prompt'
+import { COMMENT_PANE, closeField,drawCommentButton, drawCommentField } from './comment_on_reply'
 import { drawStep, endUndo } from './propose_step'
+import { drawAnswer, drawAnswersButton } from './read_answers'
 import { openApp } from './run_kulmine'
 
 // kulmine's row above the prompt, in every project under git: a button that opens the web app, the next step of the setup, a
-// button that asks the agent to answer the comments the user left in the app, and the switch of the verifier. It has the look of
+// button that comments on a reply of the agent, one that asks the agent to answer the user's comments, one that shows the
+// answers, and the switch of the verifier. The field for a comment and an answer open under the row. It has the look of
 // the web app: black, white and grey, one main button, the secondary text muted.
 
 // The content of the row, from `row_state.py`. Null where there is no row: outside a repository, or where the script
@@ -25,6 +28,7 @@ const NAME_BY_PLACE: Record<CommentPlace, string> = {
   pages: "this project's kulmine pages",
   context: 'the Context and Architecture screens',
   glossary: 'the glossary',
+  sessions: "this project's sessions",
 }
 
 // The two peaks and the lake of `assets/logo.svg` as a line drawing in the row's black and white, legible at the height of a
@@ -62,6 +66,7 @@ async function refreshRow($: EngineInterface) {
 // Reads the row's content now and every `REFRESH_MS`, as long as the session draws somewhere.
 export function keepRowFresh($: EngineInterface) {
   void endUndo($)
+  void closeField($)
   void refreshRow($)
   refreshTimer?.cancel()
   refreshTimer = $.clock.every(REFRESH_MS, async () => {
@@ -88,11 +93,15 @@ function drawOpenButton($: EngineInterface, renderEvent: RenderInput<'AbovePromp
 }
 
 export const register: Register = on => {
+  on('ui.render', { component: 'Pane', requestId: COMMENT_PANE }, async ($, renderEvent, next) => {
+    return (await drawCommentField($, renderEvent, () => refreshRow($))) || next(renderEvent)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, renderEvent, next) => {
     const shownState = await read($, rowState)
     if (renderEvent.props.hasSurvey || !shownState) return next(renderEvent)
 
-    const { verification, nOfComments: nOfCommentsByPlace, nextStep } = shownState
+    const { verification, nOfComments: nOfCommentsByPlace, answers = [], nextStep } = shownState
     const { Box, Button } = $.ui.resolve(renderEvent)
     const isNarrow = renderEvent.props.bodyColumns < NARROW_COLUMNS
     const refresh = () => refreshRow($)
@@ -101,10 +110,11 @@ export const register: Register = on => {
     const requestForAnswers = `Answer the comments I left on ${places.map(place => NAME_BY_PLACE[place]).join(' and on ')}.`
 
     // A narrow window takes the controls to a second line.
-    return (
+    const row = (
       <Box key="kulmine-row" flexWrap="wrap" alignItems="center" columnGap={1}>
         {drawOpenButton($, renderEvent)}
         {await drawStep($, renderEvent, nextStep, isNarrow, refresh)}
+        {drawCommentButton($, renderEvent)}
         {nOfComments > 0 && (
           <Button
             key="answer-comments"
@@ -113,8 +123,19 @@ export const register: Register = on => {
             onPress={() => addToPrompt($, requestForAnswers)}
           />
         )}
+        {drawAnswersButton($, renderEvent, answers)}
         <Box flexGrow={1} />
         {verification && drawVerification($, renderEvent, verification, isNarrow, refresh)}
+      </Box>
+    )
+    const commentField = await drawCommentField($, renderEvent, refresh)
+    const answer = await drawAnswer($, renderEvent, answers, refresh)
+    if (!commentField && !answer) return row
+    return (
+      <Box flexDirection="column">
+        {row}
+        {answer}
+        {commentField}
       </Box>
     )
   })
