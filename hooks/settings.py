@@ -87,6 +87,11 @@ SETTINGS = (
             "Adds a git note with the session and the agent to each commit an agent makes on this computer. Run "
             "`kulmine blame FILE:LINE` to trace a line of code to your request.",
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
+    Setting("push_check", GIT, "Personal data in pushes",
+            "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
+            "folder or a word of your own list. It holds in your terminal too. Fill the list with kulmine privacy words "
+            "suggest.",
+            switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.

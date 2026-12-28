@@ -552,6 +552,15 @@
               "name": "kulmine linear",
               "says": "Connects the project to its own Linear workspace.",
               "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
+            },
+            {
+              "file": "skills/cloud-sessions/SKILL.md",
+              "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB."
+            },
+            {
+              "file": "skills/cloud-sessions/scripts/cloud.py",
+              "name": "kulmine cloud",
+              "says": "Walks you through the form for the Linear credential and writes the instructions for the cloud sessions that set up and check the environment."
             }
           ]
         },
@@ -588,6 +597,27 @@
               "file": "hooks/git/blame.py",
               "name": "kulmine blame",
               "says": "Traces a line of code to its commit, its session and your request."
+            }
+          ]
+        },
+        {
+          "setting": "push_check",
+          "pieces": [
+            {
+              "file": "hooks/git/install_push_check.py",
+              "name": "Install the push check",
+              "says": "Adds the check for personal data to the repository's `pre-push` hook, which git runs before each push."
+            },
+            {
+              "file": "hooks/git/check_push.py",
+              "name": "Push check",
+              "says": "Reads the files, messages and authors of the commits a push would publish, and stops it at personal data.",
+              "files": ["hooks/git/personal_data.py"]
+            },
+            {
+              "file": "hooks/git/privacy.py",
+              "name": "kulmine privacy",
+              "says": "Keeps your list of private names, and lets a false alarm through."
             }
           ]
         },

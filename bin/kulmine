@@ -76,9 +76,22 @@
                                         commit, the Claude Code session and subagent that wrote it, your request
                                         behind it and the command that reopens the session
 
+  kulmine privacy words [suggest]       prints your list of private names, which no push to a public repository may
+                                        contain; suggest proposes the names of your private projects, and add NAME...
+                                        and remove NAME... change the list
+  kulmine privacy check [REVISION...]   looks for personal data in commits, by default the ones no remote has
+  kulmine privacy allow CODE...         lets a false alarm of a stopped push through, in this repository
+  kulmine privacy install               adds the check to the repository's pre-push hook, as each session does, and
+                                        removes a core.hooksPath that names a missing folder
+
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for the OAuth app the agent signs with and writes the project's
                                         MCP server; --me takes your personal API key, and the agent writes as you
+
+  kulmine cloud secret                  walks you through the form that gives the project's cloud sessions its Linear
+                                        credential: puts each field's text on the clipboard, the secret hidden
+  kulmine cloud brief | test            prints the instructions for the cloud session that creates the project's
+                                        cloud environment, or for the one that checks it
 
 Every open, corrections, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
@@ -99,8 +112,10 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "issue-tracking" / "scripts" / "linear.py",
+            "cloud": PLUGIN / "skills" / "cloud-sessions" / "scripts" / "cloud.py",
             "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py",
-            "blame": PLUGIN / "hooks" / "git" / "blame.py"}
+            "blame": PLUGIN / "hooks" / "git" / "blame.py",
+            "privacy": PLUGIN / "hooks" / "git" / "privacy.py"}
 
 
 def main(argv: list[str]) -> int:

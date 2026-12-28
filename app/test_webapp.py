@@ -634,6 +634,14 @@ class WebApp(AppCase):
         self.assertEqual(kb.search(self.kb, "volatility"), [])
         self.assertEqual(kb.search(self.kb, "the and of"), [])
 
+    def test_search_works_beside_a_note_whose_name_is_only_a_dot(self) -> None:
+        import semantic  # noqa: PLC0415
+
+        (self.kb / "Finance" / "..md").write_text("")
+        self.assertEqual([match["path"] for match in kb.search(self.kb, "sharpe ratio")], ["Finance/Quant/Sharpe ratio.md"])
+        self.assertEqual(kb.breadcrumb(self.kb, "Finance/..md"), ["Finance", "."])
+        self.assertEqual(semantic.sections("Finance/Risk.v2.md", "Text."), ["Finance / Risk.v2\nText."])
+
     def test_search_finds_a_page_kept_in_the_kb_by_the_words_a_reader_sees(self) -> None:
         (self.kb / "Finance" / "Regimes.html").write_text(
             "<title>Market regimes</title><style>.calm { color: red }</style><p>A calm week follows a calm week.</p>")
