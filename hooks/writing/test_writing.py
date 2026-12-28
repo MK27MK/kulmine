@@ -53,7 +53,6 @@ class Writing(unittest.TestCase):
             self.assertEqual(problems("/p/guide.md", prose), [], prose)
         self.assertEqual(problems("/p/guide.md", "It shows what the user knows.", "It shows what the user knows"), [])
         self.assertEqual(problems("/p/guide.md", "Say what you want.", user_words="write: say what you want"), [])
-        self.assertEqual(problems("/p/app.py", 'label = "what it is"'), [])
 
     def test_forbidden_and_one_letter_names_are_sent_back(self) -> None:
         for code in ("data = load()", "const result = 1", "for t in trades:", "for (const x of xs) {}",
@@ -98,7 +97,7 @@ class Writing(unittest.TestCase):
 
     def test_an_em_dash_in_a_code_comment_is_sent_back(self) -> None:
         self.assertEqual(run({"file_path": "/p/app.py", "new_string": "# fast \u2014 cheap"})["decision"], "block")
-        self.assertIsNone(run({"file_path": "/p/app.py", "new_string": "label = 'fast \u2014 cheap'"}))
+        self.assertIsNone(run({"file_path": "/p/app.py", "new_string": "words = line.split(' \u2014 ')"}))
 
     def test_descriptive_names_and_keyword_arguments_pass(self) -> None:
         for code in ("trades = load()", "post(data=payload)", "for trade in trades:", "if n_of_days == 1:",

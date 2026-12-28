@@ -189,7 +189,7 @@ class WebApp(AppCase):
         for path in paths:
             for body in ([], "off", None, 5):
                 status, answer = self.post(path, body)
-                self.assertEqual((status, answer), (400, {"error": "the request must hold a JSON object"}), (path, body))
+                self.assertEqual((status, answer), (400, {"error": "The request must hold a JSON object."}), (path, body))
 
     def test_the_settings_offer_the_request_for_a_verify_skill_until_the_project_has_one(self) -> None:
         def request() -> str | None:
@@ -257,6 +257,18 @@ class WebApp(AppCase):
         self.assertEqual([file["path"] for file in answer["files"]], ["docs/notes.md"])
         self.assertEqual(notes.read_text(), "# Notes\n\nShip on Fridays.\n")
         self.assertEqual(self.post("/api/context/restore", {"path": "docs/notes.md"})[0], 400)
+
+    def test_a_page_takes_back_a_comment_until_the_agent_answers(self) -> None:
+        def save(collection: str, operation: str, doc_id: str | None = None, doc: dict | None = None) -> tuple[int, dict]:
+            return self.post("/api/page-data", {"page": "plan/checkout.html", "collection": collection, "operation": operation, "id": doc_id, "doc": doc})
+
+        comment_id = save("comments", "add", doc={"text": "why?", "at": "2026-01-01T10:00:00Z"})[1]["id"]
+        self.assertEqual(save("comments", "take_back", comment_id)[1]["collections"]["comments"], {})
+        comment_id = save("comments", "add", doc={"text": "why?", "at": "2026-01-01T10:00:00Z"})[1]["id"]
+        save("replies", "add", doc={"comment": comment_id, "role": "agent", "text": "Because", "at": "2026-01-01T10:01:00Z"})
+        self.assertEqual(save("comments", "take_back", comment_id)[0], 400)
+        reply_id = save("replies", "add", doc={"comment": comment_id, "role": "user", "text": "And then?", "at": "2026-01-01T10:02:00Z"})[1]["id"]
+        self.assertEqual(save("replies", "take_back", reply_id)[0], 200)
 
     def test_a_page_saves_its_reply_for_the_agent(self) -> None:
         reply = {"page": "plan/checkout.html", "collection": "replies", "id": "latest", "operation": "set",
@@ -363,7 +375,7 @@ class WebApp(AppCase):
         self.assertEqual(kb.notes(self.kb), ["Finance/Quant/Sharpe ratio.md"])
         link = {"target": "diary/Tuesday", "note": "Finance/Quant/Sharpe ratio.md"}
         self.assertEqual(self.post("/api/kb/link", link)[1],
-                         {"refused": "Tuesday is in Diary, a folder you excluded from kulmine."})
+                         {"refused": "Tuesday is in Diary, a private folder."})
         kelly, = self.post("/api/kb/terms", {"terms": [{"name": "Kelly", "folder": "diary"}]})[1]["terms"]
         self.assertEqual(kelly["path"], "Kelly.md")
 
@@ -490,10 +502,10 @@ class WebApp(AppCase):
         def refused(target: str) -> dict:
             return self.post("/api/kb/link", {"target": target, "note": "Finance/Quant/Sharpe ratio.md"})[1]
 
-        self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a folder you excluded from kulmine."})
-        self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a folder you excluded from kulmine."})
-        self.assertEqual(refused("recovery-codes"), {"refused": "You excluded the note recovery-codes from kulmine."})
-        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it on the KB screen."})
+        self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a private folder."})
+        self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a private folder."})
+        self.assertEqual(refused("recovery-codes"), {"refused": "recovery-codes is private."})
+        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note. Open it on the KB screen."})
 
     def test_the_kb_answer_lists_its_folders_for_the_folder_picker(self) -> None:
         kb.connect(str(self.kb))

@@ -6,7 +6,8 @@ Two events:
 - `PostToolUse` on `Edit|Write`: the text the edit added (`EDIT_JUDGE`, or `HARNESS_EDIT_JUDGE` for a harness file),
   per file, with the file's name when the call creates an agent hook. The hook skips throwaway code
   (`is_scratch`), the files other than Markdown, HTML and code, and the notes the agent keeps for itself in the user's
-  KB (`is_agent_note`).
+  KB (`is_agent_note`). Of a JSON file the judge reads the texts for a person (`hooks/writing/readable_texts.py`), and an
+  edit without one costs no judgment.
 - `PreToolUse` on a Bash `git commit|merge|tag` or `gh pr|issue|release`, and on the MCP tools the matcher in
   `hooks/hooks.json` names, which write an issue, a comment, a document or an update: the text the call will publish
   (`PUBLISH_JUDGE`), per text: a turn may open many issues, so the call after a refusal is a rewrite only when it keeps
@@ -44,10 +45,12 @@ sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
 sys.path.insert(0, str(HOOKS / "verify"))
 sys.path.insert(0, str(HOOKS / "instructions"))
+sys.path.insert(0, str(HOOKS / "writing"))
 from call_judge import ask_judge  # noqa: E402
 from code_snapshot import CODE_SUFFIXES  # noqa: E402
 from harness_files import is_harness_file  # noqa: E402
 from judges import EDIT_JUDGE, HARNESS_EDIT_JUDGE, PUBLISH_JUDGE, judge_prompt  # noqa: E402
+from readable_texts import JSON_SUFFIXES, readable_texts  # noqa: E402
 from repository import is_scratch  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
@@ -131,6 +134,24 @@ def new_hook_name(event: dict) -> str:
     return agent_hook_name(str((event.get("tool_input") or {}).get("file_path") or ""))
 
 
+def judged_json_edit(event: dict) -> tuple[dict, str, str, str] | None:
+    """`judged_call` for an edit of a JSON file: the judged text is the texts for a person the edit added."""
+    tool_input = event.get("tool_input") or {}
+    file_path = str(tool_input.get("file_path") or "")
+    if is_scratch(file_path, Path(event.get("cwd") or os.getcwd()).resolve()):
+        return None
+    try:
+        file_text = Path(file_path).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        file_text = ""
+    texts_before = set(readable_texts(file_path, str(tool_input.get("old_string") or "")))
+    added_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
+    added_texts = [text for text in readable_texts(file_path, added_text, file_text) if text not in texts_before]
+    if not added_texts:
+        return None
+    return EDIT_JUDGE, file_path, "\n".join(added_texts), "\n".join(readable_texts(file_path, file_text))
+
+
 def is_agent_note(note: Path) -> bool:
     """Whether the file is a note the agent keeps for itself in the user's KB: `hooks/kb/check_agent_notes.py` checks it
     against rules of its own."""
@@ -145,7 +166,10 @@ def judged_call(event: dict) -> tuple[dict, str, str, str] | None:
     reads."""
     tool_name = str(event.get("tool_name") or "")
     tool_input = event.get("tool_input") or {}
-    if event.get("hook_event_name") == "PostToolUse":
+    is_edit = event.get("hook_event_name") == "PostToolUse"
+    if is_edit and Path(str(tool_input.get("file_path") or "")).suffix.lower() in JSON_SUFFIXES:
+        return judged_json_edit(event)
+    if is_edit:
         file_path = str(tool_input.get("file_path") or "")
         suffix, session_folder = Path(file_path).suffix.lower(), Path(event.get("cwd") or os.getcwd()).resolve()
         if suffix not in PROSE_SUFFIXES and (suffix not in CODE_SUFFIXES or is_scratch(file_path, session_folder)):

@@ -1,24 +1,25 @@
-// The plates of the Architecture screen: a plan of rooms for each layer, the plate traced from it, and the projection that turns
-// the plate from one drawing to the next.
-import {$, all, index, isWide, stage, state, styled, sum} from "/architecture_state.js";
-import {escapeHtml} from "/shared.js";
+// The plates of the Architecture screen in a wide window: a plan of rooms for each layer, the plate traced from it, and the
+// projection that turns the plate from one drawing to the next.
+import {markPath} from "/architecture_rows.js";
+import {$, all, index, stage, state, styled, sum} from "/architecture_state.js";
+import {escapeHtml} from "/actions.js";
 
 // ---- The rooms of a plan. Rooms of one row share its height, so their walls meet. Of the ways to keep the parts in order the lowest plan wins, then the
 // one with the least empty floor.
-const waysToSplit = (parts, most) => !parts.length ? [[]] : parts.slice(0, most).flatMap((_, last) =>
-  waysToSplit(parts.slice(last + 1), most).map(rowsAfter => [parts.slice(0, last + 1), ...rowsAfter]));
+const waysToSplit = (parts, most) => !parts.length ? [[]] : parts.slice(0, most).flatMap((_, order) =>
+  waysToSplit(parts.slice(order + 1), most).map(rowsAfter => [parts.slice(0, order + 1), ...rowsAfter]));
 const roomHeight = part => 96 + 44 * part.pieces.length;
 const planHeight = split => sum(split.map(parts => Math.max(...parts.map(roomHeight))));
 const emptiness = split => planHeight(split) - sum(split.map(parts => sum(parts.map(roomHeight)) / parts.length));
 function arrange({plan, rooms, parts}, nOfColumns, width) {
   plan.style.width = `${width}px`;
-  const [split] = waysToSplit(parts, nOfColumns).sort((one, other) => planHeight(one) - planHeight(other) || emptiness(one) - emptiness(other));
+  const [split] = waysToSplit(parts, nOfColumns).sort((oneSplit, otherSplit) => planHeight(oneSplit) - planHeight(otherSplit) || emptiness(oneSplit) - emptiness(otherSplit));
   split.flatMap(neighbours => neighbours.map(() => 6 / neighbours.length)).forEach((nOfTracks, order) => rooms[order].style.setProperty("--tracks", nOfTracks));
 }
 
-// ---- The tracing. Each plate is traced from its plan, so the stack shows the rooms and the files where the plan has them.
-export const planWidth = () => isWide() ? stage.clientWidth - parseFloat(styled("--key-width")) - 32 : stage.clientWidth;
-const nOfPlanColumns = width => width >= 700 ? 3 : width >= 480 ? 2 : 1;
+// ---- The tracing. `traceAll` traces each plate from its plan, so the stack shows the rooms and the files where the plan has them.
+export const planWidth = () => stage.clientWidth - parseFloat(styled("--key-width")) - 32;
+const nOfPlanColumns = width => width >= 700 ? 3 : 2;
 
 export const rectangle = ({left, top, width, height}) => `M${left} ${top}h${width}v${height}h${-width}z`;
 function rounded(width, height) {
@@ -35,17 +36,16 @@ function trace(layer) {
     rectangle({left: left + 8, top: top + 8, width: width - 16, height: height - 16})).join("");
   const body = outline + openings;
   const walls = traced.rooms.map(({left, top, width, height}) => (left > 2 ? `M${left} ${top}v${height}` : "") + (top > 2 ? `M${left} ${top}h${width}` : "")).join("");
-  traced.dots = rooms.flatMap((room, order) => all(".dot", room).map(dot => ({left: traced.rooms[order].left + dot.offsetLeft + dot.offsetWidth / 2,
-    top: traced.rooms[order].top + dot.offsetTop + dot.offsetHeight / 2, kind: dot.dataset.kind, id: dot.parentElement.dataset.piece,
-    isOff: dot.parentElement.classList.contains("is-off")})));
-  const discs = traced.dots.map(({left, top, kind, id, isOff}) => `<g class="disc" data-kind="${kind}" data-piece="${escapeHtml(id)}"><path d="M${left} ${top}h.01"/>${
-    isOff ? `<path class="hollow" d="M${left} ${top}h.01"/>` : ""}</g>`).join("");
+  traced.marks = rooms.flatMap((room, order) => all(".kind-mark", room).map(mark => ({left: traced.rooms[order].left + mark.offsetLeft + mark.offsetWidth / 2,
+    top: traced.rooms[order].top + mark.offsetTop + mark.offsetHeight / 2, kind: mark.dataset.kind, id: mark.parentElement.dataset.piece,
+    isOff: mark.parentElement.classList.contains("is-off")})));
+  const plateMarks = traced.marks.map(({left, top, kind, id, isOff}) => `<g transform="translate(${left} ${top})"><path class="plate-mark" data-kind="${kind}" data-piece="${escapeHtml(id)}" d="${markPath(kind, isOff)}"/></g>`).join("");
   plate.innerHTML = [1, .75, .5, .25].map(share => `<g class="depth" style="transform: translateY(calc(var(--thickness) * ${share}))"><path
     class="turning side${share === 1 ? " lowest" : ""}" d="${body}"/></g>`).join("") + `<g class="turning"><path class="face" d="${body}"/>
-    <g class="inside"><path class="walls" d="${walls}"/><path class="opening" d="${openings}"/>${discs}</g><path class="outline" d="${outline}"/></g>`;
+    <g class="inside"><path class="walls" d="${walls}"/><path class="opening" d="${openings}"/>${plateMarks}</g><path class="outline" d="${outline}"/></g>`;
 }
 
-// Every plate has the rooms of a wide plan, which is at least as tall as the names beside it.
+// Every plate has the rooms of a wide plan. A plan is at least as tall as the names beside it.
 const WIDE_PLAN_WIDTH = 832;
 export function traceAll() {
   const width = planWidth(), nOfColumns = nOfPlanColumns(width);
@@ -53,15 +53,16 @@ export function traceAll() {
     layer.plan.style.minHeight = `${72 + 48 * state.layers.length}px`;
     arrange(layer, 3, nOfColumns === 3 ? width : WIDE_PLAN_WIDTH);
     trace(layer);
-    if (!isWide()) layer.plan.style.minHeight = "";
     arrange(layer, nOfColumns, width);
     layer.plate.classList.toggle("is-rearranged", nOfColumns < Math.min(3, layer.rooms.length));
   }
 }
 
 // ---- The projection. A pose is a true one at every frame of a transition: the plate turns, the eye rises, and nothing bends.
-const transformOf = ({centerX, centerY, tilt, turn, width, depth}, natural) => [`translate(${centerX}px, ${centerY}px)`, `scale(${tilt})`,
-  `rotate(${turn}deg)`, `scale(${width / natural.width}, ${depth / natural.height})`, `translate(${-natural.width / 2}px, ${-natural.height / 2}px)`].join(" ");
+// `architecture.css` makes the transform of a plate and of its plan from these variables, and moves each of them by the stage's
+// clock. A mark on a plate undoes the same transform, so its shape faces the user in every pose.
+const poseVariables = ({centerX, centerY, tilt, turn, width, depth}, natural) => ({"--center-x": centerX, "--center-y": centerY, "--tilt-x": tilt[0], "--tilt-y": tilt[1],
+  "--turn": `${turn}deg`, "--stretch-x": width / natural.width, "--stretch-y": depth / natural.height, "--middle-x": `${-natural.width / 2}px`, "--middle-y": `${-natural.height / 2}px`});
 function projected({centerX, centerY, tilt, turn, width, depth}, across, along) {
   const angle = turn * Math.PI / 180, right = across * width, down = along * depth;
   return [centerX + tilt[0] * (right * Math.cos(angle) - down * Math.sin(angle)), centerY + tilt[1] * (right * Math.sin(angle) + down * Math.cos(angle))];
@@ -80,10 +81,10 @@ export const corners = (pose, inset = .008) => [[-.5, -.5], [.5, -.5], [.5, .5],
   projected(pose, across * (1 - inset), along * (1 - inset)));
 export const placeOn = ({pose, traced}, left, top) => projected(pose, left / traced.width - .5, top / traced.height - .5);
 
-export function setPose(layer, pose) {
-  layer.plate.style.setProperty("--pose", transformOf(pose, layer.traced));
-  layer.plate.style.setProperty("--thickness", `${pose.thickness}px`);
-  layer.plan.style.setProperty("--pose", transformOf(pose, {width: layer.plan.offsetWidth, height: layer.plan.offsetHeight}));
+export function setPose({plate, plan, traced}, pose) {
+  const setVariables = (element, variables) => { for (const [name, cssNumber] of Object.entries(variables)) element.style.setProperty(name, cssNumber); };
+  setVariables(plate, {...poseVariables(pose, traced), "--thickness": `${pose.thickness}px`});
+  setVariables(plan, poseVariables(pose, {width: plan.offsetWidth, height: plan.offsetHeight}));
 }
 
 /** The end of a layer's name with its marks, from the left edge of the labels. The box of a name on two lines is wider than its

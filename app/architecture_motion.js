@@ -1,6 +1,6 @@
 // The transition between two drawings of the Architecture screen: the plates move by the stage's clock, and their names and the rest
 // of the page move along.
-import {$, all, clamp, drawing, foot, index, isWide, others, session, stage, state, styled} from "/architecture_state.js";
+import {$, all, clamp, drawing, foot, index, isWide, session, stage, state, styled} from "/architecture_state.js";
 
 export const isStill = matchMedia("(prefers-reduced-motion: reduce)");
 const animations = [];
@@ -27,12 +27,13 @@ export function placesNow() {
 
 /** Moves the page from the places `before` a change of view to those after it. */
 export function travel(before) {
-  const {layers, view} = state, after = placesNow(), isSameDrawing = before.view.name === "flow" && view.name === "flow";
-  // On a phone the flow is a list, and its rows make room at once: only the card of the story moves, up from the window's edge.
-  if (isSameDrawing && !isWide()) {
+  const {layers, view} = state;
+  // A narrow window has lists, whose rows make room at once: only the card of the story moves, up from the window's edge.
+  if (!isWide()) {
     if (view.step >= 0) move($(".story", session), "translateY(110%)");
     return;
   }
+  const after = placesNow(), isSameDrawing = before.view.name === "flow" && view.name === "flow";
   // From far down a long plan the page comes from one window away at most.
   const [stageMoved, footMoved] = [before.top - after.top, before.top + before.foot - after.top - after.foot].map(distance => clamp(-innerHeight, distance, innerHeight));
   if (stageMoved) move(stage, `translateY(${stageMoved}px)`);
@@ -53,14 +54,13 @@ export function travel(before) {
   const {plate, label} = layers[view.layer] ?? {};
   const [leaving, arriving] = {
     stack: () => [[], [...all(".frame", drawing), ...all(".about", index)]],
-    plan: () => [[plate], [$(".all", index), $(".about", label), others]],
+    plan: () => [[plate], [$(".all", index), $(".about", label)]],
     flow: () => [layers.map(layer => layer.plate), [$(".axes", drawing), $(".session", drawing), session]],
   }[view.name]();
-  // Between the stack and a plan the layer keeps its sentence, unless the plan it leaves would cover it.
-  const isKept = before.view.name === "stack" ? view.name === "plan" : before.view.name === "plan" && view.name === "stack" && !isWide();
-  const kept = isKept && $(".about", layers[Math.max(before.view.layer, view.layer)].label);
+  // From the stack to a plan the layer keeps its sentence.
+  const keptWords = before.view.name === "stack" && view.name === "plan" && $(".about", label);
   for (const element of leaving) fade(element, 1, 0);
-  for (const element of [$(".leaders", drawing), ...arriving]) if (element !== kept) fade(element, 0, 1);
+  for (const element of [$(".leaders", drawing), ...arriving]) if (element !== keptWords) fade(element, 0, 1);
 }
 
 /** Moves the marker of the story from the file of the step before to the next one, then shows the words of the step, and the reply

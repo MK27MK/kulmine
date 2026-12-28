@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -47,6 +48,8 @@ NETWORK_TIMEOUT = 45
 # The git setting that marks a clone made for a cloud session: only the notes are on its disk, and the user never
 # writes there.
 NOTES_ONLY = "kulmine.notesOnly"
+NO_REPOSITORY = "The KB is not a git repository. Run git init in its folder and commit the notes."
+UNCOMMITTED_CHANGES = "AI KB has uncommitted changes in {copy}. Commit them first."
 
 class Invalid(Exception):
     """A request the KB's git history cannot satisfy; the message says why, for the user."""
@@ -56,16 +59,24 @@ class Invalid(Exception):
 GIT = ["git", "-c", "core.quotepath=false"]
 
 
+def failure(command: str, message: str) -> str:
+    """The error of a failed git command for the user: of git's own message, often long, only the line with the cause."""
+    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    cause = next((line for line in lines if line.startswith(("fatal: ", "error: "))), lines[-1] if lines else "")
+    cause = cause.removeprefix("fatal: ").removeprefix("error: ").rstrip(".:")
+    return f"git {command} failed: {cause}." if cause else f"git {command} failed."
+
+
 def git(repository: Path, *arguments: str, env: dict[str, str] | None = None, check: bool = True,
         stdin: str | None = None) -> str | None:
-    """The standard output of `git` run in `repository`; raises Invalid with git's message when it fails, or with
-    `check` off returns None."""
+    """The standard output of `git` run in `repository`; raises Invalid with the cause when it fails, or with `check` off
+    returns None."""
     completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True, input=stdin,
                                env={**os.environ, **env} if env else None)
     if not check:
         return completed.stdout if completed.returncode == 0 else None
     if completed.returncode != 0:
-        raise Invalid((completed.stderr or completed.stdout).strip() or f"git {arguments[0]} failed")
+        raise Invalid(failure(arguments[0], completed.stderr or completed.stdout))
     return completed.stdout
 
 
@@ -75,9 +86,9 @@ def network_git(repository: Path, *arguments: str) -> str:
         completed = subprocess.run([*GIT, "-C", str(repository), *arguments], capture_output=True, text=True,
                                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, timeout=NETWORK_TIMEOUT)
     except subprocess.TimeoutExpired:
-        raise Invalid(f"git {arguments[0]} got no answer in {NETWORK_TIMEOUT} seconds") from None
+        raise Invalid(f"git {arguments[0]} got no answer in {NETWORK_TIMEOUT} seconds. Check the connection.") from None
     if completed.returncode != 0:
-        raise Invalid(completed.stderr.strip() or f"git {arguments[0]} failed")
+        raise Invalid(failure(arguments[0], completed.stderr or completed.stdout))
     return completed.stdout
 
 
@@ -93,7 +104,7 @@ def kb_branch(kb: Path) -> str:
     """The branch the KB has checked out: the branch the user writes and merges into."""
     branch = git(kb, "branch", "--show-current").strip()
     if not branch:
-        raise Invalid("the KB has no branch checked out: check out its main branch first")
+        raise Invalid("The KB has no branch checked out. Check out its main branch.")
     return branch
 
 
@@ -116,7 +127,7 @@ def ensure_copy(kb: Path) -> Path:
     missing; when only GitHub has the branch, it starts from there. A copy left on a branch under the old `ai/` prefix
     keeps its work: the agent's branch starts from it."""
     if not is_repository(kb):
-        raise Invalid(f"{kb} is not a git repository: run `git init` in it and commit the notes first")
+        raise Invalid(NO_REPOSITORY)
     copy = copy_path(kb)
     has_branch = bool(git(kb, "branch", "--list", AI_BRANCH).strip())
     if not (copy / ".git").exists():
@@ -130,8 +141,7 @@ def ensure_copy(kb: Path) -> Path:
     checked_out = git(copy, "branch", "--show-current").strip()
     if checked_out != AI_BRANCH:
         if git(copy, "status", "--porcelain").strip():
-            raise Invalid(f"the AI copy at {copy} has uncommitted changes on {checked_out or 'no branch'}: commit "
-                          "them first")
+            raise Invalid(UNCOMMITTED_CHANGES.format(copy=copy))
         start_point = git(copy, "rev-parse", "HEAD").strip() if checked_out.startswith(OLD_BRANCH_PREFIX) \
             else kb_branch(kb)
         git(copy, "checkout", "-q", "--detach")
@@ -170,13 +180,13 @@ def merge_remote(kb: Path) -> None:
         return
     copy = ensure_copy(kb)
     if git(copy, "status", "--porcelain").strip():
-        raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
+        raise Invalid(UNCOMMITTED_CHANGES.format(copy=copy))
     try:
         network_git(copy, "merge", "-q", "--no-edit", "-X", "ours", "-m", REMOTE_SYNC_SUBJECT, REMOTE_AI)
     except Invalid as error:
         subprocess.run([*GIT, "-C", str(copy), "merge", "--abort"], capture_output=True)
-        raise Invalid(f"the agent's commits on GitHub and the ones here do not merge on their own: run `git -C {copy} "
-                      f"merge {REMOTE_AI}`, settle the notes it names and commit. {error}") from error
+        raise Invalid(f"The agent's commits here and on GitHub conflict. Run git -C {shlex.quote(str(copy))} merge "
+                      f"{REMOTE_AI}, resolve the conflicts and commit.") from error
 
 
 def sync(kb: Path, first_push: bool = False) -> None:
@@ -263,7 +273,7 @@ def open_copy(kb: Path) -> dict:
     already here."""
     copy = ensure_copy(kb)
     if git(copy, "status", "--porcelain").strip():
-        raise Invalid(f"the AI copy at {copy} has uncommitted changes: commit them first")
+        raise Invalid(UNCOMMITTED_CHANGES.format(copy=copy))
     if is_synced(kb):
         try:
             fetch(kb)

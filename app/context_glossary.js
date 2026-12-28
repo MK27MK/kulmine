@@ -1,22 +1,21 @@
-// The glossary on the Context screen: one card for each term of GLOSSARY.md, in alphabetical order or by topic (the heading the
-// term is under). The user approves, edits, adds and deletes terms and comments on them.
-import {escapeHtml, hideTip, post, read} from "/shared.js";
-import {GLOSSARY, approveAllHTML, changeHTML, changesBetween, commentButtonHTML, decisionHTML, iconButton, idOfPart, isToReview, isWaitingPart, statusHTML} from "/context_card.js";
-import {BACK, ICON, plural} from "/tree.js";
+// The glossary on the Context screen: the terms of GLOSSARY.md as a list of definitions, in alphabetical order or by topic (the
+// heading the term is under). The user approves, edits, adds and deletes terms, sees the changes since their approval and comments.
+import {escapeHtml, toolHTML} from "/actions.js";
+import {$, ReviewPane} from "/context_pane.js";
+import {GLOSSARY, changedHTML, commentToolHTML, idOfPart, isToReview, ringHTML} from "/context_part.js";
+import {mergeLines} from "/note_changes.js";
+import {create} from "/note_lines.js";
+import {post, read} from "/shared.js";
+import {plural} from "/tree.js";
 
 const VIEW_KEY = "kulmine.context.glossary-view";
-/** The entry of `editing` that holds the form of a new term, whose name no term can have. */
+/** The entry of `formByName` that holds the form of a new term, whose name no term can have. */
 const NEW_TERM = "";
 const FIELDS = ["name", "aliases", "avoid", "definition"];
+/** The fewest terms that make the letters worth their room. */
+const FEWEST_BY_LETTER = 30;
 
-const $ = (selector, element = document) => element.querySelector(selector);
-const textOf = term => Object.fromEntries(FIELDS.map(field => [field, term[field]]));
-
-/** The HTML of a term's markdown: `code`, **bold**, _italic_ or *italic* and [text](address). */
-const inlineHTML = text => text.split(/(`[^`]*`)/).map(part => /^`[^`]*`$/.test(part) ? `<code>${escapeHtml(part.slice(1, -1))}</code>`
-  : escapeHtml(part).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^\w*])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>")
-    .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')).join("");
+const textsOf = term => Object.fromEntries(FIELDS.map(field => [field, term[field] || ""]));
 
 // ---- The order of the terms.
 const collator = new Intl.Collator(undefined, {sensitivity: "base", numeric: true});
@@ -29,207 +28,202 @@ function letterOf({name}) {
   return /[A-Z]/.test(letter) ? letter : "#";
 }
 
-const changedWordsHTML = (approvedText, currentText) => changesBetween(approvedText.split(/(\s+)/), currentText.split(/(\s+)/))
-  .map(({tag, part}) => tag ? `<${tag}>${escapeHtml(part)}</${tag}>` : escapeHtml(part)).join("");
-
-function changeOfTermHTML(term) {
-  const labelByField = {name: "Term", aliases: "Aliases", avoid: "Avoid", definition: "Definition"};
-  const changedFields = FIELDS.filter(field => (term.approved[field] || "") !== term[field]);
-  return changeHTML(changedFields.map(field => `<p class="words"><b>${labelByField[field]}</b>${changedWordsHTML(term.approved[field] || "", term[field])}</p>`).join(""));
-}
-
-/** The glossary's pane, with the `screen` of a `FilePane`. */
-export class GlossaryPane {
+/** The pane of the glossary, whose parts are its terms, each with its name as `key`. */
+export class GlossaryPane extends ReviewPane {
   constructor(element, screen) {
-    Object.assign(this, {element, screen, isOpen: false, terms: [], topics: [], pointedCard: null});
+    super(element, screen);
+    Object.assign(this, {topics: [], isByTopic: localStorage.getItem(VIEW_KEY) === "topic"});
     /** The forms the user has open, by the name of their term: `{base, texts, error}`, with the term's hash as `base`. */
-    this.editing = new Map();
-    this.closedGroups = new Set();
-    this.isByTopic = localStorage.getItem(VIEW_KEY) === "topic";
-    const listen = (type, action) => element.addEventListener(type, event => { if (this.isOpen) action(event); });
-    listen("click", event => this.onClick(event));
-    listen("input", event => this.onInput(event));
-    listen("submit", event => this.onSubmit(event));
-    listen("keydown", event => this.onFormKey(event));
-    listen("dblclick", ({target}) => { if (target.closest(".definition") && !getSelection().toString().trim()) this.edit(this.nameOf(target)); });
-    listen("pointerover", ({target}) => { this.pointedCard = target.closest("[data-term]"); });
-    addEventListener("keydown", event => { if (this.isOpen) this.onKey(event); });
-  }
+    this.formByName = new Map();
+    const listen = (type, action) => element.addEventListener(type, event => { if (this.path) action(event); });
+    listen("input", ({target}) => { this.formByName.get(this.nameOf(target)).texts[target.name] = target.value; });
+    listen("submit", event => { event.preventDefault(); this.save(this.nameOf(event.target)); });
+    listen("dblclick", ({target}) => { if (target.closest(".definition") && !getSelection().toString().trim()) this.edit(this.nameOf(target)); });  }
 
-  get isWriting() { return this.editing.size > 0; }
-
-  async open(path, name) {
-    this.isOpen = true;
-    await this.refresh();
-    if (name && this.isOpen) this.reveal(name);
-  }
-
-  close() { this.isOpen = false; }
+  get isWriting() { return this.formByName.size > 0; }
 
   async refresh() {
     const snapshot = await read("/api/glossary");
-    if (this.isOpen) this.take(snapshot);
+    await this.loadDrawing(snapshot.terms.map(({definition}) => definition));
+    if (this.path) this.take(snapshot);
   }
 
-  take({terms, sections}) {
+  take({terms, sections}, focusMove = null) {
     // The order in the file, where a deleted term goes back.
-    this.terms = terms;
+    this.parts = terms.map(term => ({...term, key: term.name}));
     this.topics = sections;
-    this.draw();
+    this.draw(focusMove);
   }
 
-  /** Writes to the glossary and returns the server's response; `onSaved` runs on the saved glossary before the pane shows it. */
-  async send(action, body, onSaved = () => {}) {
+  /** Writes to the glossary and returns the server's response; `onSaved` runs on the saved glossary before the pane shows it,
+   * and `focusMove` is the move of the focus for `draw`. */
+  async send(action, body, onSaved = () => {}, focusMove = null) {
     const snapshot = await post(`/api/glossary/${action}`, body);
     onSaved();
-    this.take(snapshot);
+    this.take(snapshot, focusMove);
     await this.screen.readFiles();
     return snapshot;
   }
 
-  termOf(name) { return this.terms.find(term => term.name === name); }
-
-  nameOf(element) { return element.closest("[data-term]").dataset.term; }
-
-  cardOf(name) { return $(`[data-term="${CSS.escape(name)}"]`, this.element); }
+  nameOf(element) { return element.closest(".part").dataset.section; }
 
   // ---- Drawing.
-  /** The shown terms by letter or by topic, with the groups in order. */
-  groups() {
-    const shownTerms = this.terms.filter(term => !this.screen.isOnlyWaiting() || isWaitingPart(term) || this.editing.has(term.name)).sort(byTermName);
-    const groupOf = this.hasTopics && this.isByTopic ? term => term.section : letterOf;
-    const names = this.hasTopics && this.isByTopic ? this.topics : [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#"];
-    return names.map(name => ({name, terms: shownTerms.filter(term => groupOf(term) === name)})).filter(({terms}) => terms.length);
-  }
-
   get hasTopics() { return this.topics.length > 1; }
 
-  draw() {
-    hideTip();
-    const {scrollTop} = this.element, focused = document.activeElement, focusedField = this.element.contains(focused) && focused.closest("form") && {
-      name: focused.closest("[data-term]").dataset.term, field: focused.getAttribute("name"), at: focused.selectionStart};
-    const groups = this.groups(), isAnyOpen = groups.some(({name}) => !this.closedGroups.has(name));
+  /** The shown terms in groups, by topic or by letter, in order. A short glossary by letter is one group without a name. */
+  groups() {
+    const shownTerms = this.parts.filter(term => !this.isFolded(term) || this.formByName.has(term.name)).sort(byTermName), isInTopics = this.hasTopics && this.isByTopic;
+    if (!isInTopics && this.parts.length < FEWEST_BY_LETTER) return [{name: "", terms: shownTerms}];
+    const groupOf = isInTopics ? term => term.section : letterOf, names = isInTopics ? this.topics : [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ#"];
+    return names.map(name => ({name: name || "Other", terms: shownTerms.filter(term => groupOf(term) === name)})).filter(({terms}) => terms.length);
+  }
+
+  drawContent() {
+    const termsToReview = this.parts.filter(isToReview), groups = this.groups().filter(({terms}) => terms.length), isEmpty = !groups.length && !this.formByName.has(NEW_TERM);
     const views = this.hasTopics ? `<div class="seg" role="group" aria-label="Group by"><button type="button" data-act="by-letter" aria-pressed="${!this.isByTopic}">A–Z</button>` +
       `<button type="button" data-act="by-topic" aria-pressed="${this.isByTopic}">Topic</button></div>` : "";
-    const fold = groups.length > 1 ? iconButton("fold", isAnyOpen ? ICON.collapse : ICON.expand, isAnyOpen ? "Collapse every group" : "Expand every group") : "";
-    const letters = groups.length > 1 ? `<nav class="letters" aria-label="Groups">${groups.map(({name, terms}) => {
-      const n_of_waiting = terms.filter(isToReview).length, label = plural(terms.length, "term") + (n_of_waiting ? `, ${n_of_waiting} to review` : "");
-      return `<button type="button" data-act="go" data-group="${escapeHtml(name)}" class="${n_of_waiting ? "is-waiting" : ""}" data-tip="${label}" aria-label="${escapeHtml(name || "Other")}, ${label}">${escapeHtml(name || "Other")}</button>`;
-    }).join("")}</nav>` : "";
-    const emptyReason = this.terms.length ? "You approved every term as it reads now." : "No term yet. A term gives one thing in the project one name.";
-    this.element.innerHTML = `<header class="panehead">${BACK}<h2>Glossary</h2>${views}${fold}` +
-      `<button type="button" class="btn" data-act="add" data-tip="Add a term to GLOSSARY.md" data-key="N">${ICON.plus}New term</button>${approveAllHTML(this.terms.filter(isToReview))}</header>` +
-      `<div class="paper">${letters}${this.editing.has(NEW_TERM) ? `<article class="card" data-term="">${this.formHTML(NEW_TERM)}</article>` : ""}` +
-      `${groups.map(group => this.groupHTML(group)).join("") || (this.editing.has(NEW_TERM) ? "" : `<p class="empty">${emptyReason}</p>`)}</div>`;
-    this.element.scrollTop = scrollTop;
-    this.screen.tint();
-    if (!focusedField) return;
-    const field = $(`[name="${focusedField.field}"]`, this.cardOf(focusedField.name) || document.createElement("div"));
-    field?.focus({preventScroll: true});
-    if (focusedField.at !== null) field?.setSelectionRange?.(focusedField.at, focusedField.at);
+    this.element.innerHTML = this.headHTML({views, tools: `${termsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("add", {name: "New term", key: "N"})}`,
+      mainAction: this.mainActionHTML()}) + `<div class="paper"><div class="reading">${isEmpty ? '<div class="empty"><p>No terms yet. Add the names your project uses.</p><button type="button" class="btn" data-act="add">Add term</button></div>' : ""}</div>` +
+      `${groups.length > 1 ? this.outlineHTML(groups.map(({name, terms}) => ({key: name, name, level: 1, isWaiting: terms.some(isToReview)}))) : ""}</div>`;
+    const readingColumn = $(".reading", this.element);
+    if (this.formByName.has(NEW_TERM)) readingColumn.append(this.formElement(NEW_TERM));
+    for (const {name, terms} of groups) readingColumn.append(this.groupElement(name, terms));
+    readingColumn.insertAdjacentHTML("beforeend", this.endHTML("All terms approved."));
   }
 
-  groupHTML({name, terms}) {
-    const isGroupOpen = !this.closedGroups.has(name), n_of_waiting = terms.filter(isToReview).length;
-    return `<section class="letter" data-group="${escapeHtml(name)}"><button type="button" data-act="toggle" aria-expanded="${isGroupOpen}"><span class="word">${escapeHtml(name || "Other")}</span>` +
-      `<span class="count">${plural(terms.length, "term")}</span>${n_of_waiting ? `<span class="waiting" data-tip="${plural(n_of_waiting, "term")} to review">${n_of_waiting}</span>` : ""}${ICON.chevron}</button>` +
-      `${isGroupOpen ? `<div class="cards">${terms.map(term => this.termHTML(term)).join("")}</div>` : ""}</section>`;
+  groupElement(name, terms) {
+    const {box, content} = this.noteDocument.createNoteBox();
+    box.classList.add("terms");
+    if (name) box.prepend(Object.assign(create("h3", "group-name"), {textContent: name}));
+    box.dataset.group = name;
+    content.append(...terms.map(term => this.formByName.has(term.name) ? this.formElement(term.name) : this.termElement(term)));
+    return box;
   }
 
-  termHTML(term) {
-    const card = content => `<article class="card${isToReview(term) ? " review" : ""}" id="${escapeHtml(idOfPart(GLOSSARY, term.name))}" data-k-section data-term="${escapeHtml(term.name)}">${content}</article>`;
-    if (this.editing.has(term.name)) return card(this.formHTML(term.name));
-    const words = (label, text) => text ? `<p class="words"><b>${label}</b>${inlineHTML(text)}</p>` : "";
-    return card(`<header class="cardhead"><div>${this.hasTopics && !this.isByTopic && term.section ? `<p class="trail">${escapeHtml(term.section)}</p>` : ""}<h3><span data-heading>${inlineHTML(term.name)}</span>${statusHTML(term)}</h3></div>` +
-      `<div class="actions">${commentButtonHTML(term)}${iconButton("edit", ICON.text, "Edit", ' data-key="E"')}${iconButton("delete", ICON.trash, "Delete")}${decisionHTML(term)}</div></header>` +
-      `${words("Aliases", term.aliases)}${words("Avoid", term.avoid)}<p class="definition">${inlineHTML(term.definition).replace(/\n/g, "<br>")}</p>` +
-      (term.status === "changed" ? changeOfTermHTML(term) : ""));
+  partElement(name) {
+    const element = create("section", "part term");
+    element.id = idOfPart(GLOSSARY, name);
+    Object.assign(element.dataset, {kSection: "", section: name});
+    return element;
   }
 
-  formHTML(name) {
-    const {texts, error} = this.editing.get(name), field = (label, key, hint = "") =>
-      `<label>${label}<input name="${key}" value="${escapeHtml(texts[key])}" autocomplete="off" spellcheck="false" placeholder="${hint}"></label>`;
-    return `<form class="edit">${field("Term", "name")}${field("Aliases", "aliases", "Other names for the same thing, separated by commas")}` +
-      `${field("Avoid", "avoid", "Words that must not stand for it, separated by commas")}<label>Definition<textarea name="definition">${escapeHtml(texts.definition)}</textarea></label>` +
-      `<p class="error" role="alert">${escapeHtml(error)}</p><div class="buttons"><span class="hint">Saving writes GLOSSARY.md and approves the term.</span>` +
+  termElement(term) {
+    const {name, status, approved} = term, element = this.partElement(name), isShowingChanges = !this.keysWithoutChanges.has(name);
+    element.classList.toggle("is-waiting", isToReview(term));
+    element.classList.toggle("is-without-changes", !isShowingChanges);
+    element.innerHTML = `<div class="part-head">${ringHTML(term, name)}<span class="part-tools">${changedHTML(term, isShowingChanges)}${commentToolHTML(term, name)}` +
+      `${toolHTML("edit", {key: "E", label: `Edit ${name}`})}</span></div><div class="part-text definition"></div>`;
+    const lines = this.linesOf(term), shownLines = status === "changed" ? mergeLines(this.linesOf(textsOf(approved)), lines) : lines;
+    const heading = lines.find(line => line.matches(".term-name"));
+    heading.dataset.heading = "";
+    $(".ring", element).after(heading);
+    $(".part-text", element).append(...shownLines.filter(line => line !== heading));
+    return element;
+  }
+
+  /** The drawn lines of a term: its name, its definition, its other names and the names to avoid. */
+  linesOf({name, definition, aliases, avoid}) {
+    const {noteLines} = this.noteDocument, [nameLine] = noteLines(name);
+    nameLine.classList.add("term-name");
+    Object.assign(nameLine, {role: "heading", ariaLevel: "3"});
+    const wordsLine = (label, text) => {
+      if (!text) return [];
+      const line = Object.assign(create("p", "words"), {textContent: `${label} `});
+      line.append(...noteLines(text)[0].childNodes);
+      return [line];
+    };
+    return [nameLine, ...noteLines(definition), ...wordsLine("Also", aliases), ...wordsLine("Avoid", avoid)];
+  }
+
+  formElement(name) {
+    const {texts, error} = this.formByName.get(name), element = this.partElement(name);
+    const field = (label, key, hint = "") => `<label>${label}<input name="${key}" value="${escapeHtml(texts[key])}" autocomplete="off" spellcheck="false" placeholder="${hint}"></label>`;
+    element.innerHTML = `<form class="edit" aria-label="${name === NEW_TERM ? "New term" : `Edit ${escapeHtml(name)}`}">${field("Term", "name")}` +
+      `<label>Definition<textarea name="definition">${escapeHtml(texts.definition)}</textarea></label>${field("Aliases", "aliases", "Other names for it, separated by commas")}` +
+      `${field("Avoid", "avoid", "Names to avoid for it, separated by commas")}<p class="error" role="alert">${escapeHtml(error)}</p><div class="buttons">${name === NEW_TERM ? "" : toolHTML("delete", {label: `Delete ${name}`})}<span class="hint">Saving also approves the term.</span>` +
       `<button type="button" class="btn quiet" data-act="stop-editing">Cancel</button><button type="submit" class="btn primary">${name === NEW_TERM ? "Add term" : "Save"}</button></div></form>`;
+    return element;
   }
 
-  /** Scrolls to a term the user searched for. The filter or a closed group may hide the term until then. */
-  reveal(name) {
-    const term = this.termOf(name);
-    if (!term) return;
-    if (this.screen.isOnlyWaiting() && !isWaitingPart(term)) this.screen.showOnlyWaiting(false);
-    this.closedGroups.delete(this.isByTopic && this.hasTopics ? term.section : letterOf(term));
-    this.draw();
-    this.cardOf(name).classList.add("is-found");
-    this.cardOf(name).scrollIntoView({block: "start"});
+  /** Scrolls to a term or to a group. A link names a term in any case, or by an alias. */
+  reveal(key) {
+    const group = $(`[data-group="${CSS.escape(key)}"]`, this.element);
+    if (group && !this.partOf(key)) return group.scrollIntoView({block: "start"});
+    const isNamed = ({name, aliases}) => [name, ...(aliases || "").split(",")].some(word => collator.compare(word.trim(), key) === 0);
+    const linkedTerm = this.partOf(key) || this.parts.find(isNamed);
+    if (linkedTerm) super.reveal(linkedTerm.key);
   }
 
   // ---- Approving.
   approve(terms) {
     return this.screen.make({
-      label: terms.length === 1 ? `Approved ${terms[0].name}` : `Approved ${plural(terms.length, "term")}`,
-      run: () => this.decide(terms, true), takeBack: () => this.decide(terms, false),
+      label: `Approved ${terms.length === 1 ? terms[0].name : plural(terms.length, "term")}`, key: terms[0].name,
+      run: async () => {
+        await this.decide(terms, true);
+        this.keepEarlierApprovals(terms);
+      },
+      takeBack: () => this.decide(terms, false),
     });
   }
 
   sendBack(term) {
-    return this.screen.make({label: `${term.name} is back to review`, run: () => this.decide([{...term, approved: null}], false), takeBack: () => this.decide([term], true)});
+    const termWithEarlierApproval = {...term, approved: this.earlierApprovalOf(term)};
+    return this.screen.make({label: `Moved ${term.name} back to review`, key: term.name,
+      run: () => this.decide([termWithEarlierApproval], false), takeBack: () => this.decide([term], true)});
   }
 
   /** Approves the terms, or takes their approval back: a term that had an approved text gets it back, to compare with again. */
-  async decide(terms, isApproved) {
-    let snapshot;
-    for (const {name, hash, approved} of terms) snapshot = await post("/api/glossary/approve", {name, base: hash, approved: isApproved, before: approved});
-    this.take(snapshot);
-    await this.screen.readFiles();
+  decide(terms, isApproved) {
+    return this.send("approve", {approved: isApproved, terms: terms.map(({name, hash, approved}) => ({name, base: hash, before: approved}))});
   }
 
   // ---- Editing, adding and deleting.
   edit(name) {
-    const term = this.termOf(name);
-    if (!this.editing.has(name)) this.editing.set(name, {base: term?.hash, texts: term ? textOf(term) : {name: "", aliases: "", avoid: "", definition: ""}, error: ""});
+    const term = this.partOf(name);
+    if (!this.formByName.has(name)) this.formByName.set(name, {base: term?.hash, texts: textsOf(term || {}), error: ""});
     this.draw();
-    const field = $(name === NEW_TERM ? "input" : "textarea", this.cardOf(name));
+    const field = $(name === NEW_TERM ? "input" : "textarea", this.elementOf(name));
     field.focus();
     field.setSelectionRange(field.value.length, field.value.length);
     field.scrollIntoView({block: "nearest"});
   }
 
   async stopEditing(name) {
-    this.editing.delete(name);
+    this.formByName.delete(name);
     // The file may have changed while the form was open.
     await this.refresh();
+    this.focusOn(name === NEW_TERM ? $("[data-act=add]", this.element) : $("[data-act=edit]", this.elementOf(name)));
   }
 
   save(formName) {
-    const {base, texts} = this.editing.get(formName), termBefore = this.termOf(formName), name = texts.name.trim();
+    const {base, texts} = this.formByName.get(formName), termBefore = this.partOf(formName), name = texts.name.trim();
     const change = {base};
     const save = async (body, onSaved) => {
-      const snapshot = await this.send("save", body, onSaved);
-      change.base = this.termOf(body.name).hash;
+      // A term with a new name moves in the list, and the focus goes from its form to its new place.
+      const partSelector = termName => `[data-section="${CSS.escape(termName)}"]`;
+      const snapshot = await this.send("save", body, onSaved, {from: `${partSelector(formName)} *`, to: [partSelector(body.name)]});
+      change.base = this.partOf(body.name).hash;
       return snapshot;
     };
     return this.screen.make({
-      label: `${termBefore ? "Saved" : "Added"} ${name}`,
-      placeOf: () => $(".definition", this.cardOf(name) || document.createElement("div"))?.getBoundingClientRect() ?? null,
+      label: `${termBefore ? "Saved" : "Added"} ${name}`, key: formName,
+      placeOf: () => $(".definition", this.elementOf(name) || create("div", ""))?.getBoundingClientRect() ?? null,
       run: async () => {
-        const target = termBefore ? {old_name: formName, base: change.base} : {};
+        const savedTerm = termBefore ? {old_name: formName, base: change.base} : {};
         let snapshot;
         try {
-          snapshot = await save({...texts, name, ...target}, () => this.editing.delete(formName));
+          snapshot = await save({...texts, name, ...savedTerm}, () => { this.formByName.delete(formName); this.openKeys.add(name); });
         } catch (error) {
-          if (!this.editing.has(formName)) throw error;
+          if (!this.formByName.has(formName)) throw error;
           await this.explain(formName, error);
           return false;
         }
-        this.cardOf(name)?.scrollIntoView({block: "nearest"});
+        this.elementOf(name)?.scrollIntoView({block: "nearest"});
         return snapshot;
       },
       takeBack: async () => {
         if (!termBefore) return this.send("delete", {name, base: change.base});
-        await save({...textOf(termBefore), old_name: name, base: change.base});
+        await save({...textsOf(termBefore), old_name: name, base: change.base});
         if (isToReview(termBefore)) await this.decide([{...termBefore, hash: change.base}], false);
       },
     });
@@ -238,93 +232,68 @@ export class GlossaryPane {
   /** Shows on the form the reason a term was not saved. When the term changed in the file meanwhile, a second save replaces it;
    * when it left the file, the form becomes the one of a new term. */
   async explain(formName, error) {
-    const form = this.editing.get(formName), snapshot = await read("/api/glossary"), termNow = snapshot.terms.find(term => term.name === formName);
+    const form = this.formByName.get(formName), snapshot = await read("/api/glossary"), termNow = snapshot.terms.find(term => term.name === formName);
     form.error = error.message;
     if (termNow && termNow.hash !== form.base) {
       form.base = termNow.hash;
-      form.error = `This term changed in GLOSSARY.md while you edited it. It now reads: “${termNow.definition}”. Save again to replace it with your text, or cancel to keep it.`;
+      form.error = `This term changed in GLOSSARY.md while you edited it: “${termNow.definition}”. Save again to replace it, or cancel to keep it.`;
     } else if (formName !== NEW_TERM && !termNow) {
-      this.editing.delete(formName);
-      this.editing.set(NEW_TERM, {...form, base: undefined, error: "This term left GLOSSARY.md while you edited it. Your text is here as a new term."});
+      this.formByName.delete(formName);
+      this.formByName.set(NEW_TERM, {...form, base: undefined, error: "This term was deleted from GLOSSARY.md while you edited it. Save to add it again."});
     }
     this.take(snapshot);
+    // The user goes on in the field to correct.
+    const isDefinitionMissing = form.texts.name.trim() && !form.texts.definition.trim();
+    $(`[name="${isDefinitionMissing ? "definition" : "name"}"]`, this.elementOf(this.formByName.has(formName) ? formName : NEW_TERM)).focus();
   }
 
   delete(name) {
-    const term = this.termOf(name), after = this.terms[this.terms.indexOf(term) - 1]?.name;
+    const {key, status, ...term} = this.partOf(name), after = this.parts[this.parts.findIndex(part => part.key === key) - 1]?.name;
     const change = {base: term.hash};
     return this.screen.make({
       label: `Deleted ${name}`,
-      run: () => this.send("delete", {name, base: change.base}),
+      run: () => this.send("delete", {name, base: change.base}, () => this.formByName.delete(name)),
       takeBack: async () => {
-        await this.send("restore", {...term, after});
-        change.base = this.termOf(name).hash;
+        await this.send("restore", {...term, status, after});
+        change.base = this.partOf(name).hash;
       },
     });
   }
 
   // ---- Clicks and keys.
-  onInput({target}) { this.editing.get(this.nameOf(target)).texts[target.name] = target.value; }
-
-  onSubmit(event) {
-    event.preventDefault();
-    this.save(this.nameOf(event.target));
-  }
-
-  onFormKey(event) {
-    if (event.key !== "Escape" || !event.target.closest(".edit")) return;
-    event.preventDefault();
-    this.stopEditing(this.nameOf(event.target));
-  }
-
-  onKey(event) {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.("input, textarea")) return;
-    const key = event.key.toLowerCase(), card = document.activeElement.closest("[data-term]") || this.pointedCard;
-    if (key === "n") this.edit(NEW_TERM);
-    else if (key === "e" && card?.isConnected) this.edit(this.nameOf(card));
-    else return;
-    event.preventDefault();
-  }
-
   showBy(isByTopic) {
     this.isByTopic = isByTopic;
     localStorage.setItem(VIEW_KEY, isByTopic ? "topic" : "letter");
-    this.closedGroups.clear();
     this.draw();
-  }
-
-  toggleGroup(name) {
-    if (!this.closedGroups.delete(name)) this.closedGroups.add(name);
-    this.draw();
-  }
-
-  toggleEveryGroup() {
-    const names = this.groups().map(({name}) => name), isAnyOpen = names.some(name => !this.closedGroups.has(name));
-    this.closedGroups = new Set(isAnyOpen ? names : []);
-    this.draw();
-  }
-
-  goTo(groupName) {
-    this.closedGroups.delete(groupName);
-    this.draw();
-    $(`.letter[data-group="${CSS.escape(groupName)}"]`, this.element).scrollIntoView({block: "start"});
   }
 
   onClick(event) {
+    if (super.onClick(event)) return true;
     const control = event.target.closest("button[data-act]");
-    if (!control) return;
-    const {act} = control.dataset, name = control.closest("[data-term]")?.dataset.term, group = control.closest("[data-group]")?.dataset.group;
-    if (act === "approve-all") this.approve(this.terms.filter(isToReview));
-    else if (act === "approve") this.approve([this.termOf(name)]);
-    else if (act === "unapprove") this.sendBack(this.termOf(name));
-    else if (act === "comment") this.screen.commentOn($("[data-heading]", this.cardOf(name)));
-    else if (act === "edit") this.edit(name);
+    if (!control) return false;
+    const {act} = control.dataset;
+    if (act === "edit") this.edit(this.nameOf(control));
     else if (act === "add") this.edit(NEW_TERM);
-    else if (act === "delete") this.delete(name);
-    else if (act === "stop-editing") this.stopEditing(name);
+    else if (act === "delete") this.delete(this.nameOf(control));
+    else if (act === "stop-editing") this.stopEditing(this.nameOf(control));
     else if (act === "by-letter" || act === "by-topic") this.showBy(act === "by-topic");
-    else if (act === "toggle") this.toggleGroup(group);
-    else if (act === "fold") this.toggleEveryGroup();
-    else if (act === "go") this.goTo(group);
+    return true;
+  }
+
+  onKey(event) {
+    const pressedKey = event.key.toLowerCase(), {target} = event;
+    if (pressedKey === "escape" && target.closest?.(".edit")) {
+      event.preventDefault();
+      this.stopEditing(this.nameOf(target));
+      return true;
+    }
+    if (super.onKey(event)) return true;
+    if (event.metaKey || event.ctrlKey || event.altKey || target.closest?.("input, textarea, .k-ui")) return false;
+    const element = this.currentElement();
+    if (pressedKey === "n") this.edit(NEW_TERM);
+    else if (pressedKey === "e" && element) this.edit(this.nameOf(element));
+    else return false;
+    event.preventDefault();
+    return true;
   }
 }

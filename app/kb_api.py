@@ -78,7 +78,7 @@ class KBRoutes:
     def open_sides(self) -> KBSides:
         sides = sides_of_connected_kb()
         if sides is None:
-            raise kb_module.Invalid("no KB connected")
+            raise kb_module.Invalid("No KB connected. Connect one on the KB screen.")
         return sides
 
     def send_kb_state(self, parameters: dict[str, str]) -> None:
@@ -128,7 +128,7 @@ class KBRoutes:
         was a page of kulmine opens as such."""
         side = parameters.get("side") or MINE
         if side not in SIDES:
-            raise kb_module.Invalid(f"{side} is not a side of the KB")
+            raise kb_module.Invalid(f"{side} is not a side of the KB.")
         sides = self.open_sides()
         comparison = sides.comparison()
         version = comparison.version_by_side[side]
@@ -186,7 +186,7 @@ class KBRoutes:
                 kb_backup.choose_minutes(int(body["minutes"]))
             else:
                 if not ai_copy.is_repository(kb):
-                    raise kb_module.Invalid("your KB is not a git repository: run `git init` in it first")
+                    raise kb_module.Invalid(ai_copy.NO_REPOSITORY)
                 kb_backup.back_up_and_record(kb)
             return kb_backup.backup_state(kb)
         return None
@@ -201,7 +201,7 @@ class KBRoutes:
 
         side, source = words("side"), words("source")
         if {side, source} - {*SIDES, ""}:
-            raise kb_module.Invalid("the side is `mine` or `ai`")
+            raise kb_module.Invalid("The side must be `mine` or `ai`.")
         operations: dict[str, Callable[[], dict]] = {
             "edit": lambda: sides.edit(words("key"), side, words("part"), change.get("text"), change.get("base")),
             "create": lambda: sides.create(side, words("folder"), words("name") or "Untitled", words("body")),
@@ -215,11 +215,12 @@ class KBRoutes:
             "copy_kind": lambda: sides.copy_kind(words("kind"), source),
             "copy_all": sides.copy_all,
             "leave": lambda: sides.leave(listed("keys")),
+            "stop_leaving": lambda: sides.stop_leaving(listed("keys")),
             "keep_page": lambda: self.keep_page(sides, words("address"), words("folder")),
             "undo": sides.undo, "redo": sides.redo}
         operation = operations.get(words("operation"))
         if operation is None:
-            raise kb_module.Invalid(f"{words('operation') or 'nothing'} is not an operation of the KB")
+            raise kb_module.Invalid(f"The KB has no operation “{words('operation')}”.")
         return operation()
 
     def keep_page(self, sides: KBSides, address: str, folder: str) -> dict:
@@ -229,5 +230,5 @@ class KBRoutes:
         for root in page_data.projects():
             if page_data.project_id(root) == elsewhere[1]:
                 return sides.keep_page(root, elsewhere[2], folder)
-        raise kb_module.Changed("the project of this page is no longer on this computer")
+        raise kb_module.Changed("The project of this page is no longer on this computer.")
 

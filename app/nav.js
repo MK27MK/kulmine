@@ -18,7 +18,7 @@
 body:not(.workspace) { padding-bottom: var(--dock-room); }
 /* The dock is 280 px wide, and moves aside for the comments when they would cover it. */
 .dock { position: fixed; z-index: 40; left: min(50%, 100% - var(--comments-room, 0px) - 148px); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center;
-  gap: 4px; padding: 4px; border-radius: 16px; background: color-mix(in srgb, var(--surface) 72%, transparent);
+  gap: 4px; padding: 4px; border-radius: 16px; background: color-mix(in srgb, var(--surface) 94%, transparent);
   -webkit-backdrop-filter: blur(12px) saturate(1.5); backdrop-filter: blur(12px) saturate(1.5); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / .16); }
 .dock a { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; color: var(--muted); }
 .dock a[aria-current="page"] { color: var(--fg); }
@@ -28,8 +28,8 @@ body:not(.workspace) { padding-bottom: var(--dock-room); }
 .dock a:active { transform: scale(.96); }
 .dock hr { width: 1px; height: 24px; margin: 0 4px; border: 0; background: var(--line); }
 @media (hover: hover) and (pointer: fine) {
-  .dock a:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); transition: color 120ms, background-color 120ms; }
-  .dock a svg { transition: transform 120ms cubic-bezier(0.32, 0.72, 0, 1); } .dock a:hover svg { transform: translateY(-2px); }
+  .dock a:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); transition: color var(--fast), background-color var(--fast); }
+  .dock a svg { transition: transform var(--fast) cubic-bezier(0.32, 0.72, 0, 1); } .dock a:hover svg { transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) { .dock a:hover svg { transform: none; } }
 @media (prefers-reduced-transparency: reduce) { .dock { background: var(--surface); } }

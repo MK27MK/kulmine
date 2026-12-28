@@ -103,7 +103,7 @@ class Version:
 
     def text(self, path: str) -> str:
         if not self.is_open(path):
-            raise kb.Invalid(f"{path} is private: kulmine never reads it")
+            raise kb.Invalid(f"{path} is private.")
         if self.text_by_blob is None:
             blobs = {self.files[note].blob for note in self.notes}
             self.text_by_blob = {blob: content.decode("utf-8", errors="surrogateescape")

@@ -62,6 +62,15 @@ class Disabling(unittest.TestCase):
         self.store.enable({"path": "AGENTS.md", "id": self.parts()[0]["id"]})
         self.assertEqual(self.rules.read_text(), RULES)
 
+    def test_the_comparison_of_a_changed_section_leaves_out_the_parts_disabled_since(self) -> None:
+        self.store.approve({"path": "AGENTS.md", "key": "Rules"})
+        self.rules.write_text(RULES.replace("in English", "in plain English"))
+        self.disable_lines(4, 5)
+        self.store.disable({"path": "AGENTS.md", "start": {"line": 6, "column": 17}, "end": {"line": 6, "column": 28}, "text": "and focused"})
+        [section] = self.store.file_status("AGENTS.md")
+        self.assertIn("Never push to main.", section["approved"])
+        self.assertEqual(section["compared"], RULES.strip().replace("- Never push to main.\n  Open a pull request instead.\n", "").replace("small and focused on", "small on"))
+
     def test_neighbouring_parts_come_back_in_any_order(self) -> None:
         self.disable_lines(3, 3)
         self.disable_lines(3, 4)  # "Never push…", now on line 3
@@ -76,6 +85,15 @@ class Disabling(unittest.TestCase):
         self.store.enable({"path": "AGENTS.md", "id": second["id"]})
         self.store.enable({"path": "AGENTS.md", "id": first["id"]})
         self.assertEqual(self.rules.read_text(), RULES)
+
+    def test_neighbouring_parts_show_in_the_order_of_the_file_whichever_was_disabled_first(self) -> None:
+        for first_lines, second_lines in (((3, 3), (3, 4)), ((4, 5), (3, 3))):
+            self.disable_lines(*first_lines)
+            self.disable_lines(*second_lines)
+            shown_parts, _ = disabled.layout(self.root, "AGENTS.md", self.rules.read_text())
+            self.assertEqual([part["text"].split("\n")[0] for part in shown_parts], ["- Run the tests before committing.", "- Never push to main."])
+            for part in self.parts():
+                self.store.enable({"path": "AGENTS.md", "id": part["id"]})
 
     def test_a_part_finds_its_place_after_the_file_changed_around_it(self) -> None:
         self.disable_lines(6, 6)

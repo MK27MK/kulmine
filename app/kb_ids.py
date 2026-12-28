@@ -74,8 +74,7 @@ def give_ids(kb: Path) -> dict:
     """Add an id to every note, in one commit on the user's branch for the committed ones, then bring them to the
     agent's notes. Returns the number of notes and the commit to revert to undo it."""
     if ai_copy.is_repository(kb) and ai_copy.is_notes_only(kb):
-        raise kb_module.Invalid("a cloud session only reads your branch of the KB: give the notes their ids on your "
-                                "computer")
+        raise kb_module.Invalid("A cloud session only reads My KB. Add the ids on your computer.")
     user = disk_version(kb)
     id_by_path = missing_ids(user, agent_version(kb))
     commit = commit_ids(kb, id_by_path) if id_by_path and ai_copy.is_repository(kb) else ""

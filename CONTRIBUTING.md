@@ -49,6 +49,10 @@ The app's Architecture screen draws `app/architecture.json`: the layers, the par
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
 
+## The interface of the app
+
+[DESIGN.md](DESIGN.md) holds the rules of the app's screens: the form of each action, the states of a screen, the words, and the files with the shared pieces.
+
 ## Tests
 
 Each hook, skill script and app module has its tests beside it. In the root, this finds and runs them all:

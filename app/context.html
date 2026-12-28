@@ -11,17 +11,17 @@
 <aside id="side" aria-label="Glossary and files">
   <header class="sidehead">
     <div class="titlerow"><h1>Context<small id="project">&nbsp;</small></h1>
-      <button type="button" class="ibtn" id="undo" aria-label="Undo" data-tip="Undo" data-key="⌘Z" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-      <button type="button" class="ibtn" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
-      <button type="button" class="ibtn" id="comments" aria-label="Comments" aria-expanded="false" data-tip="Comments"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg><span class="k-count"></span></button></div>
-    <label class="searchbox"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" type="search" placeholder="Search files and terms" aria-label="Search files and terms" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
+      <button type="button" id="undo" data-tool="undo" disabled></button>
+      <button type="button" id="redo" data-tool="redo" disabled></button>
+      <button type="button" id="comments" data-tool="comments" aria-expanded="false"></button></div>
+    <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search files and terms" aria-label="Search files and terms" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
     <div class="seg" id="show" role="group" aria-label="Show"><button type="button" id="only-waiting" aria-pressed="true">To review<span class="count" id="n-waiting"></span></button><button type="button" id="all-files" aria-pressed="false">All</button></div>
   </header>
   <!-- A row follows its text: a long name makes it taller. -->
   <nav class="scroll" id="list" aria-label="Glossary and files" data-ui-ignore="same-class grid inset"></nav>
 </aside>
 <script src="/workspace.js"></script>
-<!-- A card ends with any content: a line of text, a button, a table of changes. -->
+<!-- A section ends with any content: a line of text, a list, a table. -->
 <main id="pane" data-ui-ignore="inset"><p class="empty">Loading…</p></main>
 <script src="/nav.js"></script>
 <script type="module" src="/context_screen.js"></script>

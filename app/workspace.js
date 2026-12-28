@@ -3,7 +3,8 @@
 // first frame has the user's width.
 {
   const NARROW_PX = 860;
-  const SIDE_PX = {min: 240, start: 320, max: 640};
+  // The narrowest list has the width of the dock at its foot.
+  const SIDE_PX = {min: 272, start: 320, max: 640};
   const KEY_STEP_PX = 16;
   const WIDTH_KEY = "kulmine.side-width";
   const root = document.documentElement, side = document.querySelector("#side");
@@ -50,6 +51,12 @@
     keepWidth(side.offsetWidth + widthChange);
   });
 
-  new ResizeObserver(([{contentRect}]) => document.body.classList.toggle("narrow", contentRect.width < NARROW_PX)).observe(document.body);
-  document.body.classList.toggle("narrow", innerWidth < NARROW_PX);
+  const keepLayout = () => {
+    const {paddingLeft, paddingRight} = getComputedStyle(document.body);
+    document.body.classList.toggle("narrow", document.body.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) < NARROW_PX);
+  };
+  keepLayout();
+  new ResizeObserver(keepLayout).observe(document.body);
+  // Before the observer, so that the toast, the menus and the toolbars placed on the same event measure the new layout.
+  addEventListener("resize", keepLayout);
 }
