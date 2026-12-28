@@ -21,6 +21,7 @@ After a run the project's context, harness files and issues match today's code, 
 ## Docs and harness files
 
 - Check each claim in docs, decisions, glossary and other markdown against the code or its source.
+- Look in each of these texts for the common AI errors (`rules/common-errors.md` in kulmine's checkout) and fix them.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - Do the [harness review](../review/harness.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
 
@@ -55,9 +56,9 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 ## Failed checks
 
-- For each unresolved check (`~/.kulmine/*-unresolved.jsonl`) and failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) since the last run, look for others like it in the month before.
+- For each unresolved check (`~/.kulmine/*-unresolved.jsonl`) and failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) since the last run, look for others of its error type in the month before.
 - Propose a rule only for a mistake several sessions repeat, with the failures it would have prevented and its file: one of kulmine's when any project would meet the mistake.
-- Write an accepted rule by the same procedure as the fix of a correction.
+- Write an accepted rule by "The fix" in [corrections.md](../review/corrections.md).
 
 ## The page
 
@@ -65,6 +66,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
+- Name the error type most frequent in the corrections and failed checks since the last run, with the fix against it.
 - Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
 
 ## The schedule

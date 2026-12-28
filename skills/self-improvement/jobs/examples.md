@@ -4,6 +4,7 @@ The user shows you the same task done badly and done well. Find the causes of th
 
 - Take BAD and GOOD from the user (two branches, two commits) or from the history: a first attempt and its corrected version.
 - Compare both with START, the last commit before the work on either: one cause often explains many differences.
+- Name the error type of each cause, as for a [correction](../review/corrections.md).
 - Trace each bad choice to its session: `git log --notes=kulmine START..BAD` names the session of each commit, and `kulmine blame FILE:LINE`, with BAD checked out, the agent and the request behind a line.
 - Read in the session's transcript (`~/.claude/projects/*/SESSION*`, its subagents' included) whether the agent lacked a fact, ignored one or got one wrong: add the missing fact, enforce the ignored one with a hook or a test, correct the source of the wrong one.
 - Write the procedure for every task of that kind, without this task's solution (its files, its values), or the trial succeeds by copying.

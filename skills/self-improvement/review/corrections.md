@@ -16,16 +16,19 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Read the text around each correction (`place`, `section`) before you judge it.
 - Skip a chat message that asks for new work or answers a question.
 - Look for the instruction whose fault or absence led to the corrected text.
-- Give the corrections with the same cause one fix.
+- Name the error type of each correction, a heading of `rules/common-errors.md` in kulmine's checkout.
+- Give the corrections with the same cause one fix: those of one error type often share it.
 - Fix the cause of a comment, or of a change with a `reason`, on its evidence alone.
 - Look among `--all` for others with the same cause before you fix the cause of a chat message or of a change without a `reason`: alone, it may be about that text only.
 
 ## The fix
 
+- Read the earlier fixes of the error type in kulmine's checkout with `git log --grep '(<error type>)'`: an error that came back after a rule against it needs a hook or a test.
 - Correct the instruction at fault before you add a new one.
 - Put the fix at the highest level able to prevent the defect: a hook, or else the harness file every case of it passes through.
 - Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points), on a branch of its own by that checkout's `AGENTS.md`, for the user to review and merge.
 - Fix a defect only one project would meet in that project's harness files.
+- Add a heading to `rules/common-errors.md` for an error several sessions repeat and no heading covers.
 - Put a better way to carry out a kind of work, such as the choice of the facts a note keeps, in your know-how in the KB ([notes.md](../kb/notes.md)).
 - Correct the other notes with the same defect in your branch of the KB.
 - Leave the text the user changed as they left it.
@@ -41,7 +44,7 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Read a comment on a screen of the app (`place` ends with `app/<screen>.html`) as a correction of kulmine itself, for any user.
 - Look up the part of kulmine a comment on the map of the Architecture screen means in `app/architecture.json`, the source of the map's words.
 
-## The treated ones
+## Treated corrections
 
 - Mark every change and chat message you read as treated, also the ones without a fix: `kulmine corrections done <id> …`. The next run skips them, and `--all` keeps them as evidence.
 
