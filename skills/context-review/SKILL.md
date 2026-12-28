@@ -1,6 +1,6 @@
 ---
 name: context-review
-description: Opens the project's markdown files in kulmine's web app, where the user approves, compares and comments on each section (docs, decisions and the glossary on the Context screen, harness files on the Architecture screen). Use it when the user asks to review, approve or see the status of the project's docs, decisions or harness files.
+description: Opens the project's markdown files in kulmine's web app, where the user approves, compares and comments on each section, paragraph, list item or table row (docs, decisions and the glossary on the Context screen, harness files on the Architecture screen). Use it when the user asks to review, approve or see the status of the project's docs, decisions or harness files.
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/review.py" *)
 ---
 

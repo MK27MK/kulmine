@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Serve the review of a project's markdown files: every file split into sections, each approved, compared with its approved
-text or commented on by the person.
+"""Serve the review of a project's markdown files: every file split into sections and their elements (a paragraph, a list item,
+a table row), each approved, compared with its approved text or commented on by the person.
 
 `review.py [open] [FILE] [--root DIR] [--no-open]` opens a file, for the git repository around DIR (the current directory by
 default), on its screen of kulmine's web app (`app/webapp.py`): a harness file on Architecture, any other on Context. Without
