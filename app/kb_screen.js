@@ -8,7 +8,7 @@ import {drawConnection, drawSettings} from "/kb_settings.js";
 import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
-import {closeOnEscape, hideTip, post, read, toast} from "/shared.js";
+import {closeOnEscape, hideTip, hideToast, post, read, toast} from "/shared.js";
 import {LOADING, comparable, failureHTML, folderOf, moveInTree, nameOf, plural} from "/tree.js";
 
 const POLL_MS = 3000;
@@ -676,6 +676,8 @@ function showConnection(kbState) {
   pane.close();
   openNote = model = null;
   document.body.classList.add("is-connecting");
+  // The dock moves to the middle, where a message about the earlier step would cover it.
+  hideToast();
   drawConnection(notePane, kbState, async isConnected => {
     document.body.classList.remove("is-connecting");
     // Another KB has other notes: the address of the open one leads nowhere there. A user who came for the settings of the KB
