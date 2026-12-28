@@ -78,8 +78,11 @@
                                         line
   kulmine harness given                 prints kulmine's own files with the rules this project's sessions get, then the
                                         rules it writes from the project's configuration (tracker, languages)
-  kulmine harness claude-md [--move]    prints each CLAUDE.md with more than the import of its AGENTS.md; --move moves
-                                        the rest into that AGENTS.md
+  kulmine harness claude-md [--everywhere | --move [FILE...]]
+                                        prints each CLAUDE.md with more than the import of its AGENTS.md. --everywhere
+                                        looks in every project of the app's sidebar and says which files to move and
+                                        which to leave, with the reason; --move moves the rest of each one, or of each
+                                        FILE, into its AGENTS.md
 
   kulmine blame FILE[:LINE]             prints where a line of code comes from, or each part of the file: the
                                         commit, the Claude Code session and subagent that wrote it, your request

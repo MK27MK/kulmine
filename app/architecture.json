@@ -156,7 +156,7 @@
             {
               "file": "hooks/instructions/show_harness_rules.py",
               "name": "Show the rules before editing",
-              "says": "Shows the agent the rules for harness files before its first edit of one.",
+              "says": "Shows the agent the rules for harness files before its first edit of one, and sends text for a `CLAUDE.md` to its `AGENTS.md`.",
               "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
@@ -694,8 +694,8 @@
           "pieces": [
             {
               "file": "skills/maintenance/SKILL.md",
-              "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md"],
-              "says": "Checks docs, glossary, harness files and issues against the code, fixes proven faults on a branch and leaves you one page of decisions."
+              "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md", "hooks/instructions/unmoved_text.py"],
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes proven faults on a branch and leaves you one page of decisions. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
             },
             {
               "file": "skills/self-improvement/maintenance/scripts/leftovers.py",

@@ -10,6 +10,7 @@ The user who starts a run, by hand or with a scheduled task, asks for these acti
 - Update the issue tracker.
 - Delete the branches and worktrees the script lists as finished.
 - Restructure your own branch of the KB.
+- Commit on the branch `agents-md` of the user's other projects.
 - Fix the causes of the user's corrections: a cause in kulmine on a branch of its own in kulmine's checkout.
 
 The user's answers on the pages of the runs add these:
@@ -40,6 +41,18 @@ The user's answers on the pages of the runs add these:
 - Look in each of these texts for the common AI errors (`rules/common-errors.md` in kulmine's checkout) and fix them.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - Do the [harness review](../review/harness.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
+
+## The user's other projects
+
+- Limit the work in these projects to the text of each `CLAUDE.md`.
+- Run `kulmine harness claude-md --everywhere`: it prints each `CLAUDE.md` with text in the projects of the app's sidebar, with `move` and the branch to start from, or `leave` and the reason.
+- Pass over the lines of this run's project: the harness review covers it.
+- Work on the branch `agents-md` of each project with a `move` line, cut from the branch in that line or brought up to date with it.
+- Keep that branch in a worktree under the project's `.claude/worktrees/`.
+- Settle a conflict in a `CLAUDE.md` with the import alone in it and the later change (a line added, rewritten or deleted) in its `AGENTS.md`.
+- Move there the files of the `move` lines, named after `--move`, by "CLAUDE.md" in the [harness review](../review/harness.md).
+- Remove the worktree after the commit.
+- Leave `agents-md` unpushed, for the user to merge.
 
 ## KB
 
@@ -82,6 +95,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
+- Give each branch `agents-md` of another project that waits for the user its merge command.
 - Name the error type most frequent in the corrections and failed checks since the last run, with the fix against it.
 - Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
 

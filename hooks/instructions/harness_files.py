@@ -11,8 +11,13 @@ The harness review (`skills/self-improvement/review/harness.md`) uses these comm
     kulmine harness [list]               print the repository's harness files, one path a line
     kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
                                          takes from the project's configuration and `PRODUCT.md`
-    kulmine harness claude-md [--move]   print each CLAUDE.md with more than the import of its AGENTS.md; --move moves
-                                         the rest there, with its approvals and its comments
+    kulmine harness claude-md            print each CLAUDE.md with more than the import of its AGENTS.md
+    kulmine harness claude-md --everywhere
+                                         the same for the default branch of every project of the app's sidebar, one
+                                         "project, file" a line, with the reason to leave a file alone (`unmoved_text.py`)
+    kulmine harness claude-md --move [FILE...]
+                                         move the rest of each one, or of each FILE, into its AGENTS.md, with its
+                                         approvals and its comments
 """
 
 from __future__ import annotations
@@ -154,14 +159,36 @@ def without_import(text: str, line: str) -> str:
     return (kept_text + text[start:]).strip()
 
 
+def text_beside_import(text: str, line: str) -> str:
+    """The text of a `CLAUDE.md` beside the import `line`, or "" when the import is all it holds: a comment is no text, since
+    Claude Code leaves comments out."""
+    kept_text = without_import(text, line)
+    return kept_text if COMMENT.sub("", kept_text).strip() else ""
+
+
+def is_linked(claude_file: Path) -> bool:
+    """Whether a `CLAUDE.md` and its `AGENTS.md` are one file, or the `CLAUDE.md` leads to another one: the text of a link
+    lives in the file it leads to."""
+    return claude_file.is_symlink() or claude_file.resolve() == shared_file(claude_file).resolve()
+
+
 def own_text(claude_file: Path) -> str:
-    """The text of a `CLAUDE.md` beside the import of its `AGENTS.md`, or "" when the import is all it holds. A link holds
-    nothing of its own, since its text lives in the file it leads to, and neither does a comment, since Claude Code leaves
-    comments out."""
-    if claude_file.is_symlink() or claude_file.resolve() == shared_file(claude_file).resolve():
-        return ""
-    text = without_import(claude_file.read_text(encoding="utf-8"), import_line(claude_file))
-    return text if COMMENT.sub("", text).strip() else ""
+    """The text of a `CLAUDE.md` beside the import of its `AGENTS.md`, or "" when it holds none."""
+    return "" if is_linked(claude_file) else text_beside_import(claude_file.read_text(encoding="utf-8"), import_line(claude_file))
+
+
+def is_shared_claude_file(claude_file: Path) -> bool:
+    """Whether the file, there or not yet, is a `CLAUDE.md` whose text belongs in an `AGENTS.md`: neither a link, nor a copied
+    library's, nor one git ignores, nor the user's own in Claude Code's folder, which holds for every project."""
+    folder = claude_file.parent.resolve()
+    user_folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").resolve()
+    if claude_file.name != "CLAUDE.md" or folder == user_folder or is_linked(claude_file):
+        return False
+    root = git_root(next(parent for parent in (folder, *folder.parents) if parent.is_dir()))
+    if LIBRARY_FOLDERS & set(folder.relative_to(root).parts):
+        return False
+    ignored_check = ["git", "-C", str(root), "check-ignore", "-q", str(folder / claude_file.name)]
+    return subprocess.run(ignored_check, capture_output=True, timeout=10).returncode != 0
 
 
 def has_moved(file: Path, approved_texts: Iterable[str]) -> bool:
@@ -183,25 +210,45 @@ def move_text(claude_file: Path) -> None:
     claude_file.write_text(f"{import_line(claude_file)}\n", encoding="utf-8")
 
 
+def move_texts(claude_files: list[Path]) -> None:
+    """Move the text of each `CLAUDE.md` with its approvals and its comments, and print where it went."""
+    sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "review" / "scripts"))
+    import approvals  # noqa: PLC0415
+
+    for claude_file in claude_files:
+        repository_root = git_root(claude_file.parent)
+        agents_file = approvals.Store(repository_root).move_claude_text(claude_file)
+        print(f"{claude_file.relative_to(repository_root)} -> {agents_file.relative_to(repository_root)}")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine harness", description="Print the repository's harness files, or the ones to clean.")
     parser.add_argument("command", nargs="?", choices=["list", "given", "claude-md"], default="list")
-    parser.add_argument("--move", action="store_true", help="with claude-md: move the text into AGENTS.md")
+    parser.add_argument("--move", type=Path, nargs="*", metavar="FILE", help="with claude-md: move the text into AGENTS.md")
+    parser.add_argument("--everywhere", action="store_true", help="with claude-md: look in every project of the app's sidebar")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR")
     options = parser.parse_args(argv)
     root = git_root(options.root)
-    if options.move and options.command != "claude-md":
-        parser.error("--move goes with claude-md")
+    if (options.move is not None or options.everywhere) and options.command != "claude-md":
+        parser.error("--move and --everywhere go with claude-md")
+    if options.move is not None and options.everywhere:
+        parser.error("--move works on one project: move the files on a branch of each")
     if options.command == "given":
         print("\n".join([*map(str, given_files(root)), *(f"\n{line}" for line in given_lines(root))]))
-    elif options.command == "claude-md":
-        sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "review" / "scripts"))
-        import approvals  # noqa: PLC0415
+    elif options.everywhere:
+        import unmoved_text  # noqa: PLC0415
 
-        store = approvals.Store(root)
+        for unmoved_file in unmoved_text.everywhere():
+            print(unmoved_file)
+    elif options.move is not None:
+        named_files = [named_file.parent.resolve() / named_file.name for named_file in options.move]
+        for named_file in named_files:
+            if not named_file.is_file() or not is_shared_claude_file(named_file):
+                parser.error(f"{named_file} is no CLAUDE.md with text to move")
+        move_texts(list(filter(own_text, named_files)) if named_files else claude_files_with_text(root))
+    elif options.command == "claude-md":
         for claude_file in claude_files_with_text(root):
-            path = claude_file.relative_to(root)
-            print(f"{path} -> {store.move_claude_text(claude_file).relative_to(root)}" if options.move else path)
+            print(claude_file.relative_to(root))
     else:
         print("\n".join(harness_files(root)))
     return 0
