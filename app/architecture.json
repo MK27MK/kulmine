@@ -49,7 +49,7 @@
             {
               "file": "app/kb_compare.py",
               "name": "Comparison of the two KBs",
-              "says": "Pairs the two versions of each note and lists their differences in text, place, links and properties.",
+              "says": "Pairs the two versions of each note and lists their differences in text, name, folder, links and properties.",
               "files": ["app/kb_version.py"]
             },
             {
