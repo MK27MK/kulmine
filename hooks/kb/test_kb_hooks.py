@@ -10,6 +10,7 @@ _os.environ["KULMINE_CACHE"] = _CACHE.name
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,6 +117,127 @@ class KbHooks(unittest.TestCase):
         self.assertEqual(context.count(str(note)), 1, context)
         unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
         self.assertEqual(self.run_hook("search_kb.py", unrelated), "")
+
+    def listed_notes(self, prompt: str) -> list[str]:
+        """The names of the notes the hook lists for the message, in their order."""
+        output = self.run_hook("search_kb.py", {"hook_event_name": "UserPromptSubmit", "prompt": prompt})
+        context = json.loads(output)["hookSpecificOutput"]["additionalContext"] if output else ""
+        return [Path(line[2:].split(".md")[0]).name for line in context.splitlines() if line.startswith("- /")]
+
+    def write_logo_notes(self):
+        (self.kb / "meta-task").mkdir()
+        (self.kb / "meta-task" / "creare un logo.md").write_text(
+            "---\nsummary: Know-how per creare un logo.\naliases: [fammi un logo]\n---\nParti dalla sagoma.")
+        (self.kb / "Design").mkdir()
+        (self.kb / "Design" / "Psicologia dei colori.md").write_text("Il rosso di un logo attira, il blu di un logo rassicura.")
+        (self.kb / "Design" / "Gestalt.md").write_text("La mente completa la sagoma di un logo: chiusura e vicinanza.")
+        self.connect()
+
+    def test_a_job_gets_its_procedure_first_and_only_the_notes_it_names(self):
+        self.write_logo_notes()
+        self.assertEqual(self.listed_notes("fammi un logo per la mia pasticceria"), ["creare un logo"])
+        self.assertEqual(self.listed_notes("puoi creare un logo con la sagoma di una torta?"), ["creare un logo"])
+        self.assertEqual(self.listed_notes("fammi un logo che segua la psicologia dei colori"),
+                         ["creare un logo", "Psicologia dei colori"])
+
+    def test_a_procedure_answers_to_the_forms_of_its_request_and_to_no_other_job(self):
+        self.write_logo_notes()
+        (self.kb / "meta-task" / "scrivere copy.md").write_text(
+            "---\nsummary: Know-how per scrivere i testi di un sito.\naliases: [riscrivi i titoli, claim]\n---\nSe c'\u00e8 un logo, il testo lo segue.")
+        for prompt, procedures in (("rifai i loghi dei tre clienti", ["creare un logo"]),
+                                   ("riscrivi il titolo della pagina", ["scrivere copy"]),
+                                   ("fammi un claim per la pasticceria", ["scrivere copy"]),
+                                   # One word of a longer alias is too common to pick a job.
+                                   ("aggiungi un titolo al grafico dei rendimenti", []),
+                                   ("lancia i test e committa", []), ("aggiorna le dipendenze del progetto", [])):
+            self.assertEqual([note for note in self.listed_notes(prompt) if note in ("creare un logo", "scrivere copy")],
+                             procedures, prompt)
+
+    def test_a_job_with_a_question_in_it_is_still_a_job(self):
+        self.write_logo_notes()
+        prompt = ("Rifai il logo della pasticceria. Tieni la torta e la psicologia dei colori. Togli la scritta sotto. "
+                  "Quanto tempo serve?")
+        self.assertEqual(self.listed_notes(prompt), ["creare un logo", "Psicologia dei colori"])
+
+    def test_a_job_that_gives_a_reason_or_names_an_explanation_is_no_question(self):
+        self.write_logo_notes()
+        for prompt in ("Rifammi il logo perch\u00e9 non rispetta la psicologia dei colori",
+                       "Crea un logo che spiega la psicologia dei colori",
+                       "Fammi un logo con la psicologia dei colori. Perch\u00e9 non usiamo il rosso?"):
+            self.assertEqual(self.listed_notes(prompt), ["creare un logo", "Psicologia dei colori"], prompt)
+        for prompt in ("mi spieghi la psicologia dei colori di un logo", "perch\u00e9 la psicologia dei colori conta in un logo"):
+            self.assertEqual(self.listed_notes(prompt)[0], "Psicologia dei colori", prompt)
+
+    def test_an_explanation_asked_without_a_question_mark_gets_the_notes_first(self):
+        self.write_logo_notes()
+        for prompt in ("vorrei capire la psicologia dei colori in un logo", "dimmi come funziona la psicologia dei colori di un logo",
+                       "dimmi cosa significa psicologia dei colori per un logo"):
+            self.assertEqual(self.listed_notes(prompt)[0], "Psicologia dei colori", prompt)
+        # The note answers without being named, whatever the wording of the question.
+        for prompt in ("vorrei capire come la mente completa la sagoma", "parlami della mente che completa la sagoma",
+                       "Ciao! Come completa la sagoma la mente?", "Sto studiando design. Come completa la sagoma la mente?"):
+            self.assertEqual(self.listed_notes(prompt), ["Gestalt"], prompt)
+        # A procedure for the subject of the sentence before keeps the note too.
+        for question in ("Come completa la sagoma la mente?", "Parlami della mente che completa la sagoma.",
+                         "Prima spiegami come la mente completa la sagoma.", "Non mi è chiaro come la mente completa la sagoma."):
+            self.assertIn("Gestalt", self.listed_notes(f"Ho finito il logo. {question}"), question)
+
+    def test_a_job_that_names_a_concept_of_one_word_gets_its_note_unless_the_word_is_an_everyday_one(self):
+        self.write_logo_notes()
+        self.assertEqual(self.listed_notes("fammi un logo con la gestalt"), ["creare un logo", "Gestalt"])
+        snapshot = Path(_CACHE.name) / "models" / "models--qdrant--multilingual-e5-large-onnx" / "snapshots" / "1"
+        snapshot.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, Path(_CACHE.name) / "models")
+        for word, notes in (("logo", ["creare un logo", "Gestalt"]), ("gestalt", ["creare un logo"])):
+            (snapshot / "tokenizer.json").write_text(json.dumps({"model": {"vocab": [[f"\u2581{word}", -9.5]]}}, ensure_ascii=False))
+            self.assertEqual(self.listed_notes("fammi un logo con la gestalt"), notes, word)
+
+    def test_the_map_of_the_kb_comes_only_when_the_message_names_it(self):
+        self.write_logo_notes()
+        (self.kb / "0-mappa.md").write_text("---\naliases: [dove va una nota]\n---\nDesign: la sagoma di un logo, chiusura e vicinanza, la mente.")
+        self.assertEqual(self.listed_notes("come completa la sagoma la mente?"), ["Gestalt"])
+        self.assertEqual(self.listed_notes("dove va una nota sulla sagoma?")[0], "0-mappa")
+        self.assertIn("0-mappa", self.listed_notes("aggiorna la 0-mappa con la sagoma"))
+
+    def test_a_name_of_two_capital_letters_answers_to_small_ones(self):
+        self.write_logo_notes()
+        (self.kb / "meta-task" / "progettare UI.md").write_text("---\nsummary: Know-how per l'aspetto di un'app.\n---\nLa griglia.")
+        self.assertEqual(self.listed_notes("rivedi la ui/ux dell'app"), ["progettare UI"])
+
+    def test_a_session_starts_with_the_procedures_and_what_each_covers(self):
+        start = {"hook_event_name": "SessionStart", "source": "startup"}
+        self.assertEqual(self.run_hook("show_procedures.py", start), "")
+        self.connect()
+        self.assertEqual(self.run_hook("show_procedures.py", start), "")
+        self.write_logo_notes()
+        own_procedure = self.base / "Notes-ai" / "meta-task" / "scrivere copy.md"
+        own_procedure.parent.mkdir(parents=True)
+        own_procedure.write_text("---\nsummary: Know-how per i testi di un sito.\n---\nParti dal lettore.")
+        context = json.loads(self.run_hook("show_procedures.py", start))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(f"- {self.kb / 'meta-task' / 'creare un logo.md'}: Know-how per creare un logo.", context)
+        self.assertIn(f"- {own_procedure}: Know-how per i testi di un sito.", context)
+        self.assertNotIn("Gestalt", context)
+
+    def test_a_job_whose_procedure_links_its_resources_gets_no_others(self):
+        self.write_logo_notes()
+        (self.kb / "Design" / "0-resources.md").write_text("| Resource | Use | Phase |")
+        prompt = "fammi un logo che segua la psicologia dei colori"
+        self.assertEqual(self.listed_notes(prompt)[-1], "0-resources")
+        with (self.kb / "meta-task" / "creare un logo.md").open("a") as note:
+            note.write("\nEsempi: [[Design/0-resources|risorse]].")
+        self.assertNotIn("0-resources", self.listed_notes(prompt))
+
+    def test_a_question_gets_the_notes_on_the_concept_before_the_procedures(self):
+        self.write_logo_notes()
+        for prompt in ("perché la mente completa la sagoma di un logo?", "spiegami come la mente completa la sagoma di un logo"):
+            notes = self.listed_notes(prompt)
+            self.assertEqual(notes[0], "Gestalt", prompt)
+            self.assertLess(notes.index("Gestalt"), notes.index("creare un logo") if "creare un logo" in notes else 99, prompt)
+
+    def test_a_report_of_background_work_gets_no_notes(self):
+        self.connect()
+        report = "<task-notification>\n<summary>differenza tra state.raw e state in svelte?</summary>\n</task-notification>"
+        self.assertEqual(self.listed_notes(report), [])
 
     def test_changes_to_the_kbs_history_are_denied(self):
         self.connect()

@@ -17,7 +17,6 @@ import ai_copy  # noqa: E402
 import kb  # noqa: E402
 
 KNOW_HOW, RESOURCES = "know-how", "resources"
-RESOURCES_NAME = "0-resources.md"
 META_TASKS = "meta-task"
 MAX_META_TASK_WORDS = 400
 MAX_PHASE_WORDS = 150
@@ -58,7 +57,7 @@ def kind_of(note: Path) -> str:
         return ""
     if not note.resolve().is_relative_to(ai_copy.copy_path(connected_kb.resolve())):
         return ""
-    if note.name == RESOURCES_NAME:
+    if note.name == kb.RESOURCES:
         return RESOURCES
     note_summary = str(kb.frontmatter(note.read_text(encoding="utf-8", errors="replace")).get("summary") or "")
     return KNOW_HOW if note_summary.casefold().startswith(KNOW_HOW) else ""

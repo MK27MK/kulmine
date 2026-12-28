@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime
+import functools
 import json
 import math
 import os
@@ -603,6 +604,12 @@ def note_words(note: str, text: str) -> list[str]:
     return found
 
 
+@functools.lru_cache(maxsize=4096)
+def counted_words(note: str, text: str) -> collections.Counter:
+    """How often each of the `note_words` occurs. A process that searches the KB again counts only the notes changed since."""
+    return collections.Counter(note_words(note, text))
+
+
 def summary(kb: Path, note: str) -> str:
     """The note's one-line summary from its frontmatter, or "" when it has none."""
     try:
@@ -641,12 +648,17 @@ RRF_K = 60
 # Cosine similarities to the query, tuned for multilingual-e5-large on the test set of `kb.py eval`: a note found
 # by meaning alone needs MIN_SIMILARITY, a note found by its words needs MIN_SIMILARITY_OF_WORD_MATCH, so a message
 # on another subject that shares a few words with a note still finds nothing.
-MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.85)
-MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_WORD_MATCH") or 0.83)
+MIN_SIMILARITY = float(os.environ.get("KULMINE_MIN_SIMILARITY") or 0.855)
+MIN_SIMILARITY_OF_WORD_MATCH = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_WORD_MATCH") or 0.825)
 # The agent's notes are few and the hook lists them apart as weaker, so a note close in meaning across languages (an
 # English lesson for an Italian message scores about 0.82) still comes back.
 MIN_SIMILARITY_OF_AGENT_NOTE = float(os.environ.get("KULMINE_MIN_SIMILARITY_OF_AGENT_NOTE") or 0.8)
 EVERY_NOTE = 1_000_000
+# The note with the tools, guides and people of a field: it holds the words of every subject of the field, so by its words
+# alone it would rank above the note explaining the subject.
+RESOURCES = "0-resources.md"
+# The note at the top of the KB that tells the folder of a new note, in English or Italian. It holds the words of every field.
+MAPS = {"0-map.md", "0-mappa.md"}
 
 
 def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, agents: bool = False) -> list[dict]:
@@ -656,8 +668,10 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
     similarity: a word or a short question scores low against a whole note. A note the query names in passing
     (`spelled_names`) passes the gate too when its name has several words, or is one technical word and the note is in
     the tenth of the KB closest in meaning. An everyday word names no note: "calcola il drawdown della strategia" names
-    one, "unisci tutto su main" none. With `agents`, the notes the agent added or changed on its own branch
-    (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI copy."""
+    one, "unisci tutto su main" none. A field's `RESOURCES` come below its notes, unless the query is about them, and
+    the KB's map (`MAPS`) comes only when the query names it. With `agents`, the notes the agent added or changed on its
+    own branch (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the
+    AI copy."""
     searched_folder, among = kb, None
     if agents:
         import ai_copy  # noqa: PLC0415
@@ -670,17 +684,19 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
             return []
         searched_folder = ai_copy.copy_path(kb)
     scored_notes = word_scores(searched_folder, query, among)
+    unnamed_maps = MAPS - {match["path"] for match in scored_notes if match["name_match"] or match["spelled_names"]}
+    scored_notes = [match for match in scored_notes if match["path"] not in unnamed_maps]
     # Without its name in the query a note needs half the best score: a query that shares one stray word with it finds nothing.
     min_score = max((match["score"] for match in scored_notes), default=0) * MIN_SHARE_OF_BEST
-    by_words = [match for match in scored_notes if is_surely_named(match) or has_technical_name(match)
-                or match["score"] >= min_score][:n_of_notes * 4]
+    by_words = sorted((match for match in scored_notes if is_surely_named(match) or has_technical_name(match)
+                       or match["score"] >= min_score), key=is_unnamed_resources)[:n_of_notes * 4]
     by_similarity = None
     if by_meaning and words(query):
         import semantic  # noqa: PLC0415
 
         by_similarity = semantic.query(kb, query, EVERY_NOTE, "ai" if agents else "kb")
-        if by_similarity and among is not None:
-            by_similarity = [match for match in by_similarity if match["path"] in among]
+        by_similarity = [match for match in by_similarity or [] if match["path"] not in unnamed_maps
+                         and (among is None or match["path"] in among)]
     if not by_similarity:
         return by_words[:n_of_notes]
     similarity_by_note = {match["path"]: match["similarity"] for match in by_similarity}
@@ -695,11 +711,11 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
                     or match in by_words and similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
     fused_score_by_note: dict[str, float] = {}
     for ranking in (word_matches, close_notes):
-        for rank, match in enumerate(ranking, 1):
+        for rank, match in enumerate(sorted(ranking, key=is_unnamed_resources), 1):
             fused_score_by_note[match["path"]] = fused_score_by_note.get(match["path"], 0.0) + 1 / (RRF_K + rank)
     name_match_by_note = {match["path"]: match["name_match"] for match in word_matches}
-    ranked_notes = sorted(fused_score_by_note,
-                          key=lambda note: (-name_match_by_note.get(note, 0.0), -fused_score_by_note[note]))[:n_of_notes]
+    ranked_notes = sorted(fused_score_by_note, key=lambda note: (-name_match_by_note.get(note, 0.0), Path(note).name == RESOURCES,
+                                                                 -fused_score_by_note[note]))[:n_of_notes]
     return [{"path": note, "score": round(fused_score_by_note[note], 4), "name_match": name_match_by_note.get(note, 0.0)}
             for note in ranked_notes]
 
@@ -707,6 +723,11 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
 def name_words(text: str) -> set[str]:
     """The words that name a note: the text's search words and its names of one or two letters ("R", "DD")."""
     return {*words(text), *short_names(text)}
+
+
+def is_unnamed_resources(match: dict) -> bool:
+    """Whether the match is a field's `RESOURCES` and the query is about something else."""
+    return Path(match["path"]).name == RESOURCES and not match.get("name_match")
 
 
 def is_surely_named(match: dict) -> bool:
@@ -773,7 +794,7 @@ def word_scores(kb: Path, query: str, among: set[str] | None = None) -> list[dic
             text = searchable_text(kb, note)
         except OSError:
             continue
-        counts_by_note[note], names_by_note[note] = collections.Counter(note_words(note, text)), note_names(note, text)
+        counts_by_note[note], names_by_note[note] = counted_words(note, text), note_names(note, text)
     n_of_documents = len(counts_by_note)
     average_length = sum(sum(counts.values()) for counts in counts_by_note.values()) / max(n_of_documents, 1) or 1
     n_of_notes_by_word = {word: sum(1 for counts in counts_by_note.values() if word in counts) for word in query_words}

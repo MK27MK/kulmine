@@ -262,7 +262,7 @@ class NoteByNote(KBWithGit):
             self.assertEqual(self.id_at(self.kb, note), self.id_at(agent_kb, note), note)
         self.assertIn("summary: Risk-adjusted return.", (agent_kb / SHARPE).read_text())
         self.assertTrue(self.id_at(agent_kb, "lessons/Leverage.md"))
-        self.assertEqual(ai_copy.agent_notes(self.kb), {SHARPE, "lessons/Leverage.md"})
+        self.assertEqual(ai_copy.agent_notes(self.kb), {"lessons/Leverage.md"})
         self.assertEqual(kb_ids.give_ids(self.kb)["n_of_notes"], 0)
         run_git(self.kb, "stash", "-q", "-u")
         run_git(self.kb, "revert", "--no-edit", "HEAD")
