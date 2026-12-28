@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 from typing import NamedTuple
 
-from repository import main_checkout
+from repository import git, main_checkout
 
 ON, OFF = "on", "off"
 CONFIG = Path(".kulmine") / "config.json"
@@ -190,12 +190,20 @@ def choose(folder: Path, key: str, option: str) -> None:
 
 
 def write_config(folder: Path, config: dict) -> None:
-    """Write the whole configuration file that `read_config` reads."""
-    file = (folder_of_choices(folder) / CONFIG).resolve()
+    """Write the configuration file that `read_config` reads, in the layout it has. A choice made and taken back leaves git with
+    nothing to commit, so an empty configuration keeps its file only where git tracks it."""
+    # Every hook imports this file, and few of them write a choice.
+    import json_layout
+    main = folder_of_choices(folder)
+    file = (main / CONFIG).resolve()
+    if not config and not git(main, "ls-files", "--", str(CONFIG)):
+        file.unlink(missing_ok=True)
+        return
+    new_text = json_layout.updated(file.read_text(encoding="utf-8") if file.is_file() else "{}\n", config)
     file.parent.mkdir(parents=True, exist_ok=True)
     # The file changes in one step: a hook may read it at any moment.
     new_file = file.with_name(f"{file.name}.{os.getpid()}.new")
-    new_file.write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    new_file.write_text(new_text, encoding="utf-8")
     new_file.replace(file)
 
 

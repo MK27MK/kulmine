@@ -468,7 +468,7 @@ class Kinds(unittest.TestCase):
 
     def test_a_line_with_two_names_is_refused(self) -> None:
         for typed_line in ("Acme, Roe", "Acme; Roe", "Acme / Roe", "Acme | Roe", "Acme - Roe", "Acme – Roe", "Acme + Roe", "Acme\tRoe",
-                           "Acme: Roe", "Acme (Roe)", "- [ ] Acme", "ab", "* ab", "#", ""):
+                           "Acme: Roe", "Acme (Roe)", "- [ ] Acme", "ab", "* ab", "a b", "a--", "----", "___", "- - -", "&&&", "!!", "#", ""):
             with self.subTest(typed_line), self.assertRaises(personal_data.UnfindableName):
                 personal_data.typed_name(typed_line)
 
@@ -516,6 +516,32 @@ class Words(Repository):
             self.assertEqual(self.privacy("words", "add", refused_word)[0], 1, refused_word)
         self.assertEqual(self.privacy("words")[1], printed)
 
+    def test_a_line_without_a_name_stops_no_push(self) -> None:
+        self.config.mkdir(exist_ok=True)
+        self.config.joinpath("private-words.txt").write_text("Acme\n----\n___\na--\n", encoding="utf-8")
+        self.commit("cart.py", "total = 1\n", "Add a total")
+        self.assertEqual(self.privacy("check"), (0, "No personal data in 1 commit.\n"))
+        self.assertEqual(self.privacy("words")[1].splitlines()[:-1], ["Acme"])
+        self.commit("team.md", "Lamps for ACME\n")
+        self.assertEqual(self.privacy("check")[0], 1)
+
+    def test_a_name_removed_from_the_list_comes_without_a_tick(self) -> None:
+        # macOS may give a folder's name with its accents apart.
+        names = ["zorbaco", unicodedata.normalize("NFD", "caffèquux")]
+        for name in names:
+            self.git("init", "-q", str(self.base / name), folder=self.base)
+        self.open_in_claude(*(self.base / name for name in names))
+        self.env["PATH"] = f"{self.base / 'bin'}{os.pathsep}{self.env['PATH']}"
+        self.privacy("words", "suggest", answers="\n")
+        self.assertEqual(self.privacy("words")[1].splitlines()[:-1], ["caffèquux", "zorbaco"])
+        self.privacy("words", "remove", *names)
+        for _ in range(2):
+            printed = self.privacy("words", "suggest", answers="\n")[1]
+            self.assertRegex(printed, r"\[ \] +1\. caffèquux  \(private project\. You left it out\.\)\s+\[ \] +2\. zorbaco")
+            self.assertEqual(self.privacy("words")[1].splitlines()[:-1], [])
+        self.privacy("words", "add", "zorbaco")
+        self.assertRegex(self.privacy("words", "suggest", answers="\n")[1], r"\[ \] +1\. caffèquux[^\n]+\n[^\n]+Enter")
+
     def test_suggestions_from_this_computer(self) -> None:
         project = self.base / "zorbaco"
         self.git("init", "-q", str(project), folder=self.base)
@@ -532,7 +558,7 @@ class Words(Repository):
         self.assertEqual(self.privacy("words", "suggest")[0], 1, "an agent has no terminal")
         exit_code, printed = self.privacy("words", "suggest", answers="\n")
         self.assertEqual(exit_code, 0, printed)
-        self.assertRegex(printed, r"\[ \] +\d+\. docs  \(folder of zorbaco, common or short\)")
+        self.assertRegex(printed, r"\[ \] +\d+\. docs  \(folder of zorbaco\. A common or short word: it would stop many pushes\.\)")
         self.assertEqual(self.privacy("words")[1].splitlines()[:-1], ["flimzy", "jane.roe", "quuxly", "zorbaco"])
 
     def test_the_user_switches_names_and_can_leave(self) -> None:

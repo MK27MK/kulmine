@@ -52,6 +52,14 @@ class ConnectTest(unittest.TestCase):
             self.assertEqual(json.loads((root / ".claude/settings.json").read_text())["enabledMcpjsonServers"],
                              ["github", "linear-acme"])
 
+    def test_the_rest_of_a_file_keeps_its_layout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = project(d, {"kind": "linear", "team": "ENG"})
+            (root / ".mcp.json").write_text('{\n    "mcpServers": {\n        "github": {"url": "https://example.com"}\n    }\n}')
+            linear.connect(root, "acme")
+            text = (root / ".mcp.json").read_text()
+            self.assertIn('\n        "github": {"url": "https://example.com"},\n        "linear-acme": {\n            "type"', text)
+
     def test_the_identity_the_command_asks_for(self):
         application, key = {"client_id": "c"}, "lin_api_a"
         cases = (([], {}, "application"), (["--me"], {}, "key"), ([], {"acme": key}, None),

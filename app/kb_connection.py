@@ -1,6 +1,6 @@
 """Connect a folder of notes as the user's knowledge base (KB), from the KB screen.
 
-The screen proposes the folders Obsidian has opened, or a new empty one. The user marks the private folders before the
+The screen proposes the connected folder, the ones Obsidian has opened, or a new empty one. The user marks the private folders before the
 connection, so no session reads them meanwhile. The backup and the agent's version of the notes need git: `start_repository`
 puts the KB under git, and `connect_remote` gives it a repository on GitHub. Standard library only, Python 3.9 or later.
 """
@@ -85,7 +85,11 @@ def new_folder() -> Path:
 
 
 def proposals() -> dict:
-    return {"folders": [described(Path(path).resolve()) for path in kb_module.obsidian_folders()], "new_folder": str(new_folder()),
+    """The folders to choose from, the connected one first."""
+    connected = kb_module.connected()
+    known_folders = [*([connected] if connected else []), *kb_module.obsidian_folders()]
+    folders = dict.fromkeys(Path(folder).resolve() for folder in known_folders)
+    return {"folders": [described(folder) for folder in folders], "new_folder": str(new_folder()),
             "has_folder_window": sys.platform == "darwin"}
 
 

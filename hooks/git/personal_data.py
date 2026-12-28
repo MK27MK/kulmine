@@ -6,7 +6,7 @@ the user's own list. `check_push.py` looks for it in everything a push would pub
 - A secret has a format its provider marks with a prefix, or it is a private key, a password in a URL, or a random string
   assigned to a name such as `api_key`. GitHub's push protection knows more formats and checks the push again on its side.
 - The user's words live in `private-words.txt`, one per line, in kulmine's configuration folder: on this computer, outside
-  every repository.
+  every repository. `declined-words.txt`, beside it, keeps the names the user left out, which kulmine proposes without a tick.
 """
 
 from __future__ import annotations
@@ -26,11 +26,17 @@ EMAIL, SECRET, HOME, WORD, LOCAL_REF = (
 CONFIG_FOLDER = Path(os.environ.get("KULMINE_CONFIG_HOME")
                      or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kulmine")
 WORDS_FILE = CONFIG_FOLDER / "private-words.txt"
+DECLINED_FILE = CONFIG_FOLDER / "declined-words.txt"
 WORDS_HEADER = """\
 # The words no public push may contain: your private projects, clients, people. One per line, in any case.
 # "Acme Corp" also stops acme-corp, acme_corp and AcmeCorp. This file stays on this computer.
 """
+DECLINED_HEADER = """\
+# The names you left out of private-words.txt. kulmine proposes them without a tick, and a push may contain them.
+"""
 MIN_WORD_CHARS = 3
+# What stands between two parts of a name. The check finds the name with any of them, or with none.
+BETWEEN_PARTS = r"[\s_-]"
 # The mark of a list item before a name, as in `* Acme` and `1. Acme`.
 LIST_MARK = re.compile(r"(?:[-*+•·–—]|\d+[.)])\s+")
 QUOTES = "\"'“”‘’«»`"
@@ -95,9 +101,18 @@ class Match(NamedTuple):
 
 
 def private_words() -> list[str]:
-    """The user's list, in the order they wrote it."""
+    """The user's list, in the order they wrote it. A line the check can't look for is left out."""
+    return [word for word in words_in(WORDS_FILE) if not fault_of(word)]
+
+
+def declined_words() -> list[str]:
+    """The names the user left out of the list."""
+    return words_in(DECLINED_FILE)
+
+
+def words_in(file: Path) -> list[str]:
     try:
-        lines = WORDS_FILE.read_text(encoding="utf-8").splitlines()
+        lines = file.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return []
     words = [without_marks(line) for line in lines if not line.strip().startswith("#")]
@@ -112,33 +127,61 @@ def without_marks(line: str) -> str:
     return text[list_mark.end() if list_mark else 0:].lstrip(QUOTES + "#").rstrip(QUOTES + ".,;:!?").strip()
 
 
+def fault_of(name: str) -> str:
+    """The reason the check can't look for a name, or an empty string. Without its separators, `----` would be in every line and
+    `a--` in every line with an `a`."""
+    compared_chars = re.sub(BETWEEN_PARTS, "", name)
+    if not any(map(str.isalnum, compared_chars)):
+        return "A name needs letters or digits"
+    if len(compared_chars) < MIN_WORD_CHARS:
+        return f"A name needs {MIN_WORD_CHARS} characters or more besides spaces and dashes"
+    return ""
+
+
 class UnfindableName(ValueError):
-    """A typed name the check would never find in a push."""
+    """A typed name the check can't look for in a push."""
 
 
 def typed_name(line: str) -> str:
-    """The name in a line the user typed. A line with two names raises `UnfindableName`, and so does a name too short to look for."""
+    """The name in a line the user typed. A line with two names raises `UnfindableName`, and so does a name with a fault."""
     name = without_marks(line)
     if SEPARATOR.search(name):
         raise UnfindableName(f'Write one name at a time, without separators or notes: "{line.strip()}"')
-    if len(name) < MIN_WORD_CHARS:
-        raise UnfindableName(f'A name needs {MIN_WORD_CHARS} characters or more: "{line.strip()}"')
+    fault = fault_of(name)
+    if fault:
+        raise UnfindableName(f'{fault}: "{line.strip()}"')
     return name
 
 
-def save_words(words: Iterable[str]) -> None:
-    """Write the list, each word once in any case."""
+def by_key(words: Iterable[str]) -> dict[str, str]:
+    """Each word once in any case, as its first spelling."""
     word_by_key: dict[str, str] = {}
     for word in words:
         word_by_key.setdefault(word.casefold(), word)
-    WORDS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    WORDS_FILE.write_text(WORDS_HEADER + "".join(f"{word}\n" for word in word_by_key.values()), encoding="utf-8")
+    return word_by_key
+
+
+def change_words(chosen: Iterable[str] = (), declined: Iterable[str] = ()) -> None:
+    """Put the chosen names on the user's list and take the declined ones off it, for good: a name leaves the declined ones
+    once it is on the list again. A name in both is chosen."""
+    chosen_by_key, declined_by_key = by_key(chosen), by_key(declined)
+    kept_words = [word for word in private_words() if word.casefold() not in declined_by_key]
+    listed_by_key = by_key([*kept_words, *chosen_by_key.values()])
+    left_out = [word for key, word in by_key([*declined_words(), *declined_by_key.values()]).items() if key not in listed_by_key]
+    write_words(WORDS_FILE, WORDS_HEADER, listed_by_key.values())
+    if left_out or DECLINED_FILE.exists():
+        write_words(DECLINED_FILE, DECLINED_HEADER, left_out)
+
+
+def write_words(file: Path, header: str, words: Iterable[str]) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(header + "".join(f"{word}\n" for word in words), encoding="utf-8")
 
 
 def word_pattern(word: str) -> str:
     """The whole word in any case, with any separator or none between its parts. A capital inside a name starts a new word:
     `acme` is in `acmeClient` and in `newAcme`, but not in `acmeist`."""
-    parts = r"[\s_-]*".join(re.escape(part) for part in re.split(r"[\s_-]+", word) if part)
+    parts = f"{BETWEEN_PARTS}*".join(re.escape(part) for part in re.split(f"{BETWEEN_PARTS}+", word) if part)
     return rf"(?:(?<![^\W_])|(?<=[a-z])(?=[A-Z]))(?i:{parts})(?:(?![^\W_])|(?<=[a-z])(?=[A-Z]))"
 
 
@@ -175,11 +218,11 @@ def cut(secret: str) -> str:
 
 
 class PersonalData:
-    """The personal data to look for, with the user's words and home folder."""
+    """The personal data to look for, with the user's words, as `private_words` gives them, and home folder."""
 
     def __init__(self, words: Iterable[str], home: Path) -> None:
         # The longest first: a text with both `acme` and `acme site` names the second.
-        self.words = sorted((word for word in words if len(word) >= MIN_WORD_CHARS), key=len, reverse=True)
+        self.words = sorted(words, key=len, reverse=True)
         self.any_word = re.compile("|".join(f"({word_pattern(word)})" for word in self.words)) if self.words else None
         home_path = home_pattern(home)
         self.home, self.home_path = home, re.compile(home_path) if home_path else None

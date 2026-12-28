@@ -25,14 +25,16 @@ async function request(path, body) {
 const OTHER_FOLDER = "other", NEW_FOLDER = "new";
 const TYPING_PAUSE_MS = 300;
 
-/** The form that asks for the folder of the KB. Its private folders come before the connection, so no session reads them. */
+/** The form that asks for the folder of the KB, with the connected one first. Its private folders come before the connection, so no
+ * session reads them. */
 function connectionHTML({folders, new_folder: newFolder, has_folder_window: hasFolderWindow}, connectedName) {
   const pathField = `<div class="fields" data-other hidden><div class="beside"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Folder path" ` +
     `autocomplete="off" autocapitalize="off" spellcheck="false">${hasFolderWindow ? '<button type="button" class="btn" data-act="pick">Browse…</button>' : ""}</div></div>`;
   return formHTML({title: "Choose your notes folder",
     text: `With each message the agent gets your notes on its subject. Your files stay as they are: once you turn the backup on, the agent writes in its own version, ${NAME.ai}.`,
     body: picksHTML({name: "folder", label: "Folder", options: [
-      ...folders.map(({path, name, n_of_notes}, place) => ({value: path, name, details: `${path}, ${plural(n_of_notes, "note")}`, isChecked: !place})),
+      ...folders.map(({path, name, n_of_notes}, place) => ({value: path, name, isChecked: !place,
+        details: `${connectedName && !place ? "Connected now. " : ""}${path}, ${plural(n_of_notes, "note")}`})),
       {value: OTHER_FOLDER, name: folders.length ? "Another folder" : "A folder of markdown notes", isChecked: !folders.length, extraHTML: pathField},
       {value: NEW_FOLDER, name: "I have no notes yet", details: `Create the empty folder ${newFolder}`}]}) + "<div data-private-folders></div>",
     buttons: submitHTML("Connect the notes") + (connectedName ? quietHTML("Cancel", "cancel") : "")});

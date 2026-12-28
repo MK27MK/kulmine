@@ -38,6 +38,7 @@ from typing import NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pages" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks"))
+import json_layout  # noqa: E402
 import linear_headers  # noqa: E402
 import pages  # noqa: E402
 import settings  # noqa: E402
@@ -199,8 +200,9 @@ def read_json(path: Path) -> dict:
 
 
 def write_json(path: Path, content: dict) -> None:
+    text = json_layout.updated(path.read_text(encoding="utf-8") if path.is_file() else "{}\n", content)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
 
 
 def connect(root: Path, workspace: str, team: str = "") -> list[str]:

@@ -52,6 +52,16 @@ class KBConnection(AppCase):
                          [("Finance", 1, False), ("Health", 1, True), ("Work", 2, False), ("Work/Taxes 2026", 1, True)])
         self.assertEqual(proposals["new_folder"], str(self.kb.parent / "Documents" / "Notes"))
 
+    def test_the_form_proposes_the_connected_folder_first_and_once(self) -> None:
+        def proposed() -> list[str]:
+            return [folder["path"] for folder in json.loads(self.get("/api/kb/known")[1])["folders"]]
+        archive = self.kb.parent / "Archive"
+        archive.mkdir()
+        self.connect(path=str(archive))
+        self.assertEqual(proposed(), [str(archive), str(self.kb)])
+        self.connect()
+        self.assertEqual(proposed(), [str(self.kb)])
+
     def test_a_typed_path_shows_its_folders_or_the_reason_it_fails(self) -> None:
         self.assertEqual(self.post("/api/kb/look", {"path": f" {self.kb} "})[1]["name"], "Notes")
         for path in ("", "  ", "/nowhere"):

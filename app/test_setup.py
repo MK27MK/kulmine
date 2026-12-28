@@ -53,6 +53,7 @@ class OnAThrowawayComputer(unittest.TestCase):
         for patch in (mock.patch.object(kb, "CONFIG", home / "config.json"),
                       mock.patch.object(linear_headers, "KEYS", home / "linear.json"),
                       mock.patch.object(personal_data, "WORDS_FILE", home / "private-words.txt"),
+                      mock.patch.object(personal_data, "DECLINED_FILE", home / "declined-words.txt"),
                       mock.patch.object(desktop, "APPLICATIONS", (self.applications,)),
                       mock.patch.object(sys, "platform", "darwin"),
                       mock.patch.dict(os.environ, {**GIT_IDENTITY, "CLAUDE_CONFIG_DIR": str(home / "claude"),
@@ -94,7 +95,7 @@ class OnAThrowawayComputer(unittest.TestCase):
         self.git("remote", "add", "origin", "https://github.com/example/notes.git", root=self.notes)
         kb.save_config({"kb": str(self.notes), "backup_minutes": 10})
         linear_headers.write_keys({"shop": {"client_id": "test"}})
-        personal_data.save_words(["Acme"])
+        personal_data.change_words(["Acme"])
         self.install_app()
         self.write("scheduled-tasks/shop/SKILL.md", f"Work in `{self.root}`. Follow /kulmine/{setup.MAINTENANCE_SKILL}.",
                    root=Path(os.environ["CLAUDE_CONFIG_DIR"]))
@@ -273,7 +274,7 @@ class States(OnAThrowawayComputer):
 
     def test_the_private_names_count_while_the_check_of_the_pushes_is_on(self) -> None:
         self.assertEqual(self.states()["private_words"].status, MISSING)
-        personal_data.save_words(["Acme", "Borealis"])
+        personal_data.change_words(["Acme", "Borealis"])
         self.assertEqual(self.states()["private_words"], setup.State(READY, "2 names on your list"))
         settings.choose(self.root, "push_check", settings.OFF)
         self.assertEqual(self.states()["private_words"].status, NOT_NEEDED)

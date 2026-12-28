@@ -42,6 +42,7 @@ class SetupCase(AppCase):
         self.home = Path(folder.name).resolve()
         for patch in (mock.patch.object(linear_headers, "KEYS", self.home / "linear.json"),
                       mock.patch.object(personal_data, "WORDS_FILE", self.home / "private-words.txt"),
+                      mock.patch.object(personal_data, "DECLINED_FILE", self.home / "declined-words.txt"),
                       mock.patch.object(desktop, "APPLICATIONS", (self.home,)),
                       mock.patch.object(setup_api.SetupRoutes, "change_by_id", {}),
                       mock.patch.object(setup_api.SetupRoutes, "pending_access", None),
@@ -142,14 +143,19 @@ class Changes(SetupCase):
         self.change("languages", tracker="en", work="en", chat="adaptive")
         self.assertEqual(self.config(), {"settings": {"context": "off"}})
 
+    def test_a_choice_taken_back_leaves_nothing_to_commit(self) -> None:
+        self.change("skip", name="product", is_skipped=True)
+        self.assertEqual(self.change("skip", name="product", is_skipped=False)["uncommitted"]["files"], [])
+
     def test_the_private_names_refuse_a_name_the_check_would_never_find(self) -> None:
-        self.assertIn('3 characters or more: "HP"', self.refusal("private-words", typed=["Acme", "HP"]))
+        self.assertIn('3 characters or more besides spaces and dashes: "HP"', self.refusal("private-words", typed=["Acme", "HP"]))
+        self.assertIn('letters or digits: "----"', self.refusal("private-words", typed=["----"]))
         self.assertIn('one name at a time, without separators or notes: "Acme; Borealis"', self.refusal("private-words", typed=["Acme; Borealis"]))
         self.assertIn("Write a name first", self.refusal("private-words", words=[], typed=["  "]))
         self.assertFalse(personal_data.WORDS_FILE.exists())
 
     def test_a_ticked_name_stays_as_it_is_beside_a_typed_one(self) -> None:
-        personal_data.save_words(["Acme, Inc"])
+        personal_data.change_words(["Acme, Inc"])
         self.change("private-words", words=["Acme, Inc", ".dotfiles"], typed=["* Borealis"])
         self.assertEqual(personal_data.private_words(), ["Acme, Inc", ".dotfiles", "Borealis"])
 
@@ -159,11 +165,39 @@ class Changes(SetupCase):
         self.change("restore", change=answer["change"])
         self.assertFalse(personal_data.WORDS_FILE.exists())
 
+    def test_a_name_left_out_stays_without_a_tick_until_the_user_ticks_it(self) -> None:
+        def ticks() -> dict[str, bool]:
+            answer = json.loads(self.get("/api/setup/private-words")[1])
+            return {**{word: True for word in answer["words"]}, **{name["word"]: name["is_ticked"] for name in answer["suggestions"]}}
+        with mock.patch.multiple(privacy, private_github_names=dict, mailbox_names=dict, common_words=set,
+                                 private_project_names=lambda: {"Zorbaco": "private project", "Flimzy": "private project"}):
+            self.assertEqual(ticks(), {"Zorbaco": True, "Flimzy": True})
+            answer = self.change("private-words", words=["Zorbaco"], declined=["Flimzy"])
+            self.assertEqual(ticks(), {"Zorbaco": True, "Flimzy": False})
+            self.change("private-words", words=["Zorbaco"], declined=["Flimzy"], typed=["Quuxly"])
+            self.assertEqual(personal_data.private_words(), ["Zorbaco", "Quuxly"])
+            self.change("private-words", words=["Quuxly", "Flimzy"], declined=["Zorbaco"])
+            self.assertEqual(ticks(), {"Quuxly": True, "Flimzy": True, "Zorbaco": False})
+            self.change("private-words", declined=["Quuxly", "Flimzy", "Zorbaco"])
+            self.assertEqual(ticks(), {"Flimzy": False, "Zorbaco": False})
+        self.assertIn("Another program", self.refusal("restore", change=answer["change"]))
+
+    def test_the_undo_of_the_private_names_brings_a_tick_back(self) -> None:
+        answer = self.change("private-words", declined=["Acme"])
+        self.assertEqual(personal_data.declined_words(), ["Acme"])
+        self.change("restore", change=answer["change"])
+        self.assertEqual(personal_data.declined_words(), [])
+
+    def test_a_name_added_while_the_form_was_open_stays(self) -> None:
+        personal_data.change_words(["Acme"])
+        self.change("private-words", words=["Borealis"])
+        self.assertEqual(personal_data.private_words(), ["Acme", "Borealis"])
+
     def test_the_form_of_the_private_names_reads_the_list_and_the_proposals(self) -> None:
-        personal_data.save_words(["Acme"])
+        personal_data.change_words(["Acme"])
         with mock.patch.object(privacy, "suggestions", return_value=[privacy.Suggestion("borealis", "private repository", False)]):
             self.assertEqual(json.loads(self.get("/api/setup/private-words")[1]), {"words": ["Acme"], "suggestions": [
-                {"word": "borealis", "origin": "private repository", "is_ambiguous": False}]})
+                {"word": "borealis", "note": "private repository", "is_ticked": True}]})
 
 
 class Linear(SetupCase):
