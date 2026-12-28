@@ -21,19 +21,20 @@ function drawStep(element, content, {send, actByName = {}, isTyping = false}) {
 /** A link to a page of Linear's, which opens beside the app, and the step after it. */
 const linearLinkHTML = address => `<a class="btn primary" href="${escapeHtml(address)}" target="_blank" rel="noopener" data-act="paste">Open Linear</a>`;
 
-/** The steps that give this computer a credential of Linear: a user for the agent, or a key of the user's own. `send(typed)` takes
- * the credential, and `n_of_steps` is 0 when the count would say nothing. */
-function askCredential(element, {address, isAgentUser, n_of_steps, send, onOther, title, text}) {
-  const count = place => n_of_steps ? `${place} of ${n_of_steps}` : "";
-  const open = () => drawStep(element, {stepCount: count(1), title, text, buttons: linearLinkHTML(address) +
+const REOPEN_HINT = hintHTML("later", "A session of Claude Code already open reaches Linear after you reopen it.");
+
+/** The first two of `n_of_steps` steps, which give this computer a credential of Linear: a user for the agent, or a key of the
+ * user's own. `send(typed)` takes the credential, and `lastHint` follows its fields. */
+function askCredential(element, {address, isAgentUser, n_of_steps, lastHint = "", send, onOther, title, text}) {
+  const open = () => drawStep(element, {stepCount: `1 of ${n_of_steps}`, title, text, buttons: linearLinkHTML(address) +
     quietHTML(isAgentUser ? "Write as me instead" : "Give the agent its own user", "other"),
     body: hintHTML("open", isAgentUser ? "Linear opens with the form filled in. A workspace admin presses Create there and comes back with the client ID and the client secret."
       : "Linear opens on the page of your personal API keys. Create one, then come back with it.")},
   {send: () => {}, actByName: {paste, other: onOther}});
-  const paste = () => drawStep(element, {stepCount: count(2), title: isAgentUser ? "Paste the two codes" : "Paste the key",
+  const paste = () => drawStep(element, {stepCount: `2 of ${n_of_steps}`, title: isAgentUser ? "Paste the two codes" : "Paste the key",
     text: isAgentUser ? "They are on the page Linear shows after Create." : "Linear shows it once, right after you create it.",
     body: `<div class="fields">${isAgentUser ? fieldHTML({name: "client_id", label: "Client ID"}) + fieldHTML({name: "client_secret", label: "Client secret", isSecret: true})
-      : fieldHTML({name: "key", label: "Personal API key", isSecret: true})}</div>${hintHTML("lock", `${isAgentUser ? "They stay" : "It stays"} on this computer, out of the chat and out of git.`)}`,
+      : fieldHTML({name: "key", label: "Personal API key", isSecret: true})}</div>${hintHTML("lock", `${isAgentUser ? "They stay" : "It stays"} on this computer, out of the chat and out of git.`)}${lastHint}`,
     buttons: submitHTML(isAgentUser ? "Check the codes" : "Check the key") + quietHTML("Back", "back")},
   {send: typed => send(Object.fromEntries(typed)), actByName: {back: open}, isTyping: true});
   open();
@@ -46,18 +47,21 @@ const OWN_KEY = {isAgentUser: false, title: "Let the agent write as you",
 
 function drawLinear(element, {setup, onDone}) {
   const {workspaces, tracker, new_app_url: newAppUrl, new_key_url: newKeyUrl} = setup.linear;
-  const findTeams = async credential => chooseTeam(await post("/api/setup/linear/access", credential), credential.workspace ? "2 of 2" : "3 of 3");
+  const findTeams = async credential => chooseTeam(await post("/api/setup/linear/access", credential), credential.workspace ? "" : "3 of 3");
   const askWith = (identity, address, onOther) => askCredential(element, {...identity, address, n_of_steps: 3, send: findTeams, onOther});
   const asAgent = () => askWith(AGENT_USER, newAppUrl, asUser), asUser = () => askWith(OWN_KEY, newKeyUrl, asAgent);
 
   function chooseTeam({workspace, teams}, stepCount) {
-    const isCurrent = team => workspace === tracker.workspace && team.key === tracker.team;
-    const current = teams.find(isCurrent) ?? teams[0];
+    const isConnected = workspace === tracker.workspace && workspaces.includes(workspace);
+    const current = teams.find(team => isConnected && team.key === tracker.team) ?? teams[0];
     drawStep(element, {stepCount, title: "Choose the team", text: `The issues of ${setup.project} go to one team of the workspace ${workspace}.`,
       body: picksHTML({name: "team", label: "Team", options: teams.map(team => ({value: team.key, name: team.name, isChecked: team === current,
-        details: `Issues named ${team.key}-1, ${team.key}-2…`}))}) + hintHTML("later", "A session of Claude Code already open reaches Linear after you reopen it."),
-      buttons: submitHTML("Connect Linear")},
-    {send: async picked => onDone(await post("/api/setup/linear/connect", {workspace, team: picked.get("team")}), "Connected Linear")});
+        details: `Issues named ${team.key}-1, ${team.key}-2…`}))}) + (isConnected ? "" : REOPEN_HINT),
+      buttons: submitHTML(isConnected ? "Save the team" : "Connect Linear")},
+    {send: async picked => {
+      const team = picked.get("team");
+      onDone(await post("/api/setup/linear/connect", {workspace, team}), isConnected ? `Set the Linear team to ${team}` : "Connected Linear");
+    }});
   }
 
   if (!workspaces.length) return asAgent();
@@ -75,7 +79,7 @@ function drawLinearSignIn(element, {setup, onDone}) {
   // A project without a workspace needs its connection, which includes the sign-in.
   if (!tracker.workspace) return drawLinear(element, {setup, onDone});
   const signIn = async credential => onDone(await post("/api/setup/linear/sign-in", credential), "Signed in to Linear");
-  const askWith = (identity, address, onOther) => askCredential(element, {...identity, address, n_of_steps: 2, send: signIn, onOther,
+  const askWith = (identity, address, onOther) => askCredential(element, {...identity, address, n_of_steps: 2, lastHint: REOPEN_HINT, send: signIn, onOther,
     text: `${setup.project} keeps its issues in the workspace ${tracker.workspace}. ${identity.text}`});
   const asAgent = () => askWith(AGENT_USER, newAppUrl, asUser);
   const asUser = () => askWith({...OWN_KEY, title: "Sign in to Linear"}, newKeyUrl, asAgent);
@@ -110,12 +114,13 @@ async function drawPrivateWords(element, {onDone, isOpen}) {
       details: isAmbiguous ? `${origin}. A common word: it would stop many pushes.` : origin, isChecked: !isAmbiguous}))];
   drawStep(element, {title: "Choose the private names", text: "A push to a public repository stops when it would publish one of these names.",
     body: `${options.length ? picksHTML({name: "word", label: "Names", isMultiple: true, options}) : ""}<div class="fields"><label><span>${options.length ? "Other names" : "Names"}, one per line</span>` +
-      `<textarea name="others" rows="3" autocapitalize="off" spellcheck="false" placeholder="A customer, a private project"></textarea></label></div>` +
+      `<textarea name="others" rows="3" autocapitalize="off" spellcheck="false" placeholder="A customer&#10;A private project"></textarea></label></div>` +
       hintHTML("lock", "The list stays on this computer."),
     buttons: submitHTML("Save the names")},
   {send: async picked => {
     const others = picked.get("others").split("\n").map(line => line.trim()).filter(Boolean);
-    onDone(await post("/api/setup/private-words", {words: [...new Set([...picked.getAll("word"), ...others])]}), "Saved the private names");
+    const words = [...new Set([...picked.getAll("word"), ...others])];
+    onDone(await post("/api/setup/private-words", {words}), words.length ? "Saved the private names" : "Emptied the list of private names");
   }});
 }
 

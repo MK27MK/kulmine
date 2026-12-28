@@ -97,6 +97,19 @@ def private_words() -> list[str]:
     return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
 
 
+def refusal_of_words(words: Iterable[str]) -> str:
+    """The reason to refuse new `words`, or an empty text. A word this refuses would sit in the list and protect nothing: the check
+    looks for a word as a whole, and reads a line that starts with # as a comment."""
+    for word in words:
+        if "," in word:
+            return f'Write each name apart, without commas: "{word}"'
+        if word.startswith("#"):
+            return f'Write the name without the leading #: "{word}"'
+        if len(word) < MIN_WORD_CHARS:
+            return f'A name needs {MIN_WORD_CHARS} characters or more: "{word}"'
+    return ""
+
+
 def save_words(words: Iterable[str]) -> None:
     """Write the list, each word once in any case."""
     word_by_key: dict[str, str] = {}

@@ -142,8 +142,19 @@ class Changes(SetupCase):
         self.change("languages", tracker="en", work="en", chat="adaptive")
         self.assertEqual(self.config(), {"settings": {"context": "off"}})
 
-    def test_the_private_names_stop_at_a_name_too_short_to_look_for(self) -> None:
-        self.assertIn("3 characters or more: HP", self.refusal("private-words", words=["Acme", "HP"]))
+    def test_the_private_names_refuse_a_name_the_check_would_never_find(self) -> None:
+        self.assertIn('3 characters or more: "HP"', self.refusal("private-words", words=["Acme", "HP"]))
+        self.assertIn('without commas: "Acme, Borealis"', self.refusal("private-words", words=["Acme, Borealis"]))
+        self.assertIn('leading #: "#Acme"', self.refusal("private-words", words=["#Acme"]))
+        self.assertIn("Write a name first", self.refusal("private-words", words=[]))
+        self.assertFalse(personal_data.WORDS_FILE.exists())
+
+    def test_a_listed_name_with_a_comma_stays_beside_a_new_one(self) -> None:
+        personal_data.save_words(["Acme, Inc."])
+        self.change("private-words", words=["Acme, Inc.", "Borealis"])
+        self.assertEqual(personal_data.private_words(), ["Acme, Inc.", "Borealis"])
+
+    def test_the_private_names_come_back_with_undo(self) -> None:
         answer = self.change("private-words", words=["Acme", "Borealis"])
         self.assertEqual(personal_data.private_words(), ["Acme", "Borealis"])
         self.change("restore", change=answer["change"])

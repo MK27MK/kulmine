@@ -490,7 +490,9 @@ class Words(Repository):
         self.privacy("words", "remove", "ROE")
         printed = self.privacy("words")[1]
         self.assertEqual(printed.splitlines()[:-1], ["Acme Corp", "Bluebird"])
-        self.assertEqual(self.privacy("words", "add", "ab")[0], 1)
+        for refused_word in ("ab", "Acme Corp, Roe", "#Roe"):
+            self.assertEqual(self.privacy("words", "add", refused_word)[0], 1, refused_word)
+        self.assertEqual(self.privacy("words")[1], printed)
 
     def test_suggestions_from_this_computer(self) -> None:
         project = self.base / "zorbaco"

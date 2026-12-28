@@ -234,10 +234,12 @@ class SetupRoutes:
         return self.recorded(sign_in)
 
     def choose_private_words(self, form: dict) -> dict:
-        words = [str(word).strip() for word in form.get("words") or []]
-        short_words = [word for word in words if len(word) < personal_data.MIN_WORD_CHARS]
-        if short_words:
-            raise setup.Invalid(f"A name needs {personal_data.MIN_WORD_CHARS} characters or more: {', '.join(short_words) or 'empty'}.")
+        words, listed_words = [str(word).strip() for word in form.get("words") or []], personal_data.private_words()
+        if not words and not listed_words:
+            raise setup.Invalid("Write a name first.")
+        refusal = personal_data.refusal_of_words(word for word in words if word not in listed_words)
+        if refusal:
+            raise setup.Invalid(f"{refusal}.")
         return self.recorded(lambda: personal_data.save_words(words))
 
     def install_desktop_app(self, form: dict) -> dict:
