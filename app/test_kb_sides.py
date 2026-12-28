@@ -457,6 +457,21 @@ class Editing(TwoSides):
         self.sides.place(self.key(SHARPE), MINE, name="sharpe ratio")
         self.assertIn("sharpe ratio.md", [file.name for file in (self.kb / "Finance/Quant").iterdir()])
 
+    def test_a_rename_in_the_case_alone_reaches_the_agent(self) -> None:
+        (self.agent_kb / "Draft.md").write_text("A draft of the agent.")
+        run_git(self.agent_kb, "add", "-A")
+        for path, name, new_path in ((SHARPE, "sharpe Ratio", "Finance/Quant/sharpe Ratio.md"),
+                                     ("folder:Finance", "finance", "finance/Quant/sharpe Ratio.md")):
+            self.sides.place(path if path.startswith("folder:") else self.key(path, AI), AI, name=name)
+            listed_paths = run_git(self.agent_kb, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+            self.assertIn(new_path, listed_paths)
+            self.assertEqual(len(listed_paths), len({listed_path.casefold() for listed_path in listed_paths}))
+            self.assertEqual(run_git(self.agent_kb, "status", "--porcelain").splitlines(), ["A  Draft.md"])
+        self.sides.undo()
+        self.sides.undo()
+        self.assertIn(SHARPE, run_git(self.agent_kb, "ls-tree", "-r", "--name-only", "HEAD").splitlines())
+        self.assertEqual(self.differences(), {"Draft.md": {"single": AI}})
+
     def test_a_private_folder_stays_private_under_its_new_name(self) -> None:
         (self.kb / "Health").mkdir()
         (self.kb / "Health/Checkup.md").write_text("Blood pressure readings.")

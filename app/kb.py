@@ -200,6 +200,11 @@ def own_spelling(kb: Path, path: str) -> str:
     return "/".join(spelled_names)
 
 
+def is_other_case_on_disk(kb: Path, path: str) -> bool:
+    """Whether the disk holds `path` only under a name in another case, such as `Tools.md` for `tools.md`."""
+    return unicodedata.normalize("NFC", own_spelling(kb, path)) != unicodedata.normalize("NFC", path)
+
+
 def note_index(kb: Path, every_folder: bool = False) -> dict[str, list[str]]:
     """The notes kulmine reads, by their `comparable` name without `.md`; with `every_folder`, also those in the folders
     it skips, as Obsidian sees them to resolve a link."""

@@ -13,7 +13,7 @@ import binascii
 import datetime
 import itertools
 import json
-import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -348,15 +348,14 @@ class KBSides:
 
         is_amended = is_edit_to_rewrite("HEAD") and not corrections.is_closed(self._last_correction_id())
         subject = ai_copy.git(copy, "log", "-1", "--format=%s").strip() if is_amended else change.label
-        listing = "\0".join(paths)
-        pathspec = ["--pathspec-from-file=-", "--pathspec-file-nul"]
-        self._with_lock_retries(lambda: ai_copy.git(copy, "--literal-pathspecs", "add", "-A", *pathspec, stdin=listing))
-        committed = subprocess.run(
-            [*ai_copy.GIT, "-C", str(copy), "--literal-pathspecs", "commit", "-q", "--allow-empty",
-             *(["--amend"] if is_amended else []), "-m", f"{subject}\n\n{trailer}", "--only", *pathspec],
-            input=listing, capture_output=True, text=True)
-        if committed.returncode != 0:
-            raise ai_copy.Invalid(ai_copy.failure("commit", committed.stderr))
+        self._with_lock_retries(lambda: self._stage(copy, paths))
+        with tempfile.TemporaryDirectory() as index_folder:
+            # An index of the last commit and these files alone: the agent's own index may hold its open work.
+            index = {"GIT_INDEX_FILE": str(Path(index_folder) / "index")}
+            ai_copy.git(copy, "read-tree", "HEAD", env=index)
+            self._stage(copy, paths, index)
+            ai_copy.git(copy, "commit", "-q", "--allow-empty", *(["--amend"] if is_amended else []),
+                        "-m", f"{subject}\n\n{trailer}", env=index)
         # A note back to its text before one of the user's last edits takes back that edit and the ones after it: an edit the
         # user explained is a commit of its own, and so is the change that undoes it.
         tree = ai_copy.git(copy, "rev-parse", "HEAD^{tree}")
@@ -367,6 +366,19 @@ class KBSides:
                 return ""
             if not is_edit_to_rewrite(commit_before):
                 return self._last_correction_id()
+
+    @staticmethod
+    def _stage(repository: Path, paths: list[str], index: dict[str, str] | None = None) -> None:
+        """Stage the files and folders at `paths` as they are on the disk. The Mac's disk finds `tools.md` under `Tools.md`
+        too, so git alone would keep the old name after a rename that changes only the case."""
+        old_paths = [path for path in paths if kb_module.is_other_case_on_disk(repository, path)]
+        current_paths = [path for path in paths if path not in old_paths]
+        for listed_paths, command in ((old_paths, ["rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch"]),
+                                      (current_paths, ["add", "-A"])):
+            if listed_paths:
+                ai_copy.git(repository, *command, "--pathspec-from-file=-", "--pathspec-file-nul", stdin="\0".join(listed_paths),
+                            env={"GIT_LITERAL_PATHSPECS": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.ignorecase",
+                                 "GIT_CONFIG_VALUE_0": "false", **(index or {})})
 
     def _last_correction_id(self) -> str:
         """The correction the last commit of the agent's branch makes; "" when it makes none."""
