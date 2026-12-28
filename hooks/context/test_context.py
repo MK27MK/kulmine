@@ -142,7 +142,8 @@ class Hook(unittest.TestCase):
 
     def approve(self, path: str) -> None:
         store = mark_unapproved_context.approvals.Store(self.root)
-        store.approve_file({"path": path, "sections": {s["key"]: s["text"] for s in store.file_status(path)}})
+        store.approve({"path": path, "sections": {section["key"]: {"text": section["text"], "elements": None}
+                                                  for section in store.file_status(path)}})
 
     def test_a_mark_on_many_changed_sections_stays_whole(self) -> None:
         sections = [f"## Question {number}\n\n" + "Yes, for every order. " * 100 for number in range(30)]

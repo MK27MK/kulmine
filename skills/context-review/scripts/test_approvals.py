@@ -62,6 +62,13 @@ def repository() -> Path:
     return Path(folder).resolve()
 
 
+def approve(store: approvals.Store, path: str, *keys: str, **choices) -> dict:
+    """Approve whole sections of a file: all of them, or the ones that `keys` names."""
+    return store.approve({"path": path, "sections": {
+        section["key"]: {"text": section["text"], "elements": None} for section in store.file_status(path)
+        if not keys or section["key"] in keys}, **choices})
+
+
 class Sections(unittest.TestCase):
     def test_a_file_splits_at_each_heading_outside_code_blocks(self) -> None:
         found = approvals.sections(GUIDE)
@@ -92,42 +99,36 @@ class Store(unittest.TestCase):
 
     def test_a_section_is_new_then_approved_then_changed_when_its_text_moves(self) -> None:
         self.assertEqual(set(self.status().values()), {"new"})
-        section = next(s for s in self.store.file_status("README.md") if s["key"] == "Shop › Opening hours")
-        self.store.approve({"path": "README.md", "key": section["key"], "text": section["text"]})
+        approve(self.store, "README.md", "Shop › Opening hours")
         self.assertEqual(self.status()["Shop › Opening hours"], "approved")
         (self.root / "README.md").write_text(GUIDE.replace("Nine to five.", "Ten to six."))
-        changed = next(s for s in self.store.file_status("README.md") if s["key"] == "Shop › Opening hours")
-        self.assertEqual(changed["status"], "changed")
-        self.assertIn("Nine to five.", changed["approved"])
+        changed_section = next(section for section in self.store.file_status("README.md") if section["key"] == "Shop › Opening hours")
+        self.assertEqual(changed_section["status"], "changed")
+        self.assertIn("Nine to five.", changed_section["compared"])
 
-    def test_an_approval_of_text_that_changed_on_disk_is_refused(self) -> None:
-        with self.assertRaises(approvals.Conflict):
-            self.store.approve({"path": "README.md", "key": "Shop", "text": "## Shop\n\nsomething else"})
-
-    def test_approving_a_whole_file_and_pruning_sections_that_left_it(self) -> None:
-        seen = {s["key"]: s["text"] for s in self.store.file_status("README.md")}
-        self.store.approve_file({"path": "README.md", "sections": seen})
-        self.assertEqual(set(self.status().values()), {"approved"})
-        (self.root / "README.md").write_text("# Shop\n\nHow the shop works.\n")
-        self.store.approve({"path": "README.md", "key": "Shop", "text": "# Shop\n\nHow the shop works."})
-        self.assertEqual(list(json.loads((self.root / approvals.STORE).read_text())["files"]["README.md"]), ["Shop"])
-
-    def test_one_request_takes_back_the_approvals_of_a_whole_file(self) -> None:
-        self.store.approve({"path": "README.md", "key": "Shop"})
-        (self.root / "README.md").write_text(GUIDE.replace("How the shop works.", "How the shop sells."))
-        sections_before = self.store.file_status("README.md")
-        seen_file = {"path": "README.md", "sections": {section["key"]: section["text"] for section in sections_before}}
-        self.store.approve_file(seen_file)
-        self.assertEqual(set(self.status().values()), {"approved"})
-        self.store.approve_file({**seen_file, "approved": False, "before": {section["key"]: section["approved"] for section in sections_before}})
-        self.assertEqual(self.store.file_status("README.md"), sections_before)
-
-    def test_a_section_changed_on_disk_refuses_the_approval_of_the_whole_file(self) -> None:
-        seen_text_by_key = {section["key"]: section["text"] for section in self.store.file_status("README.md")}
+    def test_a_section_that_changed_on_disk_refuses_the_approval_of_the_whole_file(self) -> None:
+        sections_seen = {section["key"]: {"text": section["text"], "elements": None} for section in self.store.file_status("README.md")}
         (self.root / "README.md").write_text(GUIDE.replace("Keep them.", "Throw them away."))
         with self.assertRaises(approvals.Conflict):
-            self.store.approve_file({"path": "README.md", "sections": seen_text_by_key})
+            self.store.approve({"path": "README.md", "sections": sections_seen})
         self.assertEqual(set(self.status().values()), {"new"})
+
+    def test_approving_a_whole_file_and_pruning_sections_that_left_it(self) -> None:
+        approve(self.store, "README.md")
+        self.assertEqual(set(self.status().values()), {"approved"})
+        (self.root / "README.md").write_text("# Shop\n\nHow the shop works.\n")
+        approve(self.store, "README.md")
+        self.assertEqual(list(json.loads((self.root / approvals.STORE).read_text())["files"]["README.md"]), ["Shop"])
+
+    def test_one_request_undoes_the_approval_of_a_whole_file(self) -> None:
+        approve(self.store, "README.md", "Shop")
+        (self.root / "README.md").write_text(GUIDE.replace("How the shop works.", "How the shop sells."))
+        sections_before, stored_bytes = self.store.file_status("README.md"), (self.root / approvals.STORE).read_bytes()
+        answer = approve(self.store, "README.md")
+        self.assertEqual(set(self.status().values()), {"approved"})
+        self.store.restore_approvals({"path": "README.md", "approvals": answer["replaced"]})
+        self.assertEqual(self.store.file_status("README.md"), sections_before)
+        self.assertEqual((self.root / approvals.STORE).read_bytes(), stored_bytes)
 
     def test_old_glossary_state_moves_into_the_store(self) -> None:
         (self.root / ".glossary.json").write_text(json.dumps({"approved": {"Till": {
@@ -265,10 +266,14 @@ class Server(unittest.TestCase):
             self.assertEqual(json.load(response)["files"][0]["path"], "README.md")
         with urllib.request.urlopen(self.url + "/api/review/file?path=README.md") as response:
             section = json.load(response)["sections"][1]
-        self.assertEqual(self.post("/api/review/approve", {"path": "README.md", "key": section["key"],
-                                                            "text": section["text"]}), 200)
-        self.assertEqual(self.post("/api/review/approve", {"path": "README.md", "key": section["key"],
-                                                            "text": section["text"]}, header=False), 403)
+        approval = {"path": "README.md", "sections": {section["key"]: {"text": section["text"], "elements": None}}}
+        self.assertEqual(self.post("/api/review/approve", approval), 200)
+        self.assertEqual(self.post("/api/review/approve", approval, header=False), 403)
+        approval["sections"][section["key"]]["elements"] = ["gone"]
+        self.assertEqual(self.post("/api/review/approve", approval), 409)
+        self.assertEqual(self.post("/api/review/restore-approvals", {
+            "path": "README.md", "approvals": {section["key"]: {"approved": None, "partly": None}}}), 200)
+        self.assertEqual(review.Handler.store.file_status("README.md")[1]["status"], "new")
 
     def test_the_search_finds_sections_and_terms_those_with_the_words_in_their_name_first(self) -> None:
         (self.root / "GLOSSARY.md").write_text("## Language\n\n**Till**:\n_Aliases_: Register\nWhere the shop takes money.\n")
@@ -283,22 +288,6 @@ class Server(unittest.TestCase):
         self.assertEqual(search("register"), [("GLOSSARY.md", "Till", "Register")])
         self.assertEqual(search("till six"), [("HOURS.md", "Closing", "Count the till")])
         self.assertEqual(search(" "), [])
-
-    def test_the_undo_of_an_approval_keeps_the_text_approved_before_it(self) -> None:
-        store = review.Handler.store
-        store.approve({"path": "README.md", "key": "Shop"})
-        (self.root / "README.md").write_text(GUIDE.replace("How the shop works.", "How the shop sells."))
-
-        def shop_section() -> dict:
-            return next(section for section in store.file_status("README.md") if section["key"] == "Shop")
-
-        rewritten_shop = shop_section()
-        self.assertEqual(rewritten_shop["status"], "changed")
-        self.post("/api/review/approve", {"path": "README.md", "key": "Shop", "text": rewritten_shop["text"]})
-        self.assertEqual(shop_section()["status"], "approved")
-        self.post("/api/review/approve", {"path": "README.md", "key": "Shop", "text": rewritten_shop["text"],
-                                          "approved": False, "before": rewritten_shop["approved"]})
-        self.assertEqual(shop_section(), rewritten_shop)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import approvals  # noqa: E402
 import disabled  # noqa: E402
+from test_approvals import approve  # noqa: E402
 
 RULES = """# Rules
 
@@ -63,12 +64,11 @@ class Disabling(unittest.TestCase):
         self.assertEqual(self.rules.read_text(), RULES)
 
     def test_the_comparison_of_a_changed_section_leaves_out_the_parts_disabled_since(self) -> None:
-        self.store.approve({"path": "AGENTS.md", "key": "Rules"})
+        approve(self.store, "AGENTS.md")
         self.rules.write_text(RULES.replace("in English", "in plain English"))
         self.disable_lines(4, 5)
         self.store.disable({"path": "AGENTS.md", "start": {"line": 6, "column": 17}, "end": {"line": 6, "column": 28}, "text": "and focused"})
         [section] = self.store.file_status("AGENTS.md")
-        self.assertIn("Never push to main.", section["approved"])
         self.assertEqual(section["compared"], RULES.strip().replace("- Never push to main.\n  Open a pull request instead.\n", "").replace("small and focused on", "small on"))
 
     def test_neighbouring_parts_come_back_in_any_order(self) -> None:
@@ -166,8 +166,7 @@ class Disabling(unittest.TestCase):
                                 "end": {"line": 2, "column": 0}, "text": "x"})
 
     def test_an_approved_section_stays_approved_through_a_disable(self) -> None:
-        section = self.store.file_status("AGENTS.md")[0]
-        self.store.approve({"path": "AGENTS.md", "key": section["key"], "text": section["text"]})
+        approve(self.store, "AGENTS.md")
         self.disable_lines(3, 3)
         section_after_disable = self.store.file_status("AGENTS.md")[0]
         self.assertEqual(section_after_disable["status"], "approved")

@@ -4,11 +4,13 @@
 The files under review are every markdown file git tracks or would track (untracked files that `.gitignore` does not
 exclude), outside `vendor/`, `node_modules/` and `.kulmine/`. They have two sides: the harness files, which instruct the
 agent (`hooks/instructions/harness_files.py`) and which the user manages on the Architecture screen, and the project
-context, all the others, on the Context screen. Each file is split into sections, one per heading, plus the text before
-the first heading; a section's key is the path of headings that leads to it, such as `Rules › Before committing`. The
-root `GLOSSARY.md` is reviewed term by term by `skills/domain-modeling/scripts/glossary.py` instead.
+context, all the others, on the Context screen. A file has sections, one per heading, plus the text before the first
+heading (`file_sections.py`); a section's key is the path of headings that leads to it, such as `Rules › Before committing`.
+A section has elements, such as a paragraph or a list item (`elements.py`), and the person approves each of them or all of a
+section at once (`section_review.py`). The root `GLOSSARY.md` has terms in place of sections
+(`skills/domain-modeling/scripts/glossary.py`).
 
-An approval holds the exact text the person approved, so a section the agent changes afterwards shows as changed, with
+An approval holds the exact text the person approved, so an element the agent changes afterwards shows as changed, with
 the approved text beside it, until the person approves it again. Approvals and comments live in
 `.kulmine/approvals.json`, committed with the project so every clone and cloud session sees them. The older glossary
 state files, `.glossary.json` and `.kulmine/glossary.json`, are read into it once and removed at the next write.
@@ -17,15 +19,15 @@ A comment is `{id, path, key, by, text, at, resolved}`, with `quote` and `nth` w
 (the passage's words, and how many times the section holds them before it) and `answers`, the id of the comment that opened
 its thread, when it answers one. A comment on a term has `term` in place of `path` and `key`.
 
-Status of a section: `approved` (its text is the approved text), `changed` (approved once, the text differs since),
-`new` (never approved). Standard library only, Python 3.9 or later.
+Status of a section: `approved` (each of its elements is, and none is missing), `changed` (approved whole once, an element
+differs since), `new` (never approved whole). A heading with only subsections under it follows their status and is left out
+of the counts. Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -33,12 +35,15 @@ import threading
 import uuid
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 
 import disabled
+import section_review
+from elements import read_approved
+from file_sections import FENCE, SEPARATOR, TOP, Section, line_numbers, line_ranges, normal, section_lines, sections  # noqa: F401
+from section_review import NO_TEXTS, SectionReview
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks" / "instructions"))
 import harness_files  # noqa: E402
@@ -47,79 +52,14 @@ STORE = Path(".kulmine") / "approvals.json"
 OLD_GLOSSARY_STATES = (Path(".glossary.json"), Path(".kulmine") / "glossary.json")
 GLOSSARY = "GLOSSARY.md"
 EXCLUDED_DIRS = {"vendor", "node_modules", ".kulmine"}
-HEADING = re.compile(r"^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$")
-FENCE = re.compile(r"^[ \t]*(```|~~~)")
-SEPARATOR = " › "
-TOP = "(top of the file)"
 # The words the screen shows for the text before the first heading.
 SHOWN_TOP = "Top of the file"
 # The most matches a search answers with.
 N_OF_SHOWN_MATCHES = 60
 
 
-@dataclass
-class Section:
-    key: str
-    heading: str
-    line: int
-    text: str
-
-
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def normal(text: str) -> str:
-    """The text with trailing spaces and blank lines at either end dropped, so they never count as a change."""
-    return "\n".join(line.rstrip() for line in text.strip("\n").splitlines()).strip()
-
-
-def sections(source: str) -> list[Section]:
-    """The file split at every heading outside a code block; the text before the first heading when it has any."""
-    lines = source.split("\n")
-    starts: list[tuple[int, int, str]] = []
-    fence = None
-    for number, line in enumerate(lines):
-        opening = FENCE.match(line)
-        if opening:
-            fence = None if fence == opening[1] else (fence or opening[1])
-            continue
-        heading = None if fence else HEADING.match(line)
-        if heading:
-            starts.append((number, len(heading[1]), heading[2]))
-    found: list[Section] = []
-    first = starts[0][0] if starts else len(lines)
-    if normal("\n".join(lines[:first])):
-        found.append(Section(TOP, TOP, 1, normal("\n".join(lines[:first]))))
-    trail: list[tuple[int, str]] = []
-    seen: dict[str, int] = {}
-    for index, (number, level, title) in enumerate(starts):
-        trail = [(lvl, name) for lvl, name in trail if lvl < level] + [(level, title)]
-        key = SEPARATOR.join(name for _, name in trail)
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] > 1:
-            key = f"{key} ({seen[key]})"
-        end = starts[index + 1][0] if index + 1 < len(starts) else len(lines)
-        found.append(Section(key, title, number + 1, normal("\n".join(lines[number:end]))))
-    return found
-
-
-def section_lines(source: str) -> list[list[tuple[int, str]]]:
-    """For each section of `sections(source)`, in the same order, the lines the page shows under its heading: each
-    line's number in the file and its text without trailing spaces, the blank lines at either end left out."""
-    found_sections = sections(source)
-    lines = source.split("\n")
-    bodies = []
-    for index, section in enumerate(found_sections):
-        first = 1 if section.key == TOP else section.line + 1
-        end = found_sections[index + 1].line if index + 1 < len(found_sections) else len(lines) + 1
-        body = [(number, lines[number - 1].rstrip()) for number in range(first, end)]
-        while body and not body[0][1]:
-            body.pop(0)
-        while body and not body[-1][1]:
-            body.pop()
-        bodies.append(body)
-    return bodies
 
 
 def git_root(start: Path) -> Path:
@@ -299,9 +239,94 @@ def answer_thread(comments: list[dict], comment_id: str, text: str) -> dict:
     return answer
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The approved texts in the state, by path and by the key of the section.
+
+def texts_of(state: dict, path: str, key: str) -> dict:
+    """The approved texts of a section, in the form of `section_review.py`."""
+    return {"approved": state["files"].get(path, {}).get(key), "partly": state.get("partly", {}).get(path, {}).get(key)}
+
+
+def keep_texts(state: dict, path: str, texts_by_key: dict[str, dict], keys_in_order: list[str]) -> None:
+    """Write the approved texts of some sections of a file. A map keeps its order, and a new section takes its place in the
+    order of the file, so that an undo gives back the same state."""
+    for state_name, text_name in (("files", "approved"), ("partly", "partly")):
+        texts_by_path = state.setdefault(state_name, {})
+        kept_text_by_key = dict(texts_by_path.get(path, {}))
+        for key, texts in texts_by_key.items():
+            if texts.get(text_name) is None:
+                kept_text_by_key.pop(key, None)
+            else:
+                insert_in_order(kept_text_by_key, key, str(texts[text_name]), keys_in_order)
+        if kept_text_by_key:
+            insert_in_order(texts_by_path, path, kept_text_by_key, sorted({*texts_by_path, path}))
+        else:
+            texts_by_path.pop(path, None)
+    if not state["partly"]:
+        # A state without partly approved sections reads as it did before they existed.
+        del state["partly"]
+
+
+def parts_by_section(placed_parts: list[dict], ranges: list[tuple[int, int]]) -> list[list[dict]]:
+    """The disabled parts whose place is in each section of a file, from the line ranges of the sections. The first section
+    takes the parts above it too."""
+    return [[part for part in placed_parts if (first if index else 0) <= part.get("after_line", part.get("line", 0)) < end]
+            for index, (first, end) in enumerate(ranges)]
+
+
+def has_only_subsections(review: SectionReview, reviews: list[SectionReview]) -> bool:
+    """Whether a section is a heading with nothing but subsections under it, so nobody reviews it on its own."""
+    return review.is_heading_alone and any(other.section.parent == review.section.key for other in reviews)
+
+
+def statuses(reviews: list[SectionReview]) -> list[str]:
+    """The status of each section of a file. A heading with only subsections has the status they share, else `changed`."""
+    found_statuses: list[str] = []
+    for index, review in enumerate(reviews):
+        if not has_only_subsections(review, reviews):
+            found_statuses.append(review.status)
+            continue
+        statuses_below = set()
+        for other in reviews[index + 1:]:
+            if other.section.level <= review.section.level:
+                break
+            if not has_only_subsections(other, reviews):
+                statuses_below.add(other.status)
+        found_statuses.append(statuses_below.pop() if len(statuses_below) == 1 else "changed")
+    return found_statuses
+
+
+def element_answers(review: SectionReview, numbers: list[int]) -> list[dict]:
+    """The elements of a section as the page reads them. `numbers` are the numbers in the file of the section's lines, and
+    `before` counts the lines of the approved text from 1."""
+    answers = []
+    for comparison in review.comparisons:
+        current, approved = comparison.current, comparison.approved
+        element = current or approved
+        answers.append({
+            "id": comparison.id, "kind": element.kind, "depth": element.depth, "name": element.name, "status": comparison.status,
+            "first": numbers[current.first] if current else None, "last": numbers[current.last] if current else None,
+            "before": {"first": approved.first + 1, "last": approved.last + 1}
+            if comparison.status in ("changed", "removed") else None})
+    return answers
+
+
+def insert_in_order(mapping: dict, key: str, entry, keys_in_order: list[str]) -> None:
+    """Set `mapping[key]`; a new key goes before the first one that follows it in `keys_in_order`."""
+    if key not in mapping:
+        keys_after = set(keys_in_order[keys_in_order.index(key) + 1:])
+        next_key = next((other_key for other_key in mapping if other_key in keys_after), None)
+        entries_after = {} if next_key is None else {
+            other_key: mapping.pop(other_key) for other_key in list(mapping)[list(mapping).index(next_key):]}
+        mapping[key] = entry
+        mapping.update(entries_after)
+    mapping[key] = entry
+
+
 class Store:
-    """`.kulmine/approvals.json`: `files` maps a path to its approved sections (key to text), `comments` holds the
-    comments on sections, `glossary` the glossary's own state (`approved` terms and `comments`)."""
+    """`.kulmine/approvals.json`: `files` maps a path to its approved sections (key to text), `partly` maps it to the sections
+    in their first review with some elements approved (key to the text of those), `comments` holds the comments on sections,
+    `glossary` the glossary's own state (`approved` terms and `comments`)."""
 
     lock = threading.Lock()
 
@@ -348,34 +373,55 @@ class Store:
     # -----------------------------------------------------------------------------------------------------------------
     # Status
 
-    def file_status(self, path: str, state: dict | None = None) -> list[dict]:
-        """Every section of `path` with its status, its text and the number of its threads that wait for the agent. A changed
-        one has the approved text too, and in `compared` that text without the parts disabled since: the page shows those at
-        their place, and the comparison would show them again as removed."""
-        state = state or self.read()
-        try:
-            source = (self.root / path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+    def file_status(self, path: str) -> list[dict]:
+        """Every section of `path` with its place in the outline, its status, its text, its elements, the parts disabled in it
+        and the number of its threads that wait for the agent. `compared` is its approved text without the parts disabled
+        since: the page shows those at their place, and the comparison would show them again as removed."""
+        state = self.read()
+        source = self.source_of(path)
+        if source is None:
             return []
-        approved = state["files"].get(path, {})
+        source_lines = source.split("\n")
         n_of_open_threads_by_key = Counter(thread["key"] for thread in open_threads(state["comments"]) if thread["path"] == path)
-        found_sections = sections(source)
         placed_parts, _ = disabled.layout(self.root, path, source)
-        found = []
-        for index, (section, body) in enumerate(zip(found_sections, section_lines(source))):
-            before = approved.get(section.key)
-            status = "new" if before is None else "approved" if normal(before) == section.text else "changed"
-            next_line = found_sections[index + 1].line if index + 1 < len(found_sections) else float("inf")
-            first_line = section.line if index else 0
-            own_parts = [part for part in placed_parts
-                         if first_line <= part.get("after_line", part.get("line", 0)) < next_line]
-            found.append({"key": section.key, "heading": section.heading, "line": section.line, "text": section.text,
-                          "status": status, "approved": before if status == "changed" else None,
-                          "compared": disabled.without_parts(before, self.root, path, {part["id"] for part in own_parts})
-                          if status == "changed" else None,
-                          "n_of_open_threads": n_of_open_threads_by_key[section.key],
-                          "lines": [{"number": number, "text": text} for number, text in body], "disabled": own_parts})
-        return found
+        reviews = self.reviews(path, source, state, placed_parts)
+        ranges = line_ranges([review.section for review in reviews], len(source_lines))
+        section_answers = []
+        for review, status, (first, end), body, own_parts in zip(reviews, statuses(reviews), ranges, section_lines(source),
+                                                                 parts_by_section(placed_parts, ranges)):
+            section = review.section
+            compared = None if review.compared_text is None else read_approved(review.compared_text, section.is_top).text
+            section_answers.append({
+                "key": section.key, "heading": section.heading, "line": section.line, "level": section.level,
+                "parent": section.parent, "text": section.text, "status": status, "compared": compared,
+                "is_first_review": review.is_first_review,
+                "elements": element_answers(review, line_numbers(source_lines, first, end)),
+                "n_of_open_threads": n_of_open_threads_by_key[section.key],
+                "lines": [{"number": number, "text": text} for number, text in body],
+                "disabled": own_parts})
+        return section_answers
+
+    def source_of(self, path: str) -> str | None:
+        """The text of a file, None when it is gone or not a text."""
+        try:
+            return (self.root / path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    def reviews(self, path: str, source: str, state: dict, placed_parts: list[dict] | None = None) -> list[SectionReview]:
+        """The review of each section of a file. `placed_parts` are its disabled parts as `disabled.layout` gives them."""
+        found_sections = sections(source)
+        if placed_parts is None:
+            placed_parts, _ = disabled.layout(self.root, path, source)
+        reviews = []
+        ranges = line_ranges(found_sections, source.count("\n") + 1)
+        for section, own_parts in zip(found_sections, parts_by_section(placed_parts, ranges)):
+            texts = texts_of(state, path, section.key)
+            compared_text = section_review.text_of(texts)
+            if compared_text is not None and normal(compared_text) != section.text:
+                compared_text = disabled.without_parts(compared_text, self.root, path, {part["id"] for part in own_parts})
+            reviews.append(SectionReview(section, texts, None if compared_text is None else normal(compared_text)))
+        return reviews
 
     def lost_parts(self, path: str) -> list[dict]:
         """The disabled parts of `path` whose place in the file is gone, for the person to place. An empty file has no section
@@ -393,9 +439,9 @@ class Store:
         n_of_open_threads_by_path = Counter(thread["path"] for thread in open_threads(state["comments"]))
         files = []
         for path in context_files(self.root):
-            counts = {"approved": 0, "changed": 0, "new": 0}
-            for section in self.file_status(path, state):
-                counts[section["status"]] += 1
+            reviews = self.reviews(path, self.source_of(path) or "", state)
+            counts = {"approved": 0, "changed": 0, "new": 0, **Counter(
+                review.status for review in reviews if not has_only_subsections(review, reviews))}
             files.append({"path": path, "is_harness": harness_files.is_harness_path(path), **counts,
                           "comments": n_of_open_threads_by_path[path]})
         glossary = self.glossary_counts(state)
@@ -463,50 +509,64 @@ class Store:
     # -----------------------------------------------------------------------------------------------------------------
     # Changes the person made on the screens
 
-    def current(self, path: str, seen_text_by_key: dict[str, str | None]) -> list[Section]:
-        """The sections of `path` with these keys as the file holds them now; Conflict if one no longer has the text the page
-        saw."""
+    def checked_source(self, path: str, seen_text_by_key: dict[str, str | None]) -> str:
+        """The text of `path`; Conflict if one of these sections no longer has the text the page saw."""
         if not is_context(path) or path not in context_files(self.root):
             raise Invalid(f"{path} is no longer in the project. Reload the page.")
-        section_by_key = {section.key: section for section in sections((self.root / path).read_text(encoding="utf-8"))}
+        source = (self.root / path).read_text(encoding="utf-8")
+        section_by_key = {section.key: section for section in sections(source)}
         for key, seen_text in seen_text_by_key.items():
             section = section_by_key.get(key)
             if section is None or (seen_text is not None and normal(seen_text) != section.text):
                 raise Conflict(f"“{key}” changed in {path}. Review the new text.")
-        return [section_by_key[key] for key in seen_text_by_key]
+        return source
 
-    def approve(self, body: dict) -> None:
-        """Approve the section `key`, or take its approval back, as `approve_file` does with several."""
-        key = body.get("key") or ""
-        self.approve_file({**body, "sections": {key: body.get("text")}, "before": {key: body.get("before")}})
-
-    def approve_file(self, body: dict) -> None:
-        """Approve the `sections` of a file, each key with the text the page saw, as long as none changed since. With `approved`
-        false it takes their approvals back, and `before` holds the text approved before each, to compare with again."""
-        path, before_by_key = body.get("path") or "", body.get("before") or {}
+    def approve(self, body: dict) -> dict:
+        """Approve parts of a file, as long as none changed since the page read them: `sections` maps each key to
+        `{text, elements}`, the text the page saw and the ids of the elements to approve, None for the whole section. With
+        `approved` false it takes the approvals back, and `earlier` maps a key to the approved texts to compare with again.
+        Returns in `replaced` the approved texts of each section before the change, for `restore_approvals`."""
+        path, sections_seen, earlier_by_key = body.get("path") or "", body.get("sections") or {}, body.get("earlier") or {}
         with self.lock:
             state = self.read()
-            current_sections = self.current(path, body.get("sections") or {})
-            approved = state["files"].setdefault(path, {})
-            for section in current_sections:
-                if body.get("approved", True):
-                    approved[section.key] = section.text
-                elif before_by_key.get(section.key):
-                    approved[section.key] = str(before_by_key[section.key])
-                else:
-                    approved.pop(section.key, None)
-            self.prune(state)
-            self.write(state)
+            source = self.checked_source(path, {key: seen.get("text") for key, seen in sections_seen.items()})
+            review_by_key = {review.section.key: review for review in self.reviews(path, source, state)}
+            texts_by_key = {}
+            for key, seen in sections_seen.items():
+                review, element_ids = review_by_key[key], seen.get("elements")
+                if set(element_ids or ()) - {comparison.id for comparison in review.comparisons}:
+                    raise Conflict(f"“{key}” changed in {path}. Review the new text.")
+                texts_by_key[key] = (section_review.approve(review, element_ids) if body.get("approved", True)
+                                     else section_review.take_back(review, element_ids, earlier_by_key.get(key)))
+            return self.replace_texts(state, path, texts_by_key, list(review_by_key))
+
+    def restore_approvals(self, body: dict) -> dict:
+        """Put back the approved texts of some sections of a file, the undo of `approve`: `approvals` in the form of
+        `replaced`."""
+        path, texts_by_key = body.get("path") or "", body.get("approvals") or {}
+        with self.lock:
+            state = self.read()
+            keys_in_order = [section.key for section in sections(self.checked_source(path, dict.fromkeys(texts_by_key)))]
+            return self.replace_texts(state, path, texts_by_key, keys_in_order)
+
+    def replace_texts(self, state: dict, path: str, texts_by_key: dict[str, dict], keys_in_order: list[str]) -> dict:
+        """Write the approved texts of some sections and return the ones they replace."""
+        replaced_texts_by_key = {key: texts_of(state, path, key) for key in texts_by_key}
+        keep_texts(state, path, texts_by_key, keys_in_order)
+        self.prune(state)
+        self.write(state)
+        return {"replaced": replaced_texts_by_key}
 
     def prune(self, state: dict) -> None:
         """Drop the approvals of files that no longer exist and of sections no longer in their file."""
         files = set(context_files(self.root))
-        for path in list(state["files"]):
-            if path not in files:
-                del state["files"][path]
+        for path in {**state["files"], **state.get("partly", {})}:
+            source = self.source_of(path) if path in files else ""
+            if source is None:
                 continue
-            keys = {s.key for s in sections((self.root / path).read_text(encoding="utf-8"))}
-            state["files"][path] = {k: v for k, v in state["files"][path].items() if k in keys}
+            keys = [section.key for section in sections(source)]
+            approved_keys = {*state["files"].get(path, {}), *state.get("partly", {}).get(path, {})}
+            keep_texts(state, path, dict.fromkeys(approved_keys - set(keys), NO_TEXTS), keys)
 
     def disable(self, body: dict) -> dict:
         """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
@@ -530,7 +590,8 @@ class Store:
         the person made the change. The errors of `disabled.py` become this module's own."""
         with self.lock:
             state = self.read()
-            approved_before = {s["key"] for s in self.file_status(path, state) if s["status"] == "approved"}
+            approved_keys = {review.section.key for review in self.reviews(path, self.source_of(path) or "", state)
+                             if review.status == "approved"}
             try:
                 result = change()
             except disabled.Lost as error:
@@ -539,10 +600,9 @@ class Store:
                 raise Conflict(str(error)) from error
             except disabled.Invalid as error:
                 raise Invalid(str(error)) from error
-            approved = state["files"].setdefault(path, {})
-            for section in sections((self.root / path).read_text(encoding="utf-8")):
-                if section.key in approved_before:
-                    approved[section.key] = section.text
+            new_sections = sections(self.source_of(path) or "")
+            keep_texts(state, path, {section.key: {"approved": section.text, "partly": None} for section in new_sections
+                                     if section.key in approved_keys}, [section.key for section in new_sections])
             self.prune(state)
             self.write(state)
             return result
@@ -570,7 +630,7 @@ class Store:
                 place = {"path": opener["path"], "key": opener["key"]}
             else:
                 place = {"path": body.get("path") or "", "key": body.get("key") or ""}
-                self.current(place["path"], {place["key"]: None})
+                self.checked_source(place["path"], {place["key"]: None})
             comment = add_comment(state["comments"], place, body, by="user")
             self.write(state)
             return comment
