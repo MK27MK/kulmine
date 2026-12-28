@@ -194,10 +194,10 @@ function keepSetupChange({ change }, label) {
 }
 
 const skip = key => changes.runNext(async () => {
-  const { name } = [setup.next, setup.suggestion].find(proposal => proposal?.key === key);
+  const { name, owner } = [setup.next, setup.suggestion].find(proposal => proposal?.key === key);
   const newSetup = await post("/api/setup/skip", { name: key, is_skipped: true });
   showSetup(newSetup);
-  keepSetupChange(newSetup, `Skipped ${name}`);
+  keepSetupChange(newSetup, `Skipped ${name}${owner === "project" ? " for everyone on the project" : ""}`);
 });
 
 // ---- The form at the address takes the place of the list until the user ends it or goes back.

@@ -87,7 +87,8 @@ PRINT_SCREEN = """print({ drawing: drawings.at(-1), controls: controls(), projec
   isFailed: !elements["#failure"].hidden, reason: elements["#reason"].innerHTML });"""
 SKIP_THE_STEP = """await elements["#setup"].onclick({ target: {
   closest: selector => selector === "[data-skip]" ? { dataset: { skip: "project" } } : null } });"""
-PROJECT_STEP = {"key": "project", "name": "Project files", "benefit": "Fits kulmine to the project.", "n_of_steps_left": 3,
+PROJECT_STEP = {"key": "project", "owner": "project", "name": "Project files", "benefit": "Fits kulmine to the project.",
+                "n_of_steps_left": 3,
                 "action": {"words": "Prepare the project", "screen": "", "request": "/kulmine:setup project",
                            "link": "claude://code/new"}}
 
@@ -232,13 +233,14 @@ class PartsToSetUp(Screen):
 
     def test_a_skipped_step_comes_back_with_undo(self) -> None:
         after_skip, after_undo = setup_answer(change="c1", next=None), setup_answer(change="c2")
+        skip_message = "Skipped Project files for everyone on the project"
         self.assertEqual(self.printed([self.answer()], SKIP_THE_STEP + """print(hasStep());
             await elements["#undo"].onclick(); print(hasStep());
             await elements["#redo"].onclick(); print([hasStep(), setupChanges, toasts]);""",
                                       [setup_answer(), after_skip, after_undo, {**after_skip, "change": "c3"}]),
                          [False, True, [False, [["/api/setup/skip", {"name": "project", "is_skipped": True}],
                                                 ["/api/setup/restore", {"change": "c1"}], ["/api/setup/restore", {"change": "c2"}]],
-                                        ["Skipped Project files", "Undone: Skipped Project files", "Redone: Skipped Project files"]]])
+                                        [skip_message, f"Undone: {skip_message}", f"Redone: {skip_message}"]]])
 
     def test_a_form_takes_the_place_of_the_list_until_the_user_ends_it(self) -> None:
         self.assertEqual(self.printed([self.answer()], """

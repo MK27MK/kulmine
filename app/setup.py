@@ -445,7 +445,8 @@ def next_step(state_by_key: dict[str, State]) -> dict | None:
         return None
     step = steps_left[0]
     action, benefit = proposal(step, state_by_key)
-    return {"key": step.key, "name": step.name, "benefit": benefit, "action": action._asdict(), "n_of_steps_left": len(steps_left)}
+    return {"key": step.key, "owner": PART_BY_KEY[step.part_keys[0]].owner, "name": step.name, "benefit": benefit,
+            "action": action._asdict(), "n_of_steps_left": len(steps_left)}
 
 
 def suggestion(project: Project, state_by_key: dict[str, State]) -> dict | None:
@@ -454,7 +455,7 @@ def suggestion(project: Project, state_by_key: dict[str, State]) -> dict | None:
     for part in SUGGESTED_PARTS:
         reason = part.find_reason(project) if state_by_key[part.key].is_left else ""
         if reason:
-            return {"key": part.key, "name": part.name, "reason": reason, "benefit": part.benefit,
+            return {"key": part.key, "owner": part.owner, "name": part.name, "reason": reason, "benefit": part.benefit,
                     "action": action_of(part, state_by_key[part.key])._asdict()}
     return None
 
@@ -572,10 +573,12 @@ def listing(project: Project, is_every_part: bool) -> str:
         lines += [f"  {MARK_BY_STATUS[state_by_key[part.key].status]} {part.name:<{width}}  {described(state_by_key[part.key])}"
                   for part in shown_parts]
     step = next_step(state_by_key)
-    if step:
-        action = Action(**step["action"])
-        lines += ["", f"Next: {action.words} ({counted(step['n_of_steps_left'], 'step')} left). {step['benefit']}",
-                  way_to(action), f"To leave it out: kulmine setup skip {step['key']}"]
+    proposed = step or suggestion(project, state_by_key)
+    if proposed:
+        action = Action(**proposed["action"])
+        opening = (f"Next: {action.words} ({counted(step['n_of_steps_left'], 'step')} left)." if step
+                   else f"Suggested: {action.words}. {proposed['reason']}")
+        lines += ["", f"{opening} {proposed['benefit']}", way_to(action), f"To leave it out: kulmine setup skip {proposed['key']}"]
     files_to_review = [state.detail for state in state_by_key.values()
                        if state.status == WRITTEN and not state.n_of_open_questions]
     if files_to_review:

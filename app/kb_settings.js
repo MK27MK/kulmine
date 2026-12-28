@@ -30,7 +30,7 @@ function connectionHTML({folders, new_folder: newFolder, has_folder_window: hasF
   const pathField = `<div class="fields" data-other hidden><div class="beside"><input type="text" name="path" placeholder="/Users/you/Documents/Notes" aria-label="Folder path" ` +
     `autocomplete="off" autocapitalize="off" spellcheck="false">${hasFolderWindow ? '<button type="button" class="btn" data-act="pick">Browse…</button>' : ""}</div></div>`;
   return formHTML({title: "Choose your notes folder",
-    text: `With each message the agent gets your notes on its subject. Your files stay as they are: the agent writes in its own version, ${NAME.ai}.`,
+    text: `With each message the agent gets your notes on its subject. Your files stay as they are: once you turn the backup on, the agent writes in its own version, ${NAME.ai}.`,
     body: picksHTML({name: "folder", label: "Folder", options: [
       ...folders.map(({path, name, n_of_notes}, place) => ({value: path, name, details: `${path}, ${plural(n_of_notes, "note")}`, isChecked: !place})),
       {value: OTHER_FOLDER, name: folders.length ? "Another folder" : "A folder of markdown notes", isChecked: !folders.length, extraHTML: pathField},

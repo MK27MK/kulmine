@@ -311,7 +311,7 @@ class States(OnAThrowawayComputer):
 class NextStep(OnAThrowawayComputer):
     def test_the_first_step_names_the_parts_the_project_lacks(self) -> None:
         self.assertEqual(self.next_step(), {
-            "key": "project", "name": "Project files", "n_of_steps_left": 3,
+            "key": "project", "owner": "project", "name": "Project files", "n_of_steps_left": 3,
             "action": {"words": "Prepare the project", "screen": "", "request": "/kulmine:setup project"},
             "benefit": "The agent reads the code, writes the product direction, the design rules and the verify skill, and asks you "
                        "about the points the code leaves open."})
@@ -350,7 +350,8 @@ class NextStep(OnAThrowawayComputer):
             self.run_command("skip", step.key)
         self.assertEqual((self.snapshot()["suggestion"]["key"], self.snapshot()["suggestion"]["reason"]),
                          ("security", "web/Login.tsx deals with sign-ins, passwords or payments."))
-        self.run_command("skip", "security")
+        self.assertIn("Suggested: Write SECURITY.md. web/Login.tsx deals with", self.run_command()[1])
+        self.assertNotIn("Suggested", self.run_command("skip", "security")[1])
         self.assertIsNone(self.snapshot()["suggestion"])
         self.write("Lamp.md", "A light.", root=self.notes)
         kb.save_config({**kb.read_config(), "kb": str(self.notes)})

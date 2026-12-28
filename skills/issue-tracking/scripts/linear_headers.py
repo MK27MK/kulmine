@@ -56,7 +56,7 @@ def request_token(client_id: str, client_secret: str) -> dict:
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")
         raise ValueError(f"Linear refused the app's client credentials ({error.code}): {detail}. Check that you "
-                         "copied both codes whole, and that client credentials tokens are switched on for the OAuth app") from error
+                         "copied both codes whole, and that client credentials are on in the app's page on Linear") from error
     return {"access_token": answer["access_token"], "expires_at": int(time.time()) + int(answer["expires_in"])}
 
 
