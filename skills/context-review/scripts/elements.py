@@ -53,8 +53,9 @@ VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
 LEAST_SHARED_WORDS = 0.4
 LONGEST_NAME = 60
 # The line above each element of an approved text whose markdown alone would read otherwise, such as a row without its table.
-BOUNDARY = "<!-- approved {kind}, depth {depth}, margin {margin} -->"
-BOUNDARY_LINE = re.compile(r"^<!-- approved (?P<kind>\w+), depth (?P<depth>\d+), margin (?P<margin>\d+) -->$")
+# An `unapproved` element is there only to tell apart two equal ones, of which a person approved one.
+BOUNDARY = "<!-- {state} {kind}, depth {depth}, margin {margin} -->"
+BOUNDARY_LINE = re.compile(r"^<!-- (?P<state>approved|unapproved) (?P<kind>\w+), depth (?P<depth>\d+), margin (?P<margin>\d+) -->$")
 
 
 @dataclass
@@ -81,7 +82,7 @@ class Block:
 @dataclass(frozen=True)
 class Element:
     """`first` and `last` are its lines in the text it comes from, counted from 0. `margin_columns` is the width that the
-    list around it takes at the left of its lines."""
+    list around it takes at the left of its lines. `is_approved` is no for an `unapproved` element of an approved text."""
     kind: str
     depth: int
     first: int
@@ -90,6 +91,7 @@ class Element:
     meaning: str
     margin_columns: int
     name: str
+    is_approved: bool = True
 
     @property
     def key(self) -> tuple[str, int, str]:
@@ -467,8 +469,11 @@ def read_approved(text: str, is_top_of_file: bool) -> ApprovedText:
     for index, (boundary, piece_lines) in enumerate(pieces):
         if index + 1 < len(pieces):
             piece_lines.pop()  # the blank line above the next boundary
-        shown_lines += [""] if shown_lines else []
         element = element_from("\n".join(piece_lines), boundary["kind"], int(boundary["depth"]), int(boundary["margin"]))
+        if boundary["state"] == "unapproved":
+            found.append(replace(element, is_approved=False))
+            continue
+        shown_lines += [""] if shown_lines else []
         found.append(moved(element, len(shown_lines)))
         shown_lines += piece_lines
     return ApprovedText("\n".join(shown_lines), tuple(found))
@@ -495,11 +500,13 @@ def write_approved(heading: str, kept_elements: list[Element]) -> str:
     body += "\n---" if kind_above == "property" else ""
     plain_text = "\n\n".join(filter(None, (heading, body)))
     # The store reads its texts through `normal`, which drops the indentation of the first line.
-    if [element.key for element in read_approved(normal(plain_text), not heading).elements] == [element.key for element in kept_elements]:
+    plain_elements = read_approved(normal(plain_text), not heading).elements
+    if all(element.is_approved for element in kept_elements) and [
+            element.key for element in plain_elements] == [element.key for element in kept_elements]:
         return plain_text
     return "\n\n".join([*filter(None, [heading]), *(
-        BOUNDARY.format(kind=element.kind, depth=element.depth, margin=element.margin_columns) + "\n" + own_text(element)
-        for element in kept_elements)])
+        BOUNDARY.format(state="approved" if element.is_approved else "unapproved", kind=element.kind, depth=element.depth,
+                        margin=element.margin_columns) + "\n" + own_text(element) for element in kept_elements)])
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -507,10 +514,14 @@ def write_approved(heading: str, kept_elements: list[Element]) -> str:
 
 @lru_cache(maxsize=1024)
 def compare(text: str, approved_text: str, is_top_of_file: bool) -> tuple[Comparison, ...]:
-    """Each element of a section's `text` beside its approved version, in the order of the section, a removed one where it
-    stood. `first` and `last` count the lines from the heading of each text."""
-    current_elements = read_approved(text, is_top_of_file).elements
-    approved_elements = read_approved(approved_text, is_top_of_file).elements if approved_text else ()
+    """The comparison of a section's `text` with its approved text. `first` and `last` count the lines from the heading of
+    each text."""
+    return compare_elements(read_approved(text, is_top_of_file).elements,
+                            read_approved(approved_text, is_top_of_file).elements if approved_text else ())
+
+
+def compare_elements(current_elements: tuple[Element, ...], approved_elements: tuple[Element, ...]) -> tuple[Comparison, ...]:
+    """Each element beside its approved version, in their order, a removed one where it stood."""
     pairs: list[tuple[Element | None, Element | None]] = []
 
     def add_gap(current_gap: tuple[Element, ...], approved_gap: tuple[Element, ...]) -> None:
@@ -527,6 +538,8 @@ def compare(text: str, approved_text: str, is_top_of_file: bool) -> tuple[Compar
         pairs.append((current_elements[current_index], approved_elements[approved_index]))
         next_current, next_approved = current_index + 1, approved_index + 1
     add_gap(current_elements[next_current:], approved_elements[next_approved:])
+    pairs = [(current, approved if approved and approved.is_approved else None) for current, approved in pairs
+             if current or approved.is_approved]
 
     # The loop counts the removed ones after all the others, so that an id never moves from one to the other.
     n_of_equal_by_words: Counter = Counter()
@@ -573,7 +586,7 @@ def similar_pairs(current_gap: tuple[Element, ...], approved_gap: tuple[Element,
 
     def likeness(current_index: int, approved_index: int) -> float:
         current, approved = current_gap[current_index], approved_gap[approved_index]
-        if current.kind != approved.kind:
+        if current.kind != approved.kind or not approved.is_approved:
             return 0
         if current.meaning == approved.meaning:
             return 1

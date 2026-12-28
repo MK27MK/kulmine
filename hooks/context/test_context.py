@@ -224,8 +224,37 @@ class Hook(unittest.TestCase):
             self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny", command)
 
     def test_approving_through_the_store_is_denied(self) -> None:
-        command = "python3 -c \"import approvals; approvals.Store(Path('.')).approve_file({'path': 'README.md'})\""
-        self.assertEqual(self.pre("Bash", command=command)["hookSpecificOutput"]["permissionDecision"], "deny")
+        for command in ("python3 -c \"import approvals; approvals.Store(Path('.')).approve({'path': 'README.md'})\"",
+                        "python3 -c \"import approvals; approvals.Store(Path('.')).restore_approvals({'path': 'README.md'})\"",
+                        "curl -X POST http://127.0.0.1:4000/api/review/restore-approvals -d '{}'"):
+            decision = self.pre("Bash", command=command)
+            self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny", command)
+
+    def test_a_partly_approved_section_names_the_elements_left(self) -> None:
+        guide = self.root / "docs" / "shipping.md"
+        guide.parent.mkdir()
+        guide.write_text("# Shipping\n\n## Costs\n\nFree above 50 euros.\n\n- Standard takes five days.\n- Pickup is free.\n")
+        self.approve("docs/shipping.md")
+        guide.write_text("# Shipping\n\n## Costs\n\nFree above 60 euros.\n\n- Standard takes five days.\n- Express takes one day.\n")
+        shipping_mark = self.read("docs/shipping.md")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("these sections: «Shipping › Costs»: “Free above 60 euros.” (changed since its approval), "
+                      "“Pickup is free.” (approved, then deleted), “Express takes one day.” (never approved).", shipping_mark)
+        self.assertTrue(shipping_mark.endswith("Approved text of “Free above 60 euros.” in «Shipping › Costs»:\nFree above 50 euros."),
+                        shipping_mark)
+
+    def test_a_mark_on_many_elements_stays_whole_and_counts_the_others(self) -> None:
+        paragraphs = [f"Question {number} has " + f"answer{number} " * 80 for number in range(40)]
+        (self.root / "PRODUCT.md").write_text("# Product\n\nA shop.\n\n" + "\n\n".join(paragraphs))
+        self.approve("PRODUCT.md")
+        (self.root / "PRODUCT.md").write_text("# Product\n\nA shop.\n\n" + "\n\n".join(
+            paragraph.replace("Question", "Reply") for paragraph in paragraphs))
+        product_mark = self.run_hook({"hook_event_name": "SessionStart"})["hookSpecificOutput"]["additionalContext"]
+        self.assertRegex(product_mark, r"and \d+ more elements\.")
+        self.assertIn("The approved texts of 30 more are in `.kulmine/approvals.json`.", product_mark)
+        self.assertLessEqual(len(product_mark), 10_000)
+
+    def test_a_heading_with_only_subsections_is_no_section_to_review(self) -> None:
+        self.assertNotIn("«Agents»", self.read("AGENTS.md")["hookSpecificOutput"]["additionalContext"])
 
     def test_a_text_heredoc_that_names_the_file_passes(self) -> None:
         command = "cat > /tmp/probe.py <<'EOF'\nopen('.kulmine/' + 'approvals.json')\nEOF"

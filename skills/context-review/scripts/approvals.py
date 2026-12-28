@@ -35,10 +35,12 @@ import threading
 import uuid
 from collections import Counter
 from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType
 
+import carried_approvals
 import disabled
 import section_review
 from elements import read_approved
@@ -323,6 +325,19 @@ def insert_in_order(mapping: dict, key: str, entry, keys_in_order: list[str]) ->
     mapping[key] = entry
 
 
+@contextmanager
+def disabling_errors() -> Iterator[None]:
+    """The errors of `disabled.py` as this module's own."""
+    try:
+        yield
+    except disabled.Lost as error:
+        raise LostPlace(str(error)) from error
+    except disabled.Changed as error:
+        raise Conflict(str(error)) from error
+    except disabled.Invalid as error:
+        raise Invalid(str(error)) from error
+
+
 class Store:
     """`.kulmine/approvals.json`: `files` maps a path to its approved sections (key to text), `partly` maps it to the sections
     in their first review with some elements approved (key to the text of those), `comments` holds the comments on sections,
@@ -384,7 +399,7 @@ class Store:
         source_lines = source.split("\n")
         n_of_open_threads_by_key = Counter(thread["key"] for thread in open_threads(state["comments"]) if thread["path"] == path)
         placed_parts, _ = disabled.layout(self.root, path, source)
-        reviews = self.reviews(path, source, state, placed_parts)
+        reviews = self.reviews(path, source, state)
         ranges = line_ranges([review.section for review in reviews], len(source_lines))
         section_answers = []
         for review, status, (first, end), body, own_parts in zip(reviews, statuses(reviews), ranges, section_lines(source),
@@ -408,18 +423,21 @@ class Store:
         except (OSError, UnicodeDecodeError):
             return None
 
-    def reviews(self, path: str, source: str, state: dict, placed_parts: list[dict] | None = None) -> list[SectionReview]:
-        """The review of each section of a file. `placed_parts` are its disabled parts as `disabled.layout` gives them."""
+    def reviews(self, path: str, source: str, state: dict) -> list[SectionReview]:
+        """The review of each section of a file."""
         found_sections = sections(source)
-        if placed_parts is None:
-            placed_parts, _ = disabled.layout(self.root, path, source)
+        # An approved text still holds the parts disabled before kulmine kept their approvals on them.
+        part_by_id = {part["id"]: part for part in disabled.file_parts(disabled.read(self.root), path) if "approvals" not in part}
+        placed_parts = disabled.layout(self.root, path, source)[0] if part_by_id else []
         reviews = []
         ranges = line_ranges(found_sections, source.count("\n") + 1)
         for section, own_parts in zip(found_sections, parts_by_section(placed_parts, ranges)):
             texts = texts_of(state, path, section.key)
             compared_text = section_review.text_of(texts)
             if compared_text is not None and normal(compared_text) != section.text:
-                compared_text = disabled.without_parts(compared_text, self.root, path, {part["id"] for part in own_parts})
+                for part in own_parts:
+                    if part["id"] in part_by_id:
+                        compared_text = disabled.without_part(compared_text, part_by_id[part["id"]])
             reviews.append(SectionReview(section, texts, None if compared_text is None else normal(compared_text)))
         return reviews
 
@@ -452,34 +470,34 @@ class Store:
     def glossary_counts(self, state: dict) -> dict | None:
         if not (self.root / GLOSSARY).is_file():
             return None
-        glossary = glossary_parser()
-        counts = {"approved": 0, "changed": 0, "new": 0}
-        for term in glossary.terms(glossary.parse((self.root / GLOSSARY).read_text(encoding="utf-8"))):
-            before = state["glossary"]["approved"].get(term.name)
-            counts["new" if before is None else "approved" if glossary.normal(before) == glossary.normal(term.text())
-                   else "changed"] += 1
-        counts["comments"] = len(open_threads(state["glossary"]["comments"]))
-        return counts
+        return {"approved": 0, "changed": 0, "new": 0, **Counter(term["status"] for term in self.term_status(state)),
+                "comments": len(open_threads(state["glossary"]["comments"]))}
 
-    def unreviewed(self, path: str) -> list[dict]:
-        """The sections of `path` that are not approved; for the root GLOSSARY.md, its terms that are not."""
+    def review_status(self, path: str) -> list[dict]:
+        """The sections of `path` that people review, each with its status, its approved text and its elements; for the root
+        GLOSSARY.md, its terms, without elements."""
         if path == GLOSSARY:
-            return self.unreviewed_terms()
-        return [s for s in self.file_status(path) if s["status"] != "approved"]
+            return self.term_status(self.read())
+        section_answers = self.file_status(path)
+        parent_keys = {section["parent"] for section in section_answers}
+        # A heading with only subsections has nothing of its own to review.
+        return [section for section in section_answers
+                if section["elements"] or "\n" in section["text"] or section["key"] not in parent_keys]
 
-    def unreviewed_terms(self) -> list[dict]:
-        state = self.read()
-        if self.glossary_counts(state) is None:
+    def term_status(self, state: dict) -> list[dict]:
+        source = self.source_of(GLOSSARY)
+        if source is None:
             return []
         glossary = glossary_parser()
-        found = []
-        for term in glossary.terms(glossary.parse((self.root / GLOSSARY).read_text(encoding="utf-8"))):
-            before = state["glossary"]["approved"].get(term.name)
-            if before is None or glossary.normal(before) != glossary.normal(term.text()):
-                found.append({"key": term.name, "heading": term.name, "status": "new" if before is None else "changed",
-                              "approved": None if before is None else glossary.render(
-                                  before["name"], before["definition"], before["avoid"], before.get("aliases", ""))})
-        return found
+        term_answers = []
+        for term in glossary.terms(glossary.parse(source)):
+            approved_term = state["glossary"]["approved"].get(term.name)
+            is_approved = approved_term is not None and glossary.normal(approved_term) == glossary.normal(term.text())
+            term_answers.append({
+                "key": term.name, "status": "new" if approved_term is None else "approved" if is_approved else "changed",
+                "compared": None if approved_term is None else glossary.render(
+                    approved_term["name"], approved_term["definition"], approved_term["avoid"], approved_term.get("aliases", ""))})
+        return term_answers
 
     def search(self, query: str, is_harness: bool) -> list[dict]:
         """The sections and glossary terms of one side that hold every word of `query`, those with the words in their heading
@@ -573,39 +591,33 @@ class Store:
         path = body.get("path") or ""
         if path not in context_files(self.root):
             raise Invalid(f"{path} is no longer in the project. Reload the page.")
-        part = self.keeping_approvals(path, lambda: disabled.disable(
-            self.root, path, body.get("start") or {}, body.get("end") or {}, body.get("text") or "", atomic))
+        with self.lock, disabling_errors():
+            state, old_source = self.read(), disabled.source_of(self.root, path)
+            reviews = self.reviews(path, self.source_of(path) or "", state)
+            part, offset = disabled.disable(
+                self.root, path, body.get("start") or {}, body.get("end") or {}, body.get("text") or "", atomic)
+            texts_by_key, part_approvals = carried_approvals.after_disable(
+                old_source, disabled.source_of(self.root, path), offset, reviews, part)
+            disabled.keep_approvals(self.root, part["id"], part_approvals, atomic)
+            self.replace_texts(state, path, texts_by_key, list(texts_by_key))
         return {"id": part["id"]}
 
     def enable(self, body: dict) -> dict:
-        """Put a disabled part back in its file: at its place, or after the line `after_line` the person picked."""
-        path = body.get("path") or ""
-        after_line = body.get("after_line")
-        return self.keeping_approvals(path, lambda: disabled.enable(
-            self.root, body.get("id") or "", atomic, None if after_line is None else int(after_line),
-            body.get("line_text")))
-
-    def keeping_approvals(self, path: str, change):
-        """Run `change` on the file at `path`; a section approved before it stays approved with its new text, since
-        the person made the change. The errors of `disabled.py` become this module's own."""
-        with self.lock:
+        """Put a disabled part back in its file: at its place, or after the line `after_line` the person picked. Returns where
+        its text now is."""
+        part_id, after_line = body.get("id") or "", body.get("after_line")
+        with self.lock, disabling_errors():
             state = self.read()
-            approved_keys = {review.section.key for review in self.reviews(path, self.source_of(path) or "", state)
-                             if review.status == "approved"}
-            try:
-                result = change()
-            except disabled.Lost as error:
-                raise LostPlace(str(error)) from error
-            except disabled.Changed as error:
-                raise Conflict(str(error)) from error
-            except disabled.Invalid as error:
-                raise Invalid(str(error)) from error
-            new_sections = sections(self.source_of(path) or "")
-            keep_texts(state, path, {section.key: {"approved": section.text, "partly": None} for section in new_sections
-                                     if section.key in approved_keys}, [section.key for section in new_sections])
-            self.prune(state)
-            self.write(state)
-            return result
+            part = next((part for part in disabled.read(self.root)["parts"] if part["id"] == part_id), None)
+            path = part["path"] if part else ""
+            reviews = self.reviews(path, self.source_of(path) or "", state) if part else []
+            old_source = disabled.source_of(self.root, path) if (self.root / path).is_file() else ""
+            place, offset = disabled.enable(
+                self.root, part_id, atomic, None if after_line is None else int(after_line), body.get("line_text"))
+            texts_by_key = carried_approvals.after_enable(
+                old_source, disabled.source_of(self.root, path), offset, reviews, part, after_line is None)
+            self.replace_texts(state, path, texts_by_key, list(texts_by_key))
+        return place
 
     def threads(self, is_harness: bool) -> list[dict]:
         """The open threads on the files of one side, the earliest first. Each has the `path` and the `key` of its part, also for a

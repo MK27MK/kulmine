@@ -5,7 +5,8 @@ The store is `.kulmine/disabled.json`, `{"parts": [...]}`, in the order the part
 the exact text cut out, and the text around it (`before`, `after`, up to CONTEXT (200) characters each) that finds its place
 again after the file changed. A place is found when the text around it occurs exactly once in the file, trying shorter
 contexts down to 20 characters (the smallest of CONTEXT_STEPS); parts disabled later are put back first, in memory, so neighbouring parts
-find each other's text. A part whose place is no longer found is lost: the person picks a line for it. The collection
+find each other's text. A part whose place is no longer found is lost: the person picks a line for it. In `approvals` it keeps
+the approvals of its text for its return (`carried_approvals.py`). The collection
 of the user's corrections, `app/corrections.py`, lists each disabled part with the time `at` which the user disabled it.
 Standard library only, Python 3.9 or later.
 """
@@ -186,10 +187,10 @@ def file_parts(state: dict, path: str) -> list[dict]:
     return [part for part in state["parts"] if part["path"] == path]
 
 
-def disable(root: Path, path: str, start: dict, end: dict, text: str, atomic) -> dict:
-    """Cut the text between `start` and `end` out of the file and keep it. `text` is what the page showed there;
-    Changed when the file no longer holds it. A whole-line part takes its line break; a part inside a line takes one
-    of the spaces around it, so no double space is left."""
+def disable(root: Path, path: str, start: dict, end: dict, text: str, atomic) -> tuple[dict, int]:
+    """Cut the text between `start` and `end` out of the file and keep it; returns the part and the offset it was at. `text`
+    is what the page showed there; Changed when the file no longer holds it. A whole-line part takes its line break; a part
+    inside a line takes one of the spaces around it, so no double space is left."""
     source = source_of(root, path)
     first, last = offset(source, start), offset(source, end)
     if last <= first:
@@ -211,7 +212,7 @@ def disable(root: Path, path: str, start: dict, end: dict, text: str, atomic) ->
     atomic(root / path, source[:first] + source[last:])
     state["parts"].append(part)
     write(root, state, atomic)
-    return part
+    return part, first
 
 
 def line_column(source: str, offset: int) -> dict:
@@ -219,8 +220,9 @@ def line_column(source: str, offset: int) -> dict:
     return {"line": source.count("\n", 0, offset) + 1, "column": offset - (source.rfind("\n", 0, offset) + 1)}
 
 
-def enable(root: Path, part_id: str, atomic, after_line: int | None = None, line_text: str | None = None) -> dict:
-    """Put a part back in its file and forget it; returns where its text now is, `{start, end}`. Without `after_line` the part goes where its context says, Lost
+def enable(root: Path, part_id: str, atomic, after_line: int | None = None, line_text: str | None = None) -> tuple[dict, int]:
+    """Put a part back in its file and forget it; returns where its text now is, as `{start, end}` in lines and columns and as
+    the offset of its start. Without `after_line` the part goes where its context says, Lost
     when it is lost; with it, after that line, and that line must still read `line_text`."""
     state = read(root)
     part = next((part for part in state["parts"] if part["id"] == part_id), None)
@@ -264,27 +266,31 @@ def enable(root: Path, part_id: str, atomic, after_line: int | None = None, line
     refresh_contexts(source[:place] + text + source[place:], remaining, moved, remaining[parts.index(part):])
     state["parts"].remove(part)
     write(root, state, atomic)
-    return inserted
+    return inserted, place
 
 
-def without_parts(earlier_text: str, root: Path, path: str, part_ids: set[str]) -> str:
-    """An earlier text of a section of `path` without the parts disabled since. A part whose text occurs several times goes
-    where the text before it is most like the part's own `before`; an absent one changes nothing."""
-    remaining_text = earlier_text
-    for part in file_parts(read(root), path) if part_ids else []:
-        if part["id"] not in part_ids:
-            continue
-        cut_text = shown(part["text"]) if part["whole_line"] else part["text"]
-        starts = occurrences(remaining_text, cut_text) if cut_text else []
-        if part["whole_line"]:
-            starts = [start for start in starts if remaining_text[:start][-1:] in ("", "\n")
-                      and remaining_text[start + len(cut_text):][:1] in ("", "\n")]
-        if starts:
-            start = max(starts, key=lambda start: len(os.path.commonprefix([remaining_text[:start][::-1], part["before"][::-1]])))
-            # A whole line goes with its line break.
-            end = start + len(cut_text) + (1 if part["whole_line"] else 0)
-            remaining_text = remaining_text[:start] + remaining_text[end:]
-    return remaining_text
+def without_part(earlier_text: str, part: dict) -> str:
+    """An earlier text of the place of a part, without the part. A text that occurs several times goes where the text before
+    it is most like the part's own `before`; an absent one changes nothing."""
+    cut_text = shown(part["text"]) if part["whole_line"] else part["text"]
+    starts = occurrences(earlier_text, cut_text) if cut_text else []
+    if part["whole_line"]:
+        starts = [start for start in starts if earlier_text[:start][-1:] in ("", "\n")
+                  and earlier_text[start + len(cut_text):][:1] in ("", "\n")]
+    if not starts:
+        return earlier_text
+    start = max(starts, key=lambda start: len(os.path.commonprefix([earlier_text[:start][::-1], part["before"][::-1]])))
+    # A whole line goes with its line break.
+    return earlier_text[:start] + earlier_text[start + len(cut_text) + (1 if part["whole_line"] else 0):]
+
+
+def keep_approvals(root: Path, part_id: str, approvals: dict, atomic) -> None:
+    """Keep on a part the approvals that its text had in the file, which `carried_approvals.py` makes and reads."""
+    state = read(root)
+    for part in state["parts"]:
+        if part["id"] == part_id:
+            part["approvals"] = approvals
+    write(root, state, atomic)
 
 
 def layout(root: Path, path: str, source: str) -> tuple[list[dict], list[dict]]:

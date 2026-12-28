@@ -139,7 +139,7 @@ class Store(unittest.TestCase):
         self.assertIn("Till", json.loads((self.root / approvals.STORE).read_text())["glossary"]["approved"])
 
     def test_unreviewed_terms_of_the_glossary(self) -> None:
-        self.assertEqual([t["key"] for t in self.store.unreviewed("GLOSSARY.md")], ["Till"])
+        self.assertEqual([term["key"] for term in self.store.review_status("GLOSSARY.md") if term["status"] != "approved"], ["Till"])
 
     def waiting_ids(self) -> list[str]:
         """The threads that wait for the agent, by their first comment."""
