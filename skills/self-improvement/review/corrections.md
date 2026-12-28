@@ -26,7 +26,7 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Put the fix at the highest level able to prevent the defect: a hook, or else the harness file every case of it passes through.
 - Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points), on a branch of its own by that checkout's `AGENTS.md`, for the user to review and merge.
 - Fix a defect only one project would meet in that project's harness files.
-- Put a better way to carry out a kind of work, such as the choice of the facts a note keeps, in your know-how in the KB ([notes.md](notes.md)).
+- Put a better way to carry out a kind of work, such as the choice of the facts a note keeps, in your know-how in the KB ([notes.md](../kb/notes.md)).
 - Correct the other notes with the same defect in your branch of the KB.
 - Leave the text the user changed as they left it.
 - Describe the defect by its class in harness files, commits and issues: other people read them, and a note or a message may be private.

@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "maintenance.md"
-PLUGIN = INSTRUCTIONS.parents[2]
+PLUGIN = INSTRUCTIONS.parents[3]
 KULMINE = PLUGIN / "bin" / "kulmine"
 
 

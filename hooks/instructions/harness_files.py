@@ -6,7 +6,7 @@ anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` f
 `agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder; a hook's
 `hooks/<hook>/rules.md`. `mechanism` also names the way each one reaches the agent.
 
-The harness review (`skills/self-improvement/harness-review.md`) uses these commands; each takes `--root DIR` for another repository:
+The harness review (`skills/self-improvement/review/harness.md`) uses these commands; each takes `--root DIR` for another repository:
 
     kulmine harness [list]               print the repository's harness files, one path a line
     kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
@@ -195,7 +195,7 @@ def main(argv: list[str]) -> int:
     if options.command == "given":
         print("\n".join([*map(str, given_files(root)), *(f"\n{line}" for line in given_lines(root))]))
     elif options.command == "claude-md":
-        sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "scripts"))
+        sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "review" / "scripts"))
         import approvals  # noqa: PLC0415
 
         store = approvals.Store(root)

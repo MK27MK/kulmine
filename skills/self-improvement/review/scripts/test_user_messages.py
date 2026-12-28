@@ -14,7 +14,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-CORRECTIONS = Path(__file__).resolve().parents[3] / "app" / "corrections.py"
+CORRECTIONS = Path(__file__).resolve().parents[4] / "app" / "corrections.py"
 DAY = 24 * 3600
 
 

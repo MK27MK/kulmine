@@ -13,6 +13,6 @@ The user shows you the same task done badly and done well. Find the causes of th
 - Have a third agent compare the two results with GOOD, cause by cause, unaware of which one had the procedure.
 - Keep the lines whose cause only the agent without them repeats.
 - Cut the other lines.
-- Put the kept lines on the job itself in the KB, as know-how ([notes.md](notes.md)).
+- Put the kept lines on the job itself in the KB, as know-how ([notes.md](../kb/notes.md)).
 - Put the kept lines on this project alone (its conventions, its commands) in a rule or a hook of the project.
 - Show the user the causes, the two results and the lines you kept on a page (`kulmine:pages`): the chat reply is too short for them.

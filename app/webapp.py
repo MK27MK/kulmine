@@ -41,7 +41,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "skills" / "self-improvement" / "scripts",
+for scripts in (HERE, PLUGIN / "hooks", PLUGIN / "hooks" / "verify", PLUGIN / "skills" / "self-improvement" / "review" / "scripts",
                 PLUGIN / "skills" / "domain-modeling" / "scripts"):
     sys.path.insert(0, str(scripts))
 import ai_copy  # noqa: E402

@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-HOOKS = Path(__file__).resolve().parents[3] / "hooks"
+HOOKS = Path(__file__).resolve().parents[4] / "hooks"
 sys.path[:0] = [str(HOOKS), str(HOOKS / "git")]
 from blame import PROJECTS, request_text  # noqa: E402
 from repository import checkout, common_folder, git, main_checkout  # noqa: E402

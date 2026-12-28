@@ -35,7 +35,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/scripts",
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/review/scripts",
                                                     "skills/config/scripts", "skills/pages/scripts")]
 import kb  # noqa: E402
 import repository  # noqa: E402
@@ -57,7 +57,7 @@ SENSITIVE_FILES = (*(f":(icase)*{word}*" for word in ("login", "signin", "sign_i
                                                      "password", "credential", "payment", "billing")),
                    ":!*.md", *OUTSIDE_THE_CODE)
 # The file the prompt of a scheduled maintenance names. The second is that of the tasks created before the first existed.
-MAINTENANCE_FILES = ("skills/self-improvement/maintenance.md", "skills/maintenance/SKILL.md")
+MAINTENANCE_FILES = ("skills/self-improvement/maintenance/maintenance.md", "skills/maintenance/SKILL.md")
 # The names of the languages a project is likely to choose, by their ISO 639-1 code. Any other shows its code.
 LANGUAGE_BY_CODE = {"de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "ja": "Japanese",
                     "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "zh": "Chinese"}

@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parents[1] / "domain-modeling" / "scripts"))
+sys.path.insert(0, str(HERE.parents[2] / "domain-modeling" / "scripts"))
 import approvals  # noqa: E402
 import glossary  # noqa: E402
 
@@ -113,7 +113,7 @@ def version(store: approvals.Store) -> str:
 def open_app(root: Path, screen: str, open_browser: bool, others: tuple[str, ...] = ()) -> int:
     """Start or find kulmine's web app for `root` (`app/webapp.py`) and print the address of `screen`, then those of the
     `others`."""
-    sys.path.insert(0, str(HERE.parents[2] / "app"))
+    sys.path.insert(0, str(HERE.parents[3] / "app"))
     import webapp  # the web app's server; imported here because it imports this module
     return webapp.start(root, screen, open_browser, others)
 

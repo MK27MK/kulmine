@@ -2,7 +2,7 @@
 
 The phase starts when the user asks to learn a job together and ends when its result convinces them. You learn the job by doing it, and the user follows your discoveries on the work itself.
 
-Each task of the job has a meta-task: the procedure for carrying it out. When the task is to create a website, the meta-task is your way of creating it. Several procedures can be good, so learn a meta-task through its choices and the deciding criterion of each choice. A job with several phases has a map of them and a state file: [jobs.md](jobs.md).
+Each task of the job has a meta-task: the procedure for carrying it out. When the task is to create a website, the meta-task is your way of creating it. Several procedures can be good, so learn a meta-task through its choices and the deciding criterion of each choice. A job with several phases has a map of them and a state file: [job.md](job.md).
 
 ## The result first
 
@@ -13,9 +13,9 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 ## Study and practice
 
 - List the job's phases and their tasks before the first version, down to the ones the user has never reached.
-- Write them as a map as soon as you have studied them ([notes.md](notes.md)).
+- Write them as a map as soon as you have studied them ([notes.md](../kb/notes.md)).
 - Read your know-how on the meta-task of each one in the knowledge base (KB).
-- Read the field's `0-resources` note ([resources.md](resources.md)).
+- Read the field's `0-resources` note ([resources.md](../kb/resources.md)).
 - Study the meta-tasks the KB leaves open: a guide gives the criteria, a finished work the choices a professional made, its making-of the technique.
 - Test each criterion of a guide on finished works that break it and succeed.
 - Keep the condition that separates the two cases.
@@ -29,7 +29,7 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 
 - Show your discoveries on the page that shows the result (`kulmine:pages`), so the user understands the choices behind it.
 - Give each discovery the choice it decided, the discarded alternative, the criterion, and its evidence beside it: a finished work, a measurement, the two versions.
-- Start each discovery from the edge of the user's competence ([page.md](page.md)).
+- Start each discovery from the edge of the user's competence ([page.md](../kb/page.md)).
 - Answer the user's comments on a discovery as part of the work.
 - Change each choice the user overturns.
 
@@ -43,7 +43,7 @@ Each task of the job has a meta-task: the procedure for carrying it out. When th
 
 ## The know-how
 
-- Write a criterion in the KB once a primary source or finished works for other clients prove it too ([notes.md](notes.md)).
+- Write a criterion in the KB once a primary source or finished works for other clients prove it too ([notes.md](../kb/notes.md)).
 - Try the note before you close the phase: three subagents with the note and three without it plan a job of the same kind for another client.
 - Have a seventh subagent, unaware of the note, compare the plans in pairs, one of each kind.
 - Ask it for the reasons of each verdict.

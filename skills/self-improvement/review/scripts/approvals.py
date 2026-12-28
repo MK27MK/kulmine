@@ -50,7 +50,7 @@ from elements import read_approved
 from file_sections import FENCE, SEPARATOR, TOP, Section, line_numbers, line_ranges, normal, section_lines, sections  # noqa: F401
 from section_review import NO_TEXTS, SectionReview
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "hooks" / "instructions"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "hooks" / "instructions"))
 import harness_files  # noqa: E402
 
 STORE = Path(".kulmine") / "approvals.json"
@@ -104,7 +104,7 @@ def context_files(root: Path, is_harness: bool | None = None) -> list[str]:
 
 def glossary_parser() -> ModuleType:
     """The glossary's module, imported late because it imports this one."""
-    folder = str(Path(__file__).resolve().parents[2] / "domain-modeling" / "scripts")
+    folder = str(Path(__file__).resolve().parents[3] / "domain-modeling" / "scripts")
     if folder not in sys.path:
         sys.path.insert(0, folder)
     import glossary

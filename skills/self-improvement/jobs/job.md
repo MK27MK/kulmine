@@ -47,4 +47,4 @@ A job is work with several phases, such as creating a website. A meta-task is th
 ## The map after each phase
 
 - Compare your work with the map: a missing question, a step in the wrong phase, a decision assigned to the wrong person.
-- Update the map by the rules of [notes.md](notes.md).
+- Update the map by the rules of [notes.md](../kb/notes.md).

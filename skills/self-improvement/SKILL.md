@@ -8,15 +8,15 @@ allowed-tools: Bash(kulmine review *)
 
 Each session leaves the user and you better than before: the user's new knowledge stays in their notes in their own words, and your know-how in your branch of the knowledge base (KB). Hooks list the procedures of the KB when a session starts and the notes each message calls for; in a subagent, find them with `kulmine kb search` and the subject's words.
 
-- **Learning phase**: when the user asks to learn a job together, until its result convinces them: [learning.md](learning.md).
-- **Jobs**: when the work has several phases, such as creating a website, at its start and each time a session resumes it: [jobs.md](jobs.md).
-- **Notes**: when your know-how changes or the user would learn from a note: [notes.md](notes.md).
-- **Page**: explain a topic on a `self-improvement` page: [page.md](page.md).
-- **Resources**: when the work or a page enters a field with no `0-resources` note, when a resource proves useful or dead, and when the user asks for a field's tools, guides, examples, communities or people: [resources.md](resources.md).
-- **KB upkeep**: when the user asks to lint, review or restructure their KB: [kb.md](kb.md).
-- **Corrections**: when the user left comments on your work, or edited it and wants you to learn from the edits: [corrections.md](corrections.md).
-- **Examples**: when the user has a bad and a good version of the same work for you to learn from: [examples.md](examples.md).
-- **Context review**: when the user asks to review, approve or see the status of docs, decisions or harness files: [context-review.md](context-review.md).
-- **Harness review**: when the user asks to review, audit or tidy the project's agent instructions: [harness-review.md](harness-review.md).
-- **Maintenance**: when the user or a scheduled task asks for the project's maintenance, or the user wants it to run by itself: [maintenance.md](maintenance.md). It deletes branches and edits many files, so never start it yourself.
+- **Learning phase**: when the user asks to learn a job together, until its result convinces them: [learning.md](jobs/learning.md).
+- **Jobs**: when the work has several phases, such as creating a website, at its start and each time a session resumes it: [job.md](jobs/job.md).
+- **Notes**: when your know-how changes or the user would learn from a note: [notes.md](kb/notes.md).
+- **Page**: explain a topic on a `self-improvement` page: [page.md](kb/page.md).
+- **Resources**: when the work or a page enters a field with no `0-resources` note, when a resource proves useful or dead, and when the user asks for a field's tools, guides, examples, communities or people: [resources.md](kb/resources.md).
+- **KB upkeep**: when the user asks to lint, review or restructure their KB: [upkeep.md](kb/upkeep.md).
+- **Corrections**: when the user left comments on your work, or edited it and wants you to learn from the edits: [corrections.md](review/corrections.md).
+- **Examples**: when the user has a bad and a good version of the same work for you to learn from: [examples.md](jobs/examples.md).
+- **Context review**: when the user asks to review, approve or see the status of docs, decisions or harness files: [context.md](review/context.md).
+- **Harness review**: when the user asks to review, audit or tidy the project's agent instructions: [harness.md](review/harness.md).
+- **Maintenance**: when the user or a scheduled task asks for the project's maintenance, or the user wants it to run by itself: [maintenance.md](maintenance/maintenance.md). It deletes branches and edits many files, so never start it yourself.
 - **Glossary**: put the project's own terms in `GLOSSARY.md` with `kulmine:domain-modeling`.

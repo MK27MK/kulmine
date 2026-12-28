@@ -4,8 +4,8 @@ description: Keeps the project's docs, decisions, harness files and issues true 
 disable-model-invocation: true
 ---
 
-Follow the file this command prints, whose folder is `skills/self-improvement`:
+Follow the file this command prints, whose folder is `skills/self-improvement/maintenance`:
 
 ```bash
-cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/self-improvement/maintenance.md"
+cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/self-improvement/maintenance/maintenance.md"
 ```

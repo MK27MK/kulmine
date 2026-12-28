@@ -160,7 +160,7 @@
               "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
-              "file": "skills/self-improvement/harness-review.md",
+              "file": "skills/self-improvement/review/harness.md",
               "name": "Harness review",
               "at": { "Tool": "The agent reviews all harness files when you ask." },
               "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice."
@@ -327,7 +327,7 @@
           "setting": "context_marks",
           "pieces": [
             {
-              "file": "skills/self-improvement/context-review.md",
+              "file": "skills/self-improvement/review/context.md",
               "files": ["commands/context-review.md"],
               "name": "Context review",
               "at": { "Tool": "The agent opens the file you want to review." },
@@ -671,16 +671,16 @@
           "pieces": [
             {
               "file": "skills/maintenance/SKILL.md",
-              "files": ["skills/self-improvement/maintenance.md", "skills/self-improvement/kb.md"],
+              "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md"],
               "says": "Checks docs, glossary, harness files and issues against the code, fixes proven faults on a branch and leaves you one page of decisions."
             },
             {
-              "file": "skills/self-improvement/scripts/leftovers.py",
+              "file": "skills/self-improvement/maintenance/scripts/leftovers.py",
               "name": "Branch cleanup",
               "says": "Deletes merged and abandoned branches with their worktrees, here and on GitHub, after a week without use. Prints a restore command for each."
             },
             {
-              "file": "skills/self-improvement/scripts/user_messages.py",
+              "file": "skills/self-improvement/review/scripts/user_messages.py",
               "name": "Your chat messages",
               "says": "Collects your chat messages since the last run, each with the reply it answers."
             }
