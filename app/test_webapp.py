@@ -719,7 +719,59 @@ class WebApp(AppCase):
                           "come si calcola il DD?"):
                 self.assertEqual(kb.search(self.kb, query)[0]["path"], "Finance/Drawdown.md", query)
             found_notes = [match["path"] for match in kb.search(self.kb, "which ratio suits a drawdown plan")]
-        self.assertEqual(found_notes, ["Finance/Risk.md"])
+        self.assertEqual(found_notes, ["Finance/Drawdown.md", "Finance/Risk.md"])
+
+    def named_notes(self, message: str, similarities: dict[str, float] | None = None) -> list[str]:
+        """The notes a search for `message` finds: with `similarities`, as when the embedding server answers with them."""
+        import semantic  # noqa: PLC0415
+
+        answer = None if similarities is None else sorted(
+            ({"path": note, "similarity": similarity} for note, similarity in similarities.items()), key=lambda match: -match["similarity"])
+        with mock.patch.object(semantic, "query", return_value=answer):
+            return [match["path"] for match in kb.search(self.kb, message)]
+
+    def test_a_longer_message_brings_each_note_it_names(self) -> None:
+        for note, text in {"Drawdown.md": "The fall from a peak.", "Components.md": "---\naliases: [PCA]\n---\nAxes of the most variance.",
+                           "R.md": "A language for statistics.", "Errors.md": "---\naliases: [mean absolute error, MA]\n---\nThe average miss."}.items():
+            (self.kb / "Finance" / note).write_text(text)
+        similarities = {f"Other/{number}.md": 0.8 for number in range(40)}
+        cases = {"calcola il drawdown della strategia e salva il risultato": "Finance/Drawdown.md",
+                 "aggiungi la PCA al notebook": "Finance/Components.md",
+                 "riscrivi in R lo script che disegna il grafico": "Finance/R.md",
+                 "disegna la MA dei prezzi nel grafico": "Finance/Errors.md"}
+        for message, note in cases.items():
+            self.assertEqual(self.named_notes(message), [note], message)
+            self.assertEqual(self.named_notes(message, {**similarities, note: 0.82}), [note], message)
+        # A name of several words is no everyday word, however far the message is from the note.
+        message = "rifai il test, non mi convince come usi il mean absolute error"
+        self.assertEqual(self.named_notes(message, {**similarities, "Finance/Errors.md": 0.7}), ["Finance/Errors.md"])
+        found_notes = self.named_notes("calcola il drawdown e aggiungi la PCA al notebook del progetto",
+                                       {**similarities, "Finance/Drawdown.md": 0.82, "Finance/Components.md": 0.82})
+        self.assertCountEqual(found_notes, ["Finance/Components.md", "Finance/Drawdown.md"])
+
+    def test_an_everyday_word_in_a_longer_message_brings_no_note(self) -> None:
+        for note in ("main", "C", "O", "t-test"):
+            (self.kb / "Finance" / f"{note}.md").write_text("Text.")
+        similarities = {**{f"Other/{number}.md": 0.8 for number in range(40)}, "Finance/main.md": 0.79, "Finance/C.md": 0.82, "Finance/O.md": 0.82,
+                        "Finance/t-test.md": 0.82}
+        self.assertEqual(self.named_notes("sposta i cambiamenti di questa sessione su main", similarities), [])
+        self.assertEqual(self.named_notes("C'è un errore nel grafico della pagina", similarities), [])
+        self.assertEqual(self.named_notes("O preferisci cambiare il grafico della pagina", similarities), [])
+        self.assertEqual(self.named_notes("lancia ogni test della pagina e correggi gli errori", similarities), [])
+
+    def test_a_question_finds_a_note_whose_name_is_one_letter(self) -> None:
+        (self.kb / "Finance" / "R.md").write_text("A language for statistics.")
+        for question in ("cos'è R?", "what is R?", "R", "what is R's syntax?"):
+            self.assertEqual(self.named_notes(question), ["Finance/R.md"], question)
+            self.assertEqual(self.named_notes(question, {"Finance/R.md": 0.7, "Finance/Quant/Sharpe ratio.md": 0.8}), ["Finance/R.md"], question)
+
+    def test_the_aliases_of_a_list_without_indentation_count(self) -> None:
+        text = "---\naliases:\n- criterio di Kelly\n- bet sizing\ntags:\n- risk\n---\nf* = p - q/b"
+        self.assertEqual(kb.frontmatter(text), {"aliases": ["criterio di Kelly", "bet sizing"]})
+        self.assertEqual(kb.with_fields(text, "", ["Kelly"]),
+                         '---\naliases:\n  - "criterio di Kelly"\n  - "bet sizing"\n  - "Kelly"\ntags:\n- risk\n---\nf* = p - q/b')
+        (self.kb / "Finance" / "Sizing.md").write_text(text)
+        self.assertEqual(self.named_notes("criterio di kelly"), ["Finance/Sizing.md"])
 
     def test_a_search_by_words_puts_the_note_with_that_alias_first(self) -> None:
         (self.kb / "Finance" / "Standard deviation.md").write_text("---\naliases: [sigma, SD]\n---\nThe spread of returns.")
