@@ -51,7 +51,7 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 - Point a link to a missing note at the existing note that covers its concept, if there is one.
 - Rename each duplicate name to a unique one, except the standard names of a field's notes (`0-TODO`, `0-resources`).
 - Delete an empty untitled note (`Untitled`, `.`).
-- Propose a note for each link to a missing note that no existing note covers, the most linked first.
+- Leave the other links to missing notes: they mark the edge of the user's knowledge.
 
 ## The page
 

@@ -688,7 +688,7 @@
             {
               "file": "skills/maintenance/SKILL.md",
               "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md"],
-              "says": "Checks docs, glossary, harness files and issues against the code, fixes proven faults on a branch and leaves you one page of decisions."
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page."
             },
             {
               "file": "skills/self-improvement/maintenance/scripts/leftovers.py",

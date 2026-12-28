@@ -6,12 +6,12 @@
     leftovers.py --delete NAME... [--root DIR]  fetches, deletes the named branches and worktrees that can still go and
                                                 prints the command that undoes each deletion
     leftovers.py --delete NAME... --unmerged YYYY-MM-DD
-                                                the same for branches the user gave up, whose work the default branch
-                                                lacks, with the day of the question the user answered
+                                                the same for branches whose work the default branch lacks and the
+                                                caller judged out of date, with the day of that judgment
 
 Deleting work is the one mistake this script must never make: it deletes on proof, and any doubt keeps. With `--unmerged`
-the user's word replaces the proof that the work was merged. It counts for the work the user judged: a branch that moved
-since the question stays. Every other check holds as before. The caller judges the names, since a branch that deploys or
+the caller's judgment replaces the proof that the work was merged. It counts for the work the caller read: a branch that
+moved since that day stays. Every other check holds as before. The caller judges the names, since a branch that deploys or
 holds a version looks as finished as a merged one. The reflog of refs/kulmine/deleted lists each deletion and keeps its
 commit from `git gc`, so the undo works for 30 days.
 
@@ -21,7 +21,7 @@ The proof is the content, since a squash or a rebase rewrites the commits.
 Nobody uses it when for IDLE_DAYS no commit, file or Claude Code session has touched it and no process works in it. A
 sandbox hides the other processes, so inside one every worktree stays.
 
-What somebody brings back after its deletion stays while that log remembers it, unless the user gives it up again.
+What somebody brings back after its deletion stays while that log remembers it, unless `--unmerged` names it.
 
 `git worktree remove` deletes without a word ignored files, files in the folder of a submodule, edits hidden from `git
 status`, commits a reset or a detached HEAD left behind and a rebase in progress: a worktree that holds one of them stays.
@@ -219,8 +219,8 @@ class Repository:
 
     def __init__(self, folder: Path, is_deleting: bool, trial_folder: str, given_up: Iterable[str] = (),
                  asked_at: float = 0) -> None:
-        self.given_up = set(given_up)  # the names of the branches and worktrees whose unmerged work the user gave up
-        self.asked_at = asked_at  # when the user was asked about them
+        self.given_up = set(given_up)  # the names of the branches and worktrees whose unmerged work the caller gave up
+        self.asked_at = asked_at  # when the caller judged them
         self.worktrees = [dict(line.partition(" ")[::2] for line in entry.splitlines())
                           for entry in git(folder, "worktree", "list", "--porcelain").split("\n\n")]
         self.folder = Path(self.worktrees[0]["worktree"])  # the main one
@@ -256,11 +256,11 @@ class Repository:
         return {(title, commit): int(moment) for moment, commit, title in reversed(entries)}
 
     def is_given_up(self, leftover: Leftover, moved: float) -> bool:
-        """Whether the user gave up the work it holds. What moved after the question holds work the user never judged."""
+        """Whether the caller gave up the work it holds. What moved after the judgment holds unread work."""
         return leftover.name in self.given_up and moved < self.asked_at
 
     def reason_to_ask(self, leftover: Leftover, moved: float) -> str | None:
-        """Why it goes only at the user's word: the default branch lacks its work, or somebody brought it back."""
+        """Why it goes only by a judgment: the default branch lacks its work, or somebody brought it back."""
         if self.is_given_up(leftover, moved):
             return None
         deleted = self.deletion_times.get((leftover.title, leftover.commit))
@@ -522,12 +522,12 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="leftovers.py", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--delete", nargs="+", metavar="NAME", help="delete these if they can go, named as in the list")
     parser.add_argument("--unmerged", type=datetime.fromisoformat, metavar="YYYY-MM-DD",
-                        help="with --delete: the user gave these up, though the default branch lacks their work, in answer "
-                             "to a question of that day")
+                        help="with --delete: these go though the default branch lacks their work, judged out of date on that "
+                             "day")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository (default: the current folder)")
     options = parser.parse_args(argv)
     if options.unmerged and not options.delete:
-        parser.error("--unmerged needs the names the user gave up, after --delete")
+        parser.error("--unmerged needs the names to give up, after --delete")
     going, staying, unknown_names = [], [], dict.fromkeys(options.delete or ())
     try:
         with tempfile.TemporaryDirectory() as trial_folder:
