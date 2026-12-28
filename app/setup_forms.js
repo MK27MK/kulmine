@@ -101,25 +101,27 @@ function drawLanguages(element, {setup, onDone}) {
 }
 
 async function drawPrivateWords(element, {onDone, isOpen}) {
-  element.innerHTML = '<p class="empty loading" role="status">Looking for the names of your projects…</p>';
+  const intro = {title: "Choose the private names",
+    text: "A push to a public repository stops when it would publish one of these names. Write the shortest form: \"Acme\" also stops \"Acme Lighting\"."};
+  // GitHub takes seconds to name the user's repositories, so the form says at once what it waits for.
+  element.innerHTML = formHTML({...intro, body: '<p class="empty" role="status">Looking for the names of your projects…</p>', buttons: ""});
   let known;
   try { known = await read("/api/setup/private-words"); }
   catch (error) { known = {words: [], suggestions: [], error}; }
   if (!isOpen()) return;
-  if (known.error) return drawStep(element, {title: "Choose the private names", text: known.error.message, buttons: submitHTML("Try again")},
+  if (known.error) return drawStep(element, {...intro, text: known.error.message, buttons: submitHTML("Try again")},
     {send: () => drawPrivateWords(element, {onDone, isOpen})});
-  const isKnown = word => known.words.some(knownWord => knownWord.toLowerCase() === word.toLowerCase());
   const options = [...known.words.map(word => ({value: word, name: word, details: "On your list", isChecked: true})),
-    ...known.suggestions.filter(({word}) => !isKnown(word)).map(({word, origin, is_ambiguous: isAmbiguous}) => ({value: word, name: word,
-      details: isAmbiguous ? `${origin}. A common word: it would stop many pushes.` : origin, isChecked: !isAmbiguous}))];
-  drawStep(element, {title: "Choose the private names", text: "A push to a public repository stops when it would publish one of these names. Write the shortest form: \"Acme\" also stops \"Acme Lighting\".",
-    body: `${options.length ? picksHTML({name: "word", label: "Names", isMultiple: true, options}) : ""}<div class="fields"><label><span>${options.length ? "Other names" : "Names"}, one per line</span>` +
+    ...known.suggestions.map(({word, note, is_ticked: isTicked}) => ({value: word, name: word, details: note, isChecked: isTicked}))];
+  drawStep(element, {...intro, body: `${options.length ? picksHTML({name: "word", label: "Names", isMultiple: true, options}) : ""}<div class="fields"><label><span>${options.length ? "Other names" : "Names"}, one per line</span>` +
       `<textarea name="others" rows="3" autocapitalize="off" spellcheck="false" placeholder="A customer&#10;A private project"></textarea></label></div>` +
       hintHTML("lock", "The list stays on this computer."),
     buttons: submitHTML("Save the names")},
   {send: async picked => {
     const words = picked.getAll("word"), typed = picked.get("others").split("\n").filter(line => line.trim());
-    onDone(await post("/api/setup/private-words", {words, typed}), words.length + typed.length ? "Saved the private names" : "Emptied the list of private names");
+    const declined = options.map(({value}) => value).filter(word => !words.includes(word));
+    onDone(await post("/api/setup/private-words", {words, declined, typed}), words.length + typed.length ? "Saved the private names"
+      : known.words.length ? "Emptied the list of private names" : "Left out the suggested names");
   }});
 }
 

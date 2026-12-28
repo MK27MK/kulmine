@@ -59,7 +59,8 @@ def text_by_file(files: Iterable[Path]) -> dict[Path, str | None]:
 def files_of_forms(root: Path) -> list[Path]:
     """Every file a form can change, of the project and of the user."""
     main = settings.folder_of_choices(root)
-    return [*(main / file for file in PROJECT_FILES), kb.CONFIG, linear_headers.KEYS, personal_data.WORDS_FILE]
+    return [*(main / file for file in PROJECT_FILES), kb.CONFIG, linear_headers.KEYS, personal_data.WORDS_FILE,
+            personal_data.DECLINED_FILE]
 
 
 def write_back(file: Path, text: str | None) -> None:
@@ -158,7 +159,8 @@ class SetupRoutes:
 
     def private_words(self) -> dict:
         """The user's list and the names to propose for it. It asks GitHub for the private repositories, which takes seconds."""
-        return {"words": personal_data.private_words(), "suggestions": [suggestion._asdict() for suggestion in privacy.suggestions()]}
+        return {"words": personal_data.private_words(), "suggestions": [
+            {"word": suggestion.word, "note": suggestion.note, "is_ticked": suggestion.is_ticked} for suggestion in privacy.suggestions()]}
 
     # ---- The changes.
     def recorded(self, make_change: Callable[[], object]) -> dict:
@@ -234,15 +236,17 @@ class SetupRoutes:
         return self.recorded(sign_in)
 
     def choose_private_words(self, form: dict) -> dict:
-        """Save the names the user ticked, `words`, and the lines they typed, `typed`."""
+        """Save the names the user ticked, `words`, the ones they saw and left without a tick, `declined`, and the lines they typed,
+        `typed`."""
         try:
             typed_names = [personal_data.typed_name(str(line)) for line in form.get("typed") or [] if str(line).strip()]
         except personal_data.UnfindableName as refusal:
             raise setup.Invalid(f"{refusal}.") from refusal
-        names = [*map(str, form.get("words") or []), *typed_names]
-        if not names and not personal_data.private_words():
+        chosen_names = [*map(str, form.get("words") or []), *typed_names]
+        declined_names = [*map(str, form.get("declined") or [])]
+        if not chosen_names and not declined_names:
             raise setup.Invalid("Write a name first.")
-        return self.recorded(lambda: personal_data.save_words(names))
+        return self.recorded(lambda: personal_data.change_words(chosen_names, declined_names))
 
     def install_desktop_app(self, form: dict) -> dict:
         """Build the app in the background, which takes about a minute the first time. The screen reads the state again to know

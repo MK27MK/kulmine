@@ -8,7 +8,8 @@ repository, from the user's own terminal only; `install` adds the check to this 
 
 `words suggest` proposes the names this computer knows: the repositories where the user opened Claude Code that are private or
 have no remote, the folders inside them where a session started, the private repositories of their GitHub account, and the
-user name of a private email address. A common or short word comes switched off, since it would stop harmless pushes.
+user name of a private email address. A common or short word comes switched off, since it would stop harmless pushes, and so
+does a name the user left out or removed before.
 """
 
 from __future__ import annotations
@@ -28,8 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_push import (ALLOWED, Failed, counted, git, git_setting, is_public, places_by_match,  # noqa: E402
                         report, texts_of, web_address)
 from install_push_check import Obstacle,forget_missing_folders, install  # noqa: E402
-from personal_data import (MIN_WORD_CHARS, WORDS_FILE, PersonalData, UnfindableName, is_private,  # noqa: E402
-                           private_words, save_words, typed_name, without_marks)
+from personal_data import (MIN_WORD_CHARS, WORDS_FILE, PersonalData, UnfindableName, change_words,  # noqa: E402
+                           declined_words, fault_of, is_private, private_words, typed_name, without_marks)
 from repository import checkout, main_checkout  # noqa: E402
 
 CLAUDE_CONFIGURATION_FILES = (Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json",
@@ -46,6 +47,18 @@ class Suggestion(NamedTuple):
     word: str
     origin: str
     is_ambiguous: bool
+    is_declined: bool = False
+
+    @property
+    def is_ticked(self) -> bool:
+        """Whether the name comes switched on."""
+        return not (self.is_ambiguous or self.is_declined)
+
+    @property
+    def note(self) -> str:
+        """The origin of the name, with the reason it comes switched off."""
+        reason = "A common or short word: it would stop many pushes." if self.is_ambiguous else "You left it out." if self.is_declined else ""
+        return f"{self.origin}. {reason}" if reason else self.origin
 
 
 # The suggestions
@@ -122,10 +135,14 @@ def common_words() -> set[str]:
 
 def suggestions() -> list[Suggestion]:
     """The names to propose, the ones already on the list left out."""
-    listed_words, common = {word.casefold() for word in private_words()}, common_words()
-    origin_by_name = {**private_github_names(), **private_project_names(), **mailbox_names()}
-    return [Suggestion(name, origin, is_ambiguous(name, common)) for name, origin in sorted(origin_by_name.items(), key=str)
-            if len(name) >= MIN_WORD_CHARS and name.casefold() not in listed_words]
+    listed, declined = ({word.casefold() for word in words} for words in (private_words(), declined_words()))
+    common = common_words()
+    # A name is compared as the files keep it.
+    origin_by_name = {without_marks(name): origin for name, origin in
+                      {**private_github_names(), **private_project_names(), **mailbox_names()}.items()}
+    return [Suggestion(name, origin, is_ambiguous(name, common), name.casefold() in declined)
+            for name, origin in sorted(origin_by_name.items(), key=str)
+            if not fault_of(name) and name.casefold() not in listed]
 
 
 def is_ambiguous(name: str, common: set[str]) -> bool:
@@ -135,11 +152,10 @@ def is_ambiguous(name: str, common: set[str]) -> bool:
 
 def pick(proposed: list[Suggestion]) -> list[str] | None:
     """Ask in the terminal which names to keep; None when the user leaves."""
-    chosen = {number for number, suggestion in enumerate(proposed, 1) if not suggestion.is_ambiguous}
+    chosen = {number for number, suggestion in enumerate(proposed, 1) if suggestion.is_ticked}
     while True:
         for number, suggestion in enumerate(proposed, 1):
-            note = f"{suggestion.origin}{', common or short' if suggestion.is_ambiguous else ''}"
-            print(f"  [{'x' if number in chosen else ' '}] {number:>3}. {suggestion.word}  ({note})")
+            print(f"  [{'x' if number in chosen else ' '}] {number:>3}. {suggestion.word}  ({suggestion.note})")
         try:
             answer = input("Numbers to switch on or off, Enter to save the ones with an x, q to leave: ").strip()
         except (EOFError, KeyboardInterrupt):
@@ -174,7 +190,7 @@ def suggest() -> int:
     if chosen_words is None:
         print("Nothing saved.")
         return 1
-    save_words([*private_words(), *chosen_words])
+    change_words(chosen_words, declined=[suggestion.word for suggestion in proposed])
     print(f"Added {counted(len(chosen_words), 'word')} to {WORDS_FILE}. Clients and people are missing: add them there, or with "
           "`kulmine privacy words add NAME`.")
     return 0
@@ -183,16 +199,14 @@ def suggest() -> int:
 def words(action: str | None, names: list[str]) -> int:
     if action == "suggest":
         return suggest()
-    listed_words = private_words()
     if action == "add":
         try:
-            save_words([*listed_words, *map(typed_name, names)])
+            change_words([typed_name(name) for name in names])
         except UnfindableName as refusal:
             print(f"kulmine: {refusal}", file=sys.stderr)
             return 1
     elif action == "remove":
-        removed = {without_marks(name).casefold() for name in names}
-        save_words(word for word in listed_words if word.casefold() not in removed)
+        change_words(declined=map(without_marks, names))
     print("\n".join([*private_words(), f"({WORDS_FILE})"]))
     return 0
 
