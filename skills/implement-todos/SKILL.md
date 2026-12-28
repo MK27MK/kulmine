@@ -40,7 +40,7 @@ Merges, releases and deploys stay with the user.
 - Answer an RFC with a page of the options and your recommendation, and ask for the decision in a block comment.
 - Run the project's tests before you call the work ready.
 - Start `kulmine:verifier` with the issue's title and description as the request, unless the project's config has `settings.verification` at `off`.
-- In a project without pull requests, move the issue to In Review after the result comment.
+- In a project without pull requests, move the issue to In Review after the result comment, or leave it In Progress in a team that lacks that state.
 - Remove the worktree once its work is committed.
 
 ## The final message
