@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Harness files: which paths instruct an agent, the guide on a session's first edit of one, the model check that reads
-each edit of one, and the list for the review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
+each edit of one, and the commands of the review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
 
 import json
 import os
@@ -78,6 +78,70 @@ class Repository(unittest.TestCase):
         listed = subprocess.run([sys.executable, str(SCRIPT), "list", "--root", str(self.root)], capture_output=True,
                                 text=True, check=True).stdout.split()
         self.assertEqual(listed, ["CLAUDE.md", "skills/checkout/SKILL.md"])
+
+    def command(self, *arguments):
+        return subprocess.run([sys.executable, str(SCRIPT), *arguments, "--root", str(self.root)], capture_output=True, text=True,
+                              check=True, env={**self.env, "KULMINE_STYLE": "on"}).stdout.splitlines()
+
+    def write(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+
+    def read(self, path):
+        return (self.root / path).read_text(encoding="utf-8")
+
+    def test_the_list_leaves_out_copied_libraries(self):
+        self.write("vendor/till/AGENTS.md", "# Till\n")
+        self.write("vendor/till/CLAUDE.md", "- Count the coins.\n")
+        self.assertEqual(self.command("list"), ["CLAUDE.md", "skills/checkout/SKILL.md"])
+        self.assertEqual(self.command("claude-md"), ["CLAUDE.md"])
+
+    def test_a_claude_md_is_clean_with_the_import_alone(self):
+        self.write("CLAUDE.md", "@AGENTS.md\n")
+        self.write("clients/fruit/CLAUDE.md", "<!-- Shared with every agent. -->\n@./AGENTS.md\n")
+        self.write(".claude/CLAUDE.md", "@../AGENTS.md\n")
+        self.write("CLAUDE.local.md", "- My notes are in ~/notes.\n")
+        self.write("docs/AGENTS.md", "- Write in English.\n")
+        (self.root / "docs" / "CLAUDE.md").symlink_to("AGENTS.md")
+        self.assertEqual(self.command("claude-md"), [])
+
+    def test_the_text_of_a_claude_md_moves_to_the_agents_md_beside_it(self):
+        self.write("clients/fruit/CLAUDE.md", "@AGENTS.md\n\n# Fruit\n\n- Sell pears.\n")
+        self.write("clients/fruit/AGENTS.md", "- Weigh them.\n")
+        self.write("CLAUDE.local.md", "- My notes are in ~/notes.\n")
+        self.assertEqual(self.command("claude-md"), ["CLAUDE.md", "clients/fruit/CLAUDE.md"])
+        self.assertEqual(self.read("CLAUDE.md"), "- Run the tests.\n")
+        self.command("claude-md", "--move")
+        self.assertEqual((self.read("CLAUDE.md"), self.read("AGENTS.md")), ("@AGENTS.md\n", "- Run the tests.\n"))
+        self.assertEqual((self.read("clients/fruit/CLAUDE.md"), self.read("clients/fruit/AGENTS.md")),
+                         ("@AGENTS.md\n", "- Weigh them.\n\n# Fruit\n\n- Sell pears.\n"))
+        self.assertEqual(self.read("CLAUDE.local.md"), "- My notes are in ~/notes.\n")
+        self.assertEqual(self.command("claude-md", "--move"), [])
+
+    def test_a_claude_md_in_the_claude_folder_imports_the_agents_md_of_the_project(self):
+        self.write("CLAUDE.md", "@AGENTS.md\n")
+        self.write(".claude/CLAUDE.md", "- Sell pears.\n")
+        self.command("claude-md", "--move")
+        self.assertEqual((self.read(".claude/CLAUDE.md"), self.read("AGENTS.md")), ("@../AGENTS.md\n", "- Sell pears.\n"))
+
+    def given(self, config):
+        self.write(".kulmine/config.json", json.dumps(config))
+        return [Path(path).relative_to(harness_files.PLUGIN).as_posix() for path in self.command("given")]
+
+    def test_the_given_rules_are_the_ones_of_the_parts_the_project_keeps_on(self):
+        with_everything = self.given({"tracker": {"kind": "linear", "team": "SHOP"}})
+        for path in ("rules/behavior.md", "rules/kb.md", "hooks/chat/rules.md", "hooks/git/rules.md", "skills/issue-tracking/SKILL.md"):
+            self.assertIn(path, with_everything)
+        with_less = self.given({"tracker": None, "settings": {"commits": "off", "kb_notes": "off"}})
+        self.assertEqual(set(with_everything) - set(with_less),
+                         {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/issue-tracking/SKILL.md"})
+
+    def test_each_hook_with_rules_serves_a_known_part(self):
+        sys.path.insert(0, str(HERE.parent))
+        import settings
+        self.assertLessEqual(set(harness_files.SETTING_BY_HOOK.values()), set(settings.SETTING_BY_KEY))
+        for hook in harness_files.SETTING_BY_HOOK:
+            self.assertTrue((HERE.parent / hook / "rules.md").is_file(), hook)
 
     def test_an_edit_of_a_harness_file_is_checked_against_the_harness_rules(self):
         import judge_text

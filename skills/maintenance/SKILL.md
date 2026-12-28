@@ -27,7 +27,7 @@ After a run the project's context, harness files and issues match today's code, 
 
 - Check each claim in docs, decisions, glossary and other markdown against the code or its source.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
-- Do the review of `kulmine:instructing-agents`, on this run's branch and page.
+- Do the review of `kulmine:instructing-agents` on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
 
 ## KB
 

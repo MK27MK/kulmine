@@ -33,9 +33,9 @@ Three files at the project's root hold the user's direction, so each session dec
 
 Claude Code's own imports and path rules bring the files to the agent, so they work in cloud sessions and without kulmine.
 
-- Import `PRODUCT.md` in the project's instructions, with `@PRODUCT.md` outside backticks, so every session starts with it: in `AGENTS.md` when `CLAUDE.md` imports that file, else in `CLAUDE.md`.
-- Write the path from the folder of the importing file: `@../PRODUCT.md` in `.claude/CLAUDE.md`.
-- Give a project with `AGENTS.md` alone a `CLAUDE.md` with the line `@AGENTS.md`: Claude Code skips `AGENTS.md` once any `CLAUDE.md` or `CLAUDE.local.md` applies to the folder.
+- Import `PRODUCT.md` in `AGENTS.md`, with `@PRODUCT.md` outside backticks, so every session starts with it.
+- Give the project a `CLAUDE.md` with the one line `@AGENTS.md`: Claude Code skips `AGENTS.md` once any `CLAUDE.md` or `CLAUDE.local.md` applies to the folder.
+- Move the text of an existing `CLAUDE.md` into `AGENTS.md` with `kulmine harness claude-md --move`.
 - Name `DESIGN.md` and `SECURITY.md` beside that import, in backticks, each with one phrase on its content: a session that plans the work has opened no file yet.
 - Give each of the two a path rule, a file in `.claude/rules/` that Claude Code hands the agent when it opens a file under `paths`:
 

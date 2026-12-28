@@ -405,7 +405,8 @@ class Store:
     def follow_files(self, state: dict) -> None:
         """Give the files renamed since the last write their approvals."""
         approved_paths = {*state["files"], *state.get("partly", {})}
-        gone_paths = [path for path in sorted(approved_paths) if not (self.root / path).is_file()]
+        gone_paths = [path for path in sorted(approved_paths) if not (self.root / path).is_file()
+                      or harness_files.has_moved(self.root / path, approved_text_by_key(state, path).values())]
         if gone_paths:
             source_by_path = {path: self.source_of(path) or "" for path in context_files(self.root) if path not in approved_paths}
             for old_path, path in renamed_approvals.new_paths(

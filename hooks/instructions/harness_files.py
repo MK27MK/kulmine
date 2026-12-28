@@ -6,20 +6,33 @@ anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` f
 `agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder; a hook's
 `hooks/<hook>/rules.md`. `mechanism` also names the way each one reaches the agent.
 
-`harness_files.py [list] [--root DIR]` (`kulmine harness`) prints the harness files of the repository around DIR, one path a line, for the
-review of the `instructing-agents` skill.
+The `instructing-agents` skill reviews them with these commands; each takes `--root DIR` for another repository:
+
+    kulmine harness [list]               print the repository's harness files, one path a line
+    kulmine harness given                print kulmine's files with the rules every session of the project gets
+    kulmine harness claude-md [--move]   print each CLAUDE.md with more than the import of its AGENTS.md; --move moves
+                                         the rest there
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
+PLUGIN = Path(__file__).resolve().parents[2]
 MECHANISM_BY_NAME = {"CLAUDE.md": "instructions", "CLAUDE.local.md": "instructions", "AGENTS.md": "instructions", "SKILL.md": "skill"}
 MECHANISM_BY_FOLDER = {"rules": "rule", "agents": "subagent", "output-styles": "output style", "commands": "command"}
+# The folders of copied libraries, whose files belong to another project.
+LIBRARY_FOLDERS = {"vendor", "node_modules"}
+# The part of kulmine that each hook's rules serve, a key of `hooks/settings.py`. The other hooks' rules always hold.
+SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "kb": "kb_notes", "sources": "source_checks",
+                   "writing": "writing_checks"}
+COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
 def git_root(folder: Path) -> Path:
@@ -64,20 +77,92 @@ def is_harness_file(file_path: str) -> bool:
 
 
 def harness_files(root: Path) -> list[str]:
+    """The project's own harness files, relative to its root."""
     try:
         listed = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", "*.md"],
                                 capture_output=True, text=True, check=True, timeout=20).stdout
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return []
-    return sorted(path for path in listed.splitlines() if is_harness_path(path) and (root / path).is_file())
+    return sorted(path for path in listed.splitlines() if is_harness_path(path) and (root / path).is_file()
+                  and not LIBRARY_FOLDERS & set(Path(path).parts))
+
+
+def given_files(root: Path) -> list[Path]:
+    """kulmine's files with the rules every session of the project at `root` gets: the ones of a part the project turned
+    off stay out, and so does the skill on issues in a project without a tracker."""
+    sys.path.insert(0, str(PLUGIN / "hooks"))
+    import settings  # noqa: PLC0415
+
+    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md")) if not settings.is_file_off(f"rules/{guide.name}", root)]
+    hook_rules = [rules_file for rules_file in sorted((PLUGIN / "hooks").glob("*/rules.md"))
+                  if rules_file.parent.name not in SETTING_BY_HOOK or settings.is_on(SETTING_BY_HOOK[rules_file.parent.name], root)]
+    try:
+        has_tracker = bool(settings.read_config(root).get("tracker"))
+    except settings.Invalid:
+        has_tracker = True
+    skills = [skill for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md"))
+              if has_tracker or skill.parent.name != "issue-tracking"]
+    return guides + hook_rules + skills
+
+
+def shared_file(claude_file: Path) -> Path:
+    """The `AGENTS.md` a `CLAUDE.md` imports: the one beside it, or beside its `.claude` folder."""
+    folder = claude_file.parent
+    return (folder.parent if folder.name == ".claude" else folder) / "AGENTS.md"
+
+
+def import_line(claude_file: Path) -> str:
+    return f"@{os.path.relpath(shared_file(claude_file), claude_file.parent)}"
+
+
+def own_text(claude_file: Path) -> str:
+    """The text of a `CLAUDE.md` beside the import of its `AGENTS.md`, or "" when the import is all it holds. A link to
+    `AGENTS.md` holds nothing of its own, and neither does a comment, since Claude Code leaves comments out."""
+    if claude_file.resolve() == shared_file(claude_file).resolve():
+        return ""
+    line = import_line(claude_file)
+    kept_lines = [text for text in claude_file.read_text(encoding="utf-8").splitlines() if text.strip() not in (line, f"@./{line[1:]}")]
+    text = "\n".join(kept_lines).strip()
+    return text if COMMENT.sub("", text).strip() else ""
+
+
+def has_moved(file: Path, approved_texts: Iterable[str]) -> bool:
+    """Whether the texts approved in a `CLAUDE.md` left it for its `AGENTS.md`: only the import is left."""
+    return file.name == "CLAUDE.md" and not own_text(file) and any(text.strip() != import_line(file) for text in approved_texts)
+
+
+def claude_files_with_text(root: Path) -> list[Path]:
+    """Each `CLAUDE.md` of the project with more than the import of its `AGENTS.md`."""
+    return [root / path for path in harness_files(root) if Path(path).name == "CLAUDE.md" and own_text(root / path)]
+
+
+def move_text(claude_file: Path) -> Path:
+    """Move the text of a `CLAUDE.md` to the end of its `AGENTS.md`, leave the import in its place and return the `AGENTS.md`."""
+    moved_text, agents_file = own_text(claude_file), shared_file(claude_file)
+    shared_text = agents_file.read_text(encoding="utf-8").rstrip() if agents_file.is_file() else ""
+    # The new home first: a failure in between leaves the text twice, never lost.
+    agents_file.write_text("\n\n".join(filter(None, (shared_text, moved_text))) + "\n", encoding="utf-8")
+    claude_file.write_text(f"{import_line(claude_file)}\n", encoding="utf-8")
+    return agents_file
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="kulmine harness", description="Print the repository's harness files.")
-    parser.add_argument("command", nargs="?", choices=["list"], default="list")
+    parser = argparse.ArgumentParser(prog="kulmine harness", description="Print the repository's harness files, or the ones to clean.")
+    parser.add_argument("command", nargs="?", choices=["list", "given", "claude-md"], default="list")
+    parser.add_argument("--move", action="store_true", help="with claude-md: move the text into AGENTS.md")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR")
     options = parser.parse_args(argv)
-    print("\n".join(harness_files(git_root(options.root))))
+    root = git_root(options.root)
+    if options.move and options.command != "claude-md":
+        parser.error("--move goes with claude-md")
+    if options.command == "given":
+        print("\n".join(map(str, given_files(root))))
+    elif options.command == "claude-md":
+        for claude_file in claude_files_with_text(root):
+            path = claude_file.relative_to(root)
+            print(f"{path} -> {move_text(claude_file).relative_to(root)}" if options.move else path)
+    else:
+        print("\n".join(harness_files(root)))
     return 0
 
 
