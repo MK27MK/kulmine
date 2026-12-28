@@ -76,6 +76,10 @@
   kulmine harness [list] [--root DIR]   prints the harness files of the repository you are in, the files that
                                         instruct an agent (CLAUDE.md, AGENTS.md, skills, rules, subagents), one per
                                         line
+  kulmine harness given                 prints kulmine's own files with the rules this project's sessions get, then the
+                                        rules it writes from the project's configuration (tracker, languages)
+  kulmine harness claude-md [--move]    prints each CLAUDE.md with more than the import of its AGENTS.md; --move moves
+                                        the rest into that AGENTS.md
 
   kulmine blame FILE[:LINE]             prints where a line of code comes from, or each part of the file: the
                                         commit, the Claude Code session and subagent that wrote it, your request

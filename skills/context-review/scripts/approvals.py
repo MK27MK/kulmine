@@ -405,7 +405,8 @@ class Store:
     def follow_files(self, state: dict) -> None:
         """Give the files renamed since the last write their approvals."""
         approved_paths = {*state["files"], *state.get("partly", {})}
-        gone_paths = [path for path in sorted(approved_paths) if not (self.root / path).is_file()]
+        gone_paths = [path for path in sorted(approved_paths) if not (self.root / path).is_file()
+                      or harness_files.has_moved(self.root / path, approved_text_by_key(state, path).values())]
         if gone_paths:
             source_by_path = {path: self.source_of(path) or "" for path in context_files(self.root) if path not in approved_paths}
             for old_path, path in renamed_approvals.new_paths(
@@ -637,6 +638,51 @@ class Store:
             follow_sections(state, path, found_sections)
             keys = [section.key for section in found_sections]
             keep_texts(state, path, dict.fromkeys(approved_text_by_key(state, path).keys() - set(keys), NO_TEXTS), keys)
+
+    def move_claude_text(self, claude_file: Path) -> Path:
+        """Move the text of a `CLAUDE.md` to the end of its `AGENTS.md` with its approvals and its comments, and return the
+        `AGENTS.md`. The text goes to one known place, so each section finds its new key by its position, also under a
+        heading the file has twice."""
+        agents_file, import_line = harness_files.shared_file(claude_file), harness_files.import_line(claude_file)
+        old_path, path = (file.relative_to(self.root).as_posix() for file in (claude_file, agents_file))
+        with self.lock:
+            state = self.read()
+            has_state = old_path in {*state["files"], *state.get("partly", {}), *(comment["path"] for comment in state["comments"])}
+            old_sections, sections_above = sections(self.source_of(old_path) or ""), sections(self.source_of(path) or "")
+            follow_sections(state, old_path, old_sections)
+            follow_sections(state, path, sections_above)
+            moved_sections = sections(harness_files.own_text(claude_file))
+            harness_files.move_text(claude_file)
+            sections_now = sections(self.source_of(path) or "")
+            # A text without a heading joins the last section of the file.
+            is_joined = bool(sections_above) and moved_sections[0].is_top
+            new_sections = sections_now[len(sections_above) - is_joined:]
+            if not has_state or len(new_sections) != len(moved_sections):
+                # An open code block above takes the moved headings in: that text is to review again.
+                return agents_file
+            # Without such a text, the top of the `CLAUDE.md` held only the import, which stays.
+            old_sections = [section for section in old_sections if not section.is_top or moved_sections[0].is_top]
+            new_by_old = {old.key: new.key for old, new in zip(old_sections, new_sections)}
+            texts_by_key = {new_by_old[old.key]: {
+                name: text and harness_files.without_import(text, import_line)
+                for name, text in texts_of(state, old_path, old.key).items()} for old in old_sections}
+            if is_joined:
+                joined_section = new_sections[0]
+                reviews = [SectionReview(section, texts, section_review.text_of(texts)) for section, texts in (
+                    (sections_above[-1], texts_of(state, path, joined_section.key)),
+                    (moved_sections[0], texts_by_key[joined_section.key]))]
+                versions = [(comparison.current, comparison.approved) for review in reviews for comparison in review.comparisons]
+                texts_by_key[joined_section.key] = section_review.texts_with(joined_section, versions, reviews[0].is_first_review)
+            keep_texts(state, old_path, dict.fromkeys(new_by_old, NO_TEXTS), list(new_by_old))
+            keep_texts(state, path, texts_by_key, [section.key for section in sections_now])
+            for comment in state["comments"]:
+                if comment["path"] != old_path or comment["key"] not in new_by_old or comment.get("quote") == import_line:
+                    continue
+                if is_joined and comment["key"] == TOP and comment.get("quote"):
+                    comment["nth"] = comment.get("nth", 0) + sections_above[-1].text.count(comment["quote"])
+                comment.update(path=path, key=new_by_old[comment["key"]])
+            self.write(state)
+        return agents_file
 
     def disable(self, body: dict) -> dict:
         """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""

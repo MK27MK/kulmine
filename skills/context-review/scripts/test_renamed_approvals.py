@@ -85,6 +85,21 @@ class RenamedApprovals(unittest.TestCase):
         self.write("manual/shop.md", GUIDE)
         self.assertEqual(set(self.statuses("manual/shop.md").values()), {"new"})
 
+    def test_a_text_moved_from_claude_md_to_agents_md_stays_approved(self) -> None:
+        self.write("CLAUDE.md", GUIDE)
+        self.approve("CLAUDE.md")
+        self.write("AGENTS.md", GUIDE)
+        self.write("CLAUDE.md", "@AGENTS.md\n")
+        self.assertEqual(set(self.statuses("AGENTS.md").values()), {"approved"})
+        self.assertEqual(set(self.statuses("CLAUDE.md").values()), {"new"})
+
+    def test_an_approved_import_stays_with_its_claude_md(self) -> None:
+        self.write("CLAUDE.md", "@AGENTS.md\n")
+        self.approve("CLAUDE.md")
+        self.write("shop/CLAUDE.md", "@AGENTS.md\n")
+        self.assertEqual(set(self.statuses("CLAUDE.md").values()), {"approved"})
+        self.assertEqual(set(self.statuses("shop/CLAUDE.md").values()), {"new"})
+
     def test_two_renamed_files_keep_their_own_approvals(self) -> None:
         self.write("docs/prices.md", "# Prices\n\nA pear costs one euro.\n")
         self.approve("docs/prices.md")
