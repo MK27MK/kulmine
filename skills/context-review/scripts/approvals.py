@@ -11,7 +11,8 @@ section at once (`section_review.py`). The root `GLOSSARY.md` has terms in place
 (`skills/domain-modeling/scripts/glossary.py`).
 
 An approval holds the exact text the person approved, so an element the agent changes afterwards shows as changed, with
-the approved text beside it, until the person approves it again. Approvals and comments live in
+the approved text beside it, until the person approves it again. It follows its text to the new name of a renamed file or
+heading (`renamed_approvals.py`); the state takes the new names at its next write. Approvals and comments live in
 `.kulmine/approvals.json`, committed with the project so every clone and cloud session sees them. The older glossary
 state files, `.glossary.json` and `.kulmine/glossary.json`, are read into it once and removed at the next write.
 
@@ -42,6 +43,7 @@ from types import ModuleType
 
 import carried_approvals
 import disabled
+import renamed_approvals
 import section_review
 from elements import read_approved
 from file_sections import FENCE, SEPARATOR, TOP, Section, line_numbers, line_ranges, normal, section_lines, sections  # noqa: F401
@@ -269,6 +271,34 @@ def keep_texts(state: dict, path: str, texts_by_key: dict[str, dict], keys_in_or
         del state["partly"]
 
 
+def approved_text_by_key(state: dict, path: str) -> dict[str, str]:
+    """The approved texts of a file, whole sections and partly approved ones."""
+    return {**state.get("partly", {}).get(path, {}), **state["files"].get(path, {})}
+
+
+def follow_file(state: dict, old_path: str, path: str) -> None:
+    """Give a renamed file its approvals and its comments."""
+    texts_by_key = {key: texts_of(state, old_path, key) for key in approved_text_by_key(state, old_path)}
+    keep_texts(state, old_path, dict.fromkeys(texts_by_key, NO_TEXTS), list(texts_by_key))
+    keep_texts(state, path, texts_by_key, list(texts_by_key))
+    for comment in state["comments"]:
+        if comment["path"] == old_path:
+            comment["path"] = path
+
+
+def follow_sections(state: dict, path: str, found_sections: list[Section]) -> None:
+    """Give the renamed sections of a file their approvals and their comments."""
+    new_by_old = renamed_approvals.new_keys(approved_text_by_key(state, path), found_sections)
+    if not new_by_old:
+        return
+    texts_by_key = {new_key: texts_of(state, path, old_key) for old_key, new_key in new_by_old.items()}
+    keep_texts(state, path, {**dict.fromkeys(new_by_old, NO_TEXTS), **texts_by_key},
+               [section.key for section in found_sections])
+    for comment in state["comments"]:
+        if comment["path"] == path:
+            comment["key"] = new_by_old.get(comment["key"], comment["key"])
+
+
 def parts_by_section(placed_parts: list[dict], ranges: list[tuple[int, int]]) -> list[list[dict]]:
     """The disabled parts whose place is in each section of a file, from the line ranges of the sections. The first section
     takes the parts above it too."""
@@ -360,7 +390,18 @@ class Store:
             state["glossary"] = self.old_glossary_state()
         state["glossary"].setdefault("approved", {})
         state["glossary"].setdefault("comments", [])
+        self.follow_files(state)
         return state
+
+    def follow_files(self, state: dict) -> None:
+        """Give the files renamed since the last write their approvals."""
+        approved_paths = {*state["files"], *state.get("partly", {})}
+        gone_paths = [path for path in sorted(approved_paths) if not (self.root / path).is_file()]
+        if gone_paths:
+            source_by_path = {path: self.source_of(path) or "" for path in context_files(self.root) if path not in approved_paths}
+            for old_path, path in renamed_approvals.new_paths(
+                    {path: list(approved_text_by_key(state, path).values()) for path in gone_paths}, source_by_path).items():
+                follow_file(state, old_path, path)
 
     def old_glossary_state(self) -> dict:
         merged: dict = {"approved": {}, "comments": []}
@@ -397,9 +438,9 @@ class Store:
         if source is None:
             return []
         source_lines = source.split("\n")
-        n_of_open_threads_by_key = Counter(thread["key"] for thread in open_threads(state["comments"]) if thread["path"] == path)
         placed_parts, _ = disabled.layout(self.root, path, source)
         reviews = self.reviews(path, source, state)
+        n_of_open_threads_by_key = Counter(thread["key"] for thread in open_threads(state["comments"]) if thread["path"] == path)
         ranges = line_ranges([review.section for review in reviews], len(source_lines))
         section_answers = []
         for review, status, (first, end), body, own_parts in zip(reviews, statuses(reviews), ranges, section_lines(source),
@@ -426,6 +467,7 @@ class Store:
     def reviews(self, path: str, source: str, state: dict) -> list[SectionReview]:
         """The review of each section of a file."""
         found_sections = sections(source)
+        follow_sections(state, path, found_sections)
         # An approved text still holds the parts disabled before kulmine kept their approvals on them.
         part_by_id = {part["id"]: part for part in disabled.file_parts(disabled.read(self.root), path) if "approvals" not in part}
         placed_parts = disabled.layout(self.root, path, source)[0] if part_by_id else []
@@ -582,9 +624,10 @@ class Store:
             source = self.source_of(path) if path in files else ""
             if source is None:
                 continue
-            keys = [section.key for section in sections(source)]
-            approved_keys = {*state["files"].get(path, {}), *state.get("partly", {}).get(path, {})}
-            keep_texts(state, path, dict.fromkeys(approved_keys - set(keys), NO_TEXTS), keys)
+            found_sections = sections(source)
+            follow_sections(state, path, found_sections)
+            keys = [section.key for section in found_sections]
+            keep_texts(state, path, dict.fromkeys(approved_text_by_key(state, path).keys() - set(keys), NO_TEXTS), keys)
 
     def disable(self, body: dict) -> dict:
         """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
@@ -624,6 +667,8 @@ class Store:
         term, and the `quote` it stands on: without one of its own, the part's heading. The threads on a deleted file come back
         with the file."""
         state, reviewed_paths = self.read(), set(context_files(self.root, is_harness))
+        for path in {comment["path"] for comment in state["comments"] if not comment["resolved"]} & reviewed_paths:
+            follow_sections(state, path, sections(self.source_of(path) or ""))
         found = [thread for thread in threads(state["comments"]) if thread["path"] in reviewed_paths]
         if not is_harness:
             found += [{**thread, "path": GLOSSARY, "key": thread["term"]} for thread in threads(state["glossary"]["comments"])]
