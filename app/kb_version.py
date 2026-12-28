@@ -235,8 +235,8 @@ class DiskCache:
 
 def paired(one: Version, other: Version) -> dict[str, str]:
     """The path in `other` of each file of `one` that both have: by id; then, for the files without a partner, by path,
-    by the same content, by a name nothing else has, and for two notes by most of their lines. A private or hidden file
-    pairs by its path alone."""
+    by the same content, by a name nothing else has, by the place it keeps in a moved folder, and for two notes by most
+    of their lines. A private or hidden file pairs by its path alone."""
     partner_by_path: dict[str, str] = {}
     taken: set[str] = set()
 
@@ -275,6 +275,13 @@ def paired(one: Version, other: Version) -> dict[str, str]:
     match_unique(lambda version, path: "" if version.files[path].blob == empty else version.files[path].blob)
     # Two notes with different ids are different notes, even under one name.
     match_unique(lambda version, path: "" if version.ids.get(path) else kb.comparable(name_of(path)))
+    # A file with a namesake in another folder, such as `cover.png`, follows its own folder to the new place.
+    destination_by_folder = moved_folders(one, other, partner_by_path)
+    open_partners = set(open_files(other, taken))
+    for path in open_files(one, partner_by_path) if destination_by_folder else ():
+        partner = other.path_like(joined(place(folder_of(path), destination_by_folder), name_of(path)))
+        if partner in open_partners and not (one.ids.get(path) and other.ids.get(partner)):
+            match(path, partner)
     for path, partner in similar_notes(one, [path for path in open_files(one, partner_by_path) if one.is_note(path)],
                                        other, [path for path in open_files(other, taken) if other.is_note(path)]):
         match(path, partner)
@@ -322,25 +329,65 @@ def similar_notes(one: Version, paths: list[str], other: Version, others: list[s
 
 def moved_folders(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, str]:
     """The folders of `one` that `other` keeps elsewhere or under another name: the ones `other` no longer has, whose
-    notes went for the most part to one folder. A folder inside a moved one follows it without an entry of its own."""
-    folders_of_other = {folder for path in other.files for folder in parents(path)}
-    destination_counts_by_folder: dict[str, Counter] = {}
+    files went for the most part to one folder. A folder inside a moved one follows it without an entry of its own."""
+    return without_followers(main_destinations(other, destination_counts(one, other, partner_by_path)))
+
+
+def matched_folders(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, str]:
+    """The moved folders that are still the same folder in `other`. A folder whose files joined its parent folder, or a
+    larger folder, is gone: its files moved one by one."""
+    counts_by_folder = destination_counts(one, other, partner_by_path)
+    destination_by_folder = main_destinations(other, counts_by_folder)
+    main_origin_by_destination: dict[str, str] = {}
+    for folder, destination in sorted(destination_by_folder.items()):
+        main_origin = main_origin_by_destination.get(destination, destination)
+        if counts_by_folder[folder][destination] > counts_by_folder.get(main_origin, Counter())[destination]:
+            main_origin_by_destination[destination] = folder
+    return without_followers({folder: destination for destination, folder in main_origin_by_destination.items()
+                              if destination and not is_under(folder, destination)})
+
+
+def destination_counts(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, Counter]:
+    """For each folder of `one`, the number of its files in each folder of `other` that may be the same one: itself, for
+    the files that stayed."""
+    folders_of_one, folders_of_other = folders_with_files(one), folders_with_files(other)
+    counts_by_folder: dict[str, Counter] = {}
     for path, partner in partner_by_path.items():
+        for folder in parents(path):
+            if is_under(partner, folder):
+                counts_by_folder.setdefault(folder, Counter())[folder] += 1
         folder, destination = folder_of(path), folder_of(partner)
         while folder and folder != destination:
-            destination_counts_by_folder.setdefault(folder, Counter())[destination] += 1
-            # `Finance/Quant` in `Money/Quant` says that `Finance` became `Money`.
-            if name_of(folder) != name_of(destination):
-                break
+            counts_by_folder.setdefault(folder, Counter())[destination] += 1
+            is_same_name = name_of(folder) == name_of(destination)
             folder, destination = folder_of(folder), folder_of(destination)
+            # `Finance/Quant` in `Money/Quant` says that `Finance` became `Money`. `Finance/Quant` in `Money/Methods` says
+            # it only when `Finance` is gone and `Money` is new: otherwise `Quant` alone moved there.
+            if not is_same_name and (folder in folders_of_other or destination in folders_of_one or not destination):
+                break
+    return counts_by_folder
+
+
+def main_destinations(other: Version, counts_by_folder: dict[str, Counter]) -> dict[str, str]:
+    """The folder that took most of the files of each folder `other` no longer has."""
+    folders_of_other = folders_with_files(other)
     destination_by_folder = {}
-    for folder, counts in destination_counts_by_folder.items():
-        destination, n_of_notes = counts.most_common(1)[0]
-        if folder not in folders_of_other and n_of_notes * 2 > sum(counts.values()):
+    for folder, counts in counts_by_folder.items():
+        destination, n_of_files = counts.most_common(1)[0]
+        if folder not in folders_of_other and n_of_files * 2 > sum(counts.values()):
             destination_by_folder[folder] = destination
+    return destination_by_folder
+
+
+def without_followers(destination_by_folder: dict[str, str]) -> dict[str, str]:
+    """The moves without the folders that only followed a moved parent folder."""
     return {folder: destination for folder, destination in destination_by_folder.items()
             if place(folder, {outer: destination_by_folder[outer] for outer in parents(folder)
                               if outer in destination_by_folder}) != destination}
+
+
+def folders_with_files(version: Version) -> set[str]:
+    return {folder for path in version.files for folder in parents(path)}
 
 
 def parents(path: str) -> list[str]:

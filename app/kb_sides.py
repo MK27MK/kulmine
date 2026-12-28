@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 
 import ai_copy
@@ -29,7 +29,7 @@ import kb_merge
 import kb_version
 import note_text
 import page_data
-from kb_compare import AI, MINE, SIDES, Comparison, Pair, other
+from kb_compare import AI, MINE, PLACE_KINDS, SIDES, Comparison, FolderMove, Pair, other
 from kb_copy_all import CopyAll
 from kb_history import Change, History, MakeFolder, Move, Step, Write, text_of
 from kb_version import File, Translation, Version, folder_of, is_under, joined, name_of
@@ -419,24 +419,24 @@ class KBSides:
                 return self._answer(Change("", [], "" if is_folder else key))
             if is_folder and is_under(new_path, path):
                 raise kb_module.Invalid("A folder can't move into itself.")
-            shown_name = name_of if is_folder else stem_of
-            label = f"Renamed {shown_name(path)} to {shown_name(new_path)}" if name is not None \
-                else f"Moved {shown_name(path)} to {place_name(folder or '')}"
             n_of_relinked_notes = self._move(draft, path, new_path, is_folder)
-            if n_of_relinked_notes:
-                label += f", updated the links in {n_of_relinked_notes} note{'s' * (n_of_relinked_notes != 1)}"
             steps = [*draft.steps, *(self._settings_steps({path: new_path}) if side == MINE else [])]
+            label = place_label(path, new_path, is_folder) + relinking_label(n_of_relinked_notes)
             return self._run(Change(label, steps, "" if is_folder else key))
 
     @staticmethod
-    def _move(draft: Draft, path: str, new_path: str, is_folder: bool) -> int:
+    def _move(draft: Draft, path: str, new_path: str, is_folder: bool, kept_paths: Collection[str] = ()) -> int:
+        """Move a file or a folder. The files at `kept_paths` stay in the old folder. Returns the number of notes with a
+        rewritten link."""
         if not is_folder:
             if (namesake := draft.version.path_like(new_path)) and namesake != path:
                 raise kb_module.Invalid(f"{stem_of(new_path)} already exists in {place_name(folder_of(new_path))}.")
             return draft.move({path: new_path})
-        moved_paths = {inside: new_path + inside[len(path):] for inside in draft.version.files if is_under(inside, path)}
-        if (draft.root / new_path).exists() and kb_module.comparable(path) != kb_module.comparable(new_path):
-            # The two folders join: each file goes by itself.
+        moved_paths = {inside: new_path + inside[len(path):] for inside in draft.version.files
+                       if is_under(inside, path) and inside not in kept_paths}
+        if any(is_under(kept_path, path) for kept_path in kept_paths) \
+                or (draft.root / new_path).exists() and kb_module.comparable(path) != kb_module.comparable(new_path):
+            # The two folders join, or some files stay: each file goes by itself.
             for destination in moved_paths.values():
                 if draft.version.path_like(destination):
                     raise kb_module.Invalid(f"{stem_of(destination)} already exists in {place_name(folder_of(destination))}.")
@@ -494,31 +494,36 @@ class KBSides:
 
     # ---- Copying between the two sides.
     def copy(self, keys: Iterable[str], source: str, parts: Iterable[str] = (), label: str = "") -> dict:
-        """Make the other side match `source` on each difference: on the given parts of a note alone, `place` among them,
-        or on everything that differs. A file the source lacks leaves the other side."""
+        """Make the other side match `source` on each difference: on the given parts of a note alone, its `name` and its
+        `folder` among them, or on everything that differs. A file the source lacks leaves the other side."""
         with self.lock:
-            comparison = self.comparison()
-            draft = self._draft(comparison, other(source))
+            comparison, target = self.comparison(), other(source)
+            draft = self._draft(comparison, target)
             keys, parts = list(keys), list(parts)
             new_folder_by_folder: dict[str, str] = {}
+            n_of_relinked_notes = 0
             for key in keys:
-                if key in comparison.move_by_key:
-                    move = comparison.move_by_key[key]
-                    folder, new_folder = getattr(move, other(source)), getattr(move, source)
-                    self._move(draft, folder, new_folder, is_folder=True)
+                if move := comparison.move_by_key.get(key):
+                    folder, new_folder = move.path(target), path_to_take(comparison, move, source, parts)
+                    kept_paths = {pair.path(target) for pair in comparison.pair_by_key.values() if pair.is_in_one_folder}
+                    n_of_relinked_notes += self._move(draft, folder, new_folder, True, kept_paths)
                     new_folder_by_folder[folder] = new_folder
                 else:
-                    self._copy_pair(comparison, draft, self._pair(comparison, key), source, parts)
+                    n_of_relinked_notes += self._copy_pair(comparison, draft, self._pair(comparison, key), source, parts)
             note = keys[0] if len(keys) == 1 else ""
             steps = [*draft.steps, *(self._settings_steps(new_folder_by_folder) if source == AI else [])]
-            return self._run(Change(label or copy_label(comparison, keys[0], source, parts), steps, note))
+            label = label or copy_label(comparison, keys[0], source, parts, n_of_relinked_notes)
+            return self._run(Change(label, steps, note))
 
-    def _copy_pair(self, comparison: Comparison, draft: Draft, pair: Pair, source: str, parts: list[str]) -> None:
+    def _copy_pair(self, comparison: Comparison, draft: Draft, pair: Pair, source: str, parts: list[str]) -> int:
+        """Copy one file or the given parts of it. Returns the number of notes whose links follow its new place."""
         source_path, target_path = pair.path(source), pair.path(other(source))
         if source_path is None:
-            return draft.delete(target_path)
+            draft.delete(target_path)
+            return 0
         if target_path is None:
-            return self._add(comparison, draft, source_path, source)
+            self._add(comparison, draft, source_path, source)
+            return 0
         kinds = comparison.kinds_by_key[pair.key]
         is_note = comparison.version_by_side[source].is_note(source_path)
         if is_note:
@@ -526,17 +531,14 @@ class KBSides:
             source_text = self._translated(comparison, source, source_path, target_path)
             target_text = draft.text(target_path)
             for part in copied_parts:
-                if part != "place":
+                if part not in PLACE_KINDS:
                     target_text = note_text.with_part(target_path, target_text, part,
                                                       note_text.part_of(source_path, source_text, part))
             draft.write(target_path, target_text)
         elif "text" in kinds and (not parts or "body" in parts):
             draft.write(target_path, text_of(self.root_by_side[source] / source_path) or "")
-        if "place" in kinds and (not parts or "place" in parts):
-            folder = folder_of(source_path)
-            is_same_folder = comparison.folder_on(other(source), folder) == folder_of(target_path)
-            new_path = joined(folder_of(target_path) if is_same_folder else folder, name_of(source_path))
-            self._move(draft, target_path, new_path, is_folder=False)
+        new_path = path_to_take(comparison, pair, source, parts)
+        return self._move(draft, target_path, new_path, is_folder=False) if new_path != target_path else 0
 
     def _add(self, comparison: Comparison, draft: Draft, source_path: str, source: str) -> None:
         """Add a file the other side lacks, with the images and documents its note embeds that are missing there too."""
@@ -775,18 +777,47 @@ def shown_title(comparison: Comparison, key: str) -> str:
     return stem_of(pair.any_path) if pair else "the note"
 
 
-def copy_label(comparison: Comparison, key: str, source: str, parts: list[str]) -> str:
+def path_to_take(comparison: Comparison, versions: Pair | FolderMove, source: str, parts: list[str]) -> str:
+    """The path of a file or a folder on the other side once it takes the name, the folder or both from `source`. A new
+    folder the other side has under another name keeps that name."""
+    source_path, target_path = versions.path(source), versions.path(other(source))
+    copied_kinds = [kind for kind in comparison.kinds_by_key[versions.key] if not parts or kind in parts]
+    folder = comparison.folder_on(other(source), folder_of(source_path)) if "folder" in copied_kinds else folder_of(target_path)
+    return joined(folder, name_of(source_path if "name" in copied_kinds else target_path))
+
+
+def place_label(path: str, new_path: str, is_folder: bool) -> str:
+    """The words for a rename, a move or both."""
+    # Between two files with one title only the suffix differs.
+    shown_name = name_of if is_folder or stem_of(path) == stem_of(new_path) and name_of(path) != name_of(new_path) else stem_of
+    new_folder = place_name(folder_of(new_path))
+    if name_of(path) == name_of(new_path):
+        return f"Moved {shown_name(path)} to {new_folder}"
+    renaming = f"Renamed {shown_name(path)} to {shown_name(new_path)}"
+    return renaming if folder_of(path) == folder_of(new_path) else f"{renaming} and moved it to {new_folder}"
+
+
+def relinking_label(n_of_relinked_notes: int) -> str:
+    return f", updated the links in {n_of_relinked_notes} note{'s' * (n_of_relinked_notes != 1)}" if n_of_relinked_notes else ""
+
+
+def copy_label(comparison: Comparison, key: str, source: str, parts: list[str], n_of_relinked_notes: int) -> str:
     target_name, title = NAME_OF_SIDE[other(source)], shown_title(comparison, key)
-    if key in comparison.move_by_key:
-        return f"Copied the place of {title} to {target_name}"
     pair = comparison.pair_by_key.get(key)
     if pair and pair.path(source) is None:
         return f"Deleted {title} from {target_name}"
+    if pair and pair.path(other(source)) is None:
+        return f"Added {title} to {target_name}"
+    if set(parts or comparison.kinds_by_key.get(key, ())) <= set(PLACE_KINDS):
+        versions = pair or comparison.move_by_key[key]
+        new_path = path_to_take(comparison, versions, source, parts)
+        return f"{place_label(versions.path(other(source)), new_path, pair is None)} in {target_name}" \
+            + relinking_label(n_of_relinked_notes)
     if parts and pair:
         copied_names = " and ".join(NAME_BY_PART.get(part, part) for part in parts)
         source_path = pair.path(source)
         source_text = comparison.version_by_side[source].text(source_path)
-        if not any(part == "place" or note_text.part_of(source_path, source_text, part) for part in parts):
+        if not any(part in PLACE_KINDS or note_text.part_of(source_path, source_text, part) for part in parts):
             return f"Deleted the {copied_names} of {title} from {target_name}"
         return f"Copied the {copied_names} of {title} to {target_name}"
     return f"Copied {title} to {target_name}"

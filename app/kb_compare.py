@@ -2,8 +2,9 @@
 
 A `Pair` is one file of the KB: the user's version of it, the agent's, or both, paired by id. Its differences have a
 kind, so the user looks at a new sentence before a renamed link, and an author: the side that changed the file since
-the last version both sides shared. A folder one side keeps elsewhere counts as one difference, however many notes it
-holds. Standard library only, Python 3.9 or later.
+the last version both sides shared. A side that gives a file or a folder another name renames it, and a side that puts
+it in another folder moves it. A renamed or moved folder counts as one difference, however many notes it holds. Standard
+library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ from kb_version import Version, folder_of, is_under, name_of
 MINE, AI, BASE = "mine", "ai", "base"
 SIDES = (MINE, AI)
 # The kinds in the order that matters to the reader: words first, the fields that serve the search last.
-KINDS = ("text", "single", "place", "links", "index")
+KINDS = ("text", "single", "name", "folder", "links", "index")
+PLACE_KINDS = ("name", "folder")
 KIND_BY_PART = {"body": "text", **{part: "index" for part in note_text.INDEX_PARTS}}
 
 
@@ -43,34 +45,47 @@ class Pair:
     def any_path(self) -> str:
         return self.mine or self.ai or ""
 
+    @property
+    def is_in_one_folder(self) -> bool:
+        """Whether both sides keep the file in a folder with the same path."""
+        return bool(self.mine and self.ai) and folder_of(self.mine) == folder_of(self.ai)
+
 
 @dataclass(frozen=True)
 class FolderMove:
+    """A folder the two sides keep under different names, in different folders, or both."""
+
     key: str
     mine: str
     ai: str
     pairs: tuple[Pair, ...]
+
+    def path(self, side: str) -> str:
+        return getattr(self, side)
 
 
 class Comparison:
     def __init__(self, mine: Version, ai: Version | None, base: Version | None) -> None:
         self.version_by_side: dict[str, Version | None] = {MINE: mine, AI: ai, BASE: base}
         self.ai_path_by_mine = kb_version.paired(mine, ai) if ai else {}
-        self.pair_by_key = {pair.key: pair for pair in self._pairs()}
+        base_path_by_mine = kb_version.paired(mine, base) if base else {}
+        base_path_by_ai = kb_version.paired(ai, base) if ai and base else {}
+        self.pair_by_key = {pair.key: pair for pair in self._pairs(base_path_by_mine, base_path_by_ai)}
         self.key_by_path_by_side = {
             side: {path: pair.key for pair in self.pair_by_key.values() if (path := pair.path(side))}
             for side in (*SIDES, BASE)}
-        self.ai_folder_by_mine = kb_version.moved_folders(mine, ai, self.ai_path_by_mine) if ai else {}
+        self.ai_folder_by_mine = kb_version.matched_folders(mine, ai, self.ai_path_by_mine) if ai else {}
         self.mine_folder_by_ai = {ai_folder: folder for folder, ai_folder in self.ai_folder_by_mine.items()}
+        self.base_folder_by_folder_by_side = {
+            MINE: base_folder_by_folder(mine, base, base_path_by_mine) if base else {},
+            AI: base_folder_by_folder(ai, base, base_path_by_ai) if ai and base else {}}
         self._part_texts: dict[tuple[str, str], dict[str, str]] = {}
         self.move_by_key = {move.key: move for move in self._moves()}
         self.kinds_by_key = {**{key: self._kinds(pair) for key, pair in self.pair_by_key.items()},
-                             **{key: ("place",) for key in self.move_by_key}}
+                             **{key: self._place_kinds(move) for key, move in self.move_by_key.items()}}
 
-    def _pairs(self) -> list[Pair]:
-        mine, ai, base = (self.version_by_side[side] for side in (MINE, AI, BASE))
-        base_path_by_mine = kb_version.paired(mine, base) if base else {}
-        base_path_by_ai = kb_version.paired(ai, base) if ai and base else {}
+    def _pairs(self, base_path_by_mine: dict[str, str], base_path_by_ai: dict[str, str]) -> list[Pair]:
+        mine, ai = self.version_by_side[MINE], self.version_by_side[AI]
         mine_path_by_id, ai_path_by_id = own_paths_by_id(mine), own_paths_by_id(ai) if ai else {}
 
         def key_of(version: Version, path: str, path_by_id: dict[str, str]) -> str:
@@ -146,9 +161,15 @@ class Comparison:
                 kinds.add("text")
             elif mine.text(pair.mine) != ai.text(pair.ai):
                 kinds.update(self._note_kinds(pair))
-        if name_of(pair.mine) != name_of(pair.ai) or self.folder_on(AI, folder_of(pair.mine)) != folder_of(pair.ai):
-            kinds.add("place")
+        kinds.update(self._place_kinds(pair))
         return tuple(kind for kind in KINDS if kind in kinds)
+
+    def _place_kinds(self, versions: Pair | FolderMove) -> tuple[str, ...]:
+        """`name` for a file or a folder with another name, `folder` for one in another folder. A file whose folder was
+        renamed or moved is still in the same folder."""
+        is_renamed = name_of(versions.mine) != name_of(versions.ai)
+        is_moved = self.folder_on(AI, folder_of(versions.mine)) != folder_of(versions.ai)
+        return tuple(kind for kind, is_different in zip(PLACE_KINDS, (is_renamed, is_moved)) if is_different)
 
     def _note_kinds(self, pair: Pair) -> set[str]:
         mine_parts, ai_parts = self.part_texts(MINE, pair.mine), self.part_texts(AI, pair.ai)
@@ -160,23 +181,46 @@ class Comparison:
     def author(self, key: str, kind: str) -> str:
         """The side that made the difference; `both` when each side did, or when the two never shared the file."""
         if key in self.move_by_key:
-            sides = {side for pair in self.move_by_key[key].pairs if pair.base for side in SIDES
-                     if folder_of(pair.path(side)) != folder_of(pair.base)}
-            return sides.pop() if len(sides) == 1 else "both"
+            move = self.move_by_key[key]
+            base_folder = self._base_folder_of(move)
+            return self._author_of_place(move, base_folder, kind) if base_folder else "both"
         pair = self.pair_by_key[key]
         if kind == "single":
             holder = MINE if pair.mine else AI
             return other(holder) if pair.base else holder
         if pair.base is None:
             return "both"
+        if kind in PLACE_KINDS:
+            return self._author_of_place(pair, pair.base, kind)
         changed_sides = [side for side in SIDES if self._is_changed(pair, side, kind)]
         return changed_sides[0] if len(changed_sides) == 1 else "both"
 
+    def _base_folder_of(self, move: FolderMove) -> str:
+        """The path of a moved folder in the last version both sides shared; "" when it is new, or when the two sides
+        took it from different folders."""
+        base_folders = {kb_version.place(move.path(side), self.base_folder_by_folder_by_side[side]) for side in SIDES}
+        base_version = self.version_by_side[BASE]
+        if base_version is None or len(base_folders) > 1:
+            return ""
+        [base_folder] = base_folders
+        return base_folder if base_folder in kb_version.folders_with_files(base_version) else ""
+
+    def _author_of_place(self, versions: Pair | FolderMove, base_path: str, kind: str) -> str:
+        """The side that renamed the file or the folder, or moved it, since the shared version."""
+        if kind == "name":
+            changed_sides = [side for side in SIDES if name_of(versions.path(side)) != name_of(base_path)]
+        else:
+            folder_by_side = {side: folder_of(versions.path(side)) for side in SIDES}
+            # A side that renamed the folder around the file left the file in it.
+            changed_sides = [side for side, folder in folder_by_side.items() if folder_of(base_path)
+                             != kb_version.place(folder, self.base_folder_by_folder_by_side[side])] \
+                or [side for side, folder in folder_by_side.items() if folder != folder_of(base_path)]
+        return changed_sides[0] if len(changed_sides) == 1 else "both"
+
     def _is_changed(self, pair: Pair, side: str, kind: str) -> bool:
-        """Whether the side changed the file, in what the kind of difference covers, since the shared version."""
+        """Whether the side changed the file's content, in the parts the kind of difference covers, since the shared
+        version."""
         path, version, base = pair.path(side), self.version_by_side[side], self.version_by_side[BASE]
-        if kind == "place":
-            return path != pair.base
         if not base.is_note(pair.base) or not version.is_note(path):
             return version.files[path].blob != base.files[pair.base].blob
         side_parts, base_parts = self.part_texts(side, path), self.part_texts(BASE, pair.base)
@@ -211,6 +255,15 @@ class Comparison:
             if any(version.reached(target, note) == path for target in namesake_targets):
                 paths.append(note)
         return paths
+
+
+def base_folder_by_folder(version: Version, base: Version, base_path_by_path: dict[str, str]) -> dict[str, str]:
+    """The folder of the shared version behind each folder this side renamed or moved. The match runs both ways: a folder
+    counts as moved when either version lacks the other's path."""
+    path_by_base_path = {base_path: path for path, base_path in base_path_by_path.items()}
+    folder_by_base_folder = kb_version.matched_folders(base, version, path_by_base_path)
+    return {**kb_version.matched_folders(version, base, base_path_by_path),
+            **{folder: base_folder for base_folder, folder in folder_by_base_folder.items()}}
 
 
 def own_paths_by_id(version: Version) -> dict[str, str]:

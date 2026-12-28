@@ -1,7 +1,7 @@
 // The open file of the knowledge base (KB) screen: one version of it, the user's or the agent's, or the comparison of the two.
 // The user edits every part of a note here (name, summary, aliases, other properties, body), and each part saves itself.
 import {CHEVRON, drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
-import {NAME, isImage, isNote, isPage, keepFocus, moreToolHTML, otherSide, rowHTML, titleOf} from "/kb_tree.js";
+import {NAME, PLACE_KINDS, isImage, isNote, isPage, keepFocus, moreToolHTML, otherSide, rowHTML, singleStory, titleOf} from "/kb_tree.js";
 import {differences, mergeLines} from "/note_changes.js";
 import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
@@ -18,6 +18,7 @@ const FIELDS = {
   aliases: {label: "Aliases", prompt: "Add aliases"},
   properties: {label: "Other properties", prompt: "None"},
 };
+const CHANGE_BY_PLACE_KIND = {name: "renamed", folder: "moved"};
 const isSame = (first, second) => JSON.stringify(first) === JSON.stringify(second);
 
 // ---- The editor, the comparison side by side and the drawing of a note come from the network. Without them a note shows, and is
@@ -278,7 +279,7 @@ export class NotePane {
     const moreTool = view === "compare" ? "" : moreToolHTML("note", {side, key: entry.key, title});
     drawWhenChanged(this.element.querySelector(".panehead"), headContentHTML({title, folder: folderOf(path), titleSide: view === "compare" ? "" : side,
       tools: views + (this.isStacked ? "" : this.decisionsHTML()) + openTool + moreTool}));
-    drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(entry, note, this.screen.model().state.has_ids));
+    drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(this.screen.model(), entry));
     for (const area of this.element.querySelectorAll("[data-title]")) fit(area);
     this.keepHeadHeight();
   }
@@ -286,8 +287,8 @@ export class NotePane {
   /** The three decisions on a difference: change My KB, ignore it, change AI KB. They show with both versions in view, or with
    * the only one. */
   decisionsHTML() {
-    const {entry: {kinds, left}, note, view} = this;
-    return !kinds || left || view !== "compare" && note.mine && note.ai ? "" : decisionsHTML(note, kinds.single);
+    const {entry, note, view} = this;
+    return !entry.kinds || entry.left || view !== "compare" && note.mine && note.ai ? "" : decisionsHTML(entry);
   }
 
   drawOne(content, side, part) {
@@ -313,21 +314,12 @@ export class NotePane {
     else this.drawInOneColumn(content.querySelector("[data-comparison]"));
   }
 
-  /** The heads of the two columns, and the place of the file in each KB when it differs. */
+  /** The heads of the two columns, then the name and the folder of the file in each KB when they differ. */
   drawColumns() {
-    const columns = this.element.querySelector("[data-columns]");
+    const columns = this.element.querySelector("[data-columns]"), {entry, note} = this;
     if (!columns) return;
-    const {entry, note} = this, kinds = entry.kinds || {}, model = this.screen.model();
-    const headHTML = side => {
-      const isEdited = Object.entries(kinds).some(([kind, author]) => kind !== "single" && [side, "both"].includes(author)), {path} = note[side];
-      return `<div class="who ${side}">${NAME[side]}${isEdited ? '<span class="tag">edited</span>' : ""}${moreToolHTML("note", {side, key: entry.key, title: `${titleOf(path)} in ${NAME[side]}`})}</div>`;
-    };
-    const placeOf = side => {
-      const {path} = note[side], there = note[otherSide(side)].path, folderThere = model.translated(folderOf(there), otherSide(side));
-      return placeHTML(side, [folderOf(path), titleOf(path)], [folderThere, titleOf(there)]);
-    };
-    drawWhenChanged(columns, `<div class="three heads">${headHTML("mine")}<div class="mid"></div>${headHTML("ai")}</div>` +
-      (kinds.place ? `<div class="three">${placeOf("mine")}<div class="mid">${partCopyToolsHTML("place")}</div>${placeOf("ai")}</div>` : ""));
+    const menuHTML = side => moreToolHTML("note", {side, key: entry.key, title: `${titleOf(note[side].path)} in ${NAME[side]}`});
+    drawWhenChanged(columns, columnHeadsHTML(entry, menuHTML) + placeRowsHTML(this.screen.model(), entry));
   }
 
   fieldHTML(name, side) {
@@ -602,7 +594,7 @@ export class NotePane {
     const entries = (this.note[side].linking_keys || []).map(key => model.entryByKey.get(key)).filter(entry => entry && entry !== this.entry);
     if (!entries.length) return;
     paper.insertAdjacentHTML("beforeend", `<section class="backlinks"><h3>Backlinks</h3><ul class="tree">${
-      entries.map(entry => rowHTML(entry, {side, kinds: this.screen.kinds()})).join("")}</ul></section>`);
+      entries.map(entry => rowHTML(model, entry, {side, kinds: this.screen.kinds()})).join("")}</ul></section>`);
   }
 }
 
@@ -695,47 +687,58 @@ const copyToolsHTML = (what, emptySide, {act, attributes}) => ["ai", "mine"].map
 
 const partCopyToolsHTML = (part, emptySide = "") => copyToolsHTML(FIELDS[part]?.label.toLowerCase() || part, emptySide, {act: "copy-part", attributes: {"data-part": part}});
 
-/** The line above a file that only one KB has, that the user ignores or that the agent never reads. */
-/** The line under the header about a file that differs. Without ids, a note missing from the other KB may have moved there under
- * another name. */
-function storyHTML({kinds, left, private: isPrivate}, {mine, ai}, hasIds) {
-  if (isPrivate) return `<p>${iconHTML("lock")}Private: left out of the agent's searches and AI KB.</p>`;
-  if (left) return `<p>Ignored until ${NAME.mine} or ${NAME.ai} changes.</p><button type="button" class="btn" data-act="stop-ignoring">Stop ignoring</button>`;
-  if (!kinds?.single) return "";
-  const owner = mine ? "mine" : "ai", isByAgent = kinds.single === "ai";
-  if (kinds.single !== owner && !hasIds) return `<p>Only in ${NAME[owner]}: no note in ${NAME[otherSide(owner)]} matches it.</p>`;
-  return `<p>Only in ${NAME[owner]}: ${isByAgent ? "the agent" : "you"} ${kinds.single === owner ? "added it" : `deleted it from ${NAME[otherSide(owner)]}`}.</p>`;
+/** The line under the header about a file that only one KB has, that the user ignores or that the agent never reads. */
+function storyHTML(model, entry) {
+  if (entry.private) return `<p>${iconHTML("lock")}Private: left out of the agent's searches and AI KB.</p>`;
+  if (entry.left) return `<p>Ignored until ${NAME.mine} or ${NAME.ai} changes.</p><button type="button" class="btn" data-act="stop-ignoring">Stop ignoring</button>`;
+  return entry.kinds?.single ? `<p>${singleStory(model, entry)}.</p>` : "";
 }
 
-/** The buttons of the three decisions. `author` is the side that added or deleted a note only one KB has. A note the user has
- * just written needs no button that deletes it beside its name: its menu has one. */
-function decisionsHTML(note, author) {
-  const isWrittenByUser = !note.ai && author === "mine";
+/** The buttons of the three decisions on a file or a folder. A note the user has just written needs no button that deletes it
+ * beside its name: its menu has one. */
+function decisionsHTML({mine, ai, kinds}) {
+  const pathBySide = {mine, ai}, isWrittenByUser = !ai && kinds.single === "mine", differingKinds = Object.keys(kinds);
+  const placeVerb = differingKinds.every(kind => PLACE_KINDS.includes(kind))
+    && (kinds.name && kinds.folder ? "Rename and move in" : kinds.name ? "Rename in" : "Move in");
   // The button that makes one KB match the other.
-  const labelFor = side => !note[otherSide(side)] ? `Delete from ${NAME[side]}`
-    : note[side] ? `Copy to ${NAME[side]}` : `Add to ${NAME[side]}`;
+  const labelFor = side => !pathBySide[otherSide(side)] ? `Delete from ${NAME[side]}`
+    : pathBySide[side] ? `${placeVerb || "Copy to"} ${NAME[side]}` : `Add to ${NAME[side]}`;
   return `<div class="decisions">${isWrittenByUser ? "" : `<button type="button" class="btn" data-act="decide" data-source="ai">${labelFor("mine")}</button>`}` +
     `<button type="button" class="btn quiet" data-act="ignore">Ignore</button>` +
     `<button type="button" class="btn" data-act="decide" data-source="mine">${labelFor("ai")}</button></div>`;
 }
 
-/** The place of a file or a folder in one KB, `[folder, name]`, with the names that differ from the other KB's marked. */
-function placeHTML(side, [folder, name], [folderThere, nameThere]) {
-  const folderNames = folder.split("/").filter(Boolean), folderNamesThere = folderThere.split("/").filter(Boolean);
-  const written = (text, textThere) => text === textThere ? escapeHtml(text) : `<mark>${escapeHtml(text)}</mark>`;
-  return `<div class="place ${side}"><span class="field-name">Place${inKbHTML(side)}</span><p>${
-    [...folderNames.map((folderName, index) => written(folderName, folderNamesThere[index])), written(name, nameThere)].join('<span class="slash">/</span>')}</p></div>`;
+/** The heads of the two columns: each KB with the changes its owner made to the file or the folder. */
+function columnHeadsHTML({kinds = {}}, menuHTML = () => "") {
+  const headHTML = side => {
+    const changes = Object.entries(kinds).filter(([kind, author]) => kind !== "single" && [side, "both"].includes(author)).map(([kind]) => CHANGE_BY_PLACE_KIND[kind] || "edited");
+    return `<div class="who ${side}">${NAME[side]}${changes.length ? `<span class="tag">${[...new Set(changes)].join(", ")}</span>` : ""}${menuHTML(side)}</div>`;
+  };
+  return `<div class="three heads">${headHTML("mine")}<div class="mid"></div>${headHTML("ai")}</div>`;
 }
 
-/** The pane of a folder that sits in another place of the other KB. */
+/** The two names of a renamed file or folder and the two folders of a moved one, with the parts that differ marked. Each has its
+ * own copy tools when the button in the header copies something else too. */
+function placeRowsHTML(model, entry) {
+  const {kinds = {}} = entry, isCopiedAlone = Object.keys(kinds).length > 1;
+  const written = (text, textThere) => text === textThere ? escapeHtml(text) : `<mark>${escapeHtml(text)}</mark>`;
+  const folderHTML = (folder, folderThere) => {
+    const folderNamesThere = folderThere.split("/");
+    return folder ? folder.split("/").map((folderName, index) => written(folderName, folderNamesThere[index])).join('<span class="slash">/</span>') : "<mark>Root folder</mark>";
+  };
+  const rowOf = (kind, label, contentHTML) => {
+    const sideHTML = side => `<div class="place ${side}"><span class="field-name">${label}${inKbHTML(side)}</span><p>${contentHTML(side)}</p></div>`;
+    return kinds[kind] ? `<div class="three">${sideHTML("mine")}<div class="mid">${isCopiedAlone ? partCopyToolsHTML(kind) : ""}</div>${sideHTML("ai")}</div>` : "";
+  };
+  return rowOf("name", "Name", side => written(...model.namesOf(entry, side))) + rowOf("folder", "Folder", side => folderHTML(...model.foldersOf(entry, side)));
+}
+
+/** The pane of a folder that the other KB has under another name or in another folder. */
 export function folderPaneHTML(model, entry, kinds) {
-  const placeOf = side => placeHTML(side, [folderOf(entry[side]), nameOf(entry[side])], [folderOf(entry[otherSide(side)]), nameOf(entry[otherSide(side)])]);
-  const headHTML = side => `<div class="who ${side}">${NAME[side]}${[side, "both"].includes(entry.kinds.place) ? '<span class="tag">edited</span>' : ""}</div>`;
-  const movedFiles = entry.keys.map(key => model.entryByKey.get(key)).filter(Boolean).map(inside => rowHTML(inside, {side: "mine", kinds}));
+  const filesInside = entry.keys.map(key => model.entryByKey.get(key)).filter(Boolean).map(fileEntry => rowHTML(model, fileEntry, {side: "mine", kinds}));
   return paneHeadHTML({title: nameOf(entry.mine), folder: folderOf(entry.mine), tools: entry.left ? "" : decisionsHTML(entry)}) +
-    `<div class="paper is-comparison">${entry.left ? `<div class="story">${storyHTML(entry, entry)}</div>` : ""}<div class="both"><div class="three heads">${headHTML("mine")}<div class="mid"></div>${headHTML("ai")}</div>` +
-    `<div class="three">${placeOf("mine")}<div class="mid"></div>${placeOf("ai")}</div></div>` +
-    `<section class="backlinks"><h3>${movedFiles.length === 1 ? "Its file moves with it" : `Its ${movedFiles.length} files move with it`}</h3><ul class="tree">${movedFiles.join("")}</ul></section></div>`;
+    `<div class="paper is-comparison">${entry.left ? `<div class="story">${storyHTML(model, entry)}</div>` : ""}<div class="both">${columnHeadsHTML(entry)}${placeRowsHTML(model, entry)}</div>` +
+    `<section class="backlinks"><h3>${plural(filesInside.length, "file")} inside</h3><ul class="tree">${filesInside.join("")}</ul></section></div>`;
 }
 
 /** The pane of a page of a project. */

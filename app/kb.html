@@ -26,7 +26,7 @@
 .kind input { width: 16px; height: 16px; margin: 0; accent-color: var(--fg); } .kind label .icon { color: var(--muted); }
 .arrange { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .arrange > span { padding-left: 8px; color: var(--muted); }
 .notice-buttons { display: flex; flex-wrap: wrap; gap: 8px; } #list .empty .btn { margin-top: 16px; }.line { position: relative; } .line.drop { background: var(--mine-bg); outline: 1px solid var(--mine); } .line[data-side="ai"].drop { background: var(--ai-bg); outline-color: var(--ai); }
-.file.ghost .name { color: var(--muted); font-style: italic; }
+.file.ghost .name { color: var(--muted); font-style: italic; } .folder[data-entry] .name { color: var(--fg); } .name .other { color: var(--muted); }
 .mark.by-mine { color: var(--mine); } .mark.by-ai { color: var(--ai); } .mark.by-both { color: var(--fg); } .by { font-size: 12px; line-height: 16px; color: var(--muted); }
 /* The tool of a row takes the place of its count, so that every count ends on one line. */
 .line > .more { position: absolute; right: 0; opacity: 0; } .line > .more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
@@ -63,9 +63,9 @@
 /* ---- The comparison. The user's version is on the left, or above. */
 .both { display: grid; gap: 16px; } .columns { display: contents; }
 .three { display: grid; grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1fr); align-items: start; } .mid { display: flex; justify-content: center; padding-top: 20px; }
-.heads { position: sticky; top: var(--head-height, 57px); z-index: 3; background: var(--surface); padding: 8px 0; } .who { display: flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; font-size: 14px; line-height: 20px; } .who .k-tool { margin-left: auto; }
+.heads { position: sticky; top: var(--head-height, 57px); z-index: 3; background: var(--surface); padding: 8px 0; } .who { display: flex; align-items: center; gap: 8px; min-height: 40px; font-weight: 600; font-size: 14px; line-height: 20px; white-space: nowrap; } .who .k-tool { margin-left: auto; }
 .mine:is(.who, .in-kb) { color: var(--mine); } .ai:is(.who, .in-kb) { color: var(--ai); } .in-kb { display: none; margin-left: 8px; font: 600 12px/16px var(--sans); }
-.tag { font: 500 12px/16px var(--sans); border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); }
+.tag { font: 500 12px/16px var(--sans); border-radius: 4px; padding: 0 4px; background: var(--soft); color: var(--muted); white-space: normal; }
 .both .field textarea { border-color: var(--field); } .both .field.mine textarea { border-color: var(--mine); background: var(--mine-bg); } .both .field.ai textarea { border-color: var(--ai); background: var(--ai-bg); }
 .place p { margin: 4px 0 0; padding: 8px 0; overflow-wrap: anywhere; } .slash { padding: 0 4px; color: var(--muted); } mark { color: var(--fg); border-radius: 3px; text-decoration: underline; text-underline-offset: 3px; } .mine mark { background: var(--mine-text); } .ai mark { background: var(--ai-text); }
 
@@ -87,7 +87,7 @@
 .difference { margin: 16px 0; padding-left: 12px; border-left: 2px solid var(--field); } .difference-tools { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 4px 0 0 -8px; white-space: normal; }
 .difference-tools .k-tool { grid-auto-flow: column; gap: 8px; width: auto; padding: 0 8px; } .difference-tools .k-tool::after { content: attr(data-tip); font: 14px/20px var(--sans); }
 .unchanged[open] > summary .chev { transform: rotate(90deg); } .unchanged > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 8px 0; padding: 0 12px; border-radius: 8px; background: var(--soft); color: var(--muted); font: 14px/20px var(--sans); cursor: pointer; }
-@container pane (max-width: 639.98px) { .three { grid-template-columns: minmax(0, 1fr); } .is-comparison .in-kb { display: inline; } .mid { padding: 4px 0; } .mid:empty { display: none; }
+@container pane (max-width: 639.98px) { .three { grid-template-columns: minmax(0, 1fr); } .is-comparison .in-kb { display: inline; } .mid { padding: 4px 0; } .mid:empty { display: none; } .mid:empty + .place { margin-top: 8px; }
   .three.heads { position: static; grid-template-columns: 1fr 1fr; gap: 16px; } .paper { gap: 16px; }
   /* A line through the user's words would read as a deletion of theirs. */
   .one-column .k-gone { text-decoration: underline dashed 1px; text-underline-offset: 3px; }
@@ -138,7 +138,7 @@
     <p class="unseen" id="n-of-matches" role="status"></p>
     <div class="seg" id="show" role="group" aria-label="Show"><button type="button" id="only-differences" aria-pressed="true">Differences<span class="count" id="n-of-differences"></span></button><button type="button" id="all-notes" aria-pressed="false">All notes</button></div>
   </header>
-  <!-- A row follows its text: a long name, or the place of the note in the other KB, makes it taller. -->
+  <!-- A row follows its text: a long name, or the two folders of a moved note, makes it taller. -->
   <div class="scroll" id="list" data-ui-ignore="same-class grid inset"></div>
 </aside>
 <script src="/workspace.js"></script>

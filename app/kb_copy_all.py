@@ -53,7 +53,9 @@ class CopyAll:
         for pair in self.comparison.pair_by_key.values():
             is_kept = pair.key in self.left_keys or bool(pair.mine) and not self.mine.is_open(pair.mine)
             if pair.ai and not is_kept:
-                folder = kb_version.place(folder_of(pair.ai), self.kept_folder_by_ai)
+                # A folder the user keeps under its old name may have files of its own under the new one: they stay there.
+                folder = folder_of(pair.ai) if pair.is_in_one_folder \
+                    else kb_version.place(folder_of(pair.ai), self.kept_folder_by_ai)
                 wanted.append((joined(folder, name_of(pair.ai)), self.final_path_by_ai, pair.ai))
             elif pair.mine and (is_kept or not pair.base):
                 wanted.append((kb_version.place(pair.mine, self.new_folder_by_folder), self.final_path_by_mine, pair.mine))

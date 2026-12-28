@@ -89,18 +89,10 @@ class Comparing(TwoSides):
         self.rewrite(self.agent_kb, KELLY, "see [[Volatility]]", "see Volatility")
         self.assertEqual(self.differences(), {KELLY: {"links": AI}})
 
-    def test_a_renamed_note_differs_in_its_place_alone(self) -> None:
+    def test_a_renamed_note_differs_in_its_name_alone(self) -> None:
         self.move_on_agent_side(SHARPE, "Finance/Quant/Sharpe.md")
         self.rewrite(self.agent_kb, VOLATILITY, "[[Sharpe ratio]]", "[[Sharpe]]")
-        self.assertEqual(self.differences(), {SHARPE: {"place": AI}})
-
-    def test_a_folder_moved_by_the_agent_is_one_difference(self) -> None:
-        self.move_on_agent_side("Finance/Quant", "Methods")
-        self.assertEqual(self.differences(), {"Finance/Quant": {"place": AI}})
-        self.sides.copy(["folder:Finance/Quant"], AI)
-        self.assertTrue((self.kb / "Methods/Kelly.md").is_file())
-        self.assertFalse((self.kb / "Finance/Quant").exists())
-        self.assertEqual(self.differences(), {})
+        self.assertEqual(self.differences(), {SHARPE: {"name": AI}})
 
     def test_a_deleted_note_says_who_deleted_it(self) -> None:
         (self.kb / KELLY).unlink()
@@ -159,6 +151,145 @@ class Comparing(TwoSides):
                          [(KELLY, MINE, "words"), ("lessons/Leverage.md", AI, "words")])
         self.assertIn("And the odds", matches[0]["snippet"])
         self.assertEqual(self.sides.search("kelly")[0]["by"], "name")
+
+
+class RenamingAndMoving(TwoSides):
+    """A file or a folder with another name, in another folder, or both."""
+
+    def add_to_both_sides(self, content_by_path: dict[str, str]) -> None:
+        for path, content in content_by_path.items():
+            (self.kb / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.kb / path).write_text(content)
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "More files")
+        kb_ids.give_ids(self.kb)
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+
+    def move_on_user_side(self, source: str, destination: str) -> None:
+        (self.kb / destination).parent.mkdir(parents=True, exist_ok=True)
+        (self.kb / source).rename(self.kb / destination)
+
+    def test_a_note_and_an_attachment_are_renamed_moved_or_both(self) -> None:
+        self.add_to_both_sides({"Index.md": "The first note.", "curve.png": "A curve.", "Finance/cover.png": "A cover."})
+        for source, destination, kinds in [
+                ("Index.md", "Start.md", {"name": AI}), ("Index.md", "Finance/Index.md", {"folder": AI}),
+                ("Index.md", "Finance/Start.md", {"name": AI, "folder": AI}), (KELLY, "Finance/Kelly.md", {"folder": AI}),
+                (KELLY, "Kelly.md", {"folder": AI}), (KELLY, "Finance/Quant/Bets.md", {"name": AI}),
+                ("curve.png", "line.png", {"name": AI}), ("Finance/cover.png", "Finance/front.png", {"name": AI}),
+                ("Finance/cover.png", "front.png", {"name": AI, "folder": AI})]:
+            with self.subTest(destination=destination):
+                self.move_on_agent_side(source, destination)
+                self.assertEqual(self.differences(), {source: kinds})
+                run_git(self.agent_kb, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_folder_is_renamed_moved_or_both_as_one_difference(self) -> None:
+        self.add_to_both_sides({"0-resources/curve.png": "A curve.", "0-resources/cover.png": "A cover."})
+        for source, destination, kinds in [
+                ("0-resources", "0-attachments", {"name": AI}), ("0-resources", "Finance/0-resources", {"folder": AI}),
+                ("0-resources", "Finance/0-attachments", {"name": AI, "folder": AI}), ("Finance", "Money", {"name": AI}),
+                ("Finance/Quant", "Finance/Methods", {"name": AI}), ("Finance/Quant", "Quant", {"folder": AI}),
+                ("Finance/Quant", "Methods", {"name": AI, "folder": AI})]:
+            with self.subTest(destination=destination):
+                self.move_on_agent_side(source, destination)
+                self.assertEqual(self.differences(), {source: kinds})
+                run_git(self.agent_kb, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_folder_renamed_inside_a_renamed_folder_is_a_difference_of_its_own(self) -> None:
+        self.move_on_agent_side("Finance", "Money")
+        self.move_on_agent_side("Money/Quant", "Money/Methods")
+        self.move_on_agent_side("Money/Methods/Kelly.md", "Money/Methods/Bets.md")
+        self.assertEqual(self.differences(), {"Finance": {"name": AI}, "Finance/Quant": {"name": AI}, KELLY: {"name": AI}})
+        self.assertEqual(self.sides.copy(["folder:Finance/Quant"], AI)["label"], "Renamed Quant to Methods in My KB")
+        self.assertTrue((self.kb / "Finance/Methods/Kelly.md").exists())
+        self.sides.copy(["folder:Finance"], AI)
+        self.assertEqual(self.differences(), {"Money/Methods/Kelly.md": {"name": AI}})
+
+    def test_a_renamed_folder_that_holds_one_renamed_folder_is_two_differences(self) -> None:
+        self.add_to_both_sides({"Art/Color/Contrast.md": "Text needs 4.5:1."})
+        self.move_on_agent_side("Art", "Design")
+        self.move_on_agent_side("Design/Color", "Design/Colour")
+        self.assertEqual(self.differences(), {"Art": {"name": AI}, "Art/Color": {"name": AI}})
+
+    def test_each_side_is_the_author_of_its_own_rename(self) -> None:
+        self.move_on_agent_side("Finance/Quant", "Finance/Methods")
+        self.move_on_agent_side("Finance/Methods/Kelly.md", "Finance/Methods/Bets.md")
+        self.move_on_user_side("Finance", "Money")
+        self.move_on_user_side("Money/Quant/Kelly.md", "Money/Kelly.md")
+        self.assertEqual(self.differences(), {"Money": {"name": MINE}, "Money/Quant": {"name": AI},
+                                              "Money/Kelly.md": {"name": AI, "folder": MINE}})
+
+    def test_a_renamed_attachment_folder_leaves_the_text_of_its_notes_alone(self) -> None:
+        self.add_to_both_sides({
+            "0-resources/curve.png": "A curve.", "0-resources/cover.png": "A cover.", "0-resources/plan.pdf": "A plan.",
+            "Finance/cover.png": "Another cover.",
+            "Finance/Charts.md": "![[0-resources/curve.png]] ![[plan.pdf]] and ![cover](../0-resources/cover.png)."})
+        self.move_on_agent_side("0-resources", "0-attachments")
+        self.rewrite(self.agent_kb, "Finance/Charts.md", "0-resources", "0-attachments")
+        self.assertEqual(self.differences(), {"0-resources": {"name": AI}})
+        (self.agent_kb / "0-attachments/cover.png").write_text("A new cover.")
+        (self.agent_kb / "0-attachments/plan.pdf").unlink()
+        (self.agent_kb / "0-attachments/map.png").write_text("A map.")
+        self.commit_agent()
+        self.assertEqual(self.differences(), {
+            "0-resources": {"name": AI}, "0-resources/cover.png": {"text": AI}, "0-resources/plan.pdf": {"single": AI},
+            "0-attachments/map.png": {"single": AI}})
+
+    def test_a_folder_that_joins_another_moves_file_by_file(self) -> None:
+        self.add_to_both_sides({"Ideas/Moat.md": "A lasting advantage.", "Methods/Bayes.md": "Update a belief.",
+                                "Methods/Fermi.md": "Estimate in steps.", "Art/Color/Contrast.md": "Text needs 4.5:1."})
+        self.move_on_agent_side("Ideas/Moat.md", "Methods/Moat.md")
+        self.move_on_agent_side("Art/Color/Contrast.md", "Art/Contrast.md")
+        self.assertEqual(self.differences(), {"Ideas/Moat.md": {"folder": AI}, "Art/Color/Contrast.md": {"folder": AI}})
+        self.sides.copy([self.key("Art/Color/Contrast.md")], MINE)
+        self.sides.copy([self.key("Ideas/Moat.md")], MINE)
+        self.assertEqual(self.differences(), {})
+        self.assertTrue((self.agent_kb / "Methods/Bayes.md").exists())
+
+    def test_the_files_already_in_the_new_folder_stay_there(self) -> None:
+        self.add_to_both_sides({"0-resources/curve.png": "A curve.", "0-resources/cover.png": "A cover.",
+                                "0-attachments/map.png": "A map."})
+        for path in ("0-resources/curve.png", "0-resources/cover.png"):
+            self.move_on_agent_side(path, path.replace("resources", "attachments"))
+        self.assertEqual(self.differences(), {"0-resources": {"name": AI}})
+        for source in (AI, MINE):
+            self.sides.copy(["folder:0-resources"], source)
+            self.assertEqual(self.differences(), {})
+            self.sides.undo()
+        self.rewrite(self.agent_kb, SHARPE, "Return over volatility.", "Excess return over volatility.")
+        self.sides.leave(["folder:0-resources"])
+        self.sides.copy_all()
+        self.assertTrue((self.kb / "0-attachments/map.png").exists() and (self.kb / "0-resources/curve.png").exists())
+
+    def test_the_name_and_the_folder_cross_one_at_a_time(self) -> None:
+        self.move_on_agent_side(KELLY, "Methods/Bets.md")
+        self.rewrite(self.agent_kb, "Methods/Bets.md", "From the edge.", "From your edge.")
+        kelly_key = self.key(KELLY)
+        self.assertEqual(self.sides.copy([kelly_key], AI, ["name"])["label"], "Renamed Kelly to Bets in My KB")
+        self.assertEqual(self.differences(), {"Finance/Quant/Bets.md": {"text": AI, "folder": AI}})
+        self.assertEqual(self.sides.copy([kelly_key], AI, ["folder"])["label"], "Moved Bets to Methods in My KB")
+        self.assertEqual(self.differences(), {"Methods/Bets.md": {"text": AI}})
+        self.assertEqual(self.sides.undo()["label"], "Moved Bets to Methods in My KB")
+
+    def test_the_labels_tell_a_rename_from_a_move(self) -> None:
+        self.assertEqual(self.sides.place("folder:Finance/Quant", AI, folder="")["label"], "Moved Quant to the root folder")
+        self.assertEqual(self.sides.copy(["folder:Finance/Quant"], MINE)["label"], "Moved Quant to Finance in AI KB")
+        self.sides.place(self.key(SHARPE), AI, name="Sharpe")
+        self.assertEqual(self.sides.copy([self.key(SHARPE)], AI)["label"],
+                         "Renamed Sharpe ratio to Sharpe in My KB, updated the links in 1 note")
+        self.move_on_agent_side("Finance/Quant", "Methods")
+        self.assertEqual(self.sides.copy(["folder:Finance/Quant"], AI)["label"],
+                         "Renamed Quant to Methods and moved it to the root folder in My KB")
+        self.sides.create(AI, "Methods", "Bayes")
+        self.assertEqual(self.sides.copy([self.key("Methods/Bayes.md", AI)], AI)["label"], "Added Bayes to My KB")
+
+    def test_a_note_moves_into_the_folder_as_the_other_side_names_it(self) -> None:
+        self.add_to_both_sides({"Art/Color.md": "Two hues.", "Art/Type.md": "One typeface."})
+        self.move_on_agent_side("Art", "Design")
+        self.move_on_agent_side(KELLY, "Design/Kelly.md")
+        self.assertEqual(self.differences(), {"Art": {"name": AI}, KELLY: {"folder": AI}})
+        self.assertEqual(self.sides.copy([self.key(KELLY)], AI)["label"], "Moved Kelly to Art in My KB")
+        self.assertEqual(self.differences(), {"Art": {"name": AI}})
 
 
 class Editing(TwoSides):
@@ -222,7 +353,7 @@ class Editing(TwoSides):
         self.assertIn("updated the links in 1 note", rename_reply["label"])
         self.assertIn("[[Sharpe]]", self.body(self.kb, VOLATILITY))
         self.assertIn("[[Sharpe ratio]]", self.body(self.agent_kb, VOLATILITY))
-        self.assertEqual(self.differences(), {"Finance/Quant/Sharpe.md": {"place": MINE}})
+        self.assertEqual(self.differences(), {"Finance/Quant/Sharpe.md": {"name": MINE}})
         self.sides.undo()
         self.assertTrue((self.kb / SHARPE).is_file())
         self.assertIn("[[Sharpe ratio]]", self.body(self.kb, VOLATILITY))
@@ -302,7 +433,7 @@ class Copying(TwoSides):
         self.rewrite(self.agent_kb, KELLY, "see [[Volatility]]", "always see [[Vol]]")
         self.sides.copy([self.key(KELLY)], AI)
         self.assertIn("always see [[Volatility]]", self.body(self.kb, KELLY))
-        self.assertEqual(self.differences(), {VOLATILITY: {"place": AI}})
+        self.assertEqual(self.differences(), {VOLATILITY: {"name": AI}})
 
     def test_one_part_crosses_alone(self) -> None:
         self.rewrite(self.agent_kb, KELLY, "summary: Bet sizing.", "summary: The size of a bet.")
