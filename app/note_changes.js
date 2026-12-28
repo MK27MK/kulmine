@@ -46,14 +46,14 @@ export function differences(before, after) {
 }
 
 const ROWS = "tr, .k-md-code-line, .k-md-property", WHOLE = ".k-md-math, .k-md-image, .k-md-frame";
-const signature = element => `${element.localName} ${element.className} ${element.textContent}`;
+const signature = element => [element.localName, element.className, element.textContent, ...[...element.querySelectorAll("img")].map(({src}) => src)].join(" ");
 const isBlank = element => !element.textContent.trim() && !element.querySelector("img, iframe, .k-md-hr");
 const headingOf = element => /k-md-h\d/.exec(element.className)?.[0];
 const wordsOf = element => (element.textContent.match(WORDS) || []).filter(word => word.trim());
 
 /** Whether a line is an earlier one with other words, rather than a new line in its place. */
 function isSameLine(before, now) {
-  if (before.localName !== now.localName || headingOf(before) !== headingOf(now)) return false;
+  if (before.localName !== now.localName || headingOf(before) !== headingOf(now) || now.matches(WHOLE)) return false;
   const wordsBefore = wordsOf(before), wordsNow = wordsOf(now);
   return 2 * commonPairs(wordsBefore, wordsNow).length >= SAME_LINE * (wordsBefore.length + wordsNow.length);
 }
@@ -88,15 +88,33 @@ export function mergeLines(linesBefore, linesNow) {
   return [...linesNow.flatMap(line => [...goneAt(line), line]), ...goneAt(null)];
 }
 
+/** Marks the changes between two versions of one paragraph, list item or table row, `piecesNow` since `piecesBefore`, and
+ * places the removed lines on the page among the present ones. Returns all the pieces in order. */
+export function mergeVersions(piecesBefore, piecesNow) {
+  if (piecesBefore.length === 1 && piecesNow.length === 1 && piecesBefore[0].localName === piecesNow[0].localName) {
+    markInside(piecesBefore[0], piecesNow[0]);
+    return piecesNow;
+  }
+  const pieces = mergeLines(piecesBefore, piecesNow);
+  let above = null;
+  for (const piece of pieces) {
+    if (!piecesNow.includes(piece)) above ? above.after(piece) : piecesNow[0].before(piece);
+    above = piece;
+  }
+  return pieces;
+}
+
 function markInside(before, now) {
   const [rowsBefore, rowsNow] = [before, now].map(block => [...block.querySelectorAll(ROWS)]);
-  if (rowsNow.length) {
+  // A block of HTML may hold a text beside its table.
+  if (rowsNow.length && !now.matches(".k-md-html")) {
     let above = null;
     for (const row of mergeLines(rowsBefore, rowsNow)) {
       if (!rowsNow.includes(row)) above ? above.after(row) : rowsNow[0].before(row);
       above = row;
     }
-  } else if (now.cells && now.cells.length === before.cells.length) [...now.cells].forEach((cell, column) => markWords(before.cells[column], cell));
+  // A cell of a new column has no earlier text, so all of its words are new.
+  } else if (now.cells) [...now.cells].forEach((cell, column) => markWords(before.cells[column] ?? create("td", ""), cell));
   else markWords(before, now);
 }
 
@@ -104,7 +122,7 @@ function markInside(before, now) {
 function* placedWords(parent) {
   for (const node of parent.childNodes) {
     if (node.nodeType === Node.TEXT_NODE) for (const {0: word, index: at} of node.data.matchAll(WORDS)) yield {node, at, word};
-    else if (node.matches(WHOLE)) yield {node, at: 0, word: node.querySelector("img, iframe")?.src || node.textContent};
+    else if (node.matches(WHOLE)) yield {node, at: 0, word: node.querySelector("img, iframe")?.src || node.textContent, shownWord: node.querySelector("img")?.alt || node.textContent};
     else yield* placedWords(node);
   }
 }
@@ -123,7 +141,10 @@ function markWords(before, now) {
   }, []);
   // From the last to the first: a mark splits its text node, and the places before the split stay.
   for (const {before: [goneFrom, goneTo], after: [cameFrom, cameTo]} of changes.reverse()) {
-    const goneText = wordsBefore.slice(goneFrom, goneTo).map(({word}) => word).join("");
+    const goneText = wordsBefore.slice(goneFrom, goneTo).map(({node, word, shownWord = word}, index, goneWords) => {
+      const isInNextBlock = index > 0 && blockAround(goneWords[index - 1].node) !== blockAround(node);
+      return isInNextBlock ? ` ${shownWord}` : shownWord;
+    }).join("");
     let follower = wordsNow[cameTo] ? startAt(wordsNow[cameTo]) : null;
     for (const word of wordsNow.slice(cameFrom, cameTo).reverse()) follower = markAdded(word);
     if (!goneText.trim()) continue;
@@ -131,7 +152,11 @@ function markWords(before, now) {
     if (follower) follower.before(removed);
     else now.append(removed);
   }
+  // A change inside a closed `<details>` would stay out of sight.
+  for (const details of now.querySelectorAll("details:has(ins, del)")) details.open = true;
 }
+
+const blockAround = node => node.parentElement.closest("td, th, li, dt, dd, div, p, summary");
 
 /** The node that starts at a word, split off its text node when others stand before it. */
 const startAt = ({node, at}) => at ? splitText(node, at) : node;

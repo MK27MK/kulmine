@@ -94,6 +94,8 @@ export function startComments({store, button, views = null, findButton = () => b
   // The passage of the comment being written, and the unsent texts: a reply's by its comment, the new comment's under "".
   let passage = null;
   const textByComment = {};
+  // An unsent text outlives its panel, so it holds the reload of the page also when the panel is closed (`updates.js`).
+  addEventListener("kulmine-reload", event => { if (Object.values(textByComment).some(text => text?.trim())) event.preventDefault(); });
   let rangeByComment = new Map();
   // The panel and the list of threads in it, null while the panel is closed.
   let panel = null, list = null;

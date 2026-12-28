@@ -5,7 +5,7 @@ import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
-import {DEFAULT_KINDS, KBModel, NAME, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
+import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
 import {closeOnEscape, hideTip, post, read, toast} from "/shared.js";
@@ -31,7 +31,7 @@ let openNote = null;
 const saved = (() => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY)) || {}; } catch { return {}; } })();
 const ui = {
   isOnlyDifferences: saved.isOnlyDifferences ?? true,
-  kinds: new Set(saved.kinds || DEFAULT_KINDS),
+  kinds: currentKinds(saved.kinds || DEFAULT_KINDS),
   isKindsOpen: saved.isKindsOpen || false,
   arrange: saved.arrange || "mine",
   isOpenByPath: saved.isOpenByPath || {},
@@ -42,9 +42,9 @@ const ui = {
   lastHash: saved.lastHash || "",
   query: "", matches: [], isSearching: false, selected: null,
   /** Whether a folder of the tree shows its content: the user's choice, else every folder with a difference, and in the
-   * whole KB only the ones around the open file. */
-  isOpen(path, {isMoved, holdsSelected = false}) {
-    return this.isOpenByPath[this.openingKey(path)] ?? (this.isOnlyDifferences ? !isMoved : holdsSelected);
+   * whole KB only the ones around the open file. The pages of a project stay folded. */
+  isOpen(path, {isOfPages = false, holdsSelected = false}) {
+    return this.isOpenByPath[this.openingKey(path)] ?? (this.isOnlyDifferences ? !isOfPages : holdsSelected);
   },
   openingKey(path) { return `${this.isOnlyDifferences ? "differences" : this.arrange}:${path}`; },
 };
@@ -199,8 +199,10 @@ async function refresh({isRedrawn = false} = {}) {
   if (!kbState.kb) return showConnection(kbState);
   const previousEntry = model?.entryByKey.get(ui.selected?.key);
   model = new KBModel(kbState);
-  // A note gets an id from a copy or from Add ids, so its key changes while its place stays.
-  const entryInSamePlace = previousEntry && !previousEntry.keys && !model.entryByKey.has(previousEntry.key) && entryAt(previousEntry.ai || previousEntry.mine);
+  // A note gets an id from a copy or from Add ids, so its key changes while its place stays. A folder has its path in My KB as
+  // key: it takes a new one when the user copies its name and leaves it in its folder.
+  const entryInSamePlace = previousEntry && !model.entryByKey.has(previousEntry.key) && (previousEntry.keys
+    ? model.moves.find(({mine, ai}) => mine === previousEntry.mine || ai === previousEntry.ai) : entryAt(previousEntry.ai || previousEntry.mine));
   if (entryInSamePlace) takeKey(entryInSamePlace.key);
   draw();
   if (!openNote) {
@@ -696,8 +698,8 @@ async function start() {
     if (!location.hash && ui.lastHash) history.replaceState(null, "", ui.lastHash);
     ui.selected = selectedIn(location.hash);
     draw();
-    // A wide window opens the first note of the list, as Context opens its first file.
-    const firstRow = listPane.querySelector(".tree .file[data-entry]");
+    // A wide window opens the first note of the list, as Context opens its first file, or the first renamed or moved folder.
+    const firstRow = listPane.querySelector(".tree [data-act][data-entry]:not([data-menu])");
     if (!ui.selected && firstRow && !document.body.classList.contains("narrow")) {
       ui.selected = {key: firstRow.dataset.entry};
       history.replaceState(null, "", hashOf(ui.selected));

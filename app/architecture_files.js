@@ -16,8 +16,8 @@ import {folderOf, shortPath} from "/tree.js";
 const CHOICES_KEY = "kulmine.architecture.choices";
 const matchesBox = $("#matches");
 
-/** Whether the open file covers the whole map, as in a narrow window. */
-const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <= 0;
+/** Whether the open file covers the whole map, as in a narrow window. The projects sidebar stays beside both. */
+const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <= parseFloat(getComputedStyle(document.documentElement).paddingLeft);
 
 /** The room between the piece of the open file and the pane, in pixels. */
 const GAP_PX = 16;
@@ -33,8 +33,8 @@ export class HarnessFiles {
     this.filePane = new FilePane(pane, {
       isOnlyWaiting: () => this.isOnlyWaiting, showOnlyWaiting: isOnlyWaiting => this.showOnlyWaiting(isOnlyWaiting), make: change => this.changes.make(change),
       open: (path, options) => this.open(path, options), readFiles: () => this.readFiles(), takeFiles: answer => this.takeFiles(answer),
-      commentOn: element => this.comments.writeOn(element), tint: () => this.comments.tint(),
-      openLink: (path, partKey) => this.openLink(path, partKey), nextPath: () => this.nextPath(), hasSwitches: true,
+      commentOn: (firstPiece, options) => this.comments.writeOn(firstPiece, options), tint: () => this.comments.tint(),
+      openLink: (path, partKey) => this.openLink(path, partKey), nextPath: () => this.nextPath(), canDisable: true,
       closeButton: toolHTML("close"), aboutHTML: path => this.aboutHTML(path)});
     this.changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => this.openPath, open: (path, options) => this.open(path, options),
       refresh: async () => { if (this.openPath) await this.filePane.refresh(); }});

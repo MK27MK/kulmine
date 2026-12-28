@@ -327,7 +327,8 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 
 /* ---- The open file lies over the right side of the map. The header keeps all its controls in the free width at its left, in more
    rows where they need them, and the drawing moves aside when the file would lie over its own piece. A window with less than
-   400 px beside the file gives it the whole room, and the header of the file takes Undo, Redo and Comments. */
+   400 px beside the file, the 208 px of the projects and the 400 px of the comments left out, gives the file the whole room, and
+   the header of the file takes Undo, Redo and Comments. */
 #pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; width: var(--pane-width); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgb(0 0 0 / .08); overscroll-behavior: contain; }
 #pane:focus { outline: none; }
 #pane .panehead { padding-left: 8px; }
@@ -343,7 +344,11 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 @container header (max-width: 960px) { .toolbar { order: 1; flex: 1 0 100%; } }
 @media (max-width: 1039px) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
   #pane .headtools .k-tool.is-repeated { display: inline-grid; } }
+@media (max-width: 1247px) { :root[data-projects="beside"] { #pane { left: var(--projects-width); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
+  #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
 @media (max-width: 1439px) { :root:has(> .k-ui-panel) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
+  #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
+@media (max-width: 1647px) { :root[data-projects="beside"]:has(> .k-ui-panel) { #pane { left: var(--projects-width); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
   #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
 
 /* The drawings keep their colours where the system replaces those of the page, and an outline stands for a background. */

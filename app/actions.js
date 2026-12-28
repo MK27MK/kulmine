@@ -24,12 +24,15 @@ const DRAWINGS = {
   comments: BUBBLE,
   comment: `${BUBBLE}<path d="M13 8.5v7M9.5 12h7"/>`,
   disable: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+  enable: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+  dash: '<path d="M6 12h12"/>',
   trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  // The kinds of difference between two versions of a note.
+  // The cursor in a name field, as in the File Explorer of Windows.
+  rename: '<path d="M6 4h1.5A2.5 2.5 0 0 1 10 6.5 2.5 2.5 0 0 1 12.5 4H14M6 20h1.5a2.5 2.5 0 0 0 2.5-2.5 2.5 2.5 0 0 0 2.5 2.5H14M10 6.5v11"/><path d="M6 8H4.5A1.5 1.5 0 0 0 3 9.5v5A1.5 1.5 0 0 0 4.5 16H6M14 8h5.5A1.5 1.5 0 0 1 21 9.5v5a1.5 1.5 0 0 1-1.5 1.5H14"/>',
+  // The kinds of difference between two versions of a note. A rename and a move have the icons of their actions.
   text: '<path d="M5 7V5h14v2"/><path d="M12 5v14M9.5 19h5"/>',
-  place: '<path d="M12 21c-4-4.2-6.5-7.6-6.5-11a6.5 6.5 0 0 1 13 0c0 3.4-2.5 6.8-6.5 11Z"/><circle cx="12" cy="10" r="2.2"/>',
   single: '<rect x="3" y="6" width="8" height="12" rx="1.5"/><path d="M14 10V7.5A1.5 1.5 0 0 1 15.5 6M18.5 6A1.5 1.5 0 0 1 20 7.5V10M20 14v2.5a1.5 1.5 0 0 1-1.5 1.5M15.5 18a1.5 1.5 0 0 1-1.5-1.5V14"/>',
   links: '<path d="M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1"/>',
   properties: '<path d="M4 4h8l8 8-8 8-8-8Z"/><circle cx="8.5" cy="8.5" r="1"/>',
@@ -47,6 +50,7 @@ const DRAWINGS = {
   next: '<path d="m9 6 6 6-6 6"/>',
   down: '<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
+  sidebar: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   open: '<path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M19 14v5H5V5h5"/>',
@@ -63,6 +67,7 @@ const DRAWINGS = {
 /** Each action by its id: its icon, its name, and its key where the key works on every screen that has the action. */
 export const ACTIONS = {
   approve: {icon: "check", name: "Approve", key: "A"},
+  approveRest: {icon: "dash", name: "Approve the rest", key: "A"},
   unapprove: {icon: "check", name: "Move back to review"},
   fold: {icon: "next", name: "Show the text"},
   undo: {icon: "undo", name: "Undo", key: "⌘Z"},
@@ -70,9 +75,10 @@ export const ACTIONS = {
   comments: {icon: "comments", name: "Comments"},
   comment: {icon: "comment", name: "Comment"},
   disable: {icon: "disable", name: "Disable"},
+  enable: {icon: "enable", name: "Enable"},
   delete: {icon: "trash", name: "Delete"},
   edit: {icon: "pencil", name: "Edit"},
-  rename: {icon: "pencil", name: "Rename"},
+  rename: {icon: "rename", name: "Rename"},
   add: {icon: "plus", name: "New"},
   note: {icon: "noteFromText", name: "Save as note"},
   move: {icon: "move", name: "Move to…"},
@@ -83,6 +89,7 @@ export const ACTIONS = {
   toMine: {icon: "toMine", name: "Copy to My KB"},
   toAi: {icon: "toAi", name: "Copy to AI KB"},
   close: {icon: "close", name: "Close", key: "Esc"},
+  removeProject: {icon: "close", name: "Remove from the sidebar"},
   back: {icon: "back", name: "Back"},
   previous: {icon: "back", name: "Previous", key: "←"},
   next: {icon: "next", name: "Next", key: "→"},

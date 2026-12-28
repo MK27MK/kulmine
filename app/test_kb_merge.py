@@ -50,6 +50,14 @@ class NoteText(unittest.TestCase):
         self.assertEqual(note_text.rewritten_links(text, name_by_name.get),
                          "[[New#Risk|the risk]] ![](New%20chart.png) `[[Old]]`\n```\n[[Old]]\n```\n[web](https://x.y/Old)")
 
+    def test_the_links_inside_html_follow_a_rename(self) -> None:
+        note_html = ('<p align="center">\n  <img alt="Old chart.png" width="9"\n       src="Old%20chart.png">\n</p>\n<A class=x '
+                     'HREF=\'Old.md#Risk\'>Old</A> <img src="https://x.y/Old.png"> `<img src="Old.md">` <span data-src="Old.md">')
+        name_by_name = {"Old.md": "New", "Old chart.png": "Art/New chart.png"}
+        self.assertEqual(note_text.link_targets(note_html), ["Old chart.png", "Old.md"])
+        self.assertEqual(note_text.rewritten_links(note_html, name_by_name.get),
+                         note_html.replace("Old%20chart.png", "Art/New%20chart.png").replace("'Old.md#Risk'", "'New.md#Risk'"))
+
 
 class MergedLines(unittest.TestCase):
     def assert_merged(self, base: str, user: str, agent: str, expected: str) -> None:

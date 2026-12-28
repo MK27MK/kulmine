@@ -100,11 +100,12 @@ export function startReviewComments({side, screenStore = null, onSaved, isOffere
     toolbar.element.querySelector('[data-act="comment"]').click();
   }, true);
   return {
-    /** Opens the panel on a new comment for the whole text of an element. When the panel closes, the focus goes back to the
-     * comment tool of its section or term. */
-    writeOn(element) {
-      const {id} = element.closest(".part") ?? {};
-      comments.write(passageOfText(element), id && (() => document.getElementById(id)?.querySelector('[data-act="comment"]')));
+    /** Opens the panel on a new comment for the whole text from `firstPiece` to `lastPiece`. When the panel closes, the focus goes back
+     * to the control `openerSelector` of their section or term, by default its comment tool. */
+    writeOn(firstPiece, {lastPiece = firstPiece, openerSelector = '[data-act="comment"]'} = {}) {
+      const {id} = firstPiece.closest(".part") ?? {}, passage = passageOfText(firstPiece);
+      if (lastPiece !== firstPiece) passage.range.setEnd(lastPiece, lastPiece.childNodes.length);
+      comments.write(passage, id && (() => document.getElementById(id)?.querySelector(openerSelector)));
     },
     /** Tints the commented passages again, after the screen drew itself anew. */
     tint: comments.refresh,
