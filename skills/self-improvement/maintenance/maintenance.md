@@ -20,7 +20,6 @@ The user's answers on the pages of the runs add these:
 
 ## The run
 
-- Work in the project's folder the arguments name, or in the current one.
 - Carry out the user's new answers on the earlier pages: `kulmine page data <file> replies`, for each `.kulmine/pages/report/maintenance-*.html`.
 - Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
 - Fix at once each fault of a text or an issue proven by the code or git, one commit per cause.
@@ -90,5 +89,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project:
 
-- Create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with the prompt `/kulmine:self-improvement maintenance <the project's folder>`.
+- Create one with `create_scheduled_task`, with the prompt `/kulmine:self-improvement maintenance`.
+- Create it from a session in the project's main checkout: the task keeps the session's folder.
+- Set it for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), unless they name another time.
 - Ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.

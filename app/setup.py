@@ -27,7 +27,6 @@ import argparse
 import datetime
 import json
 import os
-import re
 import sys
 from collections.abc import Callable, Iterable
 from functools import cached_property
@@ -57,7 +56,9 @@ INTERFACE_FILES = (*(f"*.{suffix}" for suffix in ("html", "css", "scss", "less",
 SENSITIVE_FILES = (*(f":(icase)*{word}*" for word in ("login", "signin", "sign_in", "sign-in", "signup", "oauth", "authenticat",
                                                      "password", "credential", "payment", "billing")),
                    ":!*.md", *OUTSIDE_THE_CODE)
-# The words that start a scheduled maintenance, with the project's folder after them.
+# The data of the Claude desktop app, on Windows and on a Mac.
+CLAUDE_APP_FOLDER = Path(os.environ.get("APPDATA") or Path.home() / "Library" / "Application Support") / "Claude"
+# The prompt of a scheduled maintenance.
 MAINTENANCE_INVOCATION = "/kulmine:self-improvement maintenance"
 # The file that the longer prompt of an older task names.
 MAINTENANCE_FILE = "skills/maintenance/SKILL.md"
@@ -273,15 +274,21 @@ def private_words_state(project: Project) -> State:
     return State(READY, f"{counted(n_of_words, 'name')} on your list")
 
 
+def scheduled_prompts(folder: Path) -> Iterable[str]:
+    """The texts of the active scheduled tasks that run in the folder. The Claude app lists its tasks in a file of its own,
+    whose format no document describes: an unreadable list counts as empty. A task's prompt stays on the disk after the
+    user deletes the task, so the list decides."""
+    for task_list in CLAUDE_APP_FOLDER.glob("claude-code-sessions/*/*/scheduled-tasks.json"):
+        try:
+            for task in json.loads(task_list.read_text(encoding="utf-8"))["scheduledTasks"]:
+                if task["enabled"] and Path(task["cwd"]).resolve() == folder.resolve():
+                    yield Path(task["filePath"]).read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+
+
 def maintenance_state(project: Project) -> State:
-    """A task's file stays on the disk after the user deletes the task in the Claude app, which keeps the schedule to itself:
-    the date of the last run tells the user of a task that stopped."""
-    configuration_folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    task_texts = (file.read_text(encoding="utf-8", errors="replace")
-                  for file in configuration_folder.glob("scheduled-tasks/*/SKILL.md"))
-    invocation = re.compile(rf"^{MAINTENANCE_INVOCATION} \"?{re.escape(str(project.main))}\"?\s*$", re.M)
-    if not any(invocation.search(text) or (f"`{project.main}`" in text and MAINTENANCE_FILE in text)
-               for text in task_texts):
+    if not any(MAINTENANCE_INVOCATION in prompt or MAINTENANCE_FILE in prompt for prompt in scheduled_prompts(project.main)):
         return State(MISSING, "It runs only when you type /kulmine:maintenance")
     checked_commit = repository.common_folder(project.root) / "refs" / "kulmine" / "maintenance"
     if not checked_commit.is_file():

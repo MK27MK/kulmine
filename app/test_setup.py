@@ -55,6 +55,7 @@ class OnAThrowawayComputer(unittest.TestCase):
                       mock.patch.object(personal_data, "WORDS_FILE", home / "private-words.txt"),
                       mock.patch.object(personal_data, "DECLINED_FILE", home / "declined-words.txt"),
                       mock.patch.object(desktop, "APPLICATIONS", (self.applications,)),
+                      mock.patch.object(setup, "CLAUDE_APP_FOLDER", home / "Claude"),
                       mock.patch.object(sys, "platform", "darwin"),
                       mock.patch.dict(os.environ, {**GIT_IDENTITY, "CLAUDE_CONFIG_DIR": str(home / "claude"),
                                                    "CLAUDE_CODE_REMOTE": "", "KULMINE_VERIFY": ""})):
@@ -97,8 +98,15 @@ class OnAThrowawayComputer(unittest.TestCase):
         linear_headers.write_keys({"shop": {"client_id": "test"}})
         personal_data.change_words(["Acme"])
         self.install_app()
-        self.write("scheduled-tasks/shop/SKILL.md", f"{setup.MAINTENANCE_INVOCATION} {self.root}",
-                   root=Path(os.environ["CLAUDE_CONFIG_DIR"]))
+        self.schedule_maintenance()
+
+    def schedule_maintenance(self, **changes: object) -> None:
+        """List a maintenance task of the project in the Claude app, with the changed fields."""
+        prompt_file = self.folder / "scheduled-tasks" / "shop" / "SKILL.md"
+        self.write(prompt_file.name, setup.MAINTENANCE_INVOCATION, root=prompt_file.parent)
+        self.write("claude-code-sessions/account/organization/scheduled-tasks.json", {"scheduledTasks": [
+            {"id": "shop", "enabled": True, "cwd": str(self.root), "filePath": str(prompt_file), **changes}]},
+            root=setup.CLAUDE_APP_FOLDER)
 
     def install_app(self) -> None:
         information = self.applications / desktop.APP_NAME / "Contents" / "Info.plist"
@@ -149,6 +157,15 @@ class States(OnAThrowawayComputer):
         self.assertEqual(set(self.statuses().values()), {READY})
         self.assertIsNone(self.next_step())
         self.assertIsNone(self.snapshot()["suggestion"])
+
+    def test_only_an_active_task_in_the_project_schedules_its_maintenance(self) -> None:
+        self.schedule_maintenance()
+        self.assertEqual(self.statuses()["maintenance"], READY)
+        for changes in ({"enabled": False}, {"cwd": str(self.folder)}, {"filePath": str(self.folder / "deleted.md")},
+                        {"cwd": None}):
+            with self.subTest(changes=changes):
+                self.schedule_maintenance(**changes)
+                self.assertEqual(self.statuses()["maintenance"], MISSING)
 
     def test_whoever_clones_a_ready_project_sees_only_their_own_parts(self) -> None:
         self.set_up_project()
