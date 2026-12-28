@@ -28,13 +28,15 @@
 .notice-buttons { display: flex; flex-wrap: wrap; gap: 8px; } #list .empty .btn { margin-top: 16px; }.line { position: relative; } .line.drop { background: var(--mine-bg); outline: 1px solid var(--mine); } .line[data-side="ai"].drop { background: var(--ai-bg); outline-color: var(--ai); }
 .file.ghost .name { color: var(--muted); font-style: italic; } .folder[data-entry] .name { color: var(--fg); } .name .other { color: var(--muted); }
 .mark.by-mine { color: var(--mine); } .mark.by-ai { color: var(--ai); } .mark.by-both { color: var(--fg); } .by { font-size: 12px; line-height: 16px; color: var(--muted); }
-/* The tool of a row takes the place of its count, so that every count ends on one line. */
+/* The tool of a row takes the place of its count, so that every count ends on one line. The marks move into the free space
+   beside them, so that both names of a renamed row stay readable. */
+.line:has(> .more) .marks { margin-left: 40px; }
 .line > .more { position: absolute; right: 0; opacity: 0; } .line > .more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
 .line:has(> .more:is(:focus-visible, [aria-expanded="true"])) .count { visibility: hidden; }
 .line:has(> .more:is(:focus-visible, [aria-expanded="true"])) .marks { transform: translateX(-32px); }
 @media (hover: hover) and (pointer: fine) { .kind label:hover, .kinds-head:hover { background: var(--soft); }
-  .line:hover > .more { opacity: 1; } .line:hover:has(> .more) .count { visibility: hidden; } .line:hover:has(> .more) .marks { transform: translateX(-32px); } .file:hover .marks { background: var(--soft); } }
-@media (hover: none) { .line > .more { position: static; opacity: 1; } .line:has(> .more) .marks { transform: none !important; } .line:has(> .more) .count { visibility: visible !important; } }
+  .line:hover > .more { opacity: 1; } .line:hover:has(> .more) .count { visibility: hidden; } .line:hover:has(> .more) .marks { transform: translateX(-32px); } }
+@media (hover: none) { .line > .more { position: static; opacity: 1; } .line:has(> .more) .marks { margin-left: 8px; transform: none !important; } .line:has(> .more) .count { visibility: visible !important; } }
 .dragging .more { opacity: 0 !important; }
 
 /* ---- The header of the open file. */

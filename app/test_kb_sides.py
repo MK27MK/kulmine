@@ -7,6 +7,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -43,6 +44,11 @@ class TwoSides(KBWithGit):
 
     def body(self, folder: Path, path: str) -> str:
         return str(note_text.part_of(path, (folder / path).read_text(), "body"))
+
+    @staticmethod
+    def files_of(folder: Path) -> dict[str, bytes]:
+        return {str(file.relative_to(folder)): file.read_bytes() for file in folder.rglob("*")
+                if file.is_file() and not str(file.relative_to(folder)).startswith((".git", ".kulmine"))}
 
     def rewrite(self, folder: Path, path: str, old: str, new: str) -> None:
         file = folder / path
@@ -292,6 +298,93 @@ class RenamingAndMoving(TwoSides):
         self.assertEqual(self.differences(), {"Art": {"name": AI}})
 
 
+class ReusingAFolderName(TwoSides):
+    """A folder that takes the name another one had, both one difference each."""
+
+    HAS_IDS = True
+
+    def setUp(self) -> None:
+        give_ids = kb_ids.give_ids if self.HAS_IDS else ai_copy.open_copy
+        with mock.patch.object(kb_ids, "give_ids", give_ids):
+            super().setUp()
+        text_by_path = {
+            "Archive/Rent.md": "Paid monthly, see [[Moat]].", "Archive/Water.md": "Paid yearly.", "Archive/cover.png": "A tap.",
+            "Ideas/Moat.md": "A lasting advantage.", "Ideas/Bayes.md": "Update a belief.", "Ideas/cover.png": "A lamp.",
+            "Ideas/Drafts/Fermi.md": "Estimate in steps, see [[Water]]."}
+        for path, text in text_by_path.items():
+            (self.kb / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.kb / path).write_text(text)
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "More files")
+        give_ids(self.kb)
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+
+    def rename_folders(self, root: Path, new_folder_by_folder: dict[str, str]) -> None:
+        for folder in new_folder_by_folder:
+            (root / folder).rename(root / f"{folder} waits")
+        for folder, new_folder in new_folder_by_folder.items():
+            (root / f"{folder} waits").rename(root / new_folder)
+
+    def check_every_way_to_take_it(self, new_folder_by_folder: dict[str, str], label: str) -> None:
+        user_files = self.files_of(self.kb)
+        self.rename_folders(self.agent_kb, new_folder_by_folder)
+        self.commit_agent()
+        agent_files = self.files_of(self.agent_kb)
+        differences = {folder: {"name": AI} for folder in new_folder_by_folder}
+        self.assertEqual(self.differences(), differences)
+        self.assertIn(label, self.sides.copy(["folder:Ideas"], AI)["label"])
+        self.sides.undo()
+        for take in (lambda: self.sides.copy(["folder:Ideas"], AI), self.sides.copy_all,
+                     lambda: self.sides.copy(["folder:Archive", "folder:Ideas"], AI)):
+            take()
+            self.assertEqual(self.differences(), {})
+            self.assertEqual(self.files_of(self.kb).keys(), agent_files.keys())
+            self.sides.sync()
+            self.sides.undo()
+            self.sides.sync()
+            self.assertEqual((self.files_of(self.kb), self.files_of(self.agent_kb)), (user_files, agent_files))
+            self.assertEqual(self.differences(), differences)
+        self.sides.copy(["folder:Archive", "folder:Ideas"], MINE)
+        self.assertEqual((self.differences(), self.files_of(self.agent_kb).keys()), ({}, user_files.keys()))
+        self.sides.undo()
+        self.assertEqual((self.differences(), self.files_of(self.agent_kb)), (differences, agent_files))
+        self.assertEqual(run_git(self.agent_kb, "status", "--porcelain"), "")
+
+    def test_a_folder_takes_the_name_of_one_renamed_too(self) -> None:
+        self.check_every_way_to_take_it({"Archive": "Old", "Ideas": "Archive"},
+                                        "Renamed Ideas to Archive, renamed Archive to Old in My KB")
+
+    def test_two_folders_swap_names(self) -> None:
+        self.check_every_way_to_take_it({"Archive": "Ideas", "Ideas": "Archive"},
+                                        "Renamed Ideas to Archive, renamed Archive to Ideas in My KB")
+
+    def test_the_swap_of_the_user_reaches_the_agent(self) -> None:
+        self.rename_folders(self.kb, {"Archive": "Ideas", "Ideas": "Archive"})
+        self.assertEqual(self.differences(), {"Ideas": {"name": MINE}, "Archive": {"name": MINE}})
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+        self.assertEqual(self.files_of(self.agent_kb).keys(), self.files_of(self.kb).keys())
+
+    def test_a_file_the_swap_left_in_place_stays(self) -> None:
+        (self.kb / "Archive/Gas.md").write_text("Paid every two months.")
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "One more note")
+        self.sides.sync()
+        self.rename_folders(self.agent_kb, {"Archive": "Ideas", "Ideas": "Archive"})
+        (self.agent_kb / "Ideas/Gas.md").rename(self.agent_kb / "Archive/Gas.md")
+        self.commit_agent()
+        user_files = self.files_of(self.kb)
+        self.sides.copy(["folder:Archive"], AI)
+        self.assertEqual(self.files_of(self.kb).keys(), self.files_of(self.agent_kb).keys())
+        self.sides.undo()
+        self.assertEqual(self.files_of(self.kb), user_files)
+
+
+class ReusingAFolderNameWithoutIds(ReusingAFolderName):
+    HAS_IDS = False
+
+
 class Editing(TwoSides):
     def test_typing_saves_the_note_and_makes_one_step_of_the_history(self) -> None:
         for typed, base in [("Return", "Return over volatility."), ("Return per risk", "Return")]:
@@ -492,10 +585,6 @@ class Copying(TwoSides):
 class CopyingAll(TwoSides):
     """Every change of the agent, in one step."""
 
-    def snapshot(self, folder: Path) -> dict[str, bytes]:
-        return {str(file.relative_to(folder)): file.read_bytes() for file in folder.rglob("*")
-                if file.is_file() and not str(file.relative_to(folder)).startswith((".git", ".kulmine"))}
-
     def test_my_kb_takes_everything_the_agent_changed_and_one_undo_gives_it_back(self) -> None:
         (self.kb / ".obsidian/app.json").write_text(json.dumps({"attachmentFolderPath": "0-resources", "theme": "moon"}))
         self.sides.paste(MINE, "image/png", PIXEL)
@@ -509,10 +598,10 @@ class CopyingAll(TwoSides):
         (self.agent_kb / "Finance/Sizing/Bets.md").write_text(
             (self.agent_kb / "Finance/Sizing/Bets.md").read_text().replace("see [[Volatility]]", "see [[Finance/Sizing/Kelly]]"))
         self.commit_agent()
-        before = self.snapshot(self.kb)
+        before = self.files_of(self.kb)
 
         self.assertIn("Copied 6 changes to My KB", self.sides.copy_all()["label"])
-        ours, theirs = self.snapshot(self.kb), self.snapshot(self.agent_kb)
+        ours, theirs = self.files_of(self.kb), self.files_of(self.agent_kb)
         self.assertEqual(json.loads(ours.pop(".obsidian/app.json")), {"attachmentFolderPath": "0-attachments", "theme": "moon"})
         theirs.pop(".obsidian/app.json")
         self.assertEqual(ours, theirs)
@@ -521,7 +610,7 @@ class CopyingAll(TwoSides):
         self.assertEqual(list((self.kb / ".kulmine").glob("moving-*")), [])
 
         self.sides.undo()
-        self.assertEqual(self.snapshot(self.kb), before)
+        self.assertEqual(self.files_of(self.kb), before)
         self.assertFalse((self.kb / "Finance/Sizing").exists() or (self.kb / "0-attachments").exists())
         self.sides.redo()
         self.assertTrue((self.kb / "Finance/Sizing/Bets.md").exists())
@@ -630,6 +719,116 @@ class CopyingAll(TwoSides):
         run_git(self.agent_kb, "checkout", "-q", "--", ".")
         with self.assertRaises(kb.Invalid):
             self.sides.copy_all()
+
+
+class UndoingAfterASync(TwoSides):
+    """The agent's changes the user took, gave back, and still finds in AI KB."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.sides.sync()
+        self.move_on_agent_side("Finance/Quant", "Finance/Methods")
+        self.move_on_agent_side("Finance/Methods/Sharpe ratio.md", "Finance/Methods/Sharpe.md")
+        self.rewrite(self.agent_kb, "Finance/Methods/Kelly.md", "From the edge.", "From your edge.")
+        run_git(self.agent_kb, "rm", "-q", VOLATILITY)
+        (self.agent_kb / "Leverage.md").write_text(note_text.with_id("Leverage.md", "Size before you lever.", note_text.new_id()))
+        self.commit_agent()
+
+    def test_every_way_to_take_a_change_gives_it_back_to_the_differences_alone(self) -> None:
+        differences, agent_tree = self.differences(), run_git(self.agent_kb, "rev-parse", "HEAD^{tree}")
+        kelly_key, user_text = self.key(KELLY), self.body(self.kb, KELLY)
+        taken_keys = [entry["key"] for entry in self.sides.state()["entries"] if entry.get("kinds")]
+        take_by_way = {
+            "all": self.sides.copy_all, "each one": lambda: [self.sides.copy([key], AI) for key in taken_keys],
+            "together": lambda: self.sides.copy(taken_keys, AI), "a kind": lambda: self.sides.copy_kind("text", AI),
+            "a passage": lambda: self.sides.copy_passage(kelly_key, AI, "", "From your edge.",
+                                                         user_text.removeprefix("From the edge."), user_text)}
+        for way, take in take_by_way.items():
+            with self.subTest(way=way):
+                take()
+                self.assertTrue(self.sides.sync())
+                while self.sides.history.past:
+                    self.sides.undo()
+                    self.sides.sync()
+                self.assertEqual(self.differences(), differences)
+                self.assertEqual(run_git(self.agent_kb, "rev-parse", "HEAD^{tree}"), agent_tree)
+                self.assertTrue((self.kb / KELLY).exists() and not (self.kb / "Leverage.md").exists())
+
+    def test_the_redo_and_a_second_undo_work_the_same(self) -> None:
+        differences = self.differences()
+        self.sides.copy_all()
+        self.sides.sync()
+        for _ in range(2):
+            self.sides.undo()
+            self.sides.sync()
+            self.assertEqual(self.differences(), differences)
+            self.sides.redo()
+            self.sides.sync()
+            self.assertEqual(self.differences(), {})
+
+    def test_the_users_own_edits_since_the_copy_still_reach_the_agent(self) -> None:
+        self.sides.copy(["folder:Finance/Quant"], AI)
+        self.sides.create(MINE, "Finance", "Drawdown", "The fall from the last peak.")
+        self.sides.history.past.pop()
+        self.sides.sync()
+        (self.kb / "Finance/Drawdown.md").write_text((self.kb / "Finance/Drawdown.md").read_text() + "\n\nIn percent.")
+        self.sides.undo()
+        self.sides.sync()
+        self.assertIn("In percent.", (self.agent_kb / "Finance/Drawdown.md").read_text())
+        self.assertTrue((self.agent_kb / "Finance/Methods/Kelly.md").exists() and (self.kb / KELLY).exists())
+
+    def test_a_note_the_user_added_to_a_taken_folder_stays_on_both_sides(self) -> None:
+        self.sides.copy(["folder:Finance/Quant"], AI)
+        (self.kb / "Finance/Methods/Bayes.md").write_text("Update a belief.")
+        self.sides.sync()
+        self.sides.undo()
+        self.sides.sync()
+        self.assertEqual((self.kb / "Finance/Quant/Bayes.md").read_text(), "Update a belief.")
+        self.assertIn("Update a belief.", (self.agent_kb / "Finance/Methods/Bayes.md").read_text())
+        self.assertEqual(self.differences()["Finance/Quant"], {"name": AI})
+
+    def test_an_undo_that_stops_leaves_the_last_shared_version(self) -> None:
+        self.sides.copy([self.key(KELLY)], AI)
+        self.sides.sync()
+        self.rewrite(self.kb, KELLY, "From your edge.", "From an edge.")
+        shared_commit = self.sides._base_commit()
+        with self.assertRaises(kb.Changed):
+            self.sides.undo()
+        self.assertEqual(self.sides._base_commit(), shared_commit)
+        self.sides.sync()
+        self.assertIn("From an edge.", (self.agent_kb / "Finance/Methods/Kelly.md").read_text())
+
+    def test_it_works_while_the_agent_writes(self) -> None:
+        self.sides.copy_all()
+        self.sides.sync()
+        (self.agent_kb / "Leverage.md").write_text("The agent is writing.")
+        run_git(self.agent_kb, "add", "-A")
+        (self.agent_kb / "Draft.md").write_text("A draft of the agent.")
+        self.sides.undo()
+        self.assertEqual((self.agent_kb / "Leverage.md").read_text(), "The agent is writing.")
+        self.assertEqual(run_git(self.agent_kb, "status", "--porcelain").splitlines(), ["M  Leverage.md", "?? Draft.md"])
+        self.assertIn("Finance/Quant", self.differences())
+
+    def test_a_new_note_of_the_agent_takes_its_id_with_the_copy(self) -> None:
+        (self.agent_kb / "Fermi.md").write_text("Estimate in steps.")
+        self.commit_agent()
+        differences = self.differences()
+        self.sides.copy([self.key("Fermi.md", AI)], AI)
+        self.assertNotIn("Fermi.md", self.differences())
+        self.assertTrue(note_text.id_of("Fermi.md", (self.kb / "Fermi.md").read_text()))
+        self.sides.sync()
+        self.assertNotIn("Fermi.md", self.differences())
+        self.assertEqual((self.kb / "Fermi.md").read_text(), (self.agent_kb / "Fermi.md").read_text())
+        self.sides.undo()
+        self.assertEqual(self.differences(), differences)
+
+    def test_the_undo_of_an_own_edit_reaches_the_agent(self) -> None:
+        self.sides.edit(self.key(SHARPE), MINE, "body", "Return per risk", "Return over volatility.")
+        self.sides.sync()
+        self.assertEqual(self.body(self.agent_kb, "Finance/Methods/Sharpe.md"), "Return per risk")
+        self.sides.undo()
+        self.sides.sync()
+        self.assertEqual(self.body(self.agent_kb, "Finance/Methods/Sharpe.md"), "Return over volatility.")
 
 
 class KeepingPages(TwoSides):
