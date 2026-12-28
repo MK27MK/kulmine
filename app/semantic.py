@@ -143,16 +143,21 @@ def load_model():
     return lambda texts: [normalized(vector.tolist()) for vector in model.embed(texts)]
 
 
+def vocabulary_file() -> Path | None:
+    """The vocabulary of the local model; None before the model is installed."""
+    return max((CACHE / "models").glob(f"models--*{MODEL.rpartition('/')[2]}*/snapshots/*/tokenizer.json"), default=None)
+
+
 @functools.lru_cache(maxsize=None)
 def is_everyday_word(word: str) -> bool:
     """Whether the vocabulary of the local model holds the word whole ("test", "titolo"). It is built from the most
     frequent words of the web in a hundred languages, so a technical word ("drawdown", "varianza") is there only in pieces.
     True when no vocabulary can tell."""
-    tokenizers = sorted((CACHE / "models").glob(f"models--*{MODEL.rpartition('/')[2]}*/snapshots/*/tokenizer.json"))
-    if not tokenizers:
+    vocabulary_path = vocabulary_file()
+    if vocabulary_path is None:
         return True
     try:
-        with tokenizers[-1].open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as vocabulary:
+        with vocabulary_path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as vocabulary:
             # The vocabulary marks the start of a word with "▁": without that mark, the model writes its words another way.
             return vocabulary.find('"▁'.encode()) < 0 or any(
                 vocabulary.find(f'"▁{spelling}"'.encode()) >= 0 for spelling in {word, word.lower(), word.capitalize()})

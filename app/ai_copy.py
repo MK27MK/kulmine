@@ -365,14 +365,32 @@ def ai_branches(kb: Path) -> list[str]:
 
 
 def agent_notes(kb: Path) -> set[str]:
-    """The notes of the agent's branch whose text differs from the KB's: the ones the agent added or changed. Empty
-    without an AI copy."""
+    """The notes of the agent's branch that hold words of its own: a line that no note of the KB has. A note the agent moved,
+    relinked or joined from the user's holds none. Empty without an AI copy."""
     if not is_repository(kb) or not ai_branches(kb):
         return set()
-    user_texts = {line.split()[2] for line in git(kb, "ls-tree", "-r", kb_branch(kb)).splitlines()}
-    agent_texts = {line.split("\t", 1)[1]: line.split()[2] for line in git(kb, "ls-tree", "-r", AI_BRANCH).splitlines()}
-    return {path for path in differing_paths(kb, AI_BRANCH)
-            if path.endswith(".md") and path in agent_texts and agent_texts[path] not in user_texts}
+    user_texts, agent_texts = ({line.split("\t", 1)[1]: line.split()[2] for line in git(kb, "ls-tree", "-r", branch).splitlines()}
+                               for branch in (kb_branch(kb), AI_BRANCH))
+    differing_notes = {path for path in differing_paths(kb, AI_BRANCH) if path.endswith(".md")}
+    unmoved_texts = set(user_texts.values())
+    changed_notes = {path for path in differing_notes & agent_texts.keys() if agent_texts[path] not in unmoved_texts}
+    if not changed_notes:
+        return set()
+
+    def read_lines(blobs: set[str]) -> dict[str, set[str]]:
+        """The lines of each note's body as a reader sees them, without the headings: joining two notes adds headings and
+        moves the old ones down a level."""
+        lines_by_blob = {}
+        for blob, content in kb_version.read_blobs(kb, blobs).items():
+            _, body = note_text.split_fields(content.decode("utf-8", errors="replace"))
+            lines = (note_text.without_links(line) for line in body.splitlines())
+            lines_by_blob[blob] = {line for line in lines if line and not line.startswith("#")}
+        return lines_by_blob
+
+    # The notes the agent moved, relinked or joined come from the user's notes that differ from the branch.
+    user_lines = set().union(*read_lines({user_texts[path] for path in differing_notes & user_texts.keys()}).values())
+    lines_by_blob = read_lines({agent_texts[path] for path in changed_notes})
+    return {path for path in changed_notes if not lines_by_blob[agent_texts[path]] <= user_lines}
 
 
 def differing_paths(kb: Path, branch: str) -> set[str]:

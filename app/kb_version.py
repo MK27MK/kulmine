@@ -390,7 +390,10 @@ class FolderPairing:
 
     def __init__(self, one: Version, other: Version, partner_by_path: dict[str, str]) -> None:
         self.folders_of_one, self.folders_of_other = folders_with_files(one), folders_with_files(other)
-        n_of_files_by_folders = Counter((folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items())
+        # The folder of the procedures keeps its meaning: a note filed there says nothing about its earlier folder.
+        n_of_files_by_folders = Counter(
+            (folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items()
+            if is_under(folder_of(path), kb.META_TASKS) == is_under(folder_of(partner), kb.META_TASKS))
         self.n_of_items_by_folder = n_of_items_by_folder(folder_of(path) for path in partner_by_path)
         self.n_of_items_by_destination = n_of_items_by_folder(map(folder_of, partner_by_path.values()))
         self.n_of_items_in_place_by_folder = Counter(folder_of(subfolder) for subfolder in {

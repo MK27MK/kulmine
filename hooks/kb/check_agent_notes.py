@@ -98,7 +98,7 @@ def hook_output(faults: dict[str, list[str]], state: dict) -> dict | None:
         return {"decision": "block", "reason": REASON.format(rules=HOOKS / "kb" / "rules.md", faults=listed_faults)}
     reminded_notes = state.setdefault("reminded_notes", [])
     notes_to_try = [note for note in faults
-                    if note not in reminded_notes and Path(note).name != agent_notes.RESOURCES_NAME]
+                    if note not in reminded_notes and Path(note).name != kb.RESOURCES]
     if not notes_to_try:
         return None
     reminded_notes += notes_to_try

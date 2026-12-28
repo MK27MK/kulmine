@@ -58,7 +58,7 @@ class AICopy(KBWithGit):
         agent_kb = Path(opened["copy"])
         self.assertEqual((opened["branch"], agent_kb), ("ai", self.kb.parent / "Notes-ai"))
         self.ai_commit(agent_kb, "Finance/Quant/Sharpe ratio.md", "---\nsummary: Risk-adjusted return.\n---\nReturn over "
-                       "volatility.", "Summarize the Sharpe ratio")
+                       "volatility, annualized.", "Complete the Sharpe ratio")
         self.assertEqual(ai_copy.open_copy(self.kb)["copy"], str(agent_kb))
         self.assertEqual(ai_copy.agent_notes(self.kb), {"Finance/Quant/Sharpe ratio.md"})
         self.assertEqual("Return over volatility.", (self.kb / "Finance/Quant/Sharpe ratio.md").read_text())
@@ -248,6 +248,20 @@ class AICopy(KBWithGit):
         run_git(agent_kb, "commit", "-q", "-m", "Move the Sharpe note")
         self.ai_commit(agent_kb, "lessons/finance/Leverage.md", "Size before you lever.", "Learn about leverage")
         self.assertEqual(ai_copy.agent_notes(self.kb), {"lessons/finance/Leverage.md"})
+
+    def test_a_note_the_agent_joined_from_the_users_is_not_its_own(self) -> None:
+        (self.kb / "Finance/Kelly.md").write_text("---\nid: aaaaaaaaaaaa\nsummary: Bet sizing.\n---\n# Formula\n\nBet the edge "
+                                                  "over the odds, see [[Sharpe ratio]].\n")
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "Add Kelly")
+        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
+        run_git(agent_kb, "rm", "-q", "Finance/Kelly.md", "Finance/Quant/Sharpe ratio.md")
+        joined_text = ("---\nid: aaaaaaaaaaaa\naliases: [Kelly]\n---\nReturn over volatility.\n\n## Kelly\n\n### Formula\n\n"
+                       "Bet the edge over the odds, see [[Risk and size|Sharpe ratio]].\n")
+        self.ai_commit(agent_kb, "Finance/Risk and size.md", joined_text, "Join two notes")
+        self.assertEqual(ai_copy.agent_notes(self.kb), set())
+        self.ai_commit(agent_kb, "Finance/Risk and size.md", joined_text + "\nHalf the bet halves the drawdown.\n", "Learn")
+        self.assertEqual(ai_copy.agent_notes(self.kb), {"Finance/Risk and size.md"})
 
     def test_a_note_with_an_accent_keeps_its_name(self) -> None:
         import kb  # noqa: PLC0415

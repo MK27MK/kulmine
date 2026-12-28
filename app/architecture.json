@@ -10,8 +10,13 @@
             {
               "file": "hooks/kb/search_kb.py",
               "name": "Search the KB",
-              "says": "Lists the notes about your message, from My KB and AI KB, for the agent to read first. It searches by word, and by meaning once its model is installed.",
-              "files": ["app/semantic.py"]
+              "says": "Lists the notes for your message, from My KB and AI KB: the procedure for the job in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
+              "files": ["app/semantic.py", "hooks/kb/procedures.py", "hooks/kb/asked_results.py"]
+            },
+            {
+              "file": "hooks/kb/show_procedures.py",
+              "name": "Show procedures",
+              "says": "Tells a new session the procedures in My KB and AI KB with the job of each, so the agent follows the right one when you ask for that job."
             },
             {
               "file": "rules/kb.md",

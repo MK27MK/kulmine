@@ -711,6 +711,15 @@ class WebApp(AppCase):
             self.assertEqual(self.named_notes(query, similarities)[0], "Finance/Drawdown.md", query)
         self.assertEqual(self.named_notes("which ratio suits a drawdown plan", similarities), ["Finance/Drawdown.md", "Finance/Risk.md"])
 
+    def test_a_list_of_resources_ranks_below_the_notes_on_the_concept(self) -> None:
+        resources = "Finance/0-resources.md"
+        (self.kb / resources).write_text("| Resource | Use |\n|---|---|\n| QuantStats | Volatility and deep fall of a strategy |\n| Riskfolio | Volatility of a strategy |")
+        (self.kb / "Finance" / "Drawdown.md").write_text("The fall of a strategy from a peak, against its volatility.")
+        similarities = {resources: 0.9, "Finance/Drawdown.md": 0.86, "Finance/Quant/Sharpe ratio.md": 0.7}
+        message = "how deep does a strategy with this volatility fall"
+        self.assertEqual(self.named_notes(message, similarities), ["Finance/Drawdown.md", resources])
+        self.assertEqual(self.named_notes("resources", similarities)[0], resources)
+
     def named_notes(self, message: str, similarities: dict[str, float] | None = None) -> list[str]:
         """The notes a search for `message` finds: with `similarities`, as when the embedding server answers with them. The
         model's vocabulary holds the everyday words the tests use."""
@@ -821,6 +830,17 @@ class WebApp(AppCase):
         self.assertEqual((report["n_of_cases"], report["recall"]), (3, 0.667))
         self.assertEqual(report["recall_by_kind"], {"negative": 1.0, "paraphrase": 0.0, "title": 1.0})
         self.assertEqual([miss["query"] for miss in report["misses"]], ["reward per unit of risk"])
+
+    def test_eval_follows_the_notes_into_the_agents_tree(self) -> None:
+        agent_file, own_file = self.kb / "agent.json", self.kb / "own.json"
+        own_cases, agent_cases = ([{"query": "sharpe ratio", "expected": [note]}] for note in (
+            "Finance/Quant/Sharpe ratio.md", "Finance/Ratios/Sharpe ratio.md"))
+        own_file.write_text(json.dumps(own_cases))
+        self.assertEqual(kb.test_set([own_file, agent_file], self.kb), own_cases)
+        agent_file.write_text(json.dumps(agent_cases))
+        self.assertEqual(kb.test_set([own_file, agent_file], self.kb), own_cases)
+        (self.kb / "Finance/Quant").rename(self.kb / "Finance/Ratios")
+        self.assertEqual(kb.test_set([own_file, agent_file], self.kb), agent_cases)
 
     def test_a_proposed_note_goes_into_the_kb_folder_its_term_names(self) -> None:
         kb.connect(str(self.kb))

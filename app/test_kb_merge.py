@@ -124,6 +124,15 @@ class FolderByFolder(unittest.TestCase):
                                         (versions[::-1], {new: old for old, new in new_folder_by_folder.items()})):
             self.assertEqual(kb_version.matched_folders(left, right, kb_version.paired(left, right)), expected)
 
+    def test_a_note_filed_among_the_procedures_leaves_its_folder_in_place(self) -> None:
+        for second_note in ({}, {"Logo/Kinds.md": "Kinds"}):
+            shared_notes = {"Logo/Procedure.md": "Procedure", **second_note}
+            agent_notes = self.after(shared_notes, ("Logo/Procedure.md", "meta-task/draw a logo.md"), ("Logo/Kinds.md", "Kinds.md"))
+            with self.subTest(second_note=second_note):
+                self.assert_moved(shared_notes, agent_notes, {})
+                user_notes = {**shared_notes, "Logo/Clients.md": "Clients"}
+                self.assertEqual(self.merged(shared_notes, user_notes, agent_notes), {**agent_notes, "Logo/Clients.md": "Clients"})
+
     def test_a_subfolder_that_moved_alone_says_nothing_about_the_folder_it_left(self) -> None:
         for n_of_notes, n_of_notes_in_subfolder, others in itertools.product((1, 2, 3), (1, 2, 3, 9), ({}, {"Mind/Memory.md": "Memory"})):
             for subfolder in ("Deep", "Deep/Work"):
@@ -262,7 +271,7 @@ class NoteByNote(KBWithGit):
             self.assertEqual(self.id_at(self.kb, note), self.id_at(agent_kb, note), note)
         self.assertIn("summary: Risk-adjusted return.", (agent_kb / SHARPE).read_text())
         self.assertTrue(self.id_at(agent_kb, "lessons/Leverage.md"))
-        self.assertEqual(ai_copy.agent_notes(self.kb), {SHARPE, "lessons/Leverage.md"})
+        self.assertEqual(ai_copy.agent_notes(self.kb), {"lessons/Leverage.md"})
         self.assertEqual(kb_ids.give_ids(self.kb)["n_of_notes"], 0)
         run_git(self.kb, "stash", "-q", "-u")
         run_git(self.kb, "revert", "--no-edit", "HEAD")

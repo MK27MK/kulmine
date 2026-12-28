@@ -3,6 +3,7 @@
 When the user has a KB connected, the folder of notes they write on the KB screen of kulmine's web app, it is the ground you share with them and the memory you keep across sessions: a session starts with the knowledge of the KB and the harness alone.
 
 - Build on the user's notes the hook lists for each message.
+- Search the KB (`kulmine kb search`) before you explain a concept to the user: beside the procedure of a job, the hook lists only the notes the message names.
 - Start from the user's knowledge as their own notes show it. A note with a `summary` that opens with "Know-how" and a `0-resources` note hold your knowledge, in the user's branch too.
 - Call each thing by the user's word for it.
 - Link a note instead of re-explaining it (`kulmine:self-improvement` for explanations).
