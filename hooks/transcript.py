@@ -426,22 +426,28 @@ def is_named(names: list[str], command: str) -> bool:
     return any(name in command and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", command) for name in names)
 
 
-def brought_by_others(root: Path, calls: list[Call], since: float) -> set[str]:
-    """The files of the checkout as a git command of somebody else left them `since` a moment: a merge the user ran in a
-    terminal, for one. The reflog holds each move of HEAD, and no call of the session made these."""
+def brought_by_others(root: Path, calls: list[Call], paths: list[str], since: float) -> set[str]:
+    """The `paths` of the checkout as a git command of somebody else left them `since` a moment: a merge the user ran in a
+    terminal, for one. The reflog holds each move of HEAD, and no call of the session made these. The last move that
+    changed a file decides."""
     try:
         reflog = (git_folder(root) / "logs" / "HEAD").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return set()
-    brought = set()
-    for move in filter(None, map(HEAD_MOVE.match, reflog.splitlines())):
+
+    def changed(*commits: str) -> set[str]:
+        return set((git(root, "diff", "--name-only", "--no-renames", "-z", *commits) or "").split("\0"))
+
+    brought, undecided = set(), set(paths)
+    for move in filter(None, map(HEAD_MOVE.match, reversed(reflog.splitlines()))):
         second = int(move["second"])
-        if second < int(since) or any(int(call.start) <= second <= (math.inf if call.end is None else call.end)
-                                      and MOVES_HEAD.search(call.text) for call in calls):
-            continue
-        names = [(git(root, "diff", "--name-only", "--no-renames", "-z", *commits) or "").split("\0")
-                 for commits in ((move["old"], move["new"]), (move["new"],))]
-        brought |= set(names[0]) - set(names[1])  # The second list holds the files changed since the move.
+        if second < int(since) or not undecided:
+            break
+        moved_paths = undecided & changed(move["old"], move["new"])
+        undecided -= moved_paths
+        if moved_paths and not any(int(call.start) <= second <= (math.inf if call.end is None else call.end)
+                                   and MOVES_HEAD.search(call.text) for call in calls):
+            brought |= moved_paths - changed(move["new"])  # Without the files changed since the move.
     return brought
 
 
@@ -455,8 +461,8 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
     the folder hides the time of a deletion, so the name alone tells the command that deleted a file, or a folder around
     it. The writes of a background command go unseen, and so do those of a program that gives no name.
 
-    The user's own work stays out though it falls in the time of a command: the record of the texts they approve
-    (`APPROVALS`), and the files their git commands bring in (`brought_by_others`).
+    The user's own work stays out, though it falls in the time of a command or an earlier call named the file: the record
+    of the texts they approve (`APPROVALS`), and the files their git commands bring in (`brought_by_others`).
 
     With `counts_doubts` the name alone is enough for every file, a git command wrote the changes it put back, and a
     command without a result wrote each file that changed since it began. Without a readable transcript every path
@@ -484,13 +490,16 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
         if call.only_reads:
             continue
         writes = [(moment, path) for moment, path in meanwhile if is_sure or is_named(names_by_path[path], call.text)]
-        if writes and brought is None:
-            brought = brought_by_others(root, calls, since=changes[0][0])
-        writes = [(moment, path) for moment, path in writes if path not in brought]
         if call.is_writing:
             writes += [(ended_at, path) for path in known_by_name
                        if start <= max(times_by_path[path]) and is_named(names_by_path[path], call.command)]
+        if writes and brought is None:
+            # The time of a deletion is unknown, so a merge that deleted a file may be older than every change.
+            has_deletions = any(not os.path.lexists(root / path) for path in paths)
+            first_moment = min(call.start for call in calls) if has_deletions else changes[0][0]
+            brought = brought_by_others(root, calls, paths, since=first_moment)
         for moment, path in writes:
-            if root in call.checkouts or root / path in call.checkouts:  # `root / path` is a submodule.
+            # `root / path` is a submodule.
+            if path not in brought and (root in call.checkouts or root / path in call.checkouts):
                 moments_by_path[path].append(moment)
     return {path: max(moments) for path, moments in moments_by_path.items()}
