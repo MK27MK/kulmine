@@ -46,8 +46,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"kb/suggest_kb.py\"",
-            "timeout": 5
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"greeting/greet_user.py\"",
+            "timeout": 10
           }
         ]
       },
