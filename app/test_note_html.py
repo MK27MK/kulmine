@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -95,15 +96,20 @@ def browser() -> str | None:
     return next(iter([*installed, *(match for pattern in BROWSER_PATTERNS for match in sorted(glob.glob(os.path.expanduser(pattern)))[-1:])]), None)
 
 
-def drawn(samples: list[str]) -> dict:
-    """The report the page gives after it draws each sample."""
-    content_by_path = {"/": ("text/html", SCREEN.encode()), "/samples": ("application/json", json.dumps(samples).encode()),
-                       **{f"/{script}": ("text/javascript", (HERE / script).read_bytes()) for script in ("note_html.js", "note_lines.js")}}
-
+def report_of(content_by_path: dict[str, tuple[str, bytes]], answer: Callable[[str, dict], dict] | None = None) -> dict:
+    """The JSON the page at `/` reports. `content_by_path` gives the media type and the content of each file, and `answer` the
+    answer to a POST from its path and its body."""
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             media_type, content = content_by_path.get(self.path, ("text/plain", b""))
-            self.send_response(200 if content else 404)
+            self.send(200 if content else 404, media_type, content)
+
+        def do_POST(self) -> None:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send(200, "application/json", json.dumps(answer(self.path, body)).encode())
+
+        def send(self, status: int, media_type: str, content: bytes) -> None:
+            self.send_response(status)
             self.send_header("Content-Type", media_type)
             self.end_headers()
             self.wfile.write(content)
@@ -125,6 +131,12 @@ def drawn(samples: list[str]) -> dict:
     if report is None:
         raise AssertionError(f"The page gave no report:\n{page[-2000:]}")
     return json.loads(html.unescape(report[1]))
+
+
+def drawn(samples: list[str]) -> dict:
+    """The report the page gives after it draws each sample."""
+    return report_of({"/": ("text/html", SCREEN.encode()), "/samples": ("application/json", json.dumps(samples).encode()),
+                      **{f"/{script}": ("text/javascript", (HERE / script).read_bytes()) for script in ("note_html.js", "note_lines.js")}})
 
 
 @unittest.skipUnless(browser(), "a headless Chrome draws the HTML")

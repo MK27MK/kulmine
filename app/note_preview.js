@@ -1,7 +1,7 @@
 // The preview of a note of the user's KB, one for the whole page: `showNote` opens a note beside an element
 // of the page, in a live-preview editor (note_editor.js). A click on the path opens a folder tree (folder_picker.js) to
-// change the note's folder. A click on a link to another note opens that note in the same preview, and Back returns to
-// the one before it, where the user left it.
+// change the note's folder, and the toast about a move brings the note back. A click on a link to another note opens that
+// note in the same preview, and Back returns to the one before it, where the user left it.
 // A note the KB lacks is only proposed until the save button or ⌘S writes it; from then on every edit and every move
 // of the note reaches the KB as it happens. A passage of the page opens under a title the user can change. When the
 // KB has a note with that title, the passage goes at its end, and there too the user's save writes it.
@@ -70,7 +70,7 @@ preview.innerHTML = `
     ${toolHTML("back", {key: "⌘["})}
     <button type="button" class="k-note-path" aria-haspopup="tree" aria-expanded="false" data-tip></button>
     <span class="k-note-new">new note</span>
-    <div class="k-note-tools">${toolHTML("later")}<button type="button" class="k-note-save" data-act="save" data-tip="Save to My KB" data-key="⌘S">Save</button>${toolHTML("close")}</div>
+    <div class="k-note-tools"><button type="button" class="k-note-save" data-act="save" data-tip="Save to My KB" data-key="⌘S">Save</button>${toolHTML("later")}${toolHTML("close")}</div>
   </div>
   <textarea class="k-note-title" rows="1" maxlength="120" aria-label="Title" placeholder="Title" spellcheck="false"></textarea>
 </div>
@@ -106,6 +106,9 @@ const anchorByNote = new Map();
 let unsaved = null;
 // The notes the user came through, each with the place it was left at.
 let trail = [];
+// Whether the user has followed a link since the preview opened. Back then keeps its place to the end, so that one press too
+// many lands on it: the path would come under the pointer, and open the folder tree.
+let hasFollowedLink = false;
 let lastRequest = 0;
 // A message about something other than the shown note: a link that cannot open, another note that failed to save.
 let notice = "";
@@ -135,7 +138,7 @@ const isNameless = note => note.title !== null && !/[\p{L}\p{N}]/u.test(note.tit
  * the save button. Only a passage of the page has a `title`. */
 export function newNote(name, text = "", links = []) {
   return {id: ++n_of_notes, title: null, path: null, exists: false, isHeld: true, url: null, breadcrumb: [name], loaded: text,
-    draft: text, links, movedFrom: null, message: "", timer: 0, isWriting: false, isWriteQueued: false};
+    draft: text, links, movedFrom: null, undoneMove: "", message: "", timer: 0, isWriting: false, isWriteQueued: false};
 }
 
 /** Look each term `{name, aliases, folder, note}` of the page up in the KB and give its note the path it has there, or
@@ -352,11 +355,10 @@ function render() {
     titleField.value = title;
     if (document.activeElement === titleField) titleField.select();
   }
-  backButton.hidden = !trail.length;
-  if (trail.length) {
-    backButton.dataset.tip = `Back to ${nameOf(trail.at(-1).note)}`;
-    backButton.setAttribute("aria-label", backButton.dataset.tip);
-  }
+  backButton.hidden = !hasFollowedLink;
+  enable(backButton, trail.length > 0);
+  backButton.dataset.tip = trail.length ? `Back to ${nameOf(trail.at(-1).note)}` : "";
+  backButton.setAttribute("aria-label", backButton.dataset.tip || "Back");
   // The mark is the term's: a note reached through a link has none.
   laterButton.hidden = !marks || trail.length > 0 || !anchor.matches("a.k-term");
   if (!laterButton.hidden) showMark(laterButton, marks.isMarked(anchor));
@@ -418,6 +420,7 @@ export function showNote(asked, element) {
   anchor = element;
   current = note;
   trail = [];
+  hasFollowedLink = false;
   notice = "";
   isClosing = false;
   preview.hidden = false;
@@ -514,6 +517,7 @@ function proposedFor(target) {
 
 function moveTo(note, byKey, view) {
   trail.push({note: current, place: editor.place()});
+  hasFollowedLink = true;
   turnTo(note, byKey, view);
 }
 
@@ -593,7 +597,8 @@ async function write(note) {
       enterKb(note, answer);
       if (note === current && movedFrom) editor.refresh();
       // A write that goes through clears the error of an earlier one.
-      note.message = isHeld ? "Saved in My KB" : movedFrom ? "Moved in My KB" : "";
+      note.message = isHeld ? "Saved in My KB" : "";
+      if (movedFrom) tellMove(note, movedFrom);
     }
   } catch (error) {
     note.message = `Not saved. ${error.message}`;
@@ -624,7 +629,40 @@ addEventListener("pagehide", () => {
   }
 });
 
-// ---- The folder tree behind the path.
+// ---- The folder of the note, and the folder tree behind the path.
+// `undoneMove` tells the move that this change takes back.
+function changeFolder(note, folder, undoneMove = "") {
+  const path = folder ? `${folder}/${fileOf(note.path)}` : fileOf(note.path);
+  if (note.title !== null) {
+    note.folder = chosenFolder = folder;
+    localStorage.setItem(FOLDER_KEY, folder);
+  }
+  if (path === note.path) return;
+  // An existing note moves when it is saved; an unsaved one just goes elsewhere.
+  if (note.exists) {
+    const original = note.movedFrom || note.path;
+    note.movedFrom = path === original ? null : original;
+  }
+  if (!isUnsavedPassage(note)) noteByPath.set(path, note);
+  Object.assign(note, {path, breadcrumb: partsOf(path), message: "", undoneMove});
+  // The note's images are found from its folder, the new one now.
+  if (note === current) editor.refresh();
+  // A note in the KB moves at once, like its edits.
+  if (note.exists) write(note);
+  render();
+}
+
+// Tells the user that a note has moved, with the undo that brings it back.
+function tellMove(note, movedFrom) {
+  if (note.undoneMove) return toast(`Undone: ${note.undoneMove}`);
+  const move = `Moved ${nameOf(note)} to ${folderOf(note.path) || kb.name}`;
+  toast(move, () => {
+    // The button of the toast leaves the page with the focus: the open preview takes it.
+    if (!preview.hidden && !preview.contains(document.activeElement)) preview.focus({preventScroll: true});
+    changeFolder(note, folderOf(movedFrom), move);
+  });
+}
+
 async function openPicker(animate) {
   if (!current || !current.path || picker) return;
   const note = current;
@@ -634,26 +672,7 @@ async function openPicker(animate) {
   picker = openFolderPicker({
     container: preview, top: pathButton.offsetTop + pathButton.offsetHeight + 4, animate,
     folders: kb.folders, added: addedFolders, current: folderOf(note.path), kbName: kb.name,
-    onChoose: folder => {
-      const path = folder ? `${folder}/${fileOf(note.path)}` : fileOf(note.path);
-      if (note.title !== null) {
-        note.folder = chosenFolder = folder;
-        localStorage.setItem(FOLDER_KEY, folder);
-      }
-      if (path === note.path) return;
-      // An existing note moves when it is saved; an unsaved one just goes elsewhere.
-      if (note.exists) {
-        const original = note.movedFrom || note.path;
-        note.movedFrom = path === original ? null : original;
-      }
-      if (!isUnsavedPassage(note)) noteByPath.set(path, note);
-      Object.assign(note, {path, breadcrumb: partsOf(path), message: ""});
-      // The note's images are found from its folder, the new one now.
-      if (note === current) editor.refresh();
-      // A note in the KB moves at once, like its edits.
-      if (note.exists) write(note);
-      render();
-    },
+    onChoose: folder => changeFolder(note, folder),
     onClose: () => {
       picker = null;
       pathButton.setAttribute("aria-expanded", "false");
@@ -663,7 +682,9 @@ async function openPicker(animate) {
 }
 
 // ---- Events.
-const isNear = target => target instanceof Node && (preview.contains(target) || Boolean(anchor) && anchor.contains(target));
+// The toast tells of the preview's own changes: its Undo leaves the preview open.
+const isNear = target => target instanceof Node
+  && (preview.contains(target) || Boolean(anchor) && anchor.contains(target) || Boolean(target.closest?.(".k-ui-toast")));
 document.addEventListener("pointerover", event => { if (isNear(event.target)) clearTimeout(hideTimer); });
 document.addEventListener("pointerout", event => {
   if (event.pointerType !== "mouse" || preview.hidden || !isNear(event.target) || isNear(event.relatedTarget)) return;
