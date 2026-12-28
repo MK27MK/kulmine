@@ -2,21 +2,28 @@
 """Open the user's KB in a cloud session. Silent on the user's computer.
 
 `SessionStart` opens the KB the project's config names (`cloud_kb.open_kb`), and where the session cannot reach its
-repository yet, asks the agent to attach it. `PostToolUse` on the session's `add_repo` tool then opens the KB.
+repository yet, asks the agent to attach it. `PostToolUse` on the session's `add_repo` tool then opens the KB. The
+message the agent is working on came before the KB, when `search_kb.py` had nothing to search, so its notes come with
+that answer, or after the `kulmine kb connect` the agent runs when it had to clone the KB itself.
 """
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
-sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[2] / "app")]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1]),
+                str(Path(__file__).resolve().parents[2] / "app")]
 import ai_copy  # noqa: E402
 import cloud_kb  # noqa: E402
 import kb  # noqa: E402
+import search_kb  # noqa: E402
 from settings import is_cloud_session  # noqa: E402
+from transcript import entries_of, typed_words  # noqa: E402
 
 ADD_REPO = "__add_repo"
+CONNECT = re.compile(r"\bkb\s+connect\b")
 ATTACH = ("The user's KB is the GitHub repository {repository}, which this cloud session has not attached yet. "
           "The user named it in the project's `.kulmine/config.json` so that you attach it at the start of every cloud "
           "session: before you answer the first message, call the `add_repo` tool with that repository (its name ends in "
@@ -30,6 +37,7 @@ NOT_CLONED = ("kulmine could not clone the user's KB: {error}\nClone it to {fold
 NOT_OPENED = "kulmine could not open the KB in this cloud session: {error}"
 NOT_SENT = ("kulmine opened the user's KB, but could not bring your branch `ai` level with GitHub, so what you write "
             "there is lost when this cloud session ends: {error}\nThe user has been told how to give Claude access.")
+LATE_NOTES = "The user sent the message you are working on before the KB was here, so its notes come now.\n{notes}"
 # The same failures in the words of the user, who sees them in the session.
 NOT_CLONED_FOR_USER = "kulmine could not clone your KB: {error}\nThe agent now tries on its own."
 NOT_SENT_FOR_USER = ("kulmine opened your KB, but cannot save the agent's notes to GitHub, so the ones written in this "
@@ -71,6 +79,17 @@ def is_kb_attached(payload: dict, project: Path) -> bool:
             and repository.split("/")[1].casefold() in json.dumps(payload.get("tool_input")).casefold())
 
 
+def late_notes(payload: dict) -> str:
+    """The notes on the message the agent is working on, as `search_kb.py` lists them at each message; "" when none is on
+    its subject or no KB is connected."""
+    connected_kb = kb.connected()
+    if connected_kb is None:
+        return ""
+    message, _ = typed_words(entries_of(payload.get("transcript_path")))
+    notes = search_kb.context(connected_kb, message)
+    return LATE_NOTES.format(notes=notes) if notes else ""
+
+
 def main() -> None:
     try:
         payload = json.load(sys.stdin)
@@ -80,9 +99,14 @@ def main() -> None:
     if event not in ("SessionStart", "PostToolUse") or not is_cloud_session():
         return
     project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd())
-    if event == "PostToolUse" and not is_kb_attached(payload, project):
+    is_attached = event == "PostToolUse" and is_kb_attached(payload, project)
+    is_connected_by_agent = (payload.get("tool_name") == "Bash"
+                             and bool(CONNECT.search(str((payload.get("tool_input") or {}).get("command") or ""))))
+    if event == "PostToolUse" and not is_attached and not is_connected_by_agent:
         return
-    instruction, warning = open_cloud_kb(project, is_attached=event == "PostToolUse")
+    instruction, warning = ("", "") if is_connected_by_agent else open_cloud_kb(project, is_attached)
+    if event == "PostToolUse":
+        instruction = "\n\n".join(filter(None, [instruction, late_notes(payload)]))
     if not instruction:
         return
     hook_reply: dict[str, object] = {"hookSpecificOutput": {"hookEventName": event, "additionalContext": instruction}}
