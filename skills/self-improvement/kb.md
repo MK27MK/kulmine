@@ -16,7 +16,7 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 ## Structure
 
 - Restructure on any run, as much as the KB needs.
-- Give each subject one note, in the folder of its field.
+- Give each subject one note, in the folder the KB's map gives it ([notes.md](notes.md)), or in the folder of its field in a KB without a map.
 - Merge the notes that repeat each other.
 - Keep each fact, opinion and link of the user's in the merged note, in the user's words.
 - Split a note on several subjects.
