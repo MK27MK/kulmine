@@ -33,12 +33,14 @@ const menu = uiElement("form", "k-reason", {"aria-label": "The reason for your c
 menu.innerHTML = `<input type="text" placeholder="Why? (optional)" aria-label="Why did you change it? Optional" autocomplete="off">
   <kbd>⌘J</kbd><button type="submit">Save</button><p role="status"></p>`;
 const [field, shortcut, saveButton, confirmation] = menu.children;
+const toastBox = document.querySelector(".k-ui-toast");
 
 let asked = null;
 let timer = 0;
 let lastKeyAt = 0;
-// The box of the control the user pressed last or of the point they clicked, null after a key without a focused control.
-let lastActionBox = null;
+// The user's last action: the control they pressed, null for a click on the text, and its box or the clicked point at that moment.
+// It is null after a key without a focused control.
+let lastAction = null;
 let focusedBefore = null;
 let forgetEscape = () => {};
 // The last correction whose menu the user ignored, and the last one whose menu they closed with Esc: the second never asks
@@ -50,15 +52,22 @@ let ignoredId = "", refusedId = "";
  * user's action, the control they pressed or the point they clicked. The menu leaves that point in sight. */
 export async function askReason(correctionId, placeOf = null) {
   if (menu.contains(document.activeElement)) return;
-  const actionBox = lastActionBox;
+  const action = lastAction;
   await saveWritten();
   // The save failed: the reason stays in the field, beside its change.
   if (field.value.trim()) return;
   if (!correctionId || correctionId === refusedId) return close();
-  asked = {correctionId, placeOf: placeOf || (() => actionBox)};
+  asked = {correctionId, placeOf: placeOf || (() => boxOfAction(action))};
   clearTimeout(timer);
   const rest = correctionId === ignoredId ? LONG_REST_MS : REST_MS;
   timer = setTimeout(show, Math.max(0, lastKeyAt + rest - performance.now()));
+}
+
+/** The box of the control the user pressed, where it is now. A control the change took away, or a clicked point, keeps its box until
+ * the window changes size. */
+function boxOfAction(action) {
+  if (action?.control?.checkVisibility()) return action.control.getBoundingClientRect();
+  return action?.windowWidth === innerWidth ? action.box : null;
 }
 
 function show() {
@@ -78,7 +87,8 @@ function show() {
  * that height it moves right above the change. */
 function putInPlace() {
   if (!menu.isConnected) return;
-  const toastTop = document.querySelector(".k-ui-toast:not(:empty)")?.getBoundingClientRect().top ?? Infinity;
+  // The place of the toast at rest: it slides into it.
+  const toastTop = toastBox.hasChildNodes() ? toastBox.offsetTop : Infinity;
   // The keyboard of a touch screen covers the bottom of the window.
   const {offsetTop, height: visibleHeight} = visualViewport, {left, right, depth} = takenAt("bottom");
   const menuFloorPx = Math.min(toastTop, innerHeight - depth, offsetTop + visibleHeight) - GAP_PX;
@@ -87,7 +97,7 @@ function putInPlace() {
   const menuWidth = menu.offsetWidth, {clientWidth} = document.documentElement, rightBarPx = clientWidth - right;
   const centrePx = place ? (place.left + place.right) / 2 : (left + rightBarPx) / 2;
   // A change inside a bar, such as the file open over the map, keeps the menu inside that bar.
-  const [roomLeft, roomRight] = centrePx > rightBarPx ? [rightBarPx, clientWidth] : centrePx < left ? [0, left] : [left, rightBarPx];
+  const [roomLeft, roomRight] = right && centrePx > rightBarPx ? [rightBarPx, clientWidth] : centrePx < left ? [0, left] : [left, rightBarPx];
   const leftPx = Math.max(roomLeft + GAP_PX, Math.min(centrePx - menuWidth / 2, roomRight - GAP_PX - menuWidth));
   Object.assign(menu.style, {left: `${leftPx}px`, top: `${isOverPlace ? Math.max(UNDER_TITLE_ROW_PX, place.top - GAP_PX - menu.offsetHeight) : highestPx}px`});
 }
@@ -159,7 +169,8 @@ menu.addEventListener("pointerleave", () => {
 });
 
 document.addEventListener("pointerup", event => {
-  lastActionBox = event.target.closest?.("button, a, input, [role=button]")?.getBoundingClientRect() ?? new DOMRect(event.clientX, event.clientY);
+  const control = event.target.closest?.("button, a, input, [role=button]") ?? null;
+  lastAction = {control, box: control?.getBoundingClientRect() ?? new DOMRect(event.clientX, event.clientY), windowWidth: innerWidth};
 }, true);
 document.addEventListener("pointerdown", event => {
   if (menu.isConnected && !menu.contains(event.target) && !field.value.trim()) ignore();
@@ -175,12 +186,14 @@ document.addEventListener("keydown", event => {
     return;
   }
   const focused = document.activeElement;
-  lastActionBox = focused && focused !== document.body ? focused.getBoundingClientRect() : null;
+  lastAction = focused && focused !== document.body ? {control: focused, box: focused.getBoundingClientRect(), windowWidth: innerWidth} : null;
   lastKeyAt = performance.now();
   // The user carries on: a written reason is saved. A key that changes the text asks again at its save.
   if (!isCommand && field.value.trim()) saveWritten();
   else if (!isCommand) ignore();
 }, true);
 for (const view of [window, visualViewport]) view.addEventListener("resize", putInPlace);
+// A toast that shows after the menu pushes it up. The menu stays there when the toast leaves, under the pointer of a user on their way to it.
+new ResizeObserver(() => { if (toastBox.hasChildNodes()) putInPlace(); }).observe(toastBox);
 // A closed or reloaded page takes its reason along.
 addEventListener("pagehide", saveWritten);

@@ -694,7 +694,7 @@ export const theme = EditorView.theme({
   // A screen that shows notes to read sets a larger text than the preview beside a passage.
   "&": {fontSize: "var(--k-note-size, 14px)", color: "inherit", backgroundColor: "transparent"},
   "&.cm-focused": {outline: "none"},
-  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.5", overflow: "auto", overscrollBehavior: "contain"},
+  ".cm-scroller": {fontFamily: "inherit", lineHeight: "1.5", overflow: "auto"},
   ".cm-placeholder": {color: "var(--k-muted)"},
   // A long line of code scrolls in its own box, and the text around it stays.
   ".cm-content": {minWidth: "0", padding: "0", caretColor: "currentColor"},

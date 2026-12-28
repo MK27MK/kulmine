@@ -50,6 +50,8 @@ addStyle(`
   .k-note:focus { outline: none; }
   .k-note-editor { min-height: 0; max-height: 50vh; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); cursor: text; }
   .k-note-editor .cm-editor { min-height: 0; max-height: inherit; }
+  /* The wheel at the end of the note leaves the page under it still. In a note as tall as its text the same rule would stop the wheel. */
+  .k-note-editor .cm-scroller { overscroll-behavior: contain; }
   .k-note-editor textarea { width: 100%; box-sizing: border-box; height: 100%; min-height: 0; resize: none; margin: 0; padding: 8px;
     text-transform: none; letter-spacing: normal; box-shadow: none; border: 1px solid var(--k-field); border-radius: 8px; background: var(--k-bg); color: inherit;
     font: 13px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
