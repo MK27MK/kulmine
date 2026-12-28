@@ -10,7 +10,7 @@ The harness review (`skills/self-improvement/harness-review.md`) uses these comm
 
     kulmine harness [list]               print the repository's harness files, one path a line
     kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
-                                         writes from the project's configuration
+                                         takes from the project's configuration and `PRODUCT.md`
     kulmine harness claude-md [--move]   print each CLAUDE.md with more than the import of its AGENTS.md; --move moves
                                          the rest there
 """
@@ -36,6 +36,8 @@ SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "kb": "kb
                    "writing": "writing_checks"}
 STARTED_BY_USER = re.compile(r"^disable-model-invocation: *true *$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
+# A comment or a code block, where an import is only text.
+QUOTED = re.compile(r"<!--.*?-->|^[ \t]*(```|~~~).*?^[ \t]*\1", re.S | re.M)
 
 
 def git_root(folder: Path) -> Path:
@@ -90,13 +92,24 @@ def harness_files(root: Path) -> list[str]:
                   and not LIBRARY_FOLDERS & set(Path(path).parts))
 
 
+def guides_hook():
+    """The hook that injects the guides: it chooses the one on solutions for each project."""
+    sys.path.insert(0, str(PLUGIN / "hooks" / "guides"))
+    import inject_guides  # noqa: PLC0415
+
+    return inject_guides
+
+
 def given_files(root: Path) -> list[Path]:
     """kulmine's files with the rules the sessions of the project at `root` get: the ones of a part the project turned off
     stay out, and so do the skills only the user starts and, in a project without a tracker, the rules on issues."""
     sys.path.insert(0, str(PLUGIN / "hooks"))
     import settings  # noqa: PLC0415
 
-    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md")) if not settings.is_file_off(f"rules/{guide.name}", root)]
+    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md"))
+              if guide != guides_hook().SOLUTIONS and not settings.is_file_off(f"rules/{guide.name}", root)]
+    if not guides_hook().scale_section(root):
+        guides.append(guides_hook().MVP if guides_hook().has_chosen_mvp(root) else guides_hook().SOLUTIONS)
     hook_rules = [rules_file for rules_file in sorted((PLUGIN / "hooks").glob("*/rules.md"))
                   if rules_file.parent.name not in SETTING_BY_HOOK or settings.is_on(SETTING_BY_HOOK[rules_file.parent.name], root)]
     try:
@@ -110,12 +123,15 @@ def given_files(root: Path) -> list[Path]:
 
 
 def given_lines(root: Path) -> list[str]:
-    """The rules kulmine writes for each session from the project's configuration: its tracker and its languages."""
+    """The rules kulmine writes for each session from the project's configuration, its tracker and its languages, and the
+    Scale section of its `PRODUCT.md`, which every session gets in place of the guide on solutions."""
     sys.path.insert(0, str(PLUGIN / "hooks" / "guides"))
     import inject_languages  # noqa: PLC0415
     import inject_tracker  # noqa: PLC0415
 
-    return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root)) if line]
+    scale = guides_hook().scale_section(root)
+    return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root),
+                              scale and guides_hook().SCALE.format(section=scale)) if line]
 
 
 def shared_file(claude_file: Path) -> Path:
@@ -128,20 +144,35 @@ def import_line(claude_file: Path) -> str:
     return f"@{os.path.relpath(shared_file(claude_file), claude_file.parent)}"
 
 
+def without_import(text: str, line: str) -> str:
+    """The text without the lines that hold only the import `line`. One in a comment or in a code block imports nothing, and
+    stays."""
+    quoted_ranges = [quoted.span() for quoted in QUOTED.finditer(text)]
+    kept_text, start = "", 0
+    for found in re.finditer(rf"^[ \t]*@(?:\./)?{re.escape(line[1:])}[ \t]*(?:\n|\Z)", text, re.M):
+        if not any(first <= found.start() < end for first, end in quoted_ranges):
+            kept_text, start = kept_text + text[start:found.start()], found.end()
+    return (kept_text + text[start:]).strip()
+
+
 def own_text(claude_file: Path) -> str:
-    """The text of a `CLAUDE.md` beside the import of its `AGENTS.md`, or "" when the import is all it holds. A link to
-    `AGENTS.md` holds nothing of its own, and neither does a comment, since Claude Code leaves comments out."""
-    if claude_file.resolve() == shared_file(claude_file).resolve():
+    """The text of a `CLAUDE.md` beside the import of its `AGENTS.md`, or "" when the import is all it holds. A link holds
+    nothing of its own, since its text lives in the file it leads to, and neither does a comment, since Claude Code leaves
+    comments out."""
+    if claude_file.is_symlink() or claude_file.resolve() == shared_file(claude_file).resolve():
         return ""
-    line = import_line(claude_file)
-    kept_lines = [text for text in claude_file.read_text(encoding="utf-8").splitlines() if text.strip() not in (line, f"@./{line[1:]}")]
-    text = "\n".join(kept_lines).strip()
+    text = without_import(claude_file.read_text(encoding="utf-8"), import_line(claude_file))
     return text if COMMENT.sub("", text).strip() else ""
 
 
+def is_import_alone(file: Path) -> bool:
+    """Whether a file is a `CLAUDE.md` with only the import of its `AGENTS.md`, so a text it had before moved there."""
+    return file.name == "CLAUDE.md" and file.is_file() and not file.is_symlink() and not own_text(file)
+
+
 def has_moved(file: Path, approved_texts: Iterable[str]) -> bool:
-    """Whether the texts approved in a `CLAUDE.md` left it for its `AGENTS.md`: only the import is left."""
-    return file.name == "CLAUDE.md" and not own_text(file) and any(text.strip() != import_line(file) for text in approved_texts)
+    """Whether the texts approved in a `CLAUDE.md` left it: only the import is left."""
+    return is_import_alone(file) and any(without_import(text, import_line(file)) for text in approved_texts)
 
 
 def claude_files_with_text(root: Path) -> list[Path]:

@@ -295,6 +295,44 @@ def follow_file(state: dict, old_path: str, path: str) -> None:
             comment["path"] = path
 
 
+def follow_moved_text(state: dict, old_path: str, path: str, import_line: str, source: str) -> None:
+    """Give a file the approvals and the comments of the text that moved into it from `old_path`, a `CLAUDE.md` with only
+    its import left, beside the ones it already has. What finds no place stays under `old_path`."""
+    found_sections = sections(source)
+    approved_texts = approved_text_by_key(state, path)
+    free_sections = [section for section in found_sections if section.key not in approved_texts]
+    free_keys = {section.key for section in free_sections}
+    moved_text_by_key = {key: text for key, approved_text in approved_text_by_key(state, old_path).items()
+                         if (text := harness_files.without_import(approved_text, import_line))}
+    has_text = renamed_approvals.share_of_lines(list(moved_text_by_key.values()), source) >= renamed_approvals.MIN_SHARE
+    new_by_old = renamed_approvals.new_keys(moved_text_by_key, free_sections) if has_text else {}
+    texts_by_key: dict[str, dict] = {}
+    for old_key, text in moved_text_by_key.items() if has_text else ():
+        new_key = new_by_old.setdefault(old_key, old_key)
+        if new_key in free_keys:
+            state_name = "approved" if texts_of(state, old_path, old_key)["approved"] is not None else "partly"
+            texts_by_key[new_key] = {**NO_TEXTS, state_name: text}
+            continue
+        # A text without a heading joins the last section of the file, which stays approved when both parts were.
+        joined_section = next((section for section in found_sections if section.key in state["files"].get(path, {}) and
+                               normal(f"{state['files'][path][section.key]}\n\n{text}") == section.text), None)
+        if joined_section and old_key in state["files"].get(old_path, {}):
+            new_by_old[old_key] = joined_section.key
+            texts_by_key[joined_section.key] = {**NO_TEXTS, "approved": joined_section.text}
+        else:
+            del new_by_old[old_key]
+    keep_texts(state, old_path, dict.fromkeys(new_by_old, NO_TEXTS), list(moved_text_by_key))
+    keep_texts(state, path, texts_by_key, [section.key for section in found_sections])
+    for comment in state["comments"]:
+        # A comment on the top of the file may be about the import, which stays.
+        if comment["path"] == old_path and (comment["key"] != TOP or TOP in new_by_old):
+            heading = comment["key"].rpartition(SEPARATOR)[2]
+            new_key = new_by_old.get(comment["key"]) or next(
+                (section.key for section in reversed(found_sections) if section.heading == heading), None)
+            if new_key:
+                comment.update(path=path, key=new_key)
+
+
 def follow_sections(state: dict, path: str, found_sections: list[Section]) -> None:
     """Give the renamed sections of a file their approvals and their comments."""
     new_by_old = renamed_approvals.new_keys(approved_text_by_key(state, path), found_sections)
@@ -403,7 +441,14 @@ class Store:
         return state
 
     def follow_files(self, state: dict) -> None:
-        """Give the files renamed since the last write their approvals."""
+        """Give the files renamed since the last write their approvals, and an `AGENTS.md` the ones of the text its `CLAUDE.md`
+        moved into it."""
+        for old_path in sorted({*state["files"], *state.get("partly", {}), *(comment["path"] for comment in state["comments"])}):
+            claude_file = self.root / old_path
+            if harness_files.is_import_alone(claude_file):
+                agents_file = harness_files.shared_file(claude_file)
+                path = agents_file.relative_to(self.root).as_posix()
+                follow_moved_text(state, old_path, path, harness_files.import_line(claude_file), self.source_of(path) or "")
         approved_paths = {*state["files"], *state.get("partly", {})}
         gone_paths = [path for path in sorted(approved_paths) if not (self.root / path).is_file()
                       or harness_files.has_moved(self.root / path, approved_text_by_key(state, path).values())]

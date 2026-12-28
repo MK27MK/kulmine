@@ -145,6 +145,28 @@ class Repository(unittest.TestCase):
         self.assertEqual(set(with_everything) - set(with_less),
                          {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/config/issues.md"})
 
+    def test_the_given_rules_on_solutions_are_the_ones_the_sessions_get(self):
+        self.assertIn("rules/solutions.md", self.given({}))
+        with_mvp = self.given({"settings": {"solutions": "mvp"}})
+        self.assertIn("skills/project-files/mvp.md", with_mvp)
+        self.assertNotIn("rules/solutions.md", with_mvp)
+        self.write("PRODUCT.md", "# Shop\n\n## Scale\n\nBuild for ten shops.\n")
+        self.assertNotIn("rules/solutions.md", self.given({}))
+        self.assertIn("Build for ten shops.", self.command("given"))
+
+    def test_an_import_in_a_comment_or_a_code_block_is_text(self):
+        text = "<!--\n@AGENTS.md\n-->\n# Shop\n\n```\n@AGENTS.md\n```"
+        self.write("CLAUDE.md", f"@AGENTS.md\n{text}\n")
+        self.command("claude-md", "--move")
+        self.assertEqual((self.read("CLAUDE.md"), self.read("AGENTS.md")), ("@AGENTS.md\n", f"{text}\n"))
+
+    def test_a_linked_claude_md_leaves_its_target_alone(self):
+        self.write("CLAUDE.md", "@AGENTS.md\n")
+        self.write("docs/shop.md", "- Sell pears.\n")
+        (self.root / "docs" / "CLAUDE.md").symlink_to("shop.md")
+        self.assertEqual(self.command("claude-md", "--move"), [])
+        self.assertEqual(self.read("docs/shop.md"), "- Sell pears.\n")
+
     def test_each_hook_with_rules_serves_a_known_part(self):
         sys.path.insert(0, str(HERE.parent))
         import settings
