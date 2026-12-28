@@ -5,7 +5,7 @@ import {escapeHtml, toolHTML} from "/actions.js";
 import {$, $$, ReviewPane} from "/context_pane.js";
 import {BULLET, TOP_OF_FILE, changedHTML, commentToolHTML, idOfPart, isToReview, isWaitingPart, nameOfSection, plainText, ringHTML} from "/context_part.js";
 import {mergeLines} from "/note_changes.js";
-import {create, insertAt, sourceRange, withMarks} from "/note_lines.js";
+import {create, elementOfLine, insertAt, sourceRange, withMarks} from "/note_lines.js";
 import {closeOnEscape, hideToast, post, read} from "/shared.js";
 import {nameOf, plural} from "/tree.js";
 
@@ -209,7 +209,7 @@ export class FilePane extends ReviewPane {
   addDisabledParts(section, element) {
     const textElement = $(".part-text", element), linesById = this.disabledLinesById(section);
     for (const part of section.disabled) {
-      const line = !part.whole_line && $(`[data-line="${part.line}"]`, element);
+      const line = !part.whole_line && elementOfLine(element, part.line);
       if (line) {
         // The spaces around the words keep them apart from the text beside them.
         const words = plainText(part.text), [spaceBefore] = /^\s*/.exec(part.text), [spaceAfter] = /\s*$/.exec(part.text);

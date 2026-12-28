@@ -12,6 +12,12 @@ export const create = (tag, className) => Object.assign(document.createElement(t
 
 export const keepPlace = (node, place) => { placeByNode.set(node, place); };
 
+/** Removes the places of every node under `root`, for a subtree with one place, like the row of a table. */
+export function forgetPlaces(root) {
+  const walker = document.createTreeWalker(root);
+  while (walker.nextNode()) placeByNode.delete(walker.currentNode);
+}
+
 /** A text node with its place in the source. */
 export function placedText(text, offset) {
   const node = document.createTextNode(text);
@@ -38,7 +44,7 @@ function placeAround(node) {
 
 function* presentTexts(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) if (walker.currentNode.data && !walker.currentNode.parentElement.closest(ABSENT)) yield walker.currentNode;
+  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest(ABSENT)) yield walker.currentNode;
 }
 
 /** The positions `{from, to}` in the source of the text a range covers inside `root`, null when the range covers none of it. A
@@ -80,6 +86,10 @@ export function withMarks(source, {from, to}) {
   if (from <= textFrom) from = isAtLineEnd ? lineFrom : textFrom;
   return {from, to};
 }
+
+/** The innermost element drawn for a line of the source, such as the HTML block around the line; undefined without one. */
+export const elementOfLine = (root, number) => [...root.querySelectorAll("[data-line]")]
+  .findLast(({dataset: {line, last = line}}) => Number(line) <= number && number <= Number(last));
 
 /** Puts an element at a position of the source, in the text drawn there, or beside a formula or a link that covers it. */
 export function insertAt(root, position, element) {

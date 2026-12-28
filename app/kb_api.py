@@ -148,9 +148,11 @@ class KBRoutes:
             key = comparison.key_by_path_by_side[side][path]
             if key in page_data.stored_json("kept-pages.json"):
                 return self.redirect(f"/pages/@kb/{key}.html")
-        self.send_kb_bytes((sides.root_by_side[side] / path).read_bytes(), media_type)
+        self.send_sandboxed_file(sides.root_by_side[side] / path, media_type)
 
-    def send_kb_bytes(self, content: bytes, media_type: str) -> None:
+    def send_sandboxed_file(self, file: Path, media_type: str) -> None:
+        """Send a file someone else may have written, with the given media type and out of reach of the app's address."""
+        content = file.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", media_type)
         self.send_header("Content-Length", str(len(content)))

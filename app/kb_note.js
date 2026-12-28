@@ -423,7 +423,7 @@ export class NotePane {
       label: `Text in ${NAME[side]}`,
       onChange: body => { if (!isReceiving) part.typed(body); },
       onLink: (link, isByKey) => screen.follow(link, side, pathOf(), isByKey),
-      onAddress: address => window.open(address, "_blank", "noopener"),
+      onAddress: address => /^\s*(javascript|data|vbscript):/i.test(address) ? toast("This link runs code, so it stays closed.") : window.open(address, "_blank", "noopener"),
       resolveImage: target => this.imageAddress(side, pathOf(), target),
       onFile: async file => {
         try {
@@ -440,7 +440,12 @@ export class NotePane {
   }
 
   /** The address of an image a note embeds. The link itself shows for a file the KB lacks. */
-  imageAddress(side, note, target) { return this.screen.model().hasFile(side, target) ? fileAddress({side, note, target}) : ""; }
+  imageAddress(side, note, target) {
+    let name = target;
+    // The address of an image in HTML or in markdown writes a space as `%20`.
+    try { name = decodeURIComponent(target); } catch { /* A name with a percent sign of its own. */ }
+    return this.screen.model().hasFile(side, name) ? fileAddress({side, note, target}) : "";
+  }
 
   /** Whether the pane hides a heading that repeats the name: in a comparison, only the one both versions open with. */
   isNameRepeated() {
@@ -607,7 +612,7 @@ export class NotePane {
 }
 
 // ---- The text of a side in the comparison in one column.
-const BLOCKS = ".k-md-pre, .k-md-table-wrap, .k-md-math-display, .k-md-image-block, .k-md-frame";
+const BLOCKS = ".k-md-pre, .k-md-table-wrap, .k-md-math-display, .k-md-image-block, .k-md-frame, .k-md-html";
 const linesWithBreaks = body => body.split(/(?<=\n)/);
 
 /** The drawing without a network: the markdown as written. */
