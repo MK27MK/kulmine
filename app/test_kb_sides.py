@@ -18,6 +18,7 @@ import kb_ids  # noqa: E402
 import note_text  # noqa: E402
 import page_data  # noqa: E402
 from kb_sides import AI, MINE, KBSides  # noqa: E402
+from kb_version import name_of  # noqa: E402
 from test_ai_copy import KBWithGit, run_git  # noqa: E402
 
 SHARPE = "Finance/Quant/Sharpe ratio.md"
@@ -399,7 +400,16 @@ class KeepingFolderMoves(WithMoreFiles):
         "0-resources/Books.md": "Books to read.", "0-resources/Films.md": "Films to watch.",
         "0-resources/Courses.md": "Courses to take.", "0-resources/Focus.md": "One task at a time.",
         "0-resources/Deep/Work.md": "An hour at a time, no phone.", "0-resources/Calm/Breath.md": "Four seconds in.",
-        "0-resources/Rest/Sleep.md": "Eight hours a night."}
+        "0-resources/Rest/Sleep.md": "Eight hours a night.",
+        # A subfolder with less than half of the notes, half of them and most of them, that one in a subfolder of its own.
+        "Trips/Rome.md": "By train.", "Trips/Oslo.md": "By boat.", "Trips/Past/Bern.md": "In the snow.",
+        "Food/Bread.md": "Flour and water.", "Food/Soup.md": "Leeks and potatoes.", "Food/Sweets/Cake.md": "Three eggs.",
+        "Food/Sweets/Flan.md": "Burnt sugar.", "Body/Sport.md": "Twice a week.", "Body/Diet.md": "Mostly plants.",
+        "Body/Sleep/Naps.md": "Twenty minutes.", "Body/Sleep/Dreams/Lucid.md": "Look at your hands.",
+        "Body/Sleep/Dreams/Bad.md": "Late dinners.", "Body/Sleep/Dreams/Falling.md": "A jerk of the leg.",
+        "Life/Plan.md": "One page a year."}
+    NEW_FOLDER_BY_SUBFOLDER = {"Trips/Past": "Life/Past", "Food/Sweets": "Life/Sweets", "Body/Sleep": "Life/Sleep"}
+    NEW_NAME_BY_FOLDER = {"Trips": "Travel", "Food": "Kitchen", "Body": "Health"}
 
     def check_after_sync(self, differences: dict[str, dict[str, str]]) -> None:
         """The sync leaves the agent's files in their place and the differences as they are."""
@@ -416,6 +426,51 @@ class KeepingFolderMoves(WithMoreFiles):
         self.move_on_agent_side("0-resources", "0-attachments")
         self.sides.copy(["folder:0-resources"], AI)
         self.check_after_sync({f"0-attachments/{name}": {"folder": AI} for name in ("Focus.md", "Deep", "Calm", "Rest")})
+
+    @staticmethod
+    def move_folders(root: Path, new_folder_by_folder: dict[str, str]) -> None:
+        for folder, new_folder in new_folder_by_folder.items():
+            (root / new_folder).parent.mkdir(exist_ok=True)
+            (root / folder).rename(root / new_folder)
+
+    def test_a_subfolder_the_agent_moved_leaves_the_rename_to_its_folder_whatever_its_size(self) -> None:
+        self.move_folders(self.agent_kb, {**self.NEW_FOLDER_BY_SUBFOLDER, **self.NEW_NAME_BY_FOLDER})
+        self.commit_agent()
+        renames = {folder: {"name": AI} for folder in self.NEW_NAME_BY_FOLDER}
+        moves = {subfolder: {"folder": AI} for subfolder in self.NEW_FOLDER_BY_SUBFOLDER}
+        self.check_after_sync({**renames, **moves})
+        for folder, new_folder in self.NEW_NAME_BY_FOLDER.items():
+            self.sides.copy([f"folder:{folder}"], AI)
+            self.assertFalse((self.kb / folder).exists())
+        self.check_after_sync({f"{new_folder}/{name_of(subfolder)}": {"folder": AI} for subfolder, new_folder
+                               in zip(self.NEW_FOLDER_BY_SUBFOLDER, self.NEW_NAME_BY_FOLDER.values())})
+        for _ in self.NEW_NAME_BY_FOLDER:
+            self.sides.undo()
+        self.check_after_sync({**renames, **moves})
+        for subfolder in self.NEW_FOLDER_BY_SUBFOLDER:
+            self.sides.copy([f"folder:{subfolder}"], AI)
+        self.check_after_sync(renames)
+        self.sides.copy([f"folder:{folder}" for folder in renames], AI)
+        self.check_after_sync({})
+        self.assertEqual(self.files_of(self.kb).keys(), self.files_of(self.agent_kb).keys())
+
+    def test_a_subfolder_the_user_moved_leaves_the_rename_to_its_folder_whatever_its_size(self) -> None:
+        new_folder_by_subfolder = {folder: f"Mind/{name_of(folder)}" for folder in self.NEW_FOLDER_BY_SUBFOLDER}
+        self.move_folders(self.kb, {**new_folder_by_subfolder, **self.NEW_NAME_BY_FOLDER})
+        self.assertEqual(self.differences(), {**{folder: {"name": MINE} for folder in self.NEW_NAME_BY_FOLDER.values()},
+                                              **{folder: {"folder": MINE} for folder in new_folder_by_subfolder.values()}})
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+        self.assertEqual(self.files_of(self.agent_kb).keys(), self.files_of(self.kb).keys())
+
+    def test_a_new_note_goes_to_the_folder_the_agent_renamed_with_few_of_its_notes_left(self) -> None:
+        self.move_on_agent_side("Food/Sweets", "Life/Sweets")
+        self.move_on_agent_side("Food/Soup.md", "Trips/Soup.md")
+        self.move_on_agent_side("Food", "Kitchen")
+        (self.kb / "Food/Rice.md").write_text("Rinse it first.")
+        self.sides.sync()
+        self.assertTrue((self.agent_kb / "Kitchen/Rice.md").exists() and not (self.agent_kb / "Food").exists())
+        self.assertEqual(self.differences(), {"Food": {"name": AI}, "Food/Sweets": {"folder": AI}, "Food/Soup.md": {"folder": AI}})
 
     def test_the_name_and_the_place_of_a_folder_cross_one_at_a_time(self) -> None:
         self.move_on_agent_side("0-resources/Deep", "Finance/Focus")

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import sys
 import unittest
-from collections.abc import Iterable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -103,16 +103,52 @@ class FolderByFolder(unittest.TestCase):
                             for path, note in note_by_path.items()}
         return note_by_path
 
+    @staticmethod
+    def version(note_by_path: dict[str, str]) -> kb_version.Version:
+        content_by_note = {note: f"---\nid: {note}\n---\nAbout {note}.".encode() for note in note_by_path.values()}
+        content_by_blob = {kb_version.blob_id(content): content for content in content_by_note.values()}
+        return kb_version.Version(
+            {path: kb_version.File(kb_version.REGULAR_FILE, kb_version.blob_id(content_by_note[note]))
+             for path, note in note_by_path.items()}, lambda blobs: {blob: content_by_blob[blob] for blob in blobs})
+
     def merged(self, shared: dict[str, str], user: dict[str, str], agent: dict[str, str]) -> dict[str, str]:
-        text_by_note = {note: f"---\nid: {note}\n---\nAbout {note}." for paths in (shared, user, agent) for note in paths.values()}
-        note_by_blob = {kb_version.blob_id(text.encode()): note for note, text in text_by_note.items()}
-
-        def contents(blobs: Iterable[str]) -> dict[str, bytes]:
-            return {blob: text_by_note[note_by_blob[blob]].encode() for blob in blobs}
-
-        versions = (kb_version.Version({path: kb_version.File(kb_version.REGULAR_FILE, kb_version.blob_id(text_by_note[note].encode()))
-                                        for path, note in paths.items()}, contents) for paths in (shared, user, agent))
+        versions = [self.version(paths) for paths in (shared, user, agent)]
+        note_by_blob = {version.files[path].blob: note for version, paths in zip(versions, (shared, user, agent))
+                        for path, note in paths.items()}
         return {path: note_by_blob[file.blob] for path, file in kb_merge.merged(*versions).files.items()}
+
+    def assert_moved(self, one: dict[str, str], other: dict[str, str], new_folder_by_folder: dict[str, str]) -> None:
+        """The folders that moved between the two versions, the same ones seen from either."""
+        versions = self.version(one), self.version(other)
+        for (left, right), expected in ((versions, new_folder_by_folder),
+                                        (versions[::-1], {new: old for old, new in new_folder_by_folder.items()})):
+            self.assertEqual(kb_version.matched_folders(left, right, kb_version.paired(left, right)), expected)
+
+    def test_a_subfolder_that_moved_alone_says_nothing_about_the_folder_it_left(self) -> None:
+        for n_of_notes, n_of_notes_in_subfolder, others in itertools.product((1, 2, 3), (1, 2, 3, 9), ({}, {"Mind/Memory.md": "Memory"})):
+            for subfolder in ("Deep", "Deep/Work"):
+                shared = {**{f"Library/{number}.md": f"Note {number}" for number in range(n_of_notes)},
+                          **{f"Library/{subfolder}/{number}.md": f"Deep {number}" for number in range(n_of_notes_in_subfolder)}, **others}
+                changed = self.after(shared, ("Library/Deep", "Mind/Deep"), ("Library", "Books"))
+                with self.subTest(n_of_notes=n_of_notes, subfolder=subfolder, n_in_subfolder=n_of_notes_in_subfolder, others=others):
+                    self.assert_moved(shared, changed, {"Library": "Books", "Library/Deep": "Mind/Deep"})
+
+    def test_a_folder_inside_a_moved_subfolder_moves_alone_too(self) -> None:
+        shared = {**self.SHARED, **{f"Finance/Quant/Models/{number}.md": f"Model {number}" for number in range(9)}}
+        moves = {"Finance/Quant/Models": "Trading/Models", "Finance/Quant": "Mind/Quant", "Finance": "Money"}
+        self.assert_moved(shared, self.after(shared, *moves.items()), moves)
+
+    def test_a_split_folder_is_the_one_that_leaves_the_fewest_files_to_move(self) -> None:
+        for moves, new_folder_by_folder in [
+                ([("Finance/Fees.md", "Costs/Fees.md"), ("Finance/Tax.md", "Trading/Tax.md"), ("Finance", "Money")],
+                 {"Finance": "Money"}),
+                ([("Trading/Orders.md", "Finance/Orders.md"), ("Trading", "Markets")], {"Trading": "Markets"}),
+                ([("Trading/Orders.md", "Live/Orders.md"), ("Trading", "Mind/Trading")], {"Trading": "Mind/Trading"}),
+                # Two equal halves: the first path wins, so the second one stays a move once the user takes the first.
+                ([("Trading/Orders.md", "Live/Orders.md"), ("Trading/Spread.md", "Costs/Spread.md")], {"Trading": "Costs"}),
+                ([("Trading", "Finance")], {}), ([("Finance/Quant", "Finance")], {})]:
+            with self.subTest(moves=moves):
+                self.assert_moved(self.SHARED, self.after(self.SHARED, *moves), new_folder_by_folder)
 
     def test_the_changes_of_both_sides_to_one_folder_all_stay(self) -> None:
         for one_side, other_side, both in [
@@ -130,6 +166,14 @@ class FolderByFolder(unittest.TestCase):
                 self.assertEqual(self.merged(self.SHARED, one, other), expected)
                 self.assertEqual(self.merged(self.SHARED, other, one), expected)
 
+    def test_a_large_subfolder_stays_where_one_side_moved_it_when_the_other_renames_its_folder(self) -> None:
+        shared = {**self.SHARED, **{f"Finance/Quant/{number}.md": f"Model {number}" for number in range(9)}}
+        move, rename = ("Finance/Quant", "Trading/Quant"), ("Finance", "Money")
+        expected = self.after(shared, move, rename)
+        for one, other in ((self.after(shared, move), self.after(shared, rename)), (expected, self.after(shared, rename))):
+            self.assertEqual(self.merged(shared, one, other), expected)
+            self.assertEqual(self.merged(shared, other, one), expected)
+
     def test_the_users_change_wins_where_the_two_exclude_each_other(self) -> None:
         for user_move, agent_move in [(("Finance", "Trading/Finance"), ("Trading", "Finance/Trading")),
                                       (("Trading", "Markets"), ("Trading", "Orders")),
@@ -144,6 +188,19 @@ class FolderByFolder(unittest.TestCase):
         expected = {**self.after(self.SHARED, ("Finance/Quant", "Mind/Quant"), ("Finance", "Money")),
                     "Mind/Quant/Bayes.md": "Bayes", "Money/Rent.md": "Rent"}
         self.assertEqual(self.merged(self.SHARED, user, agent), expected)
+
+    def test_a_new_note_follows_a_folder_that_lost_most_of_its_notes(self) -> None:
+        for new_place in ("Trading", "Mind"):
+            agent = self.after(self.SHARED, ("Finance/Quant", f"{new_place}/Quant"),
+                               ("Finance/Loans.md", f"{new_place}/Loans.md"), ("Finance", "Money"))
+            with self.subTest(new_place=new_place):
+                self.assertEqual(self.merged(self.SHARED, {**self.SHARED, "Finance/Rent.md": "Rent"}, agent),
+                                 {**agent, "Money/Rent.md": "Rent"})
+
+    def test_a_new_note_stays_in_a_folder_whose_only_subfolder_left(self) -> None:
+        shared = {"Library/Deep/Work.md": "Work", "Mind/Memory.md": "Memory"}
+        agent = self.after(shared, ("Library/Deep", "Mind/Deep"))
+        self.assertEqual(self.merged(shared, {**shared, "Library/Rent.md": "Rent"}, agent), {**agent, "Library/Rent.md": "Rent"})
 
     def test_a_change_of_one_side_alone_arrives_as_it_is(self) -> None:
         # `Money/Quant` is a new folder: most notes of `Finance/Quant` joined `Trading`.

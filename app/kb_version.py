@@ -12,9 +12,9 @@ import hashlib
 import os
 import subprocess
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import kb
 import note_text
@@ -360,73 +360,147 @@ def similar_notes(one: Version, paths: list[str], other: Version, others: list[s
 
 
 def moved_folders(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, str]:
-    """The folders of `one` that `other` keeps elsewhere or under another name: the ones whose files went for the most part
-    to one folder, and whose path `other` lacks or gave to another moved folder. A folder inside a moved one follows it
-    without an entry of its own."""
-    return without_followers(main_destinations(other, destination_counts(one, other, partner_by_path)))
+    """The folders of `one` that `other` keeps elsewhere or under another name, and the ones whose files joined another
+    folder: `other` lacks their path, or gave it to another moved folder. A folder inside a moved one follows it without an
+    entry of its own."""
+    matched, joined_folders = FolderPairing(one, other, partner_by_path).moves()
+    return without_followers({**joined_folders, **matched})
 
 
 def matched_folders(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, str]:
     """The moved folders that are still the same folder in `other`. A folder whose files joined its parent folder, or a
     larger folder, is gone: its files moved one by one."""
-    counts_by_folder = destination_counts(one, other, partner_by_path)
-    destination_by_folder = main_destinations(other, counts_by_folder)
-    main_origin_by_destination: dict[str, str] = {}
-    for folder, destination in sorted(destination_by_folder.items()):
-        main_origin = main_origin_by_destination.get(destination, destination)
-        if counts_by_folder[folder][destination] > counts_by_folder.get(main_origin, Counter())[destination]:
-            main_origin_by_destination[destination] = folder
-    matched_destinations = {folder: destination for destination, folder in main_origin_by_destination.items()
-                            if destination and not is_under(folder, destination)}
-    return without_followers(without_folders_in_place(matched_destinations, other, counts_by_folder))
+    return without_followers(FolderPairing(one, other, partner_by_path).moves()[0])
 
 
-def destination_counts(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, Counter]:
-    """For each folder of `one`, the number of its files in each folder of `other` that may be the same one: itself, for
-    the files that stayed."""
-    folders_of_one, folders_of_other = folders_with_files(one), folders_with_files(other)
-    counts_by_folder: dict[str, Counter] = {}
-    for path, partner in partner_by_path.items():
-        for folder in parents(path):
-            if is_under(partner, folder):
-                counts_by_folder.setdefault(folder, Counter())[folder] += 1
-        folder, destination = folder_of(path), folder_of(partner)
-        while folder and folder != destination:
-            counts_by_folder.setdefault(folder, Counter())[destination] += 1
-            is_same_name = name_of(folder) == name_of(destination)
-            folder, destination = folder_of(folder), folder_of(destination)
-            # `Finance/Quant` in `Money/Quant` says that `Finance` became `Money`. `Finance/Quant` in `Money/Methods` says
-            # it only when `Finance` is gone and `Money` is new: otherwise `Quant` alone moved there.
-            if not is_same_name and (folder in folders_of_other or destination in folders_of_one or not destination):
-                break
-    return counts_by_folder
+class Overlap(NamedTuple):
+    """What a folder of one version has in a folder of the other."""
+
+    n_of_items: int
+    n_of_own_files: int
+    """The items that are files."""
+    n_of_files: int
+    """The files at any depth."""
 
 
-def main_destinations(other: Version, counts_by_folder: dict[str, Counter]) -> dict[str, str]:
-    """The folder that took most of the files of each folder `other` moved or renamed."""
-    destination_by_folder = {}
-    for folder, counts in counts_by_folder.items():
-        destination, n_of_files = counts.most_common(1)[0]
-        if destination != folder and n_of_files * 2 > sum(counts.values()):
-            destination_by_folder[folder] = destination
-    return without_folders_in_place(destination_by_folder, other, counts_by_folder)
+class FolderPairing:
+    """The same folder in two versions, told by its items: the files and the subfolders directly in it. A subfolder counts
+    as one item, however many files it holds: one that moved on its own says no more about the folder it left than a note
+    that moved. The match that covers the most items thus leaves the fewest of them to move one by one."""
+
+    def __init__(self, one: Version, other: Version, partner_by_path: dict[str, str]) -> None:
+        self.folders_of_one, self.folders_of_other = folders_with_files(one), folders_with_files(other)
+        n_of_files_by_folders = Counter((folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items())
+        self.n_of_items_by_folder = n_of_items_by_folder(folder_of(path) for path in partner_by_path)
+        self.n_of_items_by_destination = n_of_items_by_folder(map(folder_of, partner_by_path.values()))
+        self.n_of_items_in_place_by_folder = Counter(folder_of(subfolder) for subfolder in {
+            subfolder for folder, destination in n_of_files_by_folders for subfolder in (folder, *parents(folder))
+            if is_under(destination, folder_of(subfolder))})
+        self.overlap_by_destination_by_folder: dict[str, dict[str, Overlap]] = {
+            around: {} for folder, _ in n_of_files_by_folders for around in (folder, *parents(folder)) if around}
+        for (folder, destination), n_of_files in n_of_files_by_folders.items():
+            if is_under(destination, folder):
+                self.n_of_items_in_place_by_folder[folder] += n_of_files
+            self._add(folder, destination, Overlap(n_of_files, n_of_files, n_of_files))
+        # The inner folders first: the place of a subfolder tells the one of the folder around it.
+        for folder in sorted(self.overlap_by_destination_by_folder, key=lambda folder: -folder.count("/")):
+            self._add_to_outer_folder(folder)
+
+    def _add(self, folder: str, destination: str, part: Overlap) -> None:
+        """Count a part of `folder` in `destination`: in the folder itself when it stayed anywhere inside."""
+        if folder:
+            overlap_by_destination = self.overlap_by_destination_by_folder[folder]
+            destination = folder if is_under(destination, folder) else destination
+            overlap_by_destination[destination] = Overlap(
+                *map(sum, zip(overlap_by_destination.get(destination, Overlap(0, 0, 0)), part)))
+
+    def _add_to_outer_folder(self, folder: str) -> None:
+        overlap_by_destination = self.overlap_by_destination_by_folder[folder]
+        n_of_files_by_outer_destination: Counter[str] = Counter()
+        # A folder split evenly tells the place of the one around it only as far as its parts agree.
+        for destination in best(self._rank_by_destination(folder)) or overlap_by_destination:
+            outer_destination = self._outer_destination(folder, destination)
+            if outer_destination is not None:
+                n_of_files_by_outer_destination[outer_destination] += overlap_by_destination[destination].n_of_files
+        for outer_destination in best(n_of_files_by_outer_destination):
+            self._add(folder_of(folder), outer_destination, Overlap(1, 0, n_of_files_by_outer_destination[outer_destination]))
+
+    def _outer_destination(self, folder: str, destination: str) -> str | None:
+        """The folder that may be the one around `folder`, judging by the place of `folder`; None when it tells nothing.
+
+        `Finance/Quant` in `Money/Quant` says that `Finance` became `Money`. `Finance/Quant` in `Money/Methods` says it only
+        when `Finance` is gone and `Money` is new: otherwise `Quant` alone moved there."""
+        outer, outer_destination = folder_of(folder), folder_of(destination)
+        if is_under(destination, outer):
+            return outer
+        is_new = outer_destination and outer not in self.folders_of_other and outer_destination not in self.folders_of_one
+        return outer_destination if name_of(folder) == name_of(destination) or is_new else None
+
+    def _rank_by_destination(self, folder: str) -> dict[str, tuple[int, ...]]:
+        """The folders of `other` that may be this one, each with its rank: at least half of the items of one of the two are
+        in the other, and more of them than the destination kept from before. The one with more items in common comes
+        first; then the one with the same name, the one in the same folder, the one with fewer items besides, the one with
+        more files directly in it, the one with more files at any depth."""
+        rank_by_destination = {}
+        for destination, overlap in self.overlap_by_destination_by_folder[folder].items():
+            n_of_items = self.n_of_items_by_folder[folder], self.n_of_items_by_destination[destination]
+            is_same_folder = overlap.n_of_items * 2 >= min(n_of_items) \
+                and overlap.n_of_items > self.n_of_items_in_place_by_folder[destination]
+            if is_same_folder and destination and not is_under(folder, destination):
+                rank_by_destination[destination] = (
+                    overlap.n_of_items, name_of(folder) == name_of(destination), folder_of(folder) == folder_of(destination),
+                    -sum(n_of_items), overlap.n_of_own_files, overlap.n_of_files)
+        return rank_by_destination
+
+    def moves(self) -> tuple[dict[str, str], dict[str, str]]:
+        """The new place of each folder that is still the same one, and of each folder whose files joined another."""
+        # Two equal candidates go in the order of their paths. With none chosen, the differences of the other files would
+        # change as soon as the user takes one of them.
+        ranked_pairs = sorted(
+            ((rank, folder, destination) for folder in self.overlap_by_destination_by_folder
+             for destination, rank in self._rank_by_destination(folder).items()),
+            key=lambda pair: (*(-part for part in pair[0]), *sorted(pair[1:])))
+        folders_in_place: set[str] = set()
+        while True:
+            folder_by_destination: dict[str, str] = {}
+            matched: dict[str, str] = {}
+            for _, folder, destination in ranked_pairs:
+                if folder not in matched and folder not in folders_in_place and destination not in folder_by_destination:
+                    matched[folder], folder_by_destination[destination] = destination, folder
+            joined_folders = {folder: destination for folder in self.overlap_by_destination_by_folder
+                              if folder not in matched and folder not in folders_in_place
+                              and (destination := self._joined_folder(folder)) is not None}
+            # A folder `other` still has at its path stayed there. When another moved folder took the path, as when two
+            # folders swap names, the first folder moved too.
+            replaced_folders = {
+                destination for folder, destination in {**joined_folders, **matched}.items()
+                if self.overlap_by_destination_by_folder[folder][destination].n_of_items
+                > self.n_of_items_in_place_by_folder[destination]}
+            newly_in_place = {folder for folder in (*matched, *joined_folders)
+                              if folder in self.folders_of_other and folder not in replaced_folders}
+            if not newly_in_place:
+                return matched, joined_folders
+            folders_in_place |= newly_in_place
+
+    def _joined_folder(self, folder: str) -> str | None:
+        """The folder that took most items of this one, its own files among them."""
+        return next((destination for destination, overlap in self.overlap_by_destination_by_folder[folder].items()
+                     if destination != folder and overlap.n_of_own_files
+                     and overlap.n_of_items * 2 > self.n_of_items_by_folder[folder]), None)
 
 
-def without_folders_in_place(destination_by_folder: dict[str, str], other: Version,
-                             counts_by_folder: dict[str, Counter]) -> dict[str, str]:
-    """The moves without the folders `other` still has at their path. When another moved folder took the path, as when two
-    folders swap names, the first folder moved too."""
-    folders_of_other = folders_with_files(other)
-    destination_by_folder = dict(destination_by_folder)
-    while True:
-        replaced_folders = {destination for folder, destination in destination_by_folder.items()
-                            if counts_by_folder[folder][destination] > counts_by_folder.get(destination, Counter())[destination]}
-        folders_in_place = [folder for folder in destination_by_folder
-                            if folder in folders_of_other and folder not in replaced_folders]
-        if not folders_in_place:
-            return destination_by_folder
-        for folder in folders_in_place:
-            del destination_by_folder[folder]
+def best(rank_by_name: Mapping[str, Any]) -> list[str]:
+    """The name with the highest rank, alone in a list; none when several share it."""
+    highest_rank = max(rank_by_name.values(), default=None)
+    names = [name for name, rank in rank_by_name.items() if rank == highest_rank]
+    return names if len(names) == 1 else []
+
+
+def n_of_items_by_folder(folder_of_each_file: Iterable[str]) -> Counter[str]:
+    """The number of files and subfolders directly in each folder."""
+    n_of_files_by_folder = Counter(folder_of_each_file)
+    subfolders = {around for folder in n_of_files_by_folder for around in (folder, *parents(folder)) if around}
+    return n_of_files_by_folder + Counter(map(folder_of, subfolders))
 
 
 def without_followers(destination_by_folder: dict[str, str]) -> dict[str, str]:
