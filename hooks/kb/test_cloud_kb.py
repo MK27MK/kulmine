@@ -82,10 +82,23 @@ class CloudKb(unittest.TestCase):
         return self.run_hook("sync_ai_branch.py", env, hook_event_name="PostToolUse", tool_name="Bash", cwd=str(copy),
                              tool_input={"command": "git commit -am x"})
 
-    def attach(self, env: dict, repository: str) -> dict:
-        """What the hook answers once the agent has attached `repository` to the session."""
+    def transcript(self, *messages: str) -> str:
+        """The transcript of a session in which the user typed these messages, the agent answering each but the last."""
+        entries = []
+        for number, message in enumerate(messages):
+            entries += [{"type": "user", "uuid": f"u{number}", "message": {"role": "user", "content": message}},
+                        {"type": "assistant", "message": {"role": "assistant", "content": [
+                            {"type": "tool_use", "id": f"t{number}", "name": "ToolSearch", "input": {}}]}},
+                        {"type": "user", "message": {"role": "user", "content": [
+                            {"type": "tool_result", "tool_use_id": f"t{number}", "content": "loaded"}]}}]
+        path = self.base / "transcript.jsonl"
+        path.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+        return str(path)
+
+    def attach(self, env: dict, repository: str, *messages: str) -> dict:
+        """What the hook answers once the agent has attached `repository` to the session, after these messages."""
         return self.run_hook("open_cloud_kb.py", env, hook_event_name="PostToolUse",
-                             tool_name="mcp__claude-code-remote__add_repo",
+                             tool_name="mcp__claude-code-remote__add_repo", transcript_path=self.transcript(*messages),
                              tool_input={"owner": "OWNER", "repo": repository})
 
     def files_on_disk(self, folder: Path) -> set[str]:
@@ -108,6 +121,36 @@ class CloudKb(unittest.TestCase):
         self.assertEqual(told["hookSpecificOutput"]["hookEventName"], "PostToolUse")
         self.assertIn(str(self.base / "cloud" / "Notes"), told["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
+
+    def test_the_message_sent_before_the_kb_was_attached_gets_its_notes(self):
+        self.commit(self.laptop, {"Trading/Kelly.md": "The kelly criterion sizes a bet."}, "Kelly")
+        self.git(self.laptop, "push", "-q")
+        note = str(self.base / "cloud" / "Notes" / "Svelte" / "Runes.md")
+        env = self.cloud_session("cloud")
+        told = self.attach(env, "Notes", "what is the kelly criterion?", "how do svelte runes work?")
+        context = told["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("do not clone it again", context)
+        self.assertIn(note, context)
+        self.assertNotIn("Kelly.md", context)
+        self.assertNotIn("Private", context)
+        self.assertNotIn("Runes.md", json.dumps(self.attach(env, "Notes", "fix the failing build")))
+
+    def test_the_message_gets_its_notes_when_the_agent_clones_the_kb_itself(self):
+        env = self.cloud_session("cloud")
+        kb = self.base / "cloud" / "Notes"
+
+        def after(command: str) -> dict:
+            return self.run_hook("open_cloud_kb.py", env, hook_event_name="PostToolUse", tool_name="Bash",
+                                 tool_input={"command": command}, transcript_path=self.transcript("how do svelte runes work?"))
+
+        self.assertEqual(after(f"kulmine kb connect {kb}"), {}, "the command left no KB connected")
+        subprocess.run(["git", "clone", "-q", "https://github.com/owner/Notes", str(kb)], check=True, env=env)
+        self.assertEqual(self.run_kb(env, "connect", str(kb)).returncode, 0)
+        self.assertIn(str(kb / "Svelte" / "Runes.md"),
+                      after(f"kulmine kb connect {kb}")["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(after("ls"), {})
+        del env["CLAUDE_CODE_REMOTE"]
+        self.assertEqual(after(f"kulmine kb connect {kb}"), {})
 
     def test_a_clone_the_session_made_itself_becomes_the_kb(self):
         laptop_env = self.laptop_session()

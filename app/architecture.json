@@ -81,7 +81,7 @@
               "says": "Opens the KB in a cloud session, whose computer starts without it.",
               "at": {
                 "SessionStart": "Opens the KB in the cloud, or asks the agent to attach its repository.",
-                "PostToolUse": "Opens the KB in the cloud once the agent has attached its repository."
+                "PostToolUse": "Opens the KB in the cloud once the agent has attached its repository, and lists the notes about the message you sent before."
               }
             },
             {

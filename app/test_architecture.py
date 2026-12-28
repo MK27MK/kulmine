@@ -97,7 +97,7 @@ class Architecture(unittest.TestCase):
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
         self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
         self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
-        self.assertEqual(self.moments("hooks/kb/open_cloud_kb.py")["PostToolUse"], ["add_repo"])
+        self.assertEqual(self.moments("hooks/kb/open_cloud_kb.py")["PostToolUse"], ["add_repo", "Bash"])
         self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})
