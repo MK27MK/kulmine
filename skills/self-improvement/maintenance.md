@@ -15,7 +15,8 @@ After a run the project's context, harness files and issues match today's code, 
 - Leave that folder's changes uncommitted, even when a check asks for a commit: it would land on the branch the user has open.
 - Leave alone the files and issues of a session at work.
 - Keep the private content of the sessions out of the page, commits, the pull request, issues and rules: other people read them.
-- End every run, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
+- End every run on the whole project, a quiet one too, with `git update-ref refs/kulmine/maintenance <the commit you checked>`.
+- Leave that reference where it is after a run the user limits to one part, such as a folder or a skill: the next full run would skip the unchecked rest.
 
 ## Docs and harness files
 
