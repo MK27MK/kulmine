@@ -358,6 +358,7 @@ PARTS = (
          "Schedule maintenance", "Change", maintenance_state, is_per_project=True),
 )
 PART_BY_KEY = {part.key: part for part in PARTS}
+SUGGESTED_PARTS = tuple(part for part in PARTS if part.find_reason)
 
 
 class Step(NamedTuple):
@@ -443,9 +444,10 @@ def next_step(state_by_key: dict[str, State]) -> dict | None:
 
 
 def suggestion(project: Project, state_by_key: dict[str, State]) -> dict | None:
-    """The first missing part the project shows a reason for. The user who declines it skips the part."""
-    for part in PARTS:
-        reason = part.find_reason(project) if part.find_reason and state_by_key[part.key].is_left else ""
+    """The first missing part the project shows a reason for, to propose once no step is left. The user who declines it skips
+    the part. It needs the states of `SUGGESTED_PARTS` alone."""
+    for part in SUGGESTED_PARTS:
+        reason = part.find_reason(project) if state_by_key[part.key].is_left else ""
         if reason:
             return {"key": part.key, "name": part.name, "reason": reason, "benefit": part.benefit,
                     "action": action_of(part, state_by_key[part.key])._asdict()}

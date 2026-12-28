@@ -74,7 +74,7 @@ class RowState(unittest.TestCase):
 
     def test_the_row_proposes_the_steps_of_the_setup_one_at_a_time(self) -> None:
         first_step = self.row_state()["nextStep"]
-        self.assertEqual(set(first_step), {"key", "words", "benefit", "screen", "request", "nOfStepsLeft"})
+        self.assertEqual(set(first_step), {"key", "words", "screen", "request", "reason", "nOfStepsLeft"})
         self.assertEqual((first_step["words"], first_step["request"], first_step["screen"], first_step["nOfStepsLeft"]),
                          ("Prepare the project", "/kulmine:setup project", "", 3))
         self.run_python("app/setup.py", "skip", "project")
@@ -86,6 +86,17 @@ class RowState(unittest.TestCase):
         self.assertIsNone(self.row_state()["nextStep"])
         self.run_python("app/setup.py", "restore", "kb")
         self.assertEqual(self.row_state()["nextStep"]["key"], "kb")
+
+    def test_the_row_gives_a_reason_for_a_part_after_the_steps_until_the_user_declines_it(self) -> None:
+        (self.repository / "login.py").write_text("PASSWORD_LENGTH = 12\n")
+        for step_key in ("project", "kb", "linear"):
+            self.assertEqual(self.row_state()["nextStep"]["reason"], "")
+            self.run_python("app/setup.py", "skip", step_key)
+        self.assertEqual(self.row_state()["nextStep"], {
+            "key": "security", "words": "Write SECURITY.md", "screen": "", "request": "/kulmine:setup security",
+            "reason": "login.py deals with sign-ins, passwords or payments.", "nOfStepsLeft": 0})
+        self.run_python("app/setup.py", "skip", "security")
+        self.assertIsNone(self.row_state()["nextStep"])
 
     def test_a_cloud_session_proposes_only_the_step_the_agent_carries_out(self) -> None:
         self.environment["CLAUDE_CODE_REMOTE"] = "true"

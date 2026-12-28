@@ -3,12 +3,12 @@
 
     {"verification": {"choice": "auto", "isSwitchedOff": false},
      "nOfComments": {"pages": 2, "context": 0, "glossary": 1},
-     "nextStep": {"key": "kb", "words": "Choose your notes folder", "benefit": "Hands the agent your own notes …",
-                  "screen": "/kb#settings", "request": "", "nOfStepsLeft": 3}}
+     "nextStep": {"key": "kb", "words": "Choose your notes folder", "screen": "/kb#settings", "request": "", "reason": "",
+                  "nOfStepsLeft": 3}}
 
 `verification` is null while the project's verifier is off. `nOfComments` counts, for each place of the web app, the
-comments of the user on this project that wait for the agent. `nextStep` is the step `kulmine setup` proposes, null once none
-is left.
+comments of the user on this project that wait for the agent. `nextStep` is the step `kulmine setup` proposes. Once none is
+left it is the part the project shows a `reason` for, or null.
 """
 
 from __future__ import annotations
@@ -50,14 +50,26 @@ def next_step(root: Path) -> dict | None:
     except Exception:
         # The setup reads configuration files a person can edit by hand. A mistake in one leaves the rest of the row.
         return None
-    return step and {"key": step["key"], "benefit": step["benefit"], **step["action"], "nOfStepsLeft": step["n_of_steps_left"]}
+    return step and {"key": step["key"], **step["action"], "reason": "", "nOfStepsLeft": step["n_of_steps_left"]}
+
+
+def suggested_step(root: Path) -> dict | None:
+    """The part of the setup the project whose checkout is `root` shows a reason for, in the form of a step."""
+    try:
+        project = setup.Project(root)
+        suggested_part = setup.suggestion(project, setup.states(project, setup.SUGGESTED_PARTS))
+    except Exception:
+        # The same mistakes as in `next_step`.
+        return None
+    return suggested_part and {"key": suggested_part["key"], **suggested_part["action"], "reason": suggested_part["reason"],
+                               "nOfStepsLeft": 0}
 
 
 def main() -> None:
     root = repository.checkout(os.getcwd())
     if root is not None:
         print(json.dumps({"verification": verification_state(), "nOfComments": n_of_comments_by_place(root),
-                          "nextStep": next_step(root)}))
+                          "nextStep": next_step(root) or suggested_step(root)}))
 
 
 if __name__ == "__main__":

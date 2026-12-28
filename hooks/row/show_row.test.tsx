@@ -8,12 +8,14 @@ const NO_COMMENTS = { pages: 0, context: 0, glossary: 0 }
 const VERIFIED = { choice: 'auto', isSwitchedOff: false } as const
 const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS, nextStep: null }
 const PROJECT_STEP: SetupStep = {
-  key: 'project', words: 'Prepare the project', benefit: 'The agent reads the code.', screen: '',
-  request: '/kulmine:setup project', nOfStepsLeft: 2,
+  key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:setup project', reason: '', nOfStepsLeft: 2,
 }
 const LINEAR_STEP: SetupStep = {
-  key: 'linear', words: 'Connect Linear', benefit: 'Gives each piece of work an issue.', screen: '/settings#linear',
-  request: '', nOfStepsLeft: 1,
+  key: 'linear', words: 'Connect Linear', screen: '/settings#linear', request: '', reason: '', nOfStepsLeft: 1,
+}
+const SECURITY_PART: SetupStep = {
+  key: 'security', words: 'Write SECURITY.md', screen: '', request: '/kulmine:setup security',
+  reason: 'login.py deals with sign-ins, passwords or payments.', nOfStepsLeft: 0,
 }
 
 type Project = RowState | null | 'no python3'
@@ -136,6 +138,20 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'next-step' })
     expect(seen.commands).toEqual(['open settings#linear --open'])
     expect(seen.draft).toBe('')
+    await ui.unmount()
+  })
+
+  test(`a part the project needs comes with its reason until the user declines it (${surface})`, async ($: any, on: any) => {
+    const { clock, seen } = await engine($, on, { ...ROW, nextStep: SECURITY_PART })
+    const ui = await mount($, surface)
+    expect(await textOf(ui)).toContain(SECURITY_PART.reason)
+    expect(await textOf(ui)).not.toContain('left')
+    await ui.press({ key: 'next-step' })
+    expect(seen.draft).toBe('/kulmine:setup security')
+    await ui.press({ key: 'skip-step' })
+    await clock.advance(10_000)
+    expect(await ui.find({ key: 'next-step' })).toBeUndefined()
+    expect(seen.commands).toEqual(['setup skip security'])
     await ui.unmount()
   })
 

@@ -6,7 +6,7 @@ import { addToPrompt } from './add_to_prompt'
 import { openApp, runKulmine } from './run_kulmine'
 
 // The setup in kulmine's row above the prompt (`show_row.tsx`): the next step of `kulmine setup`, one at a time, until the user
-// has taken or skipped every one.
+// has taken or skipped every one, then a part the project shows a reason for.
 
 // The step the user just skipped. It takes the place of the next one for `UNDO_MS`, so a double press skips one step alone.
 const skippedStep = atom({ plugin: 'kulmine', key: 'skippedStep' } as const, null as SetupStep | null)
@@ -58,10 +58,12 @@ export async function drawStep(
   if (!nextStep || (nextStep.screen && renderEvent.surface === 'mobile')) return false
 
   const skip = () => skipStep($, nextStep, refreshRow)
+  const stepsLeft = nextStep.nOfStepsLeft === 1 ? '1 step left' : `${nextStep.nOfStepsLeft} steps left`
+  // A reason is a sentence: it shrinks and wraps in a narrow window.
   return (
-    <Box flexShrink={0} alignItems="center" columnGap={1}>
+    <Box flexShrink={nextStep.reason ? 1 : 0} alignItems="center" columnGap={1}>
       <Button key="next-step" variant="primary" hotkey="n" label={nextStep.words} onPress={() => takeStep($, nextStep)} />
-      <Text color="inactive">{nextStep.nOfStepsLeft === 1 ? '1 step left' : `${nextStep.nOfStepsLeft} steps left`}</Text>
+      <Text color="inactive">{nextStep.reason || stepsLeft}</Text>
       {renderEvent.surface === 'terminal' ? (
         <Button key="skip-step" hotkey="s" label="Skip" onPress={skip} />
       ) : (
