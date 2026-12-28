@@ -298,20 +298,17 @@ class RenamingAndMoving(TwoSides):
         self.assertEqual(self.differences(), {"Art": {"name": AI}})
 
 
-class ReusingAFolderName(TwoSides):
-    """A folder that takes the name another one had, both one difference each."""
+class WithMoreFiles(TwoSides):
+    """More files on both sides, all with an id or none."""
 
     HAS_IDS = True
+    TEXT_BY_PATH: dict[str, str] = {}
 
     def setUp(self) -> None:
         give_ids = kb_ids.give_ids if self.HAS_IDS else ai_copy.open_copy
         with mock.patch.object(kb_ids, "give_ids", give_ids):
             super().setUp()
-        text_by_path = {
-            "Archive/Rent.md": "Paid monthly, see [[Moat]].", "Archive/Water.md": "Paid yearly.", "Archive/cover.png": "A tap.",
-            "Ideas/Moat.md": "A lasting advantage.", "Ideas/Bayes.md": "Update a belief.", "Ideas/cover.png": "A lamp.",
-            "Ideas/Drafts/Fermi.md": "Estimate in steps, see [[Water]]."}
-        for path, text in text_by_path.items():
+        for path, text in self.TEXT_BY_PATH.items():
             (self.kb / path).parent.mkdir(parents=True, exist_ok=True)
             (self.kb / path).write_text(text)
         run_git(self.kb, "add", "-A")
@@ -319,6 +316,15 @@ class ReusingAFolderName(TwoSides):
         give_ids(self.kb)
         self.sides.sync()
         self.assertEqual(self.differences(), {})
+
+
+class ReusingAFolderName(WithMoreFiles):
+    """A folder that takes the name another one had, both one difference each."""
+
+    TEXT_BY_PATH = {
+        "Archive/Rent.md": "Paid monthly, see [[Moat]].", "Archive/Water.md": "Paid yearly.", "Archive/cover.png": "A tap.",
+        "Ideas/Moat.md": "A lasting advantage.", "Ideas/Bayes.md": "Update a belief.", "Ideas/cover.png": "A lamp.",
+        "Ideas/Drafts/Fermi.md": "Estimate in steps, see [[Water]]."}
 
     def rename_folders(self, root: Path, new_folder_by_folder: dict[str, str]) -> None:
         for folder in new_folder_by_folder:
@@ -382,6 +388,59 @@ class ReusingAFolderName(TwoSides):
 
 
 class ReusingAFolderNameWithoutIds(ReusingAFolderName):
+    HAS_IDS = False
+
+
+class KeepingFolderMoves(WithMoreFiles):
+    """The user takes one of the agent's folder changes, and the next sync leaves the other ones as differences."""
+
+    TEXT_BY_PATH = {
+        "0-resources/Tools.md": "A list of tools.", "0-resources/People.md": "People to read.",
+        "0-resources/Books.md": "Books to read.", "0-resources/Films.md": "Films to watch.",
+        "0-resources/Courses.md": "Courses to take.", "0-resources/Focus.md": "One task at a time.",
+        "0-resources/Deep/Work.md": "An hour at a time, no phone.", "0-resources/Calm/Breath.md": "Four seconds in.",
+        "0-resources/Rest/Sleep.md": "Eight hours a night."}
+
+    def check_after_sync(self, differences: dict[str, dict[str, str]]) -> None:
+        """The sync leaves the agent's files in their place and the differences as they are."""
+        agent_paths = set(self.files_of(self.agent_kb))
+        self.assertEqual(self.differences(), differences)
+        self.sides.sync()
+        self.assertEqual(set(self.files_of(self.agent_kb)), agent_paths)
+        self.assertEqual(self.differences(), differences)
+
+    def test_what_the_agent_moved_out_of_a_renamed_folder_stays_a_difference(self) -> None:
+        # Into a new folder, one that exists and the root folder.
+        for name, new_folder in (("Focus.md", "Mind/"), ("Deep", "Mind/"), ("Calm", "Finance/"), ("Rest", "")):
+            self.move_on_agent_side(f"0-resources/{name}", new_folder + name)
+        self.move_on_agent_side("0-resources", "0-attachments")
+        self.sides.copy(["folder:0-resources"], AI)
+        self.check_after_sync({f"0-attachments/{name}": {"folder": AI} for name in ("Focus.md", "Deep", "Calm", "Rest")})
+
+    def test_the_name_and_the_place_of_a_folder_cross_one_at_a_time(self) -> None:
+        self.move_on_agent_side("0-resources/Deep", "Finance/Focus")
+        self.sides.copy(["folder:0-resources/Deep"], AI, ["name"])
+        self.check_after_sync({"0-resources/Focus": {"folder": AI}})
+        self.sides.undo()
+        self.sides.sync()
+        self.sides.copy(["folder:0-resources/Deep"], AI, ["folder"])
+        self.check_after_sync({"Finance/Deep": {"name": AI}})
+
+    def test_a_new_note_stays_with_the_notes_of_its_folder(self) -> None:
+        self.move_on_agent_side("0-resources/Deep", "Mind/Deep")
+        self.move_on_agent_side("0-resources", "0-attachments")
+        (self.agent_kb / "Mind/Deep/Flow.md").write_text("No clock in sight.")
+        self.commit_agent()
+        self.sides.copy(["folder:0-resources"], AI)
+        self.sides.copy([self.key("Mind/Deep/Flow.md", AI)], AI)
+        (self.kb / "0-attachments/Deep/Walks.md").write_text("Think on your feet.")
+        self.sides.sync()
+        self.assertEqual({path for path in self.files_of(self.agent_kb) if "Deep" in path},
+                         {f"Mind/Deep/{name}.md" for name in ("Work", "Flow", "Walks")})
+        self.assertEqual(self.differences(), {"0-attachments/Deep": {"folder": AI}})
+
+
+class KeepingFolderMovesWithoutIds(KeepingFolderMoves):
     HAS_IDS = False
 
 

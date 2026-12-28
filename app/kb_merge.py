@@ -2,8 +2,9 @@
 
 Each note's id finds it in three versions: the last one both sides shared, the user's and the agent's. Its folder,
 its name, each field of its frontmatter and each passage of its text then merge apart: a change of one side alone
-stays, and where both changed the same thing the user's wins. A note one side moved keeps the other side's edits, and
-the links follow it. Standard library only, Python 3.9 or later.
+stays, and where both changed the same thing the user's wins. The folders merge the same way, each in its parent folder
+(`MergedFolders`). A note one side moved keeps the other side's edits, and the links follow it. Standard library only,
+Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -42,22 +43,18 @@ class Merged:
 def merged(base: Version, user: Version, agent: Version) -> Merged:
     user_path_by_base = kb_version.paired(base, user)
     agent_path_by_base = kb_version.paired(base, agent)
-    user_folder_by_base = kb_version.moved_folders(base, user, user_path_by_base)
-    agent_folder_by_base = kb_version.moved_folders(base, agent, agent_path_by_base)
+    folders = MergedFolders(base, {USER: (user, user_path_by_base), AGENT: (agent, agent_path_by_base)})
     trios = [Trio(path, user_path_by_base.get(path), agent_path_by_base.get(path)) for path in base.files]
     trios += new_files(user, set(user_path_by_base.values()), agent, set(agent_path_by_base.values()))
 
     def merged_path(trio: Trio) -> str:
-        if trio.user is None:
-            folder = kb_version.place(folder_of(trio.agent), user_folder_by_base)
-            return joined(folder, name_of(trio.agent)) if agent.is_open(trio.agent) else trio.agent
-        if trio.agent is None:
-            folder = kb_version.place(folder_of(trio.user), agent_folder_by_base)
-            return joined(folder, name_of(trio.user)) if user.is_open(trio.user) else trio.user
-        if trio.base is None or not user.is_open(trio.user):
-            return trio.user
-        folder = merged_folder(*map(folder_of, trio), user_folder_by_base, agent_folder_by_base)
-        return joined(folder, name_of(trio.user if name_of(trio.user) != name_of(trio.base) else trio.agent))
+        side, version = (AGENT, agent) if trio.user is None else (USER, user)
+        path = trio[side]
+        if not version.is_open(path):
+            return path
+        if None in trio:
+            return joined(folders.path(side, folder_of(path)), name_of(path))
+        return joined(folders.path(*folders.parent(trio)), merged_name(trio))
 
     path_and_trio_pairs = [(merged_path(trio), trio) for trio in trios if is_kept(trio, base, user, agent)]
     return with_texts(settled(path_and_trio_pairs), (base, user, agent))
@@ -65,17 +62,11 @@ def merged(base: Version, user: Version, agent: Version) -> Merged:
 
 def new_files(user: Version, known_to_user: set[str], agent: Version, known_to_agent: set[str]) -> list[Trio]:
     """The files the shared version lacks, each with the other side's when both added it."""
-    of_user = without(user, known_to_user)
-    of_agent = without(agent, known_to_agent)
-    agent_path_by_user = kb_version.paired(of_user, of_agent)
-    added_by_both = set(agent_path_by_user.values())
-    return [*(Trio(None, path, agent_path_by_user.get(path)) for path in of_user.files),
-            *(Trio(None, None, path) for path in of_agent.files if path not in added_by_both)]
-
-
-def without(version: Version, paths: set[str]) -> Version:
-    return Version({path: file for path, file in version.files.items() if path not in paths}, version.contents,
-                   version.private_folders, version.attachments)
+    agent_path_by_user = {path: partner for path, partner in kb_version.paired(user, agent).items()
+                          if path not in known_to_user and partner not in known_to_agent}
+    added_by_both = {*known_to_agent, *agent_path_by_user.values()}
+    return [*(Trio(None, path, agent_path_by_user.get(path)) for path in user.files if path not in known_to_user),
+            *(Trio(None, None, path) for path in agent.files if path not in added_by_both)]
 
 
 def is_kept(trio: Trio, base: Version, user: Version, agent: Version) -> bool:
@@ -99,15 +90,75 @@ def own_words(version: Version, path: str) -> list[str]:
     return [note_text.without_links(str(note_text.part_of(path, text, part))) for part in note_text.PARTS]
 
 
-def merged_folder(base: str, user: str, agent: str, user_folder_by_base: dict[str, str],
-                  agent_folder_by_base: dict[str, str]) -> str:
-    """The note's folder after both sides' moves. A note that only followed its folder made no move of its own, so it
-    also follows the other side's move of that folder."""
-    if user != kb_version.place(base, user_folder_by_base):
-        return kb_version.place(user, agent_folder_by_base)
-    if agent != kb_version.place(base, agent_folder_by_base):
-        return kb_version.place(agent, user_folder_by_base)
-    return user if user != base else agent
+def merged_name(trio: Trio) -> str:
+    return name_of(trio.user if name_of(trio.user) != name_of(trio.base) else trio.agent)
+
+
+class MergedFolders:
+    """The path of each folder in the merged version. A folder merges like a note: its parent folder and its name apart, the
+    user's where both sides changed the same one. A subfolder one side moved away thus stays where that side put it when the
+    other side renames or moves the folder around it.
+
+    A folder is named by a version (BASE, USER or AGENT) and its path there."""
+
+    def __init__(self, base: Version, version_and_path_by_base: dict[int, tuple[Version, dict[str, str]]]) -> None:
+        self.new_folder_by_base = {side: kb_version.moved_folders(base, version, path_by_base)
+                                   for side, (version, path_by_base) in version_and_path_by_base.items()}
+        self.base_by_new_folder = {
+            side: {new_folder: folder for folder, new_folder in
+                   kb_version.matched_folders(base, version, path_by_base).items()}
+            for side, (version, path_by_base) in version_and_path_by_base.items()}
+        # The agent's moves that would put a folder inside itself, as when each side moves one folder into the other's.
+        self.ignored_moves: set[str] = set()
+        while folder := next(filter(self._is_in_itself, self.new_folder_by_base[AGENT].keys() - self.ignored_moves), None):
+            self.ignored_moves.add(folder)
+
+    def path(self, side: int, folder: str) -> str:
+        names = []
+        while folder:
+            side, folder, name = self._outer(side, folder)
+            names.append(name)
+        return "/".join(filter(None, reversed(names)))
+
+    def parent(self, trio: Trio) -> tuple[int, str]:
+        """The folder that holds, in the merged version, the file or the folder with these paths. One that only followed
+        the folder around it made no move of its own."""
+        for side in (USER, AGENT):
+            if folder_of(trio[side]) != self._place(side, folder_of(trio.base)):
+                return side, folder_of(trio[side])
+        return BASE, folder_of(trio.base)
+
+    def _outer(self, side: int, folder: str) -> tuple[int, str, str]:
+        """The folder around this one in the merged version, and this one's name there. The name is empty when the two are
+        one folder: the same one in another version, or the one its files joined."""
+        if side != BASE:
+            base_folder = self._base_folder(side, folder)
+            return (side, folder_of(folder), name_of(folder)) if base_folder is None else (BASE, base_folder, "")
+        followed_folder = joined(self._place(AGENT, folder_of(folder)), name_of(folder))
+        trio = Trio(folder, self._place(USER, folder),
+                    followed_folder if folder in self.ignored_moves else self._place(AGENT, folder))
+        for side in (USER, AGENT):
+            is_moved = folder in self.new_folder_by_base[side] and not (side == AGENT and folder in self.ignored_moves)
+            if is_moved and self._base_folder(side, trio[side]) != folder:
+                return side, trio[side], ""
+        return *self.parent(trio), merged_name(trio)
+
+    def _place(self, side: int, folder: str) -> str:
+        """The path on one side of a folder of the shared version."""
+        return kb_version.place(folder, self.new_folder_by_base[side])
+
+    def _base_folder(self, side: int, folder: str) -> str | None:
+        """The path in the shared version of a folder of one side; None for a new folder at the place of a moved one."""
+        base_folder = kb_version.place(folder, self.base_by_new_folder[side])
+        return base_folder if self._place(side, base_folder) == folder else None
+
+    def _is_in_itself(self, folder: str) -> bool:
+        passed: set[tuple[int, str]] = set()
+        outer = (BASE, folder)
+        while outer[1] and outer not in passed:
+            passed.add(outer)
+            outer = self._outer(*outer)[:2]
+        return outer == (BASE, folder)
 
 
 def settled(path_and_trio_pairs: list[tuple[str, Trio]]) -> dict[str, Trio]:
