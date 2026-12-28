@@ -1,6 +1,6 @@
 # The KB
 
-Each run leaves the knowledge base (KB) easier for an agent to search and free of repetition, in its structure and in its notes. You work in your own branch, and the user brings every change into their notes with one click.
+Each run leaves the knowledge base (KB) easier for an agent to search and free of repetition, in its structure and in its notes.
 
 ## The work
 
@@ -10,7 +10,7 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 - Start from the notes changed since `refs/kulmine/maintenance` in the KB's repository, the last commit a run of any project checked, or from every note without that reference.
 - Continue with the part of the KB where a search finds the wrong notes most often.
 - Leave an ordered part as it is: each change the user finds in their notes has to earn its place.
-- Make one commit per change, with the note's or the folder's name in its subject.
+- Name the note or the folder in the subject of each commit.
 - End with `git -C <the AI copy> update-ref refs/kulmine/maintenance ai`.
 
 ## Structure
