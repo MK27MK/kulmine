@@ -1,6 +1,6 @@
 ---
 name: implement-todos
-description: Implements the project's Todo issues in Linear one after the other, without the user present, and leaves each on its own branch for review. Use it only when the user or a scheduled task asks to work through the Todo issues ("implement the todos", "clear the Todo column", "work on my issues tonight"), or the user wants that to run on a schedule. For one issue, or for advice on the next one, use the config skill.
+description: Implements the project's Todo issues in Linear, several at the same time, without the user present, and leaves each on its own branch for review. Use it only when the user or a scheduled task asks to work through the Todo issues ("implement the todos", "clear the Todo column", "work on my issues tonight"), or the user wants that to run on a schedule. For one issue, or for advice on the next one, use the config skill.
 ---
 
 # Implement todos
@@ -18,34 +18,47 @@ Merges, releases and deploys stay with the user.
 ## The run
 
 - Tell whether the project works with pull requests from its latest merges on the default branch.
-- Follow `issues.md` of `kulmine:config` for the tracker, the order of the issues, their states, branches and comments.
+- Follow `issues.md` of `kulmine:config` for the tracker and the order of the issues.
 - List every issue in Todo before you start the first.
-- Finish one issue before you start the next, so a run that stops early leaves finished work behind.
-- Go on until each issue in the list is ready for review or waits for the user.
+- Give each issue to a background subagent of its own.
+- Keep only the coordination for yourself.
+- Run at most four of them at a time: each one runs the project's tests and app on the same computer.
+- Start the next issue as soon as one finishes, without waiting for the others.
+- Go on until no issue is left to start and no subagent is at work.
 
 ## Issues to skip
 
-- An issue blocked by an open one.
+- An issue blocked by an open one, unless the run makes the blocking issue ready for review first.
 - An issue another session works on: its branch has a worktree with uncommitted changes.
 - An issue that waits for the user: your question is its latest comment and its description is the same since.
 
-## Each issue
+## Issues in sequence
 
-- Work in a worktree under `.claude/worktrees/`: the user may have the main checkout open.
-- Cut the issue's branch from the latest default branch, the local one when it is ahead of the remote.
-- Cut it from an unmerged branch when the work builds on that branch.
-- Settle an open point with the most sensible default.
-- Name in the result comment each choice you made and the unmerged branch the work builds on.
-- When a point changes the result and only the user can settle it, post the question as a block comment.
-- Put an issue that waits for the user back in Todo.
-- Answer an RFC with a page of the options and your recommendation, and ask for the decision in a block comment.
-- Run the project's tests before you call the work ready.
-- Start `kulmine:verifier` with the issue's title and description as the request, unless the project's config has `settings.verification` at `off`.
-- Remove the worktree once its work is committed.
+Two agents that change the same lines at the same time leave the user a merge conflict.
+
+- Look in the code for the files each issue will change before you start it.
+- Start an issue that builds on another one of the run, or changes the same files, once the earlier issue is ready for review.
+- When the earlier issue ends without finished work, start the later one only if it can do without that work.
+
+## The subagent of an issue
+
+- Leave its `isolation` unset: it makes its own worktree, on the issue's branch.
+- Give it in its prompt:
+  - the issue's ID and title;
+  - the full path of [issue.md](issue.md), to read first and follow;
+  - whether the project works with pull requests;
+  - the base of its branch: the unmerged branch it builds on or shares files with, or else the latest default branch, the local one when it is ahead of the remote.
+- Check its report against the branch's commits and the issue's state in Linear.
+- Send an agent that stopped halfway back to finish, once.
+- When it stops again, post the result comment yourself, with the work left.
+- Put its issue back in Todo, where the next run finds it.
 
 ## The final message
 
-- Give each issue one line: its ID and title, then its result with the command that merges it or its pull request, or the question it waits on.
+- Give each issue one line: its ID and title, then its result with the merge command or the pull request, or its question for the user.
+- Give each issue you skipped or never started one line with the reason.
+- List the branches of a sequence in the order to merge them.
+- Name the pairs of finished branches that conflict, found with `git merge-tree --write-tree <one> <other>`.
 - With no issue to work on, say so in one line.
 
 ## The schedule
