@@ -1,6 +1,6 @@
 // A passage of a page as a note of the user's KB: `noteFrom` proposes its title and its text in Markdown.
 // Headings, lists, links, code, tables, emphasis and math stay; a citation becomes a footnote with its source, and a term
-// that has a note becomes a link to it. Controls stay out, and a picture drawn in the page leaves its description.
+// that has a note becomes a link to it. Controls stay out, and a chart or a picture of the page leaves a link to its place there.
 import {BLOCKS, HEADINGS, PICTURES, SMALLEST_FIGURE, UNREAD, WORKED, headingOver, isApart, partIn, passageAt, textOf, wordsOf} from "/passages.js";
 
 const INLINE = "a, abbr, b, bdi, bdo, br, cite, code, data, del, dfn, em, i, ins, kbd, mark, math, output, q, s, samp, small, span, "
@@ -28,7 +28,7 @@ export function noteFrom(passage, file) {
   // The title is not repeated in the text, except where it opens a sentence or a row.
   const isRepeated = name && !name.matches(`${BOLD}, ${CELL}`) && textOf([name]) === title;
   const link = `[${document.title.replace(/[[\]]/g, "\\$&")}](${file})`;
-  const textWithout = left => [markdownOf(nodesOf(source), rangeOf(source), left), link].filter(Boolean).join("\n\n");
+  const textWithout = left => [markdownOf(nodesOf(source), rangeOf(source), left, file), link].filter(Boolean).join("\n\n");
   const whole = textWithout(null);
   return {title: titleFrom(title), text: isRepeated ? textWithout(name) : whole, whole};
 }
@@ -114,13 +114,15 @@ const NEEDLESS_GAP = /(?<=[ \n([{«“‘]|^)\u2009+|\u2009+(?=[ \n,.;:!?)\]}»�
 // The marks go around the words and leave out the spaces beside them.
 const wrapped = (text, before, after = before) =>
   text.replace(/^(\s*)(\S[\s\S]*?)(\s*)$/, (_, start, words, end) => start + before + words + after + end);
+const descriptionOf = picture => picture.getAttribute("alt") || picture.getAttribute("aria-label") || picture.querySelector("title")?.textContent || "";
 const address = url => url.replaceAll("(", "%28").replaceAll(")", "%29");
 const isList = block => /^(- |\d+\. )/.test(block);
 const isParagraph = block => !isList(block) && !/^(```|\$\$\n|[|>]|#{1,6} |---$)/.test(block);
 
 // ---- The writer.
-/** The Markdown of the nodes, or of their part in `range`; the element `left` stays out. */
-function markdownOf(nodes, range, left) {
+/** The Markdown of the nodes, or of their part in `range`; the element `left` stays out, and a picture links to the page at the
+ * address `file`. */
+function markdownOf(nodes, range, left, file) {
   let part = range;
   // The entries of the page's references that the text cites, `{label, source}` by entry.
   const footnotes = new Map();
@@ -133,7 +135,13 @@ function markdownOf(nodes, range, left) {
       || getComputedStyle(node).display === "none" && !node.matches("section[id], [role=tabpanel]");
   }
 
-  const isInline = node => node.nodeType === Node.TEXT_NODE
+  const isLarge = element => Math.min(element.getBoundingClientRect().width, element.getBoundingClientRect().height) >= SMALLEST_FIGURE
+    // In a tab out of view a picture has no size yet.
+    || !element.checkVisibility() && Boolean(descriptionOf(element) || element.closest("figure"));
+  // A chart may be made of boxes, which the page then names as one picture. A small one is a sign among the words.
+  const isPicture = node => node.matches(PICTURES) || node.matches("[role=img]") && isLarge(node);
+
+  const isInline = node => node.nodeType === Node.TEXT_NODE || isPicture(node)
     || node.matches(INLINE) && !node.matches(".katex-display") && !node.querySelector(`${BLOCKS}, .katex-display`);
   const isInCell = node => Boolean(node.parentElement.closest(CELL));
 
@@ -160,7 +168,7 @@ function markdownOf(nodes, range, left) {
     if (tag === "br") return "\n";
     if (node.matches(".katex, math")) return formula(node);
     const gap = gapAround(node);
-    if (node.matches(PICTURES)) return gap + picture(node) + gap;
+    if (isPicture(node)) return gap + picture(node) + gap;
     if (node.matches("code, kbd, samp")) return gap + codeSpan(node) + gap;
     const words = [...node.childNodes].map(inline).join("");
     if (tag === "a") return gap + link(node, words) + gap;
@@ -191,10 +199,12 @@ function markdownOf(nodes, range, left) {
   }
 
   function picture(element) {
-    const words = escaped(element.getAttribute("alt") || element.getAttribute("aria-label") || element.querySelector("title")?.textContent || "");
+    const words = escaped(descriptionOf(element));
     if (/^https?:/.test(element.src) && !element.src.startsWith(location.origin)) return `![${words}](${address(element.src)})`;
-    const {width, height} = element.getBoundingClientRect();
-    return Math.min(width, height) < SMALLEST_FIGURE ? "" : wrapped(words, "*");
+    // An empty description tells that a picture is only an ornament.
+    if (!isLarge(element) || element.getAttribute("alt") === "") return "";
+    const place = element.closest("[id]")?.id || headingOver({anchor: element})?.id;
+    return `[${words ? `Figure: ${words.replace(/[[\]]/g, "\\$&")}` : "Figure"}](${file}${place ? `#${encodeURIComponent(place)}` : ""})`;
   }
 
   function link(element, words) {

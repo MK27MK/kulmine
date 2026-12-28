@@ -258,6 +258,17 @@ function placeToast() {
 }
 addEventListener("resize", placeToast);
 
+/** Opens the address of a link in a new tab. A browser opens no file from a web page, but a page of this project has an address in
+ * the web app too, at the same place of the page. */
+export async function openAddress(address) {
+  const {protocol, hash} = new URL(address, location.href);
+  if (protocol !== "file:") return void open(address, "_blank", "noopener");
+  const file = address.slice(0, address.length - hash.length), [, page] = file.split("/.kulmine/pages/");
+  const response = page && await fetch(`/api/page-data?page=${page}`).catch(() => null);
+  if (!response?.ok || (await response.json()).file !== file) throw new Error("The browser blocks a web page from opening a local file.");
+  open(`/pages/${page}${hash}`, "_blank", "noopener");
+}
+
 /** Tells the user that a write to the page's store failed. */
 export const tellFailure = error => toast(`Not saved. ${error.message}`);
 

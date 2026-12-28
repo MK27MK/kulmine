@@ -4,6 +4,7 @@
 // section), `elements` are the ones the passage covers, `range` is the text of a selection or a term.
 // `describe` turns a passage into the words kept in the page's store, `findPassages` turns them back into the passages
 // after an agent rewrote the page, and `placeBeside` finds the free place next to a passage for a control of kulmine's.
+import {FORMULA, textOfFormula} from "/formula_text.js";
 import {ABSENT} from "/note_lines.js";
 import {addStyle, attach, uiElement} from "/shared.js";
 
@@ -214,6 +215,40 @@ const isApartFrom = (node, other) => {
   return false;
 };
 
+const elementAt = node => node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+const formulaAround = node => elementAt(node).closest(".katex") || elementAt(node).closest(FORMULA);
+const isBlank = piece => !piece.replace(/[\s\u200B]/g, "");
+
+// The same pieces of text with each formula as one piece, in the order of its symbols on the page. One symbol selected in a
+// formula stays alone.
+function inPageOrder(pieces) {
+  const ordered = [];
+  for (let start = 0, end; start < pieces.length; start = end) {
+    const formula = formulaAround(pieces[start][0]);
+    end = start + 1;
+    while (formula && end < pieces.length && formula.contains(pieces[end][0])) end++;
+    const piecesTogether = pieces.slice(start, end);
+    const formulaText = formula && piecesTogether.filter(([, piece]) => !isBlank(piece)).length > 1 && textOfFormula(formula);
+    ordered.push(...(formulaText ? [[formula, formulaText]] : piecesTogether));
+  }
+  return ordered;
+}
+
+// The ways to read the text of a page, in the order `rangeOf` tries them: the pieces as KaTeX draws them, which is also the
+// way to a mark older than the second one, the formulas in the order of the page, and the MathML text of a formula, which
+// the quote of an older comment may hold.
+const AS_DRAWN = {unseen: UNSEEN, isInPageOrder: false};
+const IN_PAGE_ORDER = {unseen: UNSEEN, isInPageOrder: true};
+const WITH_MATHML = {unseen: UNREAD, isInPageOrder: false};
+const READINGS = [AS_DRAWN, IN_PAGE_ORDER, WITH_MATHML];
+
+// The pieces of text under `root`, or of its part in `range`, each with the node it comes from.
+function piecesUnder(root, {unseen, isInPageOrder}, range = null) {
+  const pieces = [...textNodes(root, unseen)].filter(node => !range || range.intersectsNode(node)).map(node => [node, partIn(range, node)]);
+  return isInPageOrder ? inPageOrder(pieces) : pieces;
+}
+const squeezedText = pieces => squeezed(pieces.map(([, piece]) => piece).join(""));
+
 // Joins pieces of text, each with the node it comes from, as they are read: with one space between two blocks, and between
 // two words the page keeps apart.
 function joined(pieces) {
@@ -230,18 +265,18 @@ function joined(pieces) {
 }
 
 /** The words of the elements on one line, with one space between two blocks. */
-export const textOf = elements => joined(elements.flatMap(element => [...textNodes(element)].map(node => [node, node.data])));
+export const textOf = (elements, reading = IN_PAGE_ORDER) => joined(elements.flatMap(element => piecesUnder(element, reading)));
 
-const textNodesIn = range => [...textNodes(range.commonAncestorContainer)].filter(node => range.intersectsNode(node));
+const textNodesIn = range => piecesUnder(range.commonAncestorContainer, AS_DRAWN, range).map(([node]) => node);
 /** The text of a node inside the range, the whole of it without a range. */
 export const partIn = (range, node) => node.data.slice(node === range?.startContainer ? range.startOffset : 0,
   node === range?.endContainer ? range.endOffset : undefined);
-const textIn = range => joined(textNodesIn(range).map(node => [node, partIn(range, node)]));
+const textIn = (range, reading) => joined(piecesUnder(range.commonAncestorContainer, reading, range));
 
 /** The words shown for a passage: its text, a section's heading, a term's name, a picture's description. */
-export function wordsOf(passage) {
-  if (passage.range) return passage.name || textIn(passage.range);
-  const text = textOf(passage.kind === "section" ? [passage.anchor] : passage.elements);
+export function wordsOf(passage, reading = IN_PAGE_ORDER) {
+  if (passage.range) return passage.name || textIn(passage.range, reading);
+  const text = textOf(passage.kind === "section" ? [passage.anchor] : passage.elements, reading);
   if (text || passage.kind !== "figure") return text;
   const picture = passage.anchor.matches(PICTURES) ? passage.anchor : passage.anchor.querySelector(PICTURES);
   return picture?.getAttribute("alt") || picture?.getAttribute("aria-label") || "";
@@ -250,7 +285,7 @@ export function wordsOf(passage) {
 /** The first words of a passage, short enough for the name of its controls. */
 export const firstWords = words => words.length > 60 ? `${words.slice(0, 60).trimEnd()}…` : words;
 
-const quoteOf = passage => wordsOf(passage).slice(0, QUOTE_LENGTH);
+const quoteOf = (passage, reading) => wordsOf(passage, reading).slice(0, QUOTE_LENGTH);
 const sectionOf = passage => passage.anchor.closest("[data-k-section]")?.id || "";
 
 /** The words that find the passage again; `nth`, counted from 0, tells it from the passages before it in its section with
@@ -266,10 +301,17 @@ export function describe(passage) {
 
 // How many times the section of a selection holds the quote before the selection starts.
 function n_of_occurrences_before({startContainer, startOffset}, quote, section) {
+  const root = document.getElementById(section) || document.body;
+  const needle = squeezed(quote);
+  // The reading in which `rangeOf` will find the quote.
+  const reading = READINGS.find(reading => squeezedText(piecesUnder(root, reading)).includes(needle));
+  if (!reading) return 0;
   const rangeBeforeSelection = document.createRange();
-  rangeBeforeSelection.setStart(document.getElementById(section) || document.body, 0);
+  rangeBeforeSelection.setStart(root, 0);
   rangeBeforeSelection.setEnd(startContainer, startOffset);
-  return squeezed(textIn(rangeBeforeSelection)).split(squeezed(quote)).length - 1;
+  const selectedFormula = reading.isInPageOrder && formulaAround(startContainer);
+  if (selectedFormula) rangeBeforeSelection.setEndBefore(selectedFormula);
+  return squeezedText(piecesUnder(root, reading, rangeBeforeSelection)).split(needle).length - 1;
 }
 
 const squeezed = text => text.replace(/\s+/g, "");
@@ -281,7 +323,8 @@ const isPartOfPassage = kind => kind === "term" || kind === "selection";
 /** The passages that descriptions stand for on the page as it is now, null for each that is gone. */
 export function findPassages(descriptions) {
   if (!descriptions.length) return [];
-  const candidates = allPassages().map(passage => ({passage, kind: passage.kind, quote: quoteOf(passage), section: sectionOf(passage)}));
+  const candidates = allPassages().map(passage => ({passage, kind: passage.kind, quote: quoteOf(passage), quoteAsDrawn: quoteOf(passage, AS_DRAWN),
+    section: sectionOf(passage)}));
   return descriptions.map(description => {
     const {kind, quote, section, nth = 0} = description;
     const link = kind === "term" && [...document.querySelectorAll("a.k-term")].find(term => term.dataset.term === quote);
@@ -298,7 +341,9 @@ export function findPassages(descriptions) {
 function closestTo({kind, quote, section}, candidates) {
   const preferring = (passages, isBetter) => passages.some(isBetter) ? passages.filter(isBetter) : passages;
   const inPlace = passages => preferring(preferring(passages, passage => passage.kind === kind), passage => passage.section === section);
-  const same = candidates.filter(candidate => squeezed(candidate.quote) === squeezed(quote) && (quote || candidate.kind === kind));
+  // The quote of an older mark holds the symbols of a formula as KaTeX draws them.
+  const same = candidates.filter(candidate => [candidate.quote, candidate.quoteAsDrawn ?? candidate.quote].some(words => squeezed(words) === squeezed(quote))
+    && (quote || candidate.kind === kind));
   if (same.length) return inPlace(same);
 
   const words = wordSet(quote);
@@ -361,18 +406,21 @@ export function rangeOf(quote, section, nth = 0) {
   const needle = squeezed(quote);
   if (!needle) return null;
   const roots = [section && document.getElementById(section), document.body].filter(Boolean);
-  // The quote of an older comment may hold the MathML text of a formula.
-  for (const unseen of [UNSEEN, UNREAD]) {
+  for (const reading of READINGS) {
     for (const root of roots) {
-      const nodes = [...textNodes(root, unseen)];
-      const piecesAroundNeedle = nodes.map(node => squeezed(node.data)).join("").split(needle);
+      const pieces = piecesUnder(root, reading);
+      const piecesAroundNeedle = squeezedText(pieces).split(needle);
       if (piecesAroundNeedle.length === 1) continue;
       // Where an agent removed occurrences of the quote, the last one left is the closest.
       const start = piecesAroundNeedle.slice(0, Math.min(nth + 1, piecesAroundNeedle.length - 1)).join(needle).length;
       const range = document.createRange();
-      range.setStart(...pointAt(nodes, start));
-      const [node, offset] = pointAt(nodes, start + needle.length - 1);
-      range.setEnd(node, offset + 1);
+      const [first, firstOffset] = pointAt(pieces, start);
+      const [last, lastOffset] = pointAt(pieces, start + needle.length - 1);
+      // A formula is found whole.
+      if (first.nodeType === Node.ELEMENT_NODE) range.setStartBefore(first);
+      else range.setStart(first, firstOffset);
+      if (last.nodeType === Node.ELEMENT_NODE) range.setEndAfter(last);
+      else range.setEnd(last, lastOffset + 1);
       return range;
     }
   }
@@ -380,11 +428,11 @@ export function rangeOf(quote, section, nth = 0) {
 }
 
 // The node and the offset of the text's `index`-th character, spaces left out of the count.
-function pointAt(nodes, index) {
-  for (const node of nodes) {
-    const {length} = squeezed(node.data);
+function pointAt(pieces, index) {
+  for (const [node, piece] of pieces) {
+    const {length} = squeezed(piece);
     if (index >= length) { index -= length; continue; }
-    for (let offset = 0; ; offset++) if (/\S/.test(node.data[offset]) && index-- === 0) return [node, offset];
+    for (let offset = 0; ; offset++) if (/\S/.test(piece[offset]) && index-- === 0) return [node, offset];
   }
 }
 

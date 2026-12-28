@@ -5,7 +5,7 @@ import {NAME, PLACE_KINDS, isImage, isNote, isPage, keepFocus, moreToolHTML, oth
 import {differences, mergeLines} from "/note_changes.js";
 import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
-import {post, tellFailure, toast} from "/shared.js";
+import {openAddress, post, tellFailure, toast} from "/shared.js";
 import {BACK, LOADING, comparable, failureHTML, folderOf, followHeadHeight, nameOf, plural} from "/tree.js";
 
 const SAVE_DELAY_MS = 500;
@@ -415,7 +415,8 @@ export class NotePane {
       label: `Text in ${NAME[side]}`,
       onChange: body => { if (!isReceiving) part.typed(body); },
       onLink: (link, isByKey) => screen.follow(link, side, pathOf(), isByKey),
-      onAddress: address => /^\s*(javascript|data|vbscript):/i.test(address) ? toast("This link runs code, so it stays closed.") : window.open(address, "_blank", "noopener"),
+      onAddress: address => /^\s*(javascript|data|vbscript):/i.test(address) ? toast("This link runs code, so it stays closed.")
+        : openAddress(address).catch(error => toast(error.message)),
       resolveImage: target => this.imageAddress(side, pathOf(), target),
       onFile: async file => {
         try {
