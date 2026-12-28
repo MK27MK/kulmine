@@ -49,7 +49,7 @@ NETWORK_TIMEOUT = 45
 # The git setting that marks a clone made for a cloud session: only the notes are on its disk, and the user never
 # writes there.
 NOTES_ONLY = "kulmine.notesOnly"
-NO_REPOSITORY = "The KB is not a git repository. Run git init in its folder and commit the notes."
+NO_REPOSITORY = "The KB is not a git repository. The user turns on the backup in KB settings (`kulmine open 'kb#settings' --open`)."
 UNCOMMITTED_CHANGES = "AI KB has uncommitted changes in {copy}. Commit them first."
 
 class Invalid(Exception):

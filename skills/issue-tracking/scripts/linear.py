@@ -28,9 +28,12 @@ import os
 import shutil
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pages" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,10 +44,17 @@ import settings  # noqa: E402
 
 MCP_URL = "https://mcp.linear.app/mcp"
 API_URL = "https://api.linear.app/graphql"
-QUERY = "{ organization { urlKey } teams(first: 250) { nodes { key } } }"
+QUERY = "{ organization { urlKey } teams(first: 250) { nodes { key name } } }"
 # The copy next to the credentials runs wherever kulmine is installed.
 HELPER = 'python3 "$HOME/.config/kulmine/linear_headers.py" {workspace}'
-NEW_APP_URL = "https://linear.app/settings/api/applications/new"
+# Linear's form for a new OAuth app, filled in as its docs on app manifests describe. The form requires a redirect address, and
+# kulmine never uses it.
+NEW_APP_URL = "https://linear.app/settings/api/applications/new?" + urllib.parse.urlencode({
+    "oauth.client_name": "kulmine", "display.description": "The user your coding agent signs its issues and comments with.",
+    "developer.name": "kulmine", "oauth.client_uri": "https://github.com/MK27MK/kulmine",
+    "oauth.redirect_uris": "http://localhost", "oauth.grant_types": ("authorization_code", "client_credentials"),
+}, doseq=True)
+NEW_KEY_URL = "https://linear.app/settings/account/security"
 AUTHORSHIP = """query($id: String!) { issue(id: $id) { identifier creator { app } botActor { type }
   history(first: 100) { nodes { updatedDescription descriptionUpdatedBy { app } actor { app } } } } }"""
 PROGRESS = """query($id: String!) { viewer { id } issue(id: $id) { identifier startedAt state { type }
@@ -129,22 +139,54 @@ def install_helper() -> None:
     shutil.copyfile(Path(linear_headers.__file__), linear_headers.KEYS.parent / "linear_headers.py")
 
 
-def workspace_of(authorization: str) -> tuple[str, set[str]]:
-    """The URL key of the workspace a personal API key or a `Bearer` app token belongs to, and its team keys."""
+class Access(NamedTuple):
+    """A credential Linear accepted, with the workspace it belongs to and the teams it reaches."""
+
+    credential: str | dict
+    workspace: str
+    team_by_key: dict[str, str]
+
+
+def api_header(authorization: str) -> str:
+    """The API takes a personal API key without the `Bearer` that Linear's MCP server asks for."""
+    return authorization.replace("Bearer lin_api_", "lin_api_", 1)
+
+
+def access_with(credential: str | dict, authorization: str) -> Access:
+    """What `authorization`, the header value of `credential`, reaches in Linear."""
     request = urllib.request.Request(API_URL, data=json.dumps({"query": QUERY}).encode(),
-                                     headers={"Authorization": authorization, "Content-Type": "application/json"})
+                                     headers={"Authorization": api_header(authorization), "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             answer = json.load(response)
     except urllib.error.HTTPError as error:
         raise ValueError(f"Linear refused the key ({error.code}): check that you copied the whole key") from error
+    except OSError as error:
+        raise ValueError("Linear gave no answer: check the connection, then try again") from error
     if answer.get("errors"):
         raise ValueError(f"Linear refused the key: {answer['errors'][0].get('message')}")
-    workspace = answer["data"]["organization"]["urlKey"]
-    return workspace, {team["key"] for team in answer["data"]["teams"]["nodes"]}
+    return Access(credential, answer["data"]["organization"]["urlKey"],
+                  {team["key"]: team["name"] for team in answer["data"]["teams"]["nodes"]})
 
 
-def check(workspace: str, team_keys: set[str], tracker: dict) -> None:
+def access_with_key(key: str) -> Access:
+    """The access of a personal API key."""
+    return access_with(key, key)
+
+
+def access_with_app(client_id: str, client_secret: str) -> Access:
+    """The access of an OAuth app with client credentials."""
+    token = linear_headers.request_token(client_id, client_secret)
+    return access_with({"client_id": client_id, "client_secret": client_secret, **token}, "Bearer " + token["access_token"])
+
+
+def stored_access(workspace: str) -> Access:
+    """The access of the credential this computer keeps for a workspace."""
+    authorization = linear_headers.authorization(workspace)
+    return access_with(stored_keys()[workspace], authorization)
+
+
+def check(workspace: str, team_keys: Collection[str], tracker: dict) -> None:
     if tracker.get("workspace") not in (None, workspace):
         raise ValueError(f'the key belongs to workspace "{workspace}", the config says "{tracker["workspace"]}"')
     if tracker["team"] not in team_keys:
@@ -161,12 +203,13 @@ def write_json(path: Path, content: dict) -> None:
     path.write_text(json.dumps(content, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def connect(root: Path, workspace: str) -> list[str]:
-    """Write the workspace into the three project files; returns the old Linear servers it replaced."""
+def connect(root: Path, workspace: str, team: str = "") -> list[str]:
+    """Write the workspace, and the team when given, into the three project files; returns the old Linear servers it replaced."""
     name = server_name(workspace)
     config_file = root / ".kulmine" / "config.json"
     config = read_json(config_file)
-    config["tracker"] = {**config["tracker"], "workspace": workspace}
+    tracker = {"kind": "linear", "team": team} if team else config["tracker"]
+    config["tracker"] = {**tracker, "workspace": workspace}
     write_json(config_file, config)
 
     mcp_file = root / ".mcp.json"
@@ -215,9 +258,10 @@ def status(root: Path) -> str | None:
                                    server=server_name(workspace)) + SKILL_FIRST
     servers = read_json(root / ".mcp.json").get("mcpServers", {}) if (root / ".mcp.json").is_file() else {}
     if not workspace or server_name(workspace) not in servers or workspace not in keys:
-        return (f"Linear is not connected for this project: ask the user to run `kulmine linear` in a terminal in "
-                f"`{root}`, then to restart the session. Until then the session's Linear tools may reach another "
-                f"workspace: use them for team {tracker['team']} only after `GetCurrentUser` "
+        form = "linear_sign_in" if workspace else "linear"
+        return (f"Linear is not connected for this project: open its form for the user with `kulmine open 'settings#{form}' "
+                f"--open`, and ask them to fill it in and then restart the session. Until then the session's Linear tools may "
+                f"reach another workspace: use them for team {tracker['team']} only after `GetCurrentUser` "
                 f"with its `organization` selected shows the team's workspace.{SKILL_FIRST}")
     identity = (" There you act as your own Linear user, so Linear tells the issues you write from the user's."
                 if isinstance(keys[workspace], dict) else "")
@@ -242,10 +286,8 @@ def written_by_agent(issue: dict) -> bool:
 
 def issue_answer(query: str, issue_id: str, authorization: str) -> dict:
     """Linear's answer to a query on one issue, empty when Linear gives none."""
-    # The API takes a personal API key without the `Bearer` that Linear's MCP server asks for.
-    header = authorization.replace("Bearer lin_api_", "lin_api_", 1)
     request = urllib.request.Request(API_URL, data=json.dumps({"query": query, "variables": {"id": issue_id}}).encode(),
-                                     headers={"Authorization": header, "Content-Type": "application/json"})
+                                     headers={"Authorization": api_header(authorization), "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             return json.load(response).get("data") or {}
@@ -314,26 +356,23 @@ def proposals(workspace: str, issue_ids: list[str]) -> list[str]:
 def ask_personal_key(tracker: dict) -> str:
     print(f"Linear personal API key for the workspace of team {tracker['team']} "
           "(Linear > Settings > Account > Security & access > Personal API keys):")
-    key = read_secret("key: ").strip()
-    workspace, team_keys = workspace_of(key)
-    check(workspace, team_keys, tracker)
-    store_key(workspace, key)
-    return workspace
+    return store_checked(access_with_key(read_secret("key: ").strip()), tracker)
+
+
+def store_checked(access: Access, tracker: dict) -> str:
+    """Keep a credential that reaches the project's team, and return its workspace."""
+    check(access.workspace, access.team_by_key, tracker)
+    store_key(access.workspace, access.credential)
+    return access.workspace
 
 
 def ask_app(tracker: dict) -> str:
     print(f"The agent gets its own user in the workspace of team {tracker['team']}: an OAuth app, which takes no paid "
-          f"seat. As a workspace admin, create it at {NEW_APP_URL} with the name the agent signs with and client "
-          "credentials tokens switched on, then paste its client ID and secret here. If you are not an admin, stop here "
-          "and run `kulmine linear --me`: the agent then writes as you, with a personal API key.")
+          f"seat. As a workspace admin, open the filled-in form at {NEW_APP_URL} and create the app, then paste its client ID "
+          "and secret here. If you are not an admin, stop here and run `kulmine linear --me`: the agent then writes as you, "
+          "with a personal API key.")
     client_id = input("client ID: ").strip()
-    client_secret = read_secret("client secret: ").strip()
-    credential = {"client_id": client_id, "client_secret": client_secret,
-                  **linear_headers.request_token(client_id, client_secret)}
-    workspace, team_keys = workspace_of("Bearer " + credential["access_token"])
-    check(workspace, team_keys, tracker)
-    store_key(workspace, credential)
-    return workspace
+    return store_checked(access_with_app(client_id, read_secret("client secret: ").strip()), tracker)
 
 
 def main(argv: list[str]) -> int:

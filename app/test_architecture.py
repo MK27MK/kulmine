@@ -21,7 +21,7 @@ import settings  # noqa: E402
 PLUGIN = architecture.PLUGIN
 # The verbs a hook's name starts with. A new hook may add its own, in the imperative.
 IMPERATIVE_VERBS = frozenset("""
-block check deny end hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
+block check deny end greet hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
 """.split())
 FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
 
@@ -143,8 +143,7 @@ class Architecture(unittest.TestCase):
     def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
         settings.choose(self.root, "kb_notes", "off")
         self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},
-                         {"hooks/kb/search_kb.py": True, "rules/kb.md": True,
-                          "hooks/kb/suggest_kb.py": True, "app/kb.py": False})
+                         {"hooks/kb/search_kb.py": True, "rules/kb.md": True, "app/kb.py": False})
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")

@@ -83,6 +83,29 @@ code, .code { font: 13px/20px var(--mono); }
 /* The loading message waits, and a file that opens within 300 ms skips it. */
 .loading { animation: appear 1ms 300ms both; } @keyframes appear { from { opacity: 0; } }
 
+/* ---- A form that sets up one part of kulmine: a title, a sentence, the choices and the submit button. */
+.setup-form { display: grid; gap: 24px; max-width: 560px; } .setup-form :is(h1, h2, p, fieldset) { margin: 0; } .setup-form p { text-wrap: pretty; overflow-wrap: anywhere; }
+.setup-form h1 { font: 600 24px/32px var(--sans); letter-spacing: normal; } .setup-form h1:focus { outline: none; } .setup-form .intro { display: grid; gap: 8px; }
+.setup-form .buttons, .next-step .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .setup-form a:not(.btn) { color: inherit; text-underline-offset: 3px; } a.btn { color: inherit; text-decoration: none; } a.btn.primary { color: var(--bg); } a.btn.quiet { color: var(--muted); }
+/* The back button of a form: its icon lines up with the form's left edge. */
+.btn.back { margin: 0 0 16px -12px; }
+.setup-form .step-count, .setup-form .hint { color: var(--muted); } .setup-form .hint { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; } .setup-form .hint .icon { margin-top: 2px; }
+.setup-form [role="alert"]:empty { display: none; } .setup-form [role="alert"] { padding: 12px 16px; border: 1px solid var(--fg); border-radius: 8px; }
+.fields { display: grid; gap: 12px; } .fields label { display: grid; gap: 4px; } .fields label > span { color: var(--muted); }
+.fields :is(input, select, textarea) { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; } .fields textarea { padding: 9px 12px; resize: vertical; }
+.beside { display: flex; gap: 8px; } .beside input { flex: 1; min-width: 0; }
+/* The choices of a form, as the rows of one card: one of them (radio buttons) or several (checkboxes). */
+.picks { min-width: 0; padding: 0; border: 0; } .picks legend { padding: 0; margin-bottom: 8px; font-weight: 600; } .picks legend small { display: block; font: inherit; font-weight: 400; color: var(--muted); }
+.pick-rows { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.pick-rows > * + * { border-top: 1px solid var(--line); } .pick-rows label { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; padding: 12px 16px; cursor: pointer; } .pick-rows .fields { padding: 0 16px 16px 48px; border: 0; }
+.pick-rows b { font-weight: 600; overflow-wrap: anywhere; } .pick-rows small { grid-column: 2; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.pick-rows label > input { appearance: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--field); border-radius: 50%; background: var(--surface); cursor: inherit; } .pick-rows label > [type="checkbox"] { border-radius: 6px; }
+.pick-rows label > input:checked { border: 6px solid var(--fg); } .pick-rows label > [type="checkbox"]:checked { border: 0; background: var(--fg); }
+.pick-rows label > [type="checkbox"]:checked::before { content: ""; display: block; width: 6px; height: 11px; margin: 3px auto 0; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+@media (hover: hover) and (pointer: fine) { .pick-rows label:hover { background: var(--soft); } }
+@media (pointer: coarse) { .fields :is(input, select, textarea) { min-height: 44px; font-size: 16px; } }
+@media (forced-colors: active) { .pick-rows label > input { appearance: auto; } .pick-rows label > [type="checkbox"]:checked::before { content: none; } }
+
 /* ---- A narrow window shows the list or the open file. */
 .narrow.workspace { grid-template-columns: minmax(0, 1fr); } .narrow #side { border-right: 0; } .narrow #resizer { display: none; }
 .narrow:not(.has-open, .is-connecting) #pane, .narrow.has-open #side { display: none; } .narrow .to-list { display: inline-grid; margin-left: -8px; }

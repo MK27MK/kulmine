@@ -205,15 +205,10 @@ class WebApp(AppCase):
                 status, answer = self.post(path, body)
                 self.assertEqual((status, answer), (400, {"error": "The request must hold a JSON object."}), (path, body))
 
-    def test_the_settings_offer_the_request_for_a_verify_skill_until_the_project_has_one(self) -> None:
-        def request() -> str | None:
-            return json.loads(self.get("/api/settings")[1])["verify_skill_request"]
-
-        self.assertIn(".claude/skills/verify/SKILL.md", request())
-        skill = self.root / ".claude" / "skills" / "verify" / "SKILL.md"
-        skill.parent.mkdir(parents=True)
-        skill.write_text("Start the shop with `npm start`.")
-        self.assertIsNone(request())
+    def test_the_command_opens_a_form_of_the_settings(self) -> None:
+        with mock.patch.object(webapp, "start", return_value=0) as start:
+            webapp.main(["open", "settings#linear", "--root", str(self.root), "--no-open"])
+        self.assertEqual(start.call_args.args[1], "settings#linear")
 
     def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"

@@ -85,6 +85,7 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
     <a class="tile" id="context" href="/context"><h2>Context</h2><span class="state"></span></a>
     <a class="tile" id="architecture" href="/architecture"><h2>Architecture</h2><span class="state"></span></a>
     <a class="tile" id="kb" href="/kb"><h2><abbr title="Knowledge base: your notes and the agent's">KB</abbr></h2><span class="state"></span></a>
+    <a class="tile" id="setup" href="/settings" hidden><h2>Setup</h2><span class="state"></span></a>
     <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong> <span class="state"></span></button>
   </div>
   <div class="types" id="types" role="group" aria-label="Page type" hidden></div>
@@ -148,6 +149,12 @@ function showKB(kbState) {
   const entry = [...model.agentDifferences, ...model.differences].find(isShown);
   showWork(tile, { count, unit: `difference${count === 1 ? "" : "s"} between My KB and AI KB`, next: `Start with ${titleOf(entry.mine || entry.ai)}`,
     href: `/kb#${encodeURIComponent(entry.key)}` });
+}
+
+/** The steps that set up kulmine: the tile shows only while one is left. */
+function showSetup({ next }) {
+  $("#setup").hidden = !next;
+  if (next) showWork($("#setup"), { count: next.n_of_steps_left, unit: next.n_of_steps_left === 1 ? "step left" : "steps left", next: `Start with ${next.name}` });
 }
 
 /** The passages the user marked for later on the pages: the tile shows only while there are any. */
@@ -327,7 +334,7 @@ async function readKB() {
 
 async function load() {
   // Each part shows as soon as it is read.
-  const readings = [readKB(), read("/api/review/files").then(showReview), read("/api/marks").then(showMarks),
+  const readings = [readKB(), read("/api/review/files").then(showReview), read("/api/setup").then(showSetup), read("/api/marks").then(showMarks),
     read("/api/pages").then(answer => { pages = answer.pages; showPages(); })];
   try {
     await Promise.all(readings);

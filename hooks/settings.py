@@ -73,8 +73,7 @@ SETTINGS = (
     Setting("kb_notes", SELF_IMPROVEMENT, "KB notes",
             "Gives the agent the notes about each message, from My KB and AI KB.",
             switch="KULMINE_STYLE",
-            hooks=("kb/search_kb.py", "kb/open_cloud_kb.py", "kb/suggest_kb.py",
-                   "kb/require_page_terms.py", "kb/check_agent_notes.py"),
+            hooks=("kb/search_kb.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py", "kb/check_agent_notes.py"),
             guides=("kb.md",)),
     Setting("result_comments", GIT, "Result comments",
             "Blocks an issue's move to review or done until the agent has left a comment with the result.",
@@ -89,8 +88,8 @@ SETTINGS = (
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
     Setting("push_check", GIT, "Personal data in pushes",
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
-            "folder or a word of your own list. It holds in your terminal too. Fill the list with kulmine privacy words "
-            "suggest.",
+            "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", at the top "
+            "of Settings.",
             switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}

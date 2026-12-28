@@ -19,11 +19,6 @@
               "says": "Tells the agent to start from your notes and use your words."
             },
             {
-              "file": "hooks/kb/suggest_kb.py",
-              "name": "Suggest connecting a KB",
-              "says": "Shows the command that connects a KB, once, while none is connected."
-            },
-            {
               "file": "app/kb.py",
               "name": "kulmine kb",
               "says": "Connects a KB, searches it and lists its gaps, such as links to missing notes. It skips private folders."
@@ -39,6 +34,11 @@
               "name": "My KB and AI KB",
               "says": "Shows the two KBs in one tree, with the two versions of each note side by side.",
               "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/note_folds.js", "app/kb_settings.js"]
+            },
+            {
+              "file": "app/kb_connection.py",
+              "name": "KB connection",
+              "says": "Connects your notes folder with the private folders you mark, and puts the notes under git and on GitHub."
             },
             {
               "file": "app/kb_ids.py",
@@ -363,7 +363,13 @@
               "file": "app/webapp.py",
               "name": "kulmine open",
               "says": "Serves the app from your computer and stops after 30 minutes unused.",
-              "files": ["app/home.html", "app/settings.html"]
+              "files": ["app/home.html"]
+            },
+            {
+              "file": "app/settings.html",
+              "name": "Settings screen",
+              "says": "Lists the parts to set up with the next step on top, opens a form for each choice of yours, and turns the automatic parts on and off.",
+              "files": ["app/setup_api.py", "app/setup_list.js", "app/setup_forms.js", "app/forms.js"]
             },
             {
               "file": "app/architecture.html",
@@ -400,6 +406,10 @@
               "says": "Shows the parts you can set up, the state of each and the next one."
             },
             {
+              "file": "skills/setup/SKILL.md",
+              "says": "Sets up the parts with you, one step at a time: the agent writes the files and opens the screen for each choice of yours."
+            },
+            {
               "file": "bin/kulmine",
               "name": "kulmine",
               "says": "Runs every kulmine command, for you and for the agent.",
@@ -408,9 +418,14 @@
             {
               "file": "hooks/row/show_row.tsx",
               "name": "Show kulmine's row",
-              "says": "Adds a row above the prompt, with a button that opens the app and a button that asks the agent to answer your comments.",
-              "files": ["hooks/row/row_state.py", "hooks/row/add_to_prompt.ts"],
+              "says": "Adds a row above the prompt: a button that opens the app, the next step of the setup, and a button that asks the agent to answer your comments.",
+              "files": ["hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
               "at": { "Render": "Draws the row above the prompt." }
+            },
+            {
+              "file": "hooks/greeting/greet_user.py",
+              "name": "Greet you in a new project",
+              "says": "Tells you once per project that kulmine is on, with the number of setup steps left and the first one."
             }
           ]
         }
@@ -432,7 +447,7 @@
               "name": "Require the verifier",
               "says": "Keeps the turn open until the verifier passes the changed code. A model lets small changes and rough work through.",
               "has_model": true,
-              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py", "hooks/verify/verify_skill.py"],
+              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py"],
               "at": {
                 "SessionStart": "Records the code at the start of the session.",
                 "UserPromptSubmit": "Records the code at the start of the turn.",
@@ -444,8 +459,7 @@
             {
               "file": "hooks/verify/toggle_verification.tsx",
               "name": "Toggle the verifier",
-              "says": "Turns the verifier off for one session from the row above the prompt, and asks for a missing verify skill.",
-              "files": ["hooks/verify/skill_request.md"],
+              "says": "Turns the verifier off for one session from the row above the prompt.",
               "at": { "Render": "Draws its part of the row above the prompt." }
             }
           ]

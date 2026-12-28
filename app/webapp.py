@@ -13,7 +13,8 @@ the address with `--open`, and by default at a terminal: in kulmine's desktop ap
 unused. One that loaded other code, as before an update of kulmine, or other environment switches gives its place to a new
 one. A server first tries a port derived from its repository, so a page's address stays the same after a restart.
 The user's saves on a page (its reply, its comments, their marks for later) go through `/api/page-data` into
-`page_data.py`'s store; the KB's routes are in `kb_api.py`, its backup and upkeep in `kb_backup.py`.
+`page_data.py`'s store; the KB's routes are in `kb_api.py`, its backup and upkeep in `kb_backup.py`, and the routes that set
+up kulmine in `setup_api.py`.
 Standard library only, Python 3.9 or later.
 """
 
@@ -56,7 +57,7 @@ import settings  # noqa: E402
 import kb  # noqa: E402
 import kb_api  # noqa: E402
 import kb_backup  # noqa: E402
-import verify_skill  # noqa: E402
+import setup_api  # noqa: E402
 
 SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
@@ -79,7 +80,7 @@ SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js"
            "/kb_tree.js", "/kb_note.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
            "/passages.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js",
-           "/note_drawing.js", "/note_html.js", "/note_folds.js")
+           "/note_drawing.js", "/note_html.js", "/note_folds.js", "/forms.js", "/setup_list.js", "/setup_forms.js")
 STYLES = ("/workspace.css", "/context.css", "/architecture.css")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
@@ -237,13 +238,10 @@ def restore_page(root: Path, relative: str) -> Path:
     return page
 
 
-class Handler(kb_api.KBRoutes, review.Handler):
-    """The handler of the review API, with the app's screens and the pages, page data and KB API on top."""
+class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
+    """The handler of the review API, with the app's screens and the pages, page data, setup and KB API on top."""
 
     pages_of = staticmethod(pages)
-
-    # One choice is read, changed and written at a time: two windows may save at once.
-    settings_lock = threading.Lock()
 
     def do_GET(self) -> None:
         path, _, query = self.path.partition("?")
@@ -296,9 +294,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.send_sandboxed_file(image_file, kb.MIME_TYPE_BY_SUFFIX[image_file.suffix.casefold()])
         if path == "/api/kb":
             return self.json(200, kb.snapshot())
-        if path == "/api/kb/known":
-            return self.json(200, {"obsidian_folders": kb.obsidian_folders()})
-        if not self.get_kb(path, query):
+        if not self.get_setup(path) and not self.get_kb(path, query):
             super().do_GET()
 
     def redirect(self, address: str) -> None:
@@ -320,6 +316,9 @@ class Handler(kb_api.KBRoutes, review.Handler):
             return self.explain_correction()
         if self.path == "/api/settings":
             return self.change_setting()
+        if self.path.startswith(f"{setup_api.PREFIX}/"):
+            form = self.posted(HEADER)
+            return None if form is None else self.post_setup(self.path, form)
         if self.path == "/api/stop":
             return self.stop()
         if not self.path.startswith("/api/kb/"):
@@ -331,28 +330,26 @@ class Handler(kb_api.KBRoutes, review.Handler):
             if self.path == "/api/kb/terms" and kb.connected() is None:
                 # No KB is a normal state: the page keeps the agent's proposals and says how to save them.
                 return self.json(200, {"kb": None, "terms": []})
-            if self.path == "/api/kb/connect":
-                kb.connect(body.get("path") or "")
-            else:
-                connected_kb = kb.connected()
-                if connected_kb is None:
-                    raise kb.Invalid("No KB connected. Connect one on the KB screen.")
-                if self.path == "/api/kb/terms":
-                    return self.json(200, {"kb": str(connected_kb), "name": connected_kb.name,
-                                           "folders": kb.readable_folders(connected_kb),
-                                           "terms": kb.term_notes(connected_kb, body.get("terms") or [])})
-                if self.path == "/api/kb/link":
-                    return self.json(200, kb.follow_link(connected_kb, str(body.get("target") or ""),
-                                                            str(body.get("note") or "")))
-                if self.path == "/api/kb/note":
-                    return self.json(200, kb.save_note(connected_kb, body.get("path") or "", self.note_content(body),
-                                                          body.get("base"), str(body.get("from") or "")))
-                if (kb_reply := self.post_kb(self.path, body)) is not None:
-                    return self.send_json_text(kb_reply)
-                if self.path == "/api/kb/excluded":
-                    kb.save_excluded(connected_kb, [str(folder) for folder in body.get("folders") or []])
-                else:
-                    return self.send(404, b"not found", "text/plain")
+            if (connection := self.post_kb_connection(self.path, body)) is not None:
+                return self.send_json_text(connection)
+            connected_kb = kb.connected()
+            if connected_kb is None:
+                raise kb.Invalid("No KB connected. Connect one on the KB screen.")
+            if self.path == "/api/kb/terms":
+                return self.json(200, {"kb": str(connected_kb), "name": connected_kb.name,
+                                       "folders": kb.readable_folders(connected_kb),
+                                       "terms": kb.term_notes(connected_kb, body.get("terms") or [])})
+            if self.path == "/api/kb/link":
+                return self.json(200, kb.follow_link(connected_kb, str(body.get("target") or ""),
+                                                     str(body.get("note") or "")))
+            if self.path == "/api/kb/note":
+                return self.json(200, kb.save_note(connected_kb, body.get("path") or "", self.note_content(body),
+                                                   body.get("base"), str(body.get("from") or "")))
+            if (kb_reply := self.post_kb(self.path, body)) is not None:
+                return self.send_json_text(kb_reply)
+            if self.path != "/api/kb/excluded":
+                return self.send(404, b"not found", "text/plain")
+            kb.save_excluded(connected_kb, [str(folder) for folder in body.get("folders") or []])
         except kb.Changed as error:
             return self.json(409, {"error": str(error)})
         except (kb.Invalid, ai_copy.Invalid, ValueError, OSError) as error:
@@ -419,12 +416,9 @@ class Handler(kb_api.KBRoutes, review.Handler):
                         "correction": correction_id})
 
     def send_settings(self) -> None:
-        """Sends the parts of kulmine with the project's choice for each, and the request for a verify skill while the
-        project lacks one."""
-        root = self.store.root
+        """Sends the parts of kulmine with the project's choice for each."""
         try:
-            request = None if verify_skill.has_verify_skill(root, root) else verify_skill.REQUEST.read_text(encoding="utf-8")
-            self.json(200, {"verify_skill_request": request, **settings.snapshot(root)})
+            self.json(200, settings.snapshot(self.store.root))
         except (settings.Invalid, OSError) as error:
             self.json(400, {"error": str(error)})
 
@@ -434,7 +428,7 @@ class Handler(kb_api.KBRoutes, review.Handler):
         if body is None:
             return
         try:
-            with self.settings_lock:
+            with self.setup_lock:
                 settings.choose(self.store.root, str(body.get("key") or ""), str(body.get("option") or ""))
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
@@ -652,7 +646,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("screen", nargs="?", default="",
                         help="the screen to open: context (the review of the project's docs), glossary (its first "
                              "entry), kb, architecture (kulmine's layers and the project's harness files), settings, or "
-                             "the file of a page in .kulmine/pages (default: the home page)")
+                             "the file of a page in .kulmine/pages (default: the home page). A name after `#` opens a "
+                             "form of the settings, as in 'settings#linear'")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=sys.stdout.isatty(),
@@ -661,7 +656,7 @@ def main(argv: list[str]) -> int:
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
     screen = options.screen
-    if screen not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
+    if screen.partition("#")[0] not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
         page = Path(screen).resolve()
         if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
             parser.error(f"{screen} is neither {', '.join(filter(None, SCREEN_NAMES))} nor a page in {root / PAGES}")
