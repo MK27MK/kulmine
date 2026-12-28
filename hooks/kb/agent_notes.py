@@ -22,7 +22,7 @@ META_TASKS = "meta-task"
 MAX_META_TASK_WORDS = 400
 MAX_PHASE_WORDS = 150
 MAX_WORDS_OUTSIDE_PHASES = 200
-N_OF_PHASE_LABELS = 5
+N_OF_PHASE_LABELS = 6
 MAX_USE_WORDS = 12
 WRONG_FOLDER = "The note is outside `{folder}/`, the folder of the know-how at the top of the KB: move it there."
 MISSING_NOTES = "These links lead to no note: {targets}. Write each note first, or remove its link."
@@ -32,8 +32,10 @@ TOO_LONG_PHASE = ("The phase \"{phase}\" has {n_of_words} words, and a phase at 
                   "smaller meta-task and link it.")
 TOO_LONG_OUTSIDE = ("The map has {n_of_words} words outside its phases, and at most {limit} fit there: move each detail to the "
                     "phase that uses it.")
-MISSING_LABELS = ("The phase \"{phase}\" needs five bullets with a bold label: its questions, its output, its finishing "
-                  "condition, the user's decisions and the meta-tasks it reuses. It has {n_of_labels}.")
+MISSING_LABELS = ("The phase \"{phase}\" needs six bullets with a bold label: its questions, its output, its finishing "
+                  "condition, the user's decisions, the meta-tasks it reuses and the phases it can reopen. It has {n_of_labels}.")
+OTHER_LABELS = ("The phase \"{phase}\" opens with the labels {labels}, and the first phase with {expected_labels}: give every "
+                "phase the same six labels, in the same order.")
 NO_QUESTION = "The first bullet of the phase \"{phase}\" asks no question: write there the questions the phase answers."
 LONG_USES = "{n_of_uses} uses run past {limit} words, the longest first: {resources}."
 MAX_NAMED_RESOURCES = 5
@@ -46,7 +48,7 @@ COLUMN_BREAK = re.compile(r"(?<!\\)\|")
 TABLE_RULE = re.compile(r"[\s:|-]+")
 SECTION = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.M)
 PHASE_NAME = re.compile(r"\d+\.\s+\S")
-LABELLED_BULLET = re.compile(r"^[-*+][ \t]+\*\*[^*\n]+\*\*.*(?:\n[ \t]+\S.*)*", re.M)
+LABELLED_BULLET = re.compile(r"^[-*+][ \t]+\*\*(?P<label>[^*\n]+)\*\*.*(?:\n[ \t]+\S.*)*", re.M)
 
 
 def kind_of(note: Path) -> str:
@@ -95,11 +97,19 @@ def text_by_phase(markdown: str) -> dict[str, str]:
 def map_faults(markdown: str, phases: dict[str, str]) -> list[str]:
     """The faults in the form of a job's map."""
     faults = []
+    bullets_by_phase = {phase: list(LABELLED_BULLET.finditer(text)) for phase, text in phases.items()}
+    # A phase that lost a bullet has other labels than the first complete phase, even when a further bullet fills the count.
+    labels_by_phase = {phase: [bullet["label"].strip(" :") for bullet in bullets[:N_OF_PHASE_LABELS]]
+                       for phase, bullets in bullets_by_phase.items() if len(bullets) >= N_OF_PHASE_LABELS}
+    expected_labels = next(iter(labels_by_phase.values()), [])
     for phase, text in phases.items():
-        labelled_bullets = LABELLED_BULLET.findall(text)
-        if len(labelled_bullets) < N_OF_PHASE_LABELS:
-            faults.append(MISSING_LABELS.format(phase=phase, n_of_labels=len(labelled_bullets)))
-        elif "?" not in labelled_bullets[0]:
+        bullets = bullets_by_phase[phase]
+        if phase not in labels_by_phase:
+            faults.append(MISSING_LABELS.format(phase=phase, n_of_labels=len(bullets)))
+        elif labels_by_phase[phase] != expected_labels:
+            faults.append(OTHER_LABELS.format(phase=phase, labels=", ".join(labels_by_phase[phase]),
+                                              expected_labels=", ".join(expected_labels)))
+        elif "?" not in bullets[0][0]:
             faults.append(NO_QUESTION.format(phase=phase))
         if n_of_words(text) > MAX_PHASE_WORDS:
             faults.append(TOO_LONG_PHASE.format(phase=phase, n_of_words=n_of_words(text), limit=MAX_PHASE_WORDS))

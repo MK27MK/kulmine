@@ -27,6 +27,7 @@ PHASE = """## {number}. {name}
 - **Finished when:** a reader repeats it.
 - **The user decides:** the offer.
 - **Meta-tasks:** none.
+- **Reopens:** none.
 """
 # A map past the length of a note on one meta-task: each phase has its own limit.
 JOB_MAP = ('---\nsummary: "Know-how on launching a newsletter, phase by phase."\n---\nAny phase reopens an earlier one.\n\n'
@@ -165,7 +166,19 @@ class AgentNotes(unittest.TestCase):
     def test_an_incomplete_phase_is_named(self) -> None:
         faults = self.map_faults(JOB_MAP.replace("- **Finished when:** a reader repeats it.\n", "", 1))
         self.assertEqual(len(faults), 1)
-        self.assertIn('"1. Message" needs five bullets', faults[0])
+        self.assertIn('"1. Message" needs six bullets', faults[0])
+
+    def test_a_further_bullet_leaves_a_lost_one_visible(self) -> None:
+        decision = "- **The user decides:** the offer.\n"
+        without_decisions = JOB_MAP.replace(decision, "")
+        self.assertEqual(len(self.map_faults(without_decisions)), 5)
+        phase_break = "## 2. Structure"
+        first_phase, later_phases = JOB_MAP.split(phase_break)
+        reopens = "- **Reopens:** none.\n"
+        later_phases = later_phases.replace(decision, "", 1).replace(reopens, reopens + "- **Note:** one.\n", 1)
+        faults = self.map_faults(first_phase + phase_break + later_phases)
+        self.assertEqual(len(faults), 1)
+        self.assertIn('"2. Structure" opens with the labels', faults[0])
 
     def test_a_phase_opens_with_its_questions(self) -> None:
         faults = self.map_faults(JOB_MAP.replace("who reads it?", "the readers.", 1))

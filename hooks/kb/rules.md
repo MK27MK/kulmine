@@ -16,9 +16,10 @@ The reader is an agent at the start of the next job of the same kind, for anothe
 
 A job with several phases, such as creating a website, has a map: a note with a numbered heading for each phase, in the usual order, like `## 2. Structure`. The number names the phase, and any phase can reopen an earlier one.
 
-- Open each phase with five bullets, each with a bold label in the KB's language: its questions, its output, its finishing condition, the user's decisions, and links to the smaller meta-tasks it reuses.
+- Open each phase with six bullets, each with a bold label in the KB's language: its questions, its output, its finishing condition, the user's decisions, links to the smaller meta-tasks it reuses, and the earlier phases it can reopen.
+- Give every phase the same six labels, in the same order.
 - Write "none" in an empty bullet.
-- Name in a sixth bullet the earlier phases this one can reopen, and the finding that reopens each.
+- Name each phase to reopen by its number, with the finding that reopens it.
 - Keep a detail only in the phase that uses it.
 - Move a procedure that two phases or two jobs use to a note of its own.
 - Keep each phase within 150 words, and the text outside the phases within 200.
