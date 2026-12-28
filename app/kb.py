@@ -642,10 +642,10 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
     ranking by meaning of the embedding server (`semantic.query`), when one runs, by reciprocal rank fusion, each
     gated by its similarity threshold. The notes the query is about (`name_match`) come first, whatever their
     similarity: a word or a short question scores low against a whole note. A note the query names in passing
-    (`n_of_name_words`) passes the gate too, unless its name is one word and many notes are closer in meaning: "aggiungi
-    la PCA al notebook" is near the note on PCA, "unisci tutto su main" far from the one on `main`. With `agents`, the
-    notes the agent added or changed on its own branch (`ai_copy.agent_notes`), ranked the same way among every note of
-    that branch, each `path` relative to the AI copy."""
+    (`spelled_names`) passes the gate too when its name has several words, or is one technical word and the note is in
+    the tenth of the KB closest in meaning. An everyday word names no note: "calcola il drawdown della strategia" names
+    one, "unisci tutto su main" none. With `agents`, the notes the agent added or changed on its own branch
+    (`ai_copy.agent_notes`), ranked the same way among every note of that branch, each `path` relative to the AI copy."""
     searched_folder, among = kb, None
     if agents:
         import ai_copy  # noqa: PLC0415
@@ -660,7 +660,8 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
     scored_notes = word_scores(searched_folder, query, among)
     # Without its name in the query a note needs half the best score: a query that shares one stray word with it finds nothing.
     min_score = max((match["score"] for match in scored_notes), default=0) * MIN_SHARE_OF_BEST
-    by_words = [match for match in scored_notes if is_surely_named(match) or match["score"] >= min_score][:n_of_notes * 4]
+    by_words = [match for match in scored_notes if is_surely_named(match) or has_technical_name(match)
+                or match["score"] >= min_score][:n_of_notes * 4]
     by_similarity = None
     if by_meaning and words(query):
         import semantic  # noqa: PLC0415
@@ -675,9 +676,10 @@ def search(kb: Path, query: str, n_of_notes: int = 5, by_meaning: bool = True, a
     min_similarity_of_word_match = MIN_SIMILARITY_OF_AGENT_NOTE if agents else MIN_SIMILARITY_OF_WORD_MATCH
     close_notes = [match for match in by_similarity if match["similarity"] >= min_similarity][:n_of_notes * 4]
     # The agent's notes are too few for a place among the closest to mean anything: they keep to their threshold.
-    closest_paths = set() if agents else {match["path"] for match in by_similarity[:n_of_notes * 2]}
+    closest_paths = [] if agents else [match["path"] for match in by_similarity[:max(n_of_notes * 2, len(by_similarity) // 10)]]
     word_matches = [match for match in scored_notes if is_surely_named(match)
-                    or match["n_of_name_words"] and match["path"] in closest_paths
+                    or match["path"] in closest_paths and has_technical_name(match)
+                    or match["path"] in closest_paths[:n_of_notes * 2] and has_acronym(match, query)
                     or match in by_words and similarity_by_note.get(match["path"], 0.0) >= min_similarity_of_word_match]
     fused_score_by_note: dict[str, float] = {}
     for ranking in (word_matches, close_notes):
@@ -696,8 +698,20 @@ def name_words(text: str) -> set[str]:
 
 
 def is_surely_named(match: dict) -> bool:
-    """Whether the query is about the note, or holds a name of it too long to be an everyday word ("main")."""
-    return bool(match["name_match"]) or match["n_of_name_words"] > 1
+    """Whether the query is about the note, or holds a name of it of several words."""
+    return bool(match["name_match"]) or any(len(name_words(name)) > 1 for name in match["spelled_names"])
+
+
+def has_technical_name(match: dict) -> bool:
+    """Whether the query holds a name of the note with a word too rare to be an everyday one ("drawdown")."""
+    import semantic  # noqa: PLC0415
+
+    return any(not semantic.is_everyday_word(word) for name in match["spelled_names"] for word in WORD.findall(name))
+
+
+def has_acronym(match: dict, query: str) -> bool:
+    """Whether the query holds a name of the note in capitals, as the note spells it ("R", "MA")."""
+    return any(name.isupper() and re.search(rf"\b{re.escape(name)}\b", query) for name in match["spelled_names"])
 
 
 def name_match(names: list[str], query: str) -> float:
@@ -717,16 +731,18 @@ def name_match(names: list[str], query: str) -> float:
     return closest_match
 
 
-def n_of_name_words(names: list[str], query: str) -> int:
-    """How many `name_words` the longest of the names has that the query spells in full, 0 when it spells none."""
+def spelled_names(names: list[str], query: str) -> list[str]:
+    """The names the query spells in full. A name that opens or closes with a symbol ("--variable", "C++") needs its symbols
+    too: without them it reads as a common noun."""
     query_words, spelled_query = name_words(query), WORD.findall(comparable(query))
-    longest = 0
+    found = []
     for name in names:
         own_words, spelled_name = name_words(name), WORD.findall(comparable(name))
-        if len(own_words) > longest and own_words <= query_words and any(
+        has_outer_symbols = bool(re.search(r"^[^\w\s]|[^\w\s]$", name))
+        if own_words and own_words <= query_words and (not has_outer_symbols or comparable(name) in comparable(query)) and any(
                 spelled_query[start:start + len(spelled_name)] == spelled_name for start in range(len(spelled_query))):
-            longest = len(own_words)
-    return longest
+            found.append(name)
+    return found
 
 
 def word_scores(kb: Path, query: str, among: set[str] | None = None) -> list[dict]:
@@ -765,10 +781,10 @@ def word_scores(kb: Path, query: str, among: set[str] | None = None) -> list[dic
             score += inverse_frequency * frequency * (BM25_K1 + 1) / (
                 frequency + BM25_K1 * (1 - BM25_B + BM25_B * length / average_length))
             matched_words.append(word)
-        closeness, n_of_spelled_words = name_match(names_by_note[note], query), n_of_name_words(names_by_note[note], query)
-        if closeness or n_of_spelled_words or len(matched_words) >= 2 or query_words & set(title_words(note)):
+        closeness, names_in_query = name_match(names_by_note[note], query), spelled_names(names_by_note[note], query)
+        if closeness or names_in_query or len(matched_words) >= 2 or query_words & set(title_words(note)):
             scored_notes.append({"path": note, "score": round(score, 2), "words": sorted(matched_words), "name_match": closeness,
-                                 "n_of_name_words": n_of_spelled_words})
+                                 "spelled_names": names_in_query})
     return sorted(scored_notes, key=lambda match: (-match["name_match"], -match["score"]))
 
 
