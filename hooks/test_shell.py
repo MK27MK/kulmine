@@ -7,9 +7,11 @@ import sys
 import unittest
 from pathlib import Path
 
-HOOKS = Path(__file__).resolve().parent
-sys.path.insert(0, str(HOOKS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shell import writes_files  # noqa: E402
+
+# A project outside the temporary folders: in a project inside one, the temporary files are the work.
+PROJECT = "/home/user/shop"
 
 READING_COMMANDS = [
     # Words that write, inside a pattern or a text.
@@ -39,10 +41,10 @@ WRITING_COMMANDS = [
 
 class WritesFiles(unittest.TestCase):
     def test_a_command_that_only_reads_writes_nothing(self):
-        self.assertEqual([command for command in READING_COMMANDS if writes_files(command, str(HOOKS))], [])
+        self.assertEqual([command for command in READING_COMMANDS if writes_files(command, PROJECT)], [])
 
     def test_a_command_that_writes_is_found(self):
-        self.assertEqual([command for command in WRITING_COMMANDS if not writes_files(command, str(HOOKS))], [])
+        self.assertEqual([command for command in WRITING_COMMANDS if not writes_files(command, PROJECT)], [])
 
 
 if __name__ == "__main__":

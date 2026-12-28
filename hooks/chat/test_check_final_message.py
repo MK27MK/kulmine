@@ -291,7 +291,8 @@ class Hook(unittest.TestCase):
         for command in ("grep -rn 'git commit' docs", "sort prices.csv > /tmp/prices.csv && head /tmp/prices.csv"):
             path = write_transcript([
                 user("look at how the width works"),
-                assistant(tool("Bash", command=command)),
+                # In a project inside a temporary folder the temporary files are the work.
+                {**assistant(tool("Bash", command=command)), "cwd": "/home/user/shop"},
                 tool_result(),
                 assistant(text(LONG_REPORT)),
             ])
