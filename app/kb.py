@@ -101,7 +101,7 @@ def obsidian_folders() -> list[str]:
 def connect(path: str) -> Path:
     kb = Path(path).expanduser().resolve()
     if not kb.is_dir():
-        raise Invalid(f"{kb} is not a folder")
+        raise Invalid(f"No folder at {kb}. Check the path.")
     (kb / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
     config = read_config()
     config["kb"] = str(kb)
@@ -138,13 +138,13 @@ def save_excluded(kb: Path, excluded_folders: list[str], listing: Path = EXCLUDE
     import ai_copy  # noqa: PLC0415
 
     if ai_copy.is_notes_only(kb):
-        raise Invalid("a cloud session only reads the KB's settings: change them on your computer and push the KB")
+        raise Invalid("A cloud session only reads the KB's settings. Change them on your computer and push the KB.")
     # A folder already listed can be missing from the disk: only the new ones have to exist.
     for folder in set(excluded_folders) - set(excluded(kb, listing)):
         target = (kb / folder).resolve()
         if (not folder or not (target.is_dir() or target.suffix == ".md" and target.is_file())
                 or not target.is_relative_to(kb.resolve()) or is_hidden(Path(folder))):
-            raise Invalid(f"{folder} is not a folder or a note of the KB")
+            raise Invalid(f"{folder} is not a folder or a note of the KB.")
     (kb / listing).parent.mkdir(parents=True, exist_ok=True)
     (kb / listing).write_text(json.dumps({"folders": sorted(set(excluded_folders))}, indent=2, ensure_ascii=False)
                                   + "\n", encoding="utf-8")
@@ -208,6 +208,11 @@ def own_spelling(kb: Path, path: str) -> str:
     return "/".join(spelled_names)
 
 
+def is_other_case_on_disk(kb: Path, path: str) -> bool:
+    """Whether the disk holds `path` only under a name in another case, such as `Tools.md` for `tools.md`."""
+    return unicodedata.normalize("NFC", own_spelling(kb, path)) != unicodedata.normalize("NFC", path)
+
+
 def note_index(kb: Path, every_folder: bool = False) -> dict[str, list[str]]:
     """The notes kulmine reads, by their `comparable` name without `.md`; with `every_folder`, also those in the folders
     it skips, as Obsidian sees them to resolve a link."""
@@ -223,10 +228,17 @@ def note_index(kb: Path, every_folder: bool = False) -> dict[str, list[str]]:
     return notes_by_name
 
 
+def folders_and_name(note: str) -> list[str]:
+    """The note's folders and its name without the extension. Python 3.13 raises an error on `with_suffix("")` for a
+    note named `..md`, so the folders and the name split here."""
+    note_path = Path(note)
+    return [*note_path.parent.parts, note_path.stem]
+
+
 def breadcrumb(kb: Path, note: str) -> list[str]:
     """The note's folders and name inside the KB, as Obsidian shows them, in Unicode's normalization form C (NFC):
     the KB's own name stays out, since a top folder can share it."""
-    return list(Path(unicodedata.normalize("NFC", note)).with_suffix("").parts)
+    return folders_and_name(unicodedata.normalize("NFC", note))
 
 
 def shown_note(kb: Path, note: str, exists: bool) -> dict:
@@ -279,17 +291,17 @@ def follow_link(kb: Path, target: str, linking_note: str) -> dict:
     """The note a link opens, or an empty one where Obsidian would create it. `refused` holds the reason when the link
     opens neither: it leads to a folder kulmine skips, or to a file that is no note."""
     if not target.strip():
-        raise Invalid("the link names no note")
+        raise Invalid("This link has no note name.")
     note = link_destination(target, linking_note, note_index(kb, every_folder=True))
     name = target.strip().rpartition("/")[2]
     if note is None and Path(name).suffix and files_named(kb, name):
-        return {"refused": f"{name} is a file, not a note: open it on the KB screen."}
+        return {"refused": f"{name} is a file, not a note. Open it on the KB screen."}
     path = note or own_spelling(kb, new_note_path(kb, target, linking_note))
     for skipped in excluded(kb):
         if path == skipped:
-            return {"refused": f"You excluded the note {Path(path).stem} from kulmine."}
+            return {"refused": f"{Path(path).stem} is private."}
         if path.startswith(skipped + "/"):
-            return {"refused": f"{Path(path).stem} is in {skipped}, a folder you excluded from kulmine."}
+            return {"refused": f"{Path(path).stem} is in {skipped}, a private folder."}
     return shown_note(kb, path, note is not None)
 
 
@@ -401,16 +413,16 @@ def save_note(kb: Path, note: str, content: str, base: str | None, moved_from: s
     target = kb / note
     for path in (note, moved_from) if moved_from else (note,):
         if Path(path).suffix != ".md" or not path or not inside(kb, kb / path):
-            raise Invalid(f"{path} is not a note of the KB")
+            raise Invalid(f"{path} is not a note of the KB.")
     moving = bool(moved_from) and moved_from != note
     source = kb / moved_from if moving else target
     current = source.read_text(encoding="utf-8", errors="replace") if source.exists() else None
     if moving and current is None:
-        raise Changed(f"{moved_from} is no longer in the KB; reload the page")
+        raise Changed(f"{moved_from} is no longer in the KB. Reload the page.")
     if (moving or base is None) and target.exists():
-        raise Changed(f"{note} already exists in the KB; choose another folder or reload the page")
+        raise Changed(f"{note} already exists in the KB. Choose another folder or reload the page.")
     if current != base:
-        raise Changed("the note changed in the KB since this page loaded it; reload the page")
+        raise Changed("This note changed in the KB. Reload the page to see the new text.")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     if moving:
@@ -479,7 +491,7 @@ def words(text: str) -> list[str]:
 
 def title_words(note: str) -> list[str]:
     """The words of the note's name and folders."""
-    return words(" ".join(Path(note).with_suffix("").parts))
+    return words(" ".join(folders_and_name(note)))
 
 
 def unquote(value: str) -> str:
@@ -755,14 +767,14 @@ def lint(kb: Path, folder: str = "") -> dict:
     alias two notes claim, as an alias or as a file name, to those notes; `without_summary` the notes
     with no summary in their frontmatter, which the search ranks only by their words."""
     if folder and not (kb / folder).is_dir():
-        raise Invalid(f"{folder} is not a folder of the KB")
+        raise Invalid(f"{folder} is not a folder of the KB.")
     lint_skipped = [Path(f).parts for f in excluded(kb, LINT_SKIPPED)]
 
     def is_lint_skipped(note: str) -> bool:
         return any(Path(note).parts[:len(parts)] == parts for parts in lint_skipped)
 
     if folder and is_lint_skipped(folder + "/"):
-        raise Invalid(f"{folder} is in the folders the lint skips: run `kulmine kb lint-include {folder}` first")
+        raise Invalid(f"The lint skips {folder}. Run `kulmine kb lint-include {folder}` first.")
     linted_notes = [note for note in notes(kb, folder) if not is_lint_skipped(note)]
     notes_by_name = note_index(kb, every_folder=True)
 
@@ -880,7 +892,7 @@ def ai_command(kb: Path, options: argparse.Namespace) -> int:
         if options.ai_command == "sync":
             ai_copy.ensure_copy(kb)
             ai_copy.sync(kb, first_push=True)
-            print(f"The agent's branch `{ai_copy.AI_BRANCH}` is the same here and on GitHub.")
+            print("AI KB is the same here and on GitHub.")
         else:
             print(ai_copy.open_copy(kb)["copy"])
     except ai_copy.Invalid as error:
@@ -899,7 +911,7 @@ def ids_command(kb: Path) -> int:
         raise Invalid(str(error)) from error
     print(f"{given['n_of_notes']} notes got an id." if given["n_of_notes"] else "Every note has its id already.")
     if given["commit"]:
-        print(f"To take the ids away: git -C {shlex.quote(str(kb))} revert {given['commit'][:10]}")
+        print(f"To remove the ids: git -C {shlex.quote(str(kb))} revert {given['commit'][:10]}")
     return 0
 
 
@@ -968,7 +980,7 @@ def main(argv: list[str]) -> int:
             return 0
         kb = connected()
         if kb is None:
-            print("No KB connected: run `kulmine kb connect PATH`.", file=sys.stderr)
+            print("No KB connected. Run `kulmine kb connect PATH`.", file=sys.stderr)
             return 1
         if options.command == "ai":
             return ai_command(kb, options)
@@ -1000,13 +1012,13 @@ def main(argv: list[str]) -> int:
 
                 linted_kb = ai_copy.copy_path(kb)
                 if not (linted_kb / ".git").exists():
-                    raise Invalid("the agent's branch has no AI copy yet: run `kulmine kb ai path` first")
+                    raise Invalid("AI KB doesn't exist yet. Run `kulmine kb ai path` first.")
             print(json.dumps(lint(linted_kb, own_spelling(linted_kb, options.folder)), ensure_ascii=False, indent=2))
             return 0
         if options.command == "notes":
             folder = own_spelling(kb, options.folder)
             if folder and not (kb / folder).is_dir():
-                raise Invalid(f"{folder} is not a folder of the KB")
+                raise Invalid(f"{folder} is not a folder of the KB.")
             for note in notes(kb, folder):
                 print(kb / note)
             return 0

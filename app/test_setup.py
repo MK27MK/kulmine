@@ -77,7 +77,8 @@ class OnAThrowawayComputer(unittest.TestCase):
     def approve(self, *files: str) -> None:
         store = approvals.Store(self.root)
         for file in files:
-            store.approve_file({"path": file, "sections": {section["key"]: section["text"] for section in store.file_status(file)}})
+            store.approve({"path": file, "sections": {section["key"]: {"text": section["text"], "elements": None}
+                                                      for section in store.file_status(file)}})
 
     def set_up_computer(self) -> None:
         """Give the user every part they can have on this computer."""
@@ -161,12 +162,12 @@ class States(OnAThrowawayComputer):
         written_keys = [key for key, status in self.statuses().items() if status == WRITTEN]
         self.assertEqual(written_keys, ["product", "design", "verify", "security"])
         self.assertIsNone(self.next_key())
-        # The title counts too: a person approves it as they do the section under it.
-        self.assertEqual(self.states()["product"].n_of_unapproved, 2)
-        self.assertEqual(self.action("product"), {"words": "Review 2 sections of PRODUCT.md", "actor": setup.USER,
+        # The title alone holds nothing to review.
+        self.assertEqual(self.states()["product"].n_of_unapproved, 1)
+        self.assertEqual(self.action("product"), {"words": "Review 1 section of PRODUCT.md", "actor": setup.USER,
                                                   "screen": "/context#PRODUCT.md"})
         printed_list = self.run_command()[1]
-        self.assertIn("PRODUCT.md, 2 sections to review", printed_list)
+        self.assertIn("PRODUCT.md, 1 section to review", printed_list)
         self.assertIn("To review a file: kulmine review PRODUCT.md", printed_list)
         self.assertNotIn("Next:", printed_list)
 

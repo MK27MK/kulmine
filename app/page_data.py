@@ -52,7 +52,7 @@ PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
 # The screens of the app that take comments, by the address of their store.
 SCREEN_BY_ADDRESS = {"@screen/architecture": Path(__file__).resolve().parent / "architecture.html"}
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
-OPERATIONS = ("add", "set", "update", "delete")
+OPERATIONS = ("add", "set", "update", "delete", "take_back")
 _lock = threading.Lock()
 
 
@@ -125,21 +125,23 @@ def read(page: Path) -> dict:
 
 def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) -> str:
     """Apply `operation` to one document and return its id: `add` makes a new id, `set` replaces, `update` merges, `delete`
-    removes."""
+    removes, `take_back` removes a comment or a reply until the agent answers it."""
     if operation not in OPERATIONS:
-        raise Invalid(f"operation must be one of {', '.join(OPERATIONS)}")
+        raise Invalid(f"The operation must be one of {', '.join(OPERATIONS)}.")
     if not collection or not isinstance(collection, str) or "/" in collection:
-        raise Invalid("collection must be a name without /")
-    if operation != "delete" and not isinstance(doc, dict):
-        raise Invalid("doc must be a JSON object")
+        raise Invalid("The collection must be a name without a slash.")
+    if operation not in ("delete", "take_back") and not isinstance(doc, dict):
+        raise Invalid("The document must be a JSON object.")
     if operation == "add":
         doc_id = uuid.uuid4().hex[:20]
     if not doc_id or not isinstance(doc_id, str):
-        raise Invalid("id is missing")
+        raise Invalid("The document needs an id.")
     with _lock:
         collections = read(page)
         documents_by_id = collections.setdefault(collection, {})
-        if operation == "delete":
+        if operation == "take_back" and is_answered(collections, collection, doc_id):
+            raise Invalid(f"The agent has already answered, so your {'comment' if collection == 'comments' else 'reply'} stays.")
+        if operation in ("delete", "take_back"):
             documents_by_id.pop(doc_id, None)
         elif operation == "update":
             documents_by_id[doc_id] = {**documents_by_id.get(doc_id, {}), **doc}
@@ -164,6 +166,15 @@ def thread(collections: dict, comment_id: str) -> list[dict]:
     later = [reply for reply in (collections.get("replies") or {}).values()
              if isinstance(reply, dict) and reply.get("comment") == comment_id]
     return turns + sorted(later, key=lambda reply: str(reply.get("at", "")))
+
+
+def is_answered(collections: dict, collection: str, message_id: str) -> bool:
+    """Whether the agent wrote in the thread after this message of the user, a comment or a reply."""
+    if collection == "comments":
+        return any(turn["role"] == "agent" for turn in thread(collections, message_id))
+    reply = (collections.get("replies") or {}).get(message_id) or {}
+    turns = thread(collections, reply.get("comment", ""))
+    return reply in turns and any(turn["role"] == "agent" for turn in turns[turns.index(reply) + 1:])
 
 
 def comment_threads(every_thread: bool = False) -> list[dict]:
@@ -198,9 +209,10 @@ def project_id(root: Path) -> str:
 
 def remember_project(root: Path) -> None:
     """Add the project to the ones whose pages the KB screen lists."""
-    roots = stored_json("projects.json").get("roots") or []
+    stored_projects = stored_json("projects.json")
+    roots = stored_projects.get("roots") or []
     if str(root) not in roots:
-        store_json("projects.json", {"roots": sorted([*roots, str(root)])})
+        store_json("projects.json", {**stored_projects, "roots": sorted([*roots, str(root)])})
 
 
 def projects() -> list[Path]:
@@ -279,7 +291,7 @@ def stored_at(root: Path, address: str) -> Path | None:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine page", description=(__doc__ or "").split("\n\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    reading = commands.add_parser("data", help="print what the user saved on the page")
+    reading = commands.add_parser("data", help="print the user's replies, comments and marks on the page")
     reading.add_argument("file", type=Path)
     reading.add_argument("collection", nargs="?")
     put = commands.add_parser("put", help="write a document as the agent (ID - makes a new one, JSON null deletes)")

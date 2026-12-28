@@ -36,7 +36,12 @@ CODE = re.compile(r"^(?P<fence>`{3,}|~{3,}).*?^(?P=fence)`*~*[ \t]*$|`[^`\n]+`",
 # A wikilink or an embed: its opening, the note it names, and the rest (a heading, an alias, the closing brackets).
 WIKILINK = re.compile(r"(!?\[\[)([^\]|#^\\\n]+)([^\]\n]*\]\])")
 # A markdown link or image to a file of the KB, `[text](Folder/Note.md#Heading)`.
-MARKDOWN_LINK = re.compile(r"(!?\[[^\]\n]*\]\()(<[^>\n]+>|[^)\s]+)(\)|\s+\"[^\"\n]*\"\))")
+MARKDOWN_LINK = re.compile(
+    r"(?P<opening>!?\[[^\]\n]*\]\()(?P<address><[^>\n]+>|[^)\s]+)(?P<closing>\)|\s+\"[^\"\n]*\"\))")
+# A picture or a link in HTML, `<img src="Folder/chart.png">`: its opening up to the address, the address and the quote.
+HTML_LINK = re.compile(
+    r"""(?P<opening><(?:a|img)\s(?:[^<>"']|"[^"]*"|'[^']*')*?(?<=\s)(?:href|src)\s*=\s*["'])(?P<address>[^"'<>\n]+)"""
+    r"""(?P<closing>["'])""", re.I)
 WEB_ADDRESS = re.compile(r"^(?:[a-z][a-z\d+.-]*:|//|#)", re.I)
 
 
@@ -146,7 +151,7 @@ def with_part(path: str, text: str, part: str, value: object) -> str:
         return join_fields(with_field(fields, "aliases", lines), body)
     lines = [line for line in str(value).split("\n") if line.strip()]
     if any(line.strip() == "---" for line in lines) or lines and not FIELD.match(lines[0]):
-        raise kb.Invalid("each property goes on its own line, as `name: value`")
+        raise kb.Invalid("Write each property on its own line, as name: value.")
     kept = [field for field in fields if field[0] in ("id", "summary", "aliases")]
     return join_fields([*kept, *split_fields("---\n" + "\n".join(lines) + "\n---\n")[0]] if lines else kept, body)
 
@@ -169,8 +174,8 @@ def rewritten_links(text: str, renamed: Callable[[str], str | None]) -> str:
         name = renamed(target)
         return match.group(0) if name is None or name == target else f"{match.group(1)}{name}{match.group(3)}"
 
-    def markdown_link(match: re.Match) -> str:
-        written = match.group(2).strip("<>")
+    def link_by_address(match: re.Match) -> str:
+        written = match["address"].strip("<>")
         if WEB_ADDRESS.match(written):
             return match.group(0)
         address, mark, heading = written.partition("#")
@@ -180,10 +185,10 @@ def rewritten_links(text: str, renamed: Callable[[str], str | None]) -> str:
             return match.group(0)
         if target.casefold().endswith(".md") and not name.casefold().endswith(".md"):
             name += ".md"
-        return f"{match.group(1)}{urllib.parse.quote(name, safe='/')}{mark}{heading}{match.group(3)}"
+        return f"{match['opening']}{urllib.parse.quote(name, safe='/')}{mark}{heading}{match['closing']}"
 
     def in_words(words: str) -> str:
-        return MARKDOWN_LINK.sub(markdown_link, WIKILINK.sub(wikilink, words))
+        return HTML_LINK.sub(link_by_address, MARKDOWN_LINK.sub(link_by_address, WIKILINK.sub(wikilink, words)))
 
     pieces, end = [], 0
     for code in CODE.finditer(text):
@@ -207,8 +212,24 @@ def link_targets(text: str) -> list[str]:
 SHOWN_LINK = re.compile(r"!?\[\[([^\]|#^\\\n]+)[^\]|\n]*?(?:\\?\|([^\]\n]*))?\]\]")
 
 
+def with_shown_names(text: str) -> str:
+    """The text with the shown name of each [[link]] in its place."""
+    return SHOWN_LINK.sub(lambda link: link.group(2) or link.group(1).split("/")[-1], text)
+
+
 def without_links(text: str) -> str:
     """The words of the text as a reader sees them, each link by its shown name, without case or spacing: two texts equal
     here differ in their links alone."""
-    shown = SHOWN_LINK.sub(lambda link: link.group(2) or link.group(1).split("/")[-1], text)
-    return " ".join(shown.split()).casefold()
+    return " ".join(with_shown_names(text).split()).casefold()
+
+
+MARKDOWN_LINK_OR_IMAGE = re.compile(r"!?\[([^\]\n]*)\]\([^)\n]*\)")
+TABLE_RULE = re.compile(r"^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t:-]*$", re.MULTILINE)
+LINE_MARK = re.compile(r"^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+|(?:```|~~~).*$)", re.MULTILINE)
+WORD_MARK = re.compile(r"\*{1,3}|~~|==|`|\$|\||(?<!\w)_+|_+(?!\w)")
+
+
+def words_of_markdown(text: str) -> str:
+    """The words of a note's body without the markdown around them, for a search."""
+    shown_text = MARKDOWN_LINK_OR_IMAGE.sub(r"\1", with_shown_names(text))
+    return WORD_MARK.sub("", LINE_MARK.sub("", TABLE_RULE.sub("", shown_text)))

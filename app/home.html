@@ -6,300 +6,339 @@
 <title>kulmine</title>
 <link rel="stylesheet" href="/workspace.css">
 <style>
-:root {
-  /* A page's card: its preview is the page drawn at --preview-width and scaled down to the card. */
-  --card: 280px; --preview-width: 1280px; --preview-ratio: 0.625; --preview-scale: 0.21875; /* 280 / 1280 */
-}
+html { scroll-padding-bottom: var(--dock-room); }
 main { max-width: 1216px; margin: 0 auto; padding: 32px 24px; }
-h1 { font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0 0 24px; }
-h2 { font: 600 20px/28px var(--sans); margin: 0; }
+/* The icon of the last tool ends at the edge of the cards. */
+main > header { display: flex; align-items: center; margin: 0 -10px 24px 0; }
+h1 { flex: 1; font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0; overflow-wrap: anywhere; } h1:focus { outline: none; }
+h2 { font: 600 14px/20px var(--sans); margin: 0; }
+.empty { padding: 48px 0 0; text-align: left; }
 
-.summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
-.tile { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
-  color: inherit; text-decoration: none; text-align: left; align-content: start; cursor: pointer; }
-.tile :is(h3, strong) { font: 600 14px/20px var(--sans); margin: 0; }
-.tile .big { font: 600 32px/40px var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.tile .what { margin: 0; color: var(--muted); }
-@media (hover: hover) and (pointer: fine) { .tile { transition: border-color var(--fast); } .tile:hover { border-color: var(--faint); } }
+#failure { padding: 48px 0; text-align: center; } #failure p { margin: 0 0 16px; color: var(--muted); overflow-wrap: anywhere; } .is-failed > :not(header, #failure) { display: none; }
 
-/* The page type filter: All shows a shelf per type, one type shows its pages as a grid. */
-.types { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 48px; }
-.types button { height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface);
-  color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
-.types button .count { margin-left: 4px; color: inherit; } :is(.types, .shelf) .count { top: 0; }
-.types button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
-@media (hover: hover) and (pointer: fine) { .types button { transition: border-color var(--fast), color var(--fast); }
-  .types button:hover:not([aria-pressed="true"]) { border-color: var(--faint); color: var(--fg); } }
-/* The buttons are 32 px tall to read as chips; a centered pseudo-element gives each a 40 px target. */
-.types button { position: relative; }
-/* -1 px reaches over the 1 px border, so the target is as wide as the whole chip. */
-.types button::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 40px; transform: translateY(-50%); }
-.pages { margin-top: 32px; display: flex; flex-direction: column; gap: 40px; }
-.types[hidden] + .pages { margin-top: 48px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, var(--card)); gap: 24px 16px; }
-.shelf header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.shelf header .name { display: flex; align-items: baseline; gap: 8px; margin-right: auto; }
-.arrow { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 8px;
-  background: var(--surface); color: var(--fg); cursor: pointer; }
-.arrow:disabled { color: var(--faint); cursor: default; }
-@media (hover: hover) and (pointer: fine) { .arrow:hover:not(:disabled) { border-color: var(--faint); } }
-/* On touch a shelf scrolls with a swipe: the arrows would only take room. */
-@media (hover: none) { .arrow { display: none; } }
-.arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.row { display: grid; grid-auto-flow: column; grid-auto-columns: var(--card); gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory;
-  padding: 4px 0 12px; margin-top: -4px; scrollbar-width: thin; overscroll-behavior-x: contain; }
-.card { position: relative; scroll-snap-align: start; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px;
-  background: var(--surface); color: inherit; overflow: hidden; }
-/* The whole card opens the page: the link's box stretches over the card, and the card's own buttons sit above it. */
-.card .open { color: inherit; text-decoration: none; }
-.card .open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
-/* A shelf clips at its edges, so a card's focus ring goes inside the card. */
-.card .open:focus-visible { outline: none; }
-.card:has(.open:focus-visible) { outline: 2px solid var(--fg); outline-offset: -2px; }
-.card .tools { position: absolute; z-index: 2; right: 4px; bottom: 4px; display: flex; }
-.card .ibtn { background: var(--surface); }
-@media (hover: hover) and (pointer: fine) { .card .tools { opacity: 0; transition: opacity var(--fast); }
-  .card:hover .tools, .card:focus-within .tools { opacity: 1; } }
-.card .rename { position: relative; z-index: 2; width: 100%; font: 600 14px/20px var(--sans); padding: 2px 6px; margin: -3px -7px;
-  border: 1px solid var(--faint); border-radius: 6px; background: var(--bg); color: inherit; }
-@media (hover: hover) and (pointer: fine) { .card { transition: border-color var(--fast); } .card:hover { border-color: var(--faint); } }
-/* The preview is the page itself, inert: its scripts run, but it takes no pointer or keyboard. It has no sandbox: a
-   page draws itself with scripts that read this app's API, and a sandbox that allows both gives no protection. */
-.preview { position: relative; aspect-ratio: 1 / var(--preview-ratio); overflow: hidden; background: var(--bg); border-bottom: 1px solid var(--line); }
-.preview iframe { position: absolute; top: 0; left: 0; width: var(--preview-width); height: calc(var(--preview-width) * var(--preview-ratio));
-  border: 0; transform: scale(var(--preview-scale)); transform-origin: 0 0; pointer-events: none; background: var(--surface); }
-.card .body { display: grid; gap: 4px; padding: 12px 16px 16px; }
-.card .title { font: 600 14px/20px var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  overflow-wrap: anywhere; min-height: 40px; }
-.card time { color: var(--muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
-#no-pages { padding: 48px 0 0; text-align: left; }
-@media (prefers-reduced-motion: reduce) { .tile, .card, .arrow, .types button, .tools { transition: none !important; } }
+/* ---- One tile for each section of the app: how much waits there, and where to start. */
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.tile { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; text-decoration: none; text-align: left; cursor: pointer; }
+.tile :is(strong, .big, .unit, .next) { display: block; } .tile strong { font-weight: 600; }
+/* The room of a filled tile, so the pages stay in place when the counts arrive. */
+.tile:has(.state:empty) { min-height: 158px; }
+.big { margin-top: 4px; font: 600 32px/40px var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.unit { margin-top: 4px; color: var(--muted); } .next { margin-top: 8px; overflow-wrap: anywhere; }
+.tile.is-quiet { background: none; } .is-quiet h2 { color: var(--muted); }
+
+/* ---- The filter by page type. */
+.types { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 40px; }
+.types button { position: relative; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.types .count { top: 0; color: inherit; }
+.types [aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+/* A chip is 32 px tall and answers over 40, 44 on a touch screen; -1 px reaches over its border. */
+.types button::after { content: ""; position: absolute; inset: -5px -1px; }
+
+/* ---- The pages, as cards. The preview is the page itself at half its size. */
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 24px; } .pages:empty { display: none; }
+.types[hidden] + .pages { margin-top: 40px; }
+.card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+/* The whole card opens the page: the link's box covers the card, under the card's own tools. */
+.open { color: inherit; text-decoration: none; } .open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.open:focus-visible { outline: none; } .card:has(.open:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
+/* The preview takes no pointer or keyboard. It has no sandbox: a page draws itself with scripts that read this app's API, and a
+   sandbox that allows both gives no protection. */
+.preview { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-bottom: 1px solid var(--line); }
+.preview iframe { position: absolute; top: 0; left: 0; width: 200%; height: 200%; border: 0; transform: scale(.5); transform-origin: 0 0; pointer-events: none; background: var(--surface); }
+.card h2 { margin: 12px 16px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.about { display: flex; align-items: center; gap: 12px; padding: 0 4px 4px 16px; color: var(--muted); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.about .type { margin-right: 8px; color: var(--fg); } .is-one-type .type { display: none; }
+.tools { position: relative; z-index: 2; display: flex; margin-left: auto; }
+.rename { position: relative; z-index: 2; margin: 9px 9px -3px; padding: 2px 6px; border: 1px solid var(--field); border-radius: 4px; background: var(--bg); font: 600 14px/20px var(--sans); }
+
+@media (hover: hover) and (pointer: fine) {
+  .tile, .card, .types button { transition: border-color var(--fast), color var(--fast); } .tools { opacity: 0; transition: opacity var(--fast); }
+  .tile:hover, .card:hover, .types button:hover:not([aria-pressed="true"]) { border-color: var(--faint); } .types button:hover:not([aria-pressed="true"]) { color: var(--fg); }
+  .card:is(:hover, :has(:focus-visible)) .tools { opacity: 1; }
+}
+@media (pointer: coarse) { .types { gap: 12px 8px; } .types button::after { inset: -7px -1px; } .rename { font-size: 16px; } }
+@media (forced-colors: active) { .types [aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
+@media (prefers-reduced-motion: reduce) { .tile, .card, .types button, .tools { transition: none; } }
+
+@media (max-width: 760px) { .pages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* ---- On a phone a tile gives its number inside the sentence, and the pages are the rows of one list. */
+@media (max-width: 600px) {
+  main { padding: 16px; } main > header { margin-bottom: 16px; }
+  .summary { gap: 8px; } .tile:has(.state:empty) { min-height: 98px; }
+  .tile :is(.big, .unit) { display: inline; font: inherit; letter-spacing: normal; color: var(--muted); } .next { margin-top: 4px; }
+  .types { margin-top: 24px; } .pages, .types[hidden] + .pages { margin-top: 16px; }
+  .pages { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px 4px 12px 16px; border: 0; border-radius: 0; box-shadow: 0 -1px var(--line); }
+  .card:has(.open:focus-visible) { outline-offset: -2px; } .preview { display: none; }
+  .card h2 { grid-area: 1 / 1; margin: 0; } .rename { grid-area: 1 / 1; margin: -3px 4px -3px -7px; }
+  .about { display: contents; } .about .when { grid-area: 2 / 1; margin-top: 4px; } .tools { grid-area: 1 / 2 / 3; }
+}
 </style>
 </head>
 <body>
 <main>
-  <h1 id="project">kulmine</h1>
+  <header><h1 id="project" tabindex="-1">kulmine</h1>
+    <button type="button" id="undo" data-tool="undo" disabled></button>
+    <button type="button" id="redo" data-tool="redo" disabled></button></header>
+  <div id="failure" role="alert" hidden><p id="reason"></p><button type="button" class="btn" id="retry">Try again</button></div>
   <div class="summary">
-    <a class="tile" href="/context"><h3>Context</h3><span class="big" id="n-to-review">–</span><p class="what">sections and terms to review</p></a>
-    <a class="tile" href="/architecture"><h3>Architecture</h3><span class="big" id="n-of-harness-sections">–</span>
-      <p class="what">sections of harness files to review</p></a>
-    <a class="tile" href="/kb"><h3><abbr title="Knowledge base: your notes and the agent's">KB</abbr></h3><span class="big" id="n-of-differences">–</span>
-      <p class="what" id="kb-state">differences between My KB and AI KB</p></a>
-    <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong><span class="big" id="later-n"></span>
-      <span class="what" id="later-what"></span></button>
+    <a class="tile" id="context" href="/context"><h2>Context</h2><span class="state"></span></a>
+    <a class="tile" id="architecture" href="/architecture"><h2>Architecture</h2><span class="state"></span></a>
+    <a class="tile" id="kb" href="/kb"><h2><abbr title="Knowledge base: your notes and the agent's">KB</abbr></h2><span class="state"></span></a>
+    <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong> <span class="state"></span></button>
   </div>
   <div class="types" id="types" role="group" aria-label="Page type" hidden></div>
   <div class="pages" id="pages"></div>
-  <p class="empty" id="no-pages" hidden>No kulmine page in <code>.kulmine/pages/</code> yet.</p>
+  <p class="empty" id="no-pages" role="status">Loading…</p>
 </main>
 <script type="module">
-import { escapeHtml as esc, post, toast } from "/shared.js";
-import { DEFAULT_KINDS, KBModel } from "/kb_tree.js";
+import { escapeHtml, rich, toolHTML } from "/actions.js";
+import { Changes, watchFailure } from "/changes.js";
+import { GLOSSARY, countWaiting } from "/context_part.js";
+import { DEFAULT_KINDS, KBModel, titleOf } from "/kb_tree.js";
 import { openFinder, saveMark } from "/later.js";
-import { askReason } from "/reason_menu.js";
-const $ = selector => document.querySelector(selector);
-const get = path => fetch(path, { cache: "no-store" }).then(response => response.json());
-const arrows = {
-  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
-  forward: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>',
-};
+import { hideToast, post, read } from "/shared.js";
+import { byName, plural, shortPath } from "/tree.js";
+const $ = (selector, element = document) => element.querySelector(selector);
+const main = $("main"), heading = $("h1"), grid = $("#pages");
+
+// ---- The tiles. One with nothing left to do keeps a line of text alone.
+/** Shows on a tile the number of things to do, `count` with its `unit`, and the `next` step, linked to `href`. */
+function showWork(tile, { count, unit, next = "", href }) {
+  tile.classList.remove("is-quiet");
+  if (href) tile.href = href;
+  $(".state", tile).innerHTML = `<span class="big">${count}</span> <span class="unit">${unit}</span> ${next && `<span class="next">${escapeHtml(next)}</span>`}`;
+}
+function showNoWork(tile, state, next = "") {
+  tile.classList.add("is-quiet");
+  tile.href = tile.pathname;
+  $(".state", tile).innerHTML = `<span class="unit">${escapeHtml(state)}</span> ${next && `<span class="next">${escapeHtml(next)}</span>`}`;
+}
+
+const depthOf = ({ path }) => path.split("/").length;
+/** The first file to review: a file with changes since the user's approval comes first, then the nearest to the project's root. */
+const firstToReview = files => files.filter(countWaiting).sort((first, second) =>
+  Boolean(second.changed) - Boolean(first.changed) || depthOf(first) - depthOf(second) || byName(first.path, second.path))[0];
+
+function showFilesToReview(tile, files, { addressOf, stateWithoutFiles }) {
+  const file = firstToReview(files);
+  if (!file) return showNoWork(tile, files.length ? "All approved" : stateWithoutFiles);
+  const n_of_terms = files.filter(({ path }) => path === GLOSSARY).reduce((total, glossary) => total + countWaiting(glossary), 0);
+  const count = files.reduce((total, reviewedFile) => total + countWaiting(reviewedFile), 0), ending = count === 1 ? "" : "s";
+  const kinds = [count > n_of_terms && `section${ending}`, n_of_terms && `term${ending}`].filter(Boolean);
+  showWork(tile, { count, unit: `${kinds.join(" and ")} to review`, href: addressOf(encodeURIComponent(file.path)),
+    next: `Start with ${file.path === GLOSSARY ? "the glossary" : shortPath(file.path)}` });
+}
+
+function showReview({ project, files }) {
+  heading.textContent = project;
+  document.title = `${project} | kulmine`;
+  showFilesToReview($("#context"), files.filter(file => !file.is_harness), { addressOf: path => `/context#${path}`, stateWithoutFiles: "No docs yet" });
+  showFilesToReview($("#architecture"), files.filter(file => file.is_harness), { addressOf: path => `/architecture?file=${path}`, stateWithoutFiles: "No harness files yet" });
+}
+
+function showKB(kbState) {
+  const tile = $("#kb");
+  if (!kbState.kb) return showNoWork(tile, "No KB connected", "Connect a KB");
+  const model = new KBModel(kbState);
+  if (!kbState.has_agent) return showNoWork(tile, `${plural(model.files.length, "note")} in My KB`);
+  const isShown = entry => model.differs(entry, DEFAULT_KINDS), count = model.differences.filter(isShown).length;
+  if (!count) return showNoWork(tile, "My KB and AI KB match");
+  // The agent's changes wait for the user; the user's own are only news for the agent.
+  const entry = [...model.agentDifferences, ...model.differences].find(isShown);
+  showWork(tile, { count, unit: `difference${count === 1 ? "" : "s"} between My KB and AI KB`, next: `Start with ${titleOf(entry.mine || entry.ai)}`,
+    href: `/kb#${encodeURIComponent(entry.key)}` });
+}
+
+/** The passages the user marked for later on the pages: the tile shows only while there are any. */
+function showMarks({ pages: markedPages }) {
+  const count = markedPages.reduce((total, page) => total + Object.keys(page.marks).length, 0);
+  $("#later").hidden = !count;
+  showWork($("#later"), { count, unit: count === 1 ? "passage to read" : "passages to read" });
+}
+const refreshMarks = () => read("/api/marks").then(showMarks).catch(() => { /* The next reading of the project shows them. */ });
+$("#later").addEventListener("click", () => openFinder({
+  opener: $("#later"),
+  read({ path, id, saved }) {
+    const save = passage => saveMark(path, id, passage).then(refreshMarks);
+    return changes.make({ label: "Marked as read", run: () => save(null), takeBack: () => save(saved) });
+  },
+}));
+
+// ---- The pages, the newest first.
 // A page type is the folder it sits in, like `user-story`: shown as "User story", unless its name keeps its hyphen.
 const HYPHENATED_TYPES = new Set(["self-improvement"]);
 const typeLabel = type => {
-  if (!type) return "Other pages";
   const label = type[0].toUpperCase() + type.slice(1);
   return HYPHENATED_TYPES.has(type) ? label : label.replaceAll("-", " ");
 };
-const pageUrl = page => "/pages/" + page.path.split("/").map(encodeURIComponent).join("/");
+// The type the user chose in the filter, null for all of them; kept in the address so a reload keeps it.
+let pages = [], chosenType = new URLSearchParams(location.hash.slice(1)).get("type");
+const cardByPath = new Map();
+const pageOf = card => pages.find(({ path }) => path === card.dataset.path);
+const shownCards = () => [...grid.children].filter(card => !card.hidden);
 
-const icons = {
-  rename: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m14 6 4 4"/></svg>',
-  delete: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>',
-};
-
-function card(page) {
-  const url = pageUrl(page), modified = new Date(page.modified * 1000);
-  return `<article class="card" data-path="${esc(page.path)}">
-    <div class="preview"><iframe src="${url}" loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe></div>
-    <div class="body"><a class="open title" href="${url}" target="_blank" rel="noopener">${esc(page.title)}</a>
-      <time datetime="${modified.toISOString()}">${modified.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</time></div>
-    <div class="tools">
-      <button type="button" class="ibtn" data-act="rename" aria-label="Rename" data-tip="Rename">${icons.rename}</button>
-      <button type="button" class="ibtn" data-act="delete" aria-label="Delete" data-tip="Delete" data-key="⌫">${icons.delete}</button></div>
-  </article>`;
+function newCard({ path, type }) {
+  const card = document.createElement("article"), address = `/pages/${path.split("/").map(encodeURIComponent).join("/")}`;
+  card.className = "card";
+  card.dataset.path = path;
+  card.innerHTML = `<div class="preview"><iframe loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe></div>
+    <h2><a class="open" href="${escapeHtml(address)}" target="_blank" rel="noopener"></a></h2>
+    <div class="about"><span class="when">${type && `<span class="type">${escapeHtml(typeLabel(type))}</span> `}<time></time></span>
+      <span class="tools">${toolHTML("rename")}${toolHTML("delete", { key: "⌘⌫" })}</span></div>`;
+  return card;
 }
 
-// The page type the filter shows, "" for all of them; kept in the address so a reload keeps it.
-let pages = [], shownType = new URLSearchParams(location.hash.slice(1)).get("type") ?? "";
+function fillCard(card, { title, modified }) {
+  const link = $(".open", card), modifiedAt = new Date(modified * 1000), time = $("time", card);
+  link.textContent = title;
+  link.setAttribute("aria-label", `${title}, opens in a new tab`);
+  $('[data-act="rename"]', card).setAttribute("aria-label", `Rename ${title}`);
+  $('[data-act="delete"]', card).setAttribute("aria-label", `Delete ${title}`);
+  if (time.dateTime === modifiedAt.toISOString()) return;
+  time.dateTime = modifiedAt.toISOString();
+  time.textContent = modifiedAt.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  $("iframe", card).src = link.href;
+}
 
-// With All, one shelf per page type, the type with the newest page first (pages come from the server newest first);
-// with one type, that type's pages in a grid.
+/** Draws the filter and the cards. A card that stays keeps its element, and with it the preview and the focus. */
 function showPages() {
-  const pagesByType = new Map();
-  for (const page of pages) {
-    if (!pagesByType.has(page.type)) pagesByType.set(page.type, []);
-    pagesByType.get(page.type).push(page);
-  }
-  if (!pagesByType.has(shownType)) shownType = "";
+  const focused = document.activeElement, isFilterFocused = $("#types").contains(focused);
+  const focusedCard = focused.closest(".card"), focusedPlace = shownCards().indexOf(focusedCard);
+  const types = [...new Set(pages.map(({ type }) => type))];
+  // A type without pages left shows all of them, and shows again when an undo brings one of its pages back.
+  const shownType = types.includes(chosenType) ? chosenType : null;
+  $("#no-pages").textContent = pages.length ? "" : "No pages yet. Ask the agent for a plan, a report or an interview.";
   $("#no-pages").hidden = pages.length > 0;
-  $("#types").hidden = pagesByType.size < 2;
-  $("#types").innerHTML = [["", pages.length], ...[...pagesByType].map(([type, typePages]) => [type, typePages.length])].map(([type, count]) =>
-    `<button type="button" data-type="${esc(type)}" aria-pressed="${type === shownType}">${esc(type ? typeLabel(type) : "All")}<span class="count">${count}</span></button>`).join("");
-  const shelves = shownType ? [[shownType, pagesByType.get(shownType)]] : [...pagesByType];
-  $("#pages").innerHTML = shelves.map(([type, typePages]) => `<section class="shelf" aria-label="${esc(typeLabel(type))}">
-    <!-- The name's auto margin pushes the arrows to the row's right edge: the gap follows the width on purpose. -->
-    <header><span class="name" data-ui-ignore="gap"><h2>${esc(typeLabel(type))}</h2><span class="count">${typePages.length}</span></span>
-      ${shownType ? "" : `<button type="button" class="arrow" data-step="-1" aria-label="Earlier pages">${arrows.back}</button>
-      <button type="button" class="arrow" data-step="1" aria-label="Older pages">${arrows.forward}</button>`}</header>
-    <div class="${shownType ? "grid" : "row"}">${typePages.map(card).join("")}</div>
-  </section>`).join("");
-  if (shownType) return;
-  for (const shelf of document.querySelectorAll(".shelf")) {
-    const row = shelf.querySelector(".row");
-    row.addEventListener("scroll", () => updateArrows(shelf), { passive: true });
-    updateArrows(shelf);
+
+  const chipHTML = (label, count, type) => `<button type="button"${type === null ? "" : ` data-type="${escapeHtml(type)}"`} aria-pressed="${type === shownType}">${escapeHtml(label)} <span class="count">${count}</span></button>`;
+  $("#types").hidden = types.length < 2;
+  $("#types").innerHTML = chipHTML("All", pages.length, null)
+    + types.map(type => chipHTML(type ? typeLabel(type) : "Other", pages.filter(page => page.type === type).length, type)).join("");
+  if (isFilterFocused) $('#types [aria-pressed="true"]').focus({ preventScroll: true });
+
+  grid.classList.toggle("is-one-type", shownType !== null);
+  for (const [path, card] of cardByPath) {
+    if (pages.some(page => page.path === path)) continue;
+    card.remove();
+    cardByPath.delete(path);
   }
-}
-// The arrows step a shelf by what it shows; each is off at its end, and both go when every card fits.
-function updateArrows(shelf) {
-  const row = shelf.querySelector(".row"), [back, forward] = shelf.querySelectorAll(".arrow");
-  const fits = row.scrollWidth <= row.clientWidth + 1;
-  back.hidden = forward.hidden = fits;
-  back.disabled = row.scrollLeft <= 1;
-  forward.disabled = row.scrollLeft + row.clientWidth >= row.scrollWidth - 1;
-}
-$("#pages").addEventListener("click", event => {
-  const arrow = event.target.closest(".arrow");
-  if (!arrow) return;
-  const row = arrow.closest(".shelf").querySelector(".row");
-  const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  row.scrollBy({ left: Number(arrow.dataset.step) * (row.clientWidth - 32), behavior: smooth ? "smooth" : "auto" });
-});
-// ---- The passages the user marked for later on the pages: the tile shows only while there are any.
-async function showLater() {
-  const answer = await get("/api/marks").catch(() => null);
-  if (!answer) return;
-  const n_of_marks = answer.pages.reduce((total, page) => total + Object.keys(page.marks).length, 0);
-  $("#later").hidden = !n_of_marks;
-  $("#later-n").textContent = n_of_marks;
-  $("#later-what").textContent = n_of_marks === 1 ? "passage to read" : "passages to read";
-}
-$("#later").addEventListener("click", () => openFinder({
-  opener: $("#later"),
-  read: ({ path, id, saved }) => record({ kind: "read", path, id, saved }, "Marked as read"),
-}));
-// ---- Renaming and deleting a page, and marking a passage as read. Each one goes on the undo history: a deleted page waits
-// in the trash of the app, out of the project, until an undo puts it back.
-const done = [], undone = [];
-// Runs one change forwards (`ahead`) or backwards, and shows the pages and the marks that follow from it. Returns the id of
-// the correction the change makes, "" for none.
-async function apply(change, ahead) {
-  if (change.kind === "read") {
-    await saveMark(change.path, change.id, ahead ? null : change.saved);
-    showLater();
-    return "";
-  }
-  const answer = change.kind === "delete"
-    ? await post(ahead ? "/api/pages/delete" : "/api/pages/restore", { path: change.path })
-    : await post("/api/pages/rename", { path: change.path, title: ahead ? change.title : change.oldTitle });
-  pages = answer.pages;
-  if (change.kind === "rename") {
-    const title = document.querySelector(`.card[data-path="${CSS.escape(change.path)}"] .title`);
-    if (title) title.textContent = ahead ? change.title : change.oldTitle; else showPages();
-  } else showPages();
-  showLater();
-  return answer.correction;
-}
-async function record(change, message) {
-  try {
-    const correctionId = await apply(change, true);
-    done.push(change);
-    undone.length = 0;
-    toast(message, undo);
-    askReason(correctionId);
-  } catch (error) { toast(error.message); }
-}
-// A change the app could not take back, or make again, stays in its history for another try.
-async function undo() {
-  const change = done.pop(); if (!change) return;
-  askReason("");
-  try { await apply(change, false); undone.push(change); toast("Undone"); } catch (error) { done.push(change); toast(error.message); }
-}
-async function redo() {
-  const change = undone.pop(); if (!change) return;
-  try { await apply(change, true); done.push(change); toast("Redone", undo); } catch (error) { undone.push(change); toast(error.message); }
-}
-function startRename(cardEl) {
-  const page = pages.find(entry => entry.path === cardEl.dataset.path), title = cardEl.querySelector(".title");
-  const field = document.createElement("input");
-  field.className = "rename"; field.value = page.title; field.setAttribute("aria-label", "Name of the page");
-  title.hidden = true; title.after(field); field.focus(); field.select();
-  let finished = false;
-  const finish = save => {
-    if (finished) return; finished = true;
-    field.remove(); title.hidden = false;
-    const name = field.value.trim();
-    if (save && name && name !== page.title)
-      record({ kind: "rename", path: page.path, title: name, oldTitle: page.title }, `Renamed to ${name}`);
-  };
-  field.addEventListener("keydown", event => {
-    if (event.key === "Enter") { event.preventDefault(); finish(true); }
-    if (event.key === "Escape") finish(false);
+  pages.forEach((page, place) => {
+    if (!cardByPath.has(page.path)) cardByPath.set(page.path, newCard(page));
+    const card = cardByPath.get(page.path);
+    fillCard(card, page);
+    card.hidden = shownType !== null && page.type !== shownType;
+    if (grid.children[place] !== card) grid.insertBefore(card, grid.children[place] ?? null);
   });
-  field.addEventListener("blur", () => finish(true));
+  if (!focusedCard || focusedCard.isConnected) return;
+  // The focus goes from a deleted page to the next page.
+  const nextCard = shownCards()[focusedPlace] ?? shownCards().at(-1);
+  (nextCard ? $(focused.dataset.act ? `[data-act="${focused.dataset.act}"]` : ".open", nextCard) : heading).focus({ preventScroll: true });
 }
-$("#pages").addEventListener("click", event => {
-  const button = event.target.closest("button[data-act]");
-  if (!button) return;
-  const cardEl = button.closest(".card"), page = pages.find(entry => entry.path === cardEl.dataset.path);
-  if (button.dataset.act === "rename") startRename(cardEl);
-  if (button.dataset.act === "delete") record({ kind: "delete", path: page.path }, `Deleted ${page.title}`);
-});
-document.addEventListener("keydown", event => {
-  if (event.defaultPrevented || event.target.closest?.("input, textarea")) return;
-  const mod = event.metaKey || event.ctrlKey;
-  if (mod && event.key.toLowerCase() === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); }
-  else if (mod && event.key.toLowerCase() === "y") { event.preventDefault(); redo(); }
-  else if ((event.key === "Delete" || event.key === "Backspace") && document.activeElement?.closest?.(".card")) {
-    const cardEl = document.activeElement.closest(".card"), page = pages.find(entry => entry.path === cardEl.dataset.path);
-    record({ kind: "delete", path: page.path }, `Deleted ${page.title}`);
-  }
-});
 
 $("#types").addEventListener("click", event => {
-  const button = event.target.closest("button[data-type]");
-  if (!button) return;
-  shownType = button.dataset.type;
-  history.replaceState(null, "", shownType ? "#type=" + encodeURIComponent(shownType) : location.pathname);
+  const chip = event.target.closest("button");
+  if (!chip) return;
+  chosenType = chip.dataset.type ?? null;
+  history.replaceState(null, "", chosenType === null ? location.pathname : `#type=${encodeURIComponent(chosenType)}`);
   showPages();
 });
-addEventListener("resize", () => { if (!shownType) document.querySelectorAll(".shelf").forEach(updateArrows); });
 
-get("/api/review/files").then(({ project, files }) => {
-  $("#project").textContent = project;
-  document.title = `kulmine · ${project}`;
-  // The terms of the glossary count among the parts of its file.
-  const countToReview = isHarness => files.filter(file => file.is_harness === isHarness)
-    .reduce((total, file) => total + file.new + file.changed, 0);
-  $("#n-to-review").textContent = countToReview(false);
-  $("#n-of-harness-sections").textContent = countToReview(true);
+// ---- Renaming and deleting a page. A deleted page waits in the trash of the app, out of the project, until an undo puts it
+// back.
+const changes = new Changes({ undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => "", refresh: load });
+
+/** Sends a change of a page, and shows the pages and the marks that follow from it. */
+async function changePage(action, body) {
+  const answer = await post(`/api/pages/${action}`, body);
+  pages = answer.pages;
+  showPages();
+  refreshMarks();
+  return answer;
+}
+
+function deletePage({ path, title }) {
+  changes.make({ label: `Deleted ${title}`, run: () => changePage("delete", { path }), async takeBack() {
+    await changePage("restore", { path });
+    if (document.activeElement === document.body) $(".open", cardByPath.get(path)).focus({ preventScroll: true });
+  } });
+}
+
+function startRename(card) {
+  const { path, title } = pageOf(card), titleRow = $("h2", card), field = document.createElement("input");
+  field.className = "rename";
+  field.value = title;
+  field.setAttribute("aria-label", "Page name");
+  titleRow.hidden = true;
+  titleRow.after(field);
+  field.select();
+  let isFinished = false;
+  const finish = ({ isSaved, isFocusReturned = false }) => {
+    if (isFinished) return;
+    isFinished = true;
+    field.remove();
+    titleRow.hidden = false;
+    if (isFocusReturned) $('[data-act="rename"]', card).focus({ preventScroll: true });
+    const newTitle = field.value.trim(), renameTo = name => changePage("rename", { path, title: name });
+    if (isSaved && newTitle && newTitle !== title) changes.make({ label: `Renamed to ${newTitle}`, run: () => renameTo(newTitle), takeBack: () => renameTo(title) });
+  };
+  field.addEventListener("keydown", event => {
+    if (event.isComposing || !["Enter", "Escape"].includes(event.key)) return;
+    event.preventDefault();
+    finish({ isSaved: event.key === "Enter", isFocusReturned: true });
+  });
+  field.addEventListener("blur", () => finish({ isSaved: true }));
+}
+
+grid.addEventListener("click", event => {
+  const tool = event.target.closest("button[data-act]"), card = tool?.closest(".card");
+  if (!card) return;
+  if (tool.dataset.act === "rename") startRename(card); else deletePage(pageOf(card));
 });
-// The tile of the marks takes its place first, so the pages under it never move.
-Promise.all([get("/api/pages"), showLater()]).then(([answer]) => { pages = answer.pages; showPages(); });
-// The marks open in a tab of their own, and may be read there.
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") showLater(); });
-get("/api/kb/state").then(kbState => {
-  if (!kbState.kb) { $("#kb-state").textContent = "your notes are not connected yet"; return; }
-  // Without a version of the agent there is nothing to compare: the tile counts the notes.
-  if (!kbState.has_agent) {
-    $("#n-of-differences").textContent = kbState.entries.length;
-    $("#kb-state").textContent = "notes in My KB";
-    return;
+document.addEventListener("keydown", event => {
+  const card = event.target.closest?.(".card"), isDelete = event.key === "Delete" || event.key === "Backspace" && (event.metaKey || event.ctrlKey);
+  if (event.defaultPrevented || !card || !isDelete || event.target.matches("input")) return;
+  event.preventDefault();
+  deletePage(pageOf(card));
+});
+
+// ---- Reading the project, at the start and each time the user comes back to the tab.
+/** Shows the reason of a failed reading in place of the page, whose links would fail too. An empty reason brings the page back. */
+function showFailure(reason) {
+  const wasFailed = !$("#failure").hidden;
+  $("#reason").innerHTML = rich(reason);
+  $("#failure").hidden = !reason;
+  main.classList.toggle("is-failed", Boolean(reason));
+  if (reason) {
+    // The reason is on the page: the toast of a change that failed would repeat it.
+    hideToast();
+    $("#retry").focus();
+  } else if (wasFailed) heading.focus();
+}
+$("#retry").addEventListener("click", load);
+
+/** Reads the KB. An unreadable KB tells the reason on its own tile, and the pages stay in sight. */
+async function readKB() {
+  try { showKB(await read("/api/kb/state")); } catch (error) {
+    if (!error.answer) throw error;
+    showNoWork($("#kb"), error.message);
   }
-  const model = new KBModel(kbState);
-  $("#n-of-differences").textContent = model.differences.filter(entry => model.differs(entry, DEFAULT_KINDS)).length;
-});
+}
+
+async function load() {
+  // Each part shows as soon as it is read.
+  const readings = [readKB(), read("/api/review/files").then(showReview), read("/api/marks").then(showMarks),
+    read("/api/pages").then(answer => { pages = answer.pages; showPages(); })];
+  try {
+    await Promise.all(readings);
+    showFailure("");
+  } catch (error) { showFailure(error.message); }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
+watchFailure({ hasFailed: () => !$("#failure").hidden, retry: load });
+load();
 </script>
 <script src="/nav.js"></script>
+<script src="/projects.js"></script>
 </body>
 </html>

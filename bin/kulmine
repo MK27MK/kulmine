@@ -3,8 +3,9 @@
 
   kulmine open [SCREEN] [--no-open]     starts kulmine's web app for the git repository you are in, as a background
                                         server that stops after 30 minutes idle; prints its address and, if output
-                                        is a terminal, opens it in the browser (--no-open: only print the address;
-                                        --open: open it in the browser from a script too).
+                                        is a terminal, opens it, in the desktop app when that app is installed,
+                                        otherwise in the browser (--no-open: only print the address; --open: open
+                                        it from a script too).
                                         Its screens: the home page with the project's pages, context (the review of
                                         the docs, the decisions and the glossary), kb (My KB, your notes, beside AI
                                         KB, the agent's notes), architecture (the harness files, to review on the
@@ -17,6 +18,11 @@
                                         prints also the parts this project has no use for, --json every part for a
                                         program
   kulmine setup skip PART               stops proposing PART; restore PART proposes it again
+  kulmine app [--no-open]               builds kulmine's desktop app for macOS, puts it in /Applications and opens
+                                        it: one window for all your projects. From then on the app updates itself
+  kulmine projects                      prints the folder of each project in the app's sidebar, one per line
+  kulmine projects add PATH             adds the project of the git repository around PATH to the sidebar
+  kulmine projects remove PATH          takes a project out of the sidebar; its files stay
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
                                         comments, your marks for later) as JSON
@@ -75,9 +81,22 @@
                                         commit, the Claude Code session and subagent that wrote it, your request
                                         behind it and the command that reopens the session
 
+  kulmine privacy words [suggest]       prints your list of private names, which no push to a public repository may
+                                        contain; suggest proposes the names of your private projects, and add NAME...
+                                        and remove NAME... change the list
+  kulmine privacy check [REVISION...]   looks for personal data in commits, by default the ones no remote has
+  kulmine privacy allow CODE...         lets a false alarm of a stopped push through, in this repository
+  kulmine privacy install               adds the check to the repository's pre-push hook, as each session does, and
+                                        removes a core.hooksPath that names a missing folder
+
   kulmine linear                        connects the project you are in to its own Linear workspace: asks once per
                                         workspace for the OAuth app the agent signs with and writes the project's
                                         MCP server; --me takes your personal API key, and the agent writes as you
+
+  kulmine cloud secret                  walks you through the form that gives the project's cloud sessions its Linear
+                                        credential: puts each field's text on the clipboard, the secret hidden
+  kulmine cloud brief | test            prints the instructions for the cloud session that creates the project's
+                                        cloud environment, or for the one that checks it
 
 Every open, corrections, review and glossary command accepts --root DIR for another repository. `kulmine review --help` gives the details.
 """
@@ -91,14 +110,18 @@ from pathlib import Path
 PLUGIN = Path(__file__).resolve().parents[1]
 COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "setup": PLUGIN / "app" / "setup.py",
+            "app": PLUGIN / "app" / "desktop.py",
+            "projects": PLUGIN / "app" / "projects.py",
             "page": PLUGIN / "app" / "page_data.py",
             "corrections": PLUGIN / "app" / "corrections.py",
             "kb": PLUGIN / "app" / "kb.py",
             "review": PLUGIN / "skills" / "context-review" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "issue-tracking" / "scripts" / "linear.py",
+            "cloud": PLUGIN / "skills" / "cloud-sessions" / "scripts" / "cloud.py",
             "harness": PLUGIN / "hooks" / "instructions" / "harness_files.py",
-            "blame": PLUGIN / "hooks" / "git" / "blame.py"}
+            "blame": PLUGIN / "hooks" / "git" / "blame.py",
+            "privacy": PLUGIN / "hooks" / "git" / "privacy.py"}
 
 
 def main(argv: list[str]) -> int:

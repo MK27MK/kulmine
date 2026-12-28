@@ -48,7 +48,7 @@ class Routes(TwoSides):
                                     base="Return over volatility.")
         self.assertEqual((status, edit_reply["saved"]), (200, "Return per risk"))
         self.assertNotEqual(self.state()["version"], state["version"])
-        self.assertEqual(self.state()["undo"], "Sharpe ratio edited.")
+        self.assertEqual(self.state()["undo"], "Edited Sharpe ratio")
         self.assertEqual(self.change("undo")[0], 200)
         self.assertEqual(self.body(self.kb, SHARPE), "Return over volatility.")
 

@@ -14,22 +14,9 @@ For the `kulmine` command in the terminal, link the clone's `bin/kulmine` into y
 
 ## Working on kulmine in a cloud session
 
-A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Create a cloud environment for this repository at [claude.ai/code](https://claude.ai/code), with this setup script and your own workspace, team and KB:
+A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Ask Claude, in a session on your computer, to set up the cloud sessions of this repository: the `cloud-sessions` skill leads you through it.
 
-```bash
-#!/bin/bash
-set -eu
-mkdir -p ~/.claude/skills /home/user/.kulmine
-ln -sfn /home/user/kulmine ~/.claude/skills/kulmine
-cat > /home/user/.kulmine/config.json <<'EOF'
-{"tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"}, "kb": {"repository": "you/notes"}}
-EOF
-cat > /home/user/.mcp.json <<'EOF'
-{"mcpServers": {"linear-acme": {"type": "http", "url": "https://mcp.linear.app/mcp"}}}
-EOF
-```
-
-The session loads kulmine from its own clone, so it runs the branch it works on. The two files go in the folder above the clone, where Claude Code and kulmine look for them after the clone itself. Then add the Linear credential to the environment, as [Cloud sessions](skills/issue-tracking/linear-configuration.md#cloud-sessions) explains.
+The environment's setup script, which `kulmine cloud brief` writes from your configuration, links kulmine to the session's own clone, so the session runs the branch it works on. It puts `.kulmine/config.json` and `.mcp.json` in the folder above the clone, where Claude Code and kulmine look for them after the clone itself.
 
 ## Hooks
 
@@ -41,6 +28,8 @@ Claude Code shows the agent only the beginning of a hook's text past 10,000 char
 
 Take the files a session changed from `written_by_session` in `hooks/transcript.py` (the module that reads the session's transcripts), as the verifier and the commit check (`hooks/git/require_commit.py`) do. `hooks/git/note_commits.py` runs after every shell command, so it starts git only when a reflog changed while the command ran: `hooks/repository.py` finds the checkouts and their reflogs without git.
 
+`hooks/git/check_push.py` is a git hook, not a Claude Code hook: git runs it before each push, through the lines `hooks/git/install_push_check.py` writes into the repository's `pre-push` hook at `SessionStart`. It checks kulmine's own pushes too, so put the invented addresses and secrets of a test together at run time (`"@".join(...)`), or use `example.com`.
+
 Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/settings.py`, which the Settings screen lists. Name there the hook scripts and the guides (`rules/`) that serve only that part. While it is off, `run_hook.py` skips the scripts and the hook that injects the guides, `hooks/guides/inject_guides.py`, leaves them out.
 
 ## The map of kulmine
@@ -48,6 +37,10 @@ Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/
 The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file. A new file needs an entry there, and `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
+
+## The interface of the app
+
+[DESIGN.md](DESIGN.md) holds the rules of the app's screens: the form of each action, the states of a screen, the words, and the files with the shared pieces.
 
 ## Tests
 

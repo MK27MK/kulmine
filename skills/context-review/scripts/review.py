@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Serve the review of a project's markdown files: every file split into sections, each approved, compared with its approved
-text or commented on by the person.
+"""Serve the review of a project's markdown files: every file split into sections and their elements (a paragraph, a list item,
+a table row), each approved, compared with its approved text or commented on by the person.
 
 `review.py [open] [FILE] [--root DIR] [--no-open]` opens a file, for the git repository around DIR (the current directory by
 default), on its screen of kulmine's web app (`app/webapp.py`): a harness file on Architecture, any other on Context. Without
@@ -53,7 +53,7 @@ class Handler(glossary.Handler):
         if path == "/api/review/file":
             name = asked.get("path", [""])[0]
             if name not in approvals.context_files(self.store.root):
-                return self.json(404, {"error": f"{name} is not a markdown file under review in this project"})
+                return self.json(404, {"error": f"{name} is no longer in the project. Reload the page."})
             return self.json(200, file_answer(self.store, name))
         if path == "/api/review/version":
             return self.json(200, {"version": version(self.store)})
@@ -66,7 +66,7 @@ class Handler(glossary.Handler):
         if body is None:
             return
         try:
-            action = {"/api/review/approve": self.store.approve, "/api/review/approve-file": self.store.approve_file,
+            action = {"/api/review/approve": self.store.approve, "/api/review/restore-approvals": self.store.restore_approvals,
                       "/api/review/comment": self.store.comment, "/api/review/resolve": self.store.resolve,
                       "/api/review/restore-comment": self.store.restore_comment,
                       "/api/review/disable": self.store.disable, "/api/review/enable": self.store.enable,
@@ -79,8 +79,9 @@ class Handler(glossary.Handler):
         except (approvals.Invalid, ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
         answer = file_answer(self.store, body.get("path") or "")
-        if self.path in ("/api/review/disable", "/api/review/enable"):
-            answer["done"] = result  # the part's id, or where its text went back: the page's undo needs it
+        if isinstance(result, dict) and self.path != "/api/review/comment":
+            # For the page's undo: the approved texts before the change, the part's id, or the place its text went back to.
+            answer["done"] = result
         if self.path == "/api/review/disable":
             answer["correction"] = glossary.corrections.full_id("disabled", result["id"])
         self.json(200, answer)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from collections.abc import Iterable
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -11,6 +12,8 @@ sys.path.insert(0, str(HERE))
 import ai_copy  # noqa: E402
 import kb  # noqa: E402
 import kb_ids  # noqa: E402
+import kb_merge  # noqa: E402
+import kb_version  # noqa: E402
 import note_text  # noqa: E402
 from test_ai_copy import KBWithGit, run_git  # noqa: E402
 
@@ -48,6 +51,108 @@ class NoteText(unittest.TestCase):
         name_by_name = {"Old": "New", "Old chart.png": "New chart.png"}
         self.assertEqual(note_text.rewritten_links(text, name_by_name.get),
                          "[[New#Risk|the risk]] ![](New%20chart.png) `[[Old]]`\n```\n[[Old]]\n```\n[web](https://x.y/Old)")
+
+    def test_the_links_inside_html_follow_a_rename(self) -> None:
+        note_html = ('<p align="center">\n  <img alt="Old chart.png" width="9"\n       src="Old%20chart.png">\n</p>\n<A class=x '
+                     'HREF=\'Old.md#Risk\'>Old</A> <img src="https://x.y/Old.png"> `<img src="Old.md">` <span data-src="Old.md">')
+        name_by_name = {"Old.md": "New", "Old chart.png": "Art/New chart.png"}
+        self.assertEqual(note_text.link_targets(note_html), ["Old chart.png", "Old.md"])
+        self.assertEqual(note_text.rewritten_links(note_html, name_by_name.get),
+                         note_html.replace("Old%20chart.png", "Art/New%20chart.png").replace("'Old.md#Risk'", "'New.md#Risk'"))
+
+
+class MergedLines(unittest.TestCase):
+    def assert_merged(self, base: str, user: str, agent: str, expected: str) -> None:
+        self.assertEqual(kb_merge.merged_lines(base, user, agent), expected)
+
+    def test_lines_added_beside_a_changed_line_stay(self) -> None:
+        self.assert_merged("Intro\nLast", "Intro\nLast one", "Intro\nLast\nFrom disk", "Intro\nLast one\nFrom disk")
+        self.assert_merged("First\nEnd", "First one\nEnd", "From disk\nFirst\nEnd", "From disk\nFirst one\nEnd")
+        self.assert_merged("Intro\nLast", "Intro\nLast\nTyped", "Intro\nLast, changed", "Intro\nLast, changed\nTyped")
+
+    def test_lines_both_sides_added_in_one_place_stay(self) -> None:
+        self.assert_merged("Intro", "Intro\nTyped", "Intro\nFrom disk", "Intro\nTyped\nFrom disk")
+        self.assert_merged("", "Typed", "From disk", "Typed\nFrom disk")
+        self.assert_merged("Intro", "Intro\nSame", "Intro\nSame\nMore", "Intro\nSame\nMore")
+
+    def test_the_users_line_wins_where_both_changed_it(self) -> None:
+        self.assert_merged("Intro\nLast", "Intro\nMine", "Intro\nTheirs", "Intro\nMine")
+        self.assert_merged("Intro\nLast\nEnd", "Intro\nEnd", "Intro\nTheirs\nEnd", "Intro\nEnd")
+
+
+    def test_typing_joins_an_edit_of_the_same_line_word_by_word(self) -> None:
+        for base, typed, on_disk, expected in (
+                ("One\nMiddle line.\nEnd", "One\nMiddle line. typed\nEnd", "One\nCentral line.\nEnd", "One\nCentral line. typed\nEnd"),
+                ("A red  car", "A red  car, new", "A blue  car", "A blue  car, new"),
+                ("A red car", "A green car", "A blue car", "A green car"),
+                ("A red car\n\nEnd", "A red car, new\n\nEnd", "A blue car\nMore\n\nEnd", "A blue car, new\nMore\n\nEnd")):
+            self.assertEqual(kb_merge.merged_typing(base, typed, on_disk), expected)
+
+
+class FolderByFolder(unittest.TestCase):
+    """The folders each side renames or moves, on versions held in memory: each path with the name of its note."""
+
+    SHARED = {"Finance/Fees.md": "Fees", "Finance/Tax.md": "Tax", "Finance/Loans.md": "Loans",
+              "Finance/Quant/Kelly.md": "Kelly", "Finance/Quant/Sharpe.md": "Sharpe", "Trading/Orders.md": "Orders",
+              "Trading/Spread.md": "Spread"}
+
+    @staticmethod
+    def after(note_by_path: dict[str, str], *moves: tuple[str, str]) -> dict[str, str]:
+        for old, new in moves:
+            note_by_path = {new + path[len(old):] if kb_version.is_under(path, old) else path: note
+                            for path, note in note_by_path.items()}
+        return note_by_path
+
+    def merged(self, shared: dict[str, str], user: dict[str, str], agent: dict[str, str]) -> dict[str, str]:
+        text_by_note = {note: f"---\nid: {note}\n---\nAbout {note}." for paths in (shared, user, agent) for note in paths.values()}
+        note_by_blob = {kb_version.blob_id(text.encode()): note for note, text in text_by_note.items()}
+
+        def contents(blobs: Iterable[str]) -> dict[str, bytes]:
+            return {blob: text_by_note[note_by_blob[blob]].encode() for blob in blobs}
+
+        versions = (kb_version.Version({path: kb_version.File(kb_version.REGULAR_FILE, kb_version.blob_id(text_by_note[note].encode()))
+                                        for path, note in paths.items()}, contents) for paths in (shared, user, agent))
+        return {path: note_by_blob[file.blob] for path, file in kb_merge.merged(*versions).files.items()}
+
+    def test_the_changes_of_both_sides_to_one_folder_all_stay(self) -> None:
+        for one_side, other_side, both in [
+                ([("Finance", "Money")], [("Finance/Quant", "Mind/Quant")], [("Finance/Quant", "Mind/Quant"), ("Finance", "Money")]),
+                ([("Finance", "Money")], [("Finance/Quant", "Mind/Quant"), ("Finance", "Money")],
+                 [("Finance/Quant", "Mind/Quant"), ("Finance", "Money")]),
+                ([("Trading", "Markets")], [("Finance/Quant", "Trading/Quant")],
+                 [("Finance/Quant", "Trading/Quant"), ("Trading", "Markets")]),
+                ([("Trading", "Markets")], [("Finance/Quant", "Trading")], [("Finance/Quant", "Trading"), ("Trading", "Markets")]),
+                ([("Finance/Quant", "Finance/Methods")], [("Finance/Quant", "Trading/Quant")], [("Finance/Quant", "Trading/Methods")]),
+                ([("Finance/Quant", "Finance/Methods")], [("Finance", "Trading/Finance")],
+                 [("Finance/Quant", "Finance/Methods"), ("Finance", "Trading/Finance")])]:
+            one, other, expected = (self.after(self.SHARED, *moves) for moves in (one_side, other_side, both))
+            with self.subTest(one_side=one_side, other_side=other_side):
+                self.assertEqual(self.merged(self.SHARED, one, other), expected)
+                self.assertEqual(self.merged(self.SHARED, other, one), expected)
+
+    def test_the_users_change_wins_where_the_two_exclude_each_other(self) -> None:
+        for user_move, agent_move in [(("Finance", "Trading/Finance"), ("Trading", "Finance/Trading")),
+                                      (("Trading", "Markets"), ("Trading", "Orders")),
+                                      (("Finance/Quant", "Mind/Quant"), ("Finance/Quant", "Trading/Quant"))]:
+            with self.subTest(user_move=user_move):
+                user, agent = self.after(self.SHARED, user_move), self.after(self.SHARED, agent_move)
+                self.assertEqual(self.merged(self.SHARED, user, agent), user)
+
+    def test_a_new_note_goes_where_the_notes_of_its_folder_go(self) -> None:
+        user = {**self.after(self.SHARED, ("Finance", "Money")), "Money/Quant/Bayes.md": "Bayes"}
+        agent = {**self.after(self.SHARED, ("Finance/Quant", "Mind/Quant"), ("Finance", "Wealth")), "Wealth/Rent.md": "Rent"}
+        expected = {**self.after(self.SHARED, ("Finance/Quant", "Mind/Quant"), ("Finance", "Money")),
+                    "Mind/Quant/Bayes.md": "Bayes", "Money/Rent.md": "Rent"}
+        self.assertEqual(self.merged(self.SHARED, user, agent), expected)
+
+    def test_a_change_of_one_side_alone_arrives_as_it_is(self) -> None:
+        # `Money/Quant` is a new folder: most notes of `Finance/Quant` joined `Trading`.
+        changed = {"Money/Fees.md": "Fees", "Money/Tax.md": "Tax", "Money/Loans.md": "Loans",
+                   "Money/Quant/Kelly.md": "Kelly", "Trading/Sharpe.md": "Sharpe", "Trading/Edge.md": "Edge",
+                   "Trading/Orders.md": "Orders", "Trading/Spread.md": "Spread"}
+        shared = {**self.SHARED, "Finance/Quant/Edge.md": "Edge"}
+        self.assertEqual(self.merged(shared, changed, shared), changed)
+        self.assertEqual(self.merged(shared, shared, changed), changed)
 
 
 class NoteByNote(KBWithGit):

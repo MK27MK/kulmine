@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import shlex
 import socket
 import subprocess
 import threading
@@ -65,7 +66,7 @@ def minutes_between_backups(kb: Path) -> int:
 
 def choose_minutes(minutes: int) -> None:
     if not 0 <= minutes <= MAX_MINUTES:
-        raise kb_module.Invalid("the backup runs between once a minute and once a day")
+        raise kb_module.Invalid("Choose an interval between a minute and a day.")
     kb_module.save_config({**kb_module.read_config(), "backup_minutes": minutes})
 
 
@@ -93,7 +94,7 @@ def back_up(kb: Path) -> None:
     user; the KB then stays as the commit left it."""
     branch = ai_copy.kb_branch(kb)
     if ai_copy.commit_id(kb, "MERGE_HEAD"):
-        raise ai_copy.Invalid("a merge is open in your KB: finish it in a terminal, then the backup goes on")
+        raise ai_copy.Invalid("A merge is open in the KB. Finish it in a terminal, then back up again.")
     ai_copy.git(kb, "add", "-A")
     staged_paths = ai_copy.git(kb, "diff", "--cached", "--name-only", "-z").split("\0")[:-1]
     if staged_paths:
@@ -115,8 +116,8 @@ def back_up(kb: Path) -> None:
             conflicting_paths = ai_copy.git(kb, "diff", "--name-only", "--diff-filter=U").split("\n")[:-1]
             subprocess.run([*ai_copy.GIT, "-C", str(kb), "merge", "--abort"], capture_output=True)
             raise ai_copy.Invalid(
-                f"{', '.join(conflicting_paths) or 'your KB'} changed in the same lines here and on GitHub: run "
-                f"`git -C {kb} merge {remote_branch}` and settle them") from error
+                f"{', '.join(conflicting_paths) or 'My KB'} changed in the same lines here and on GitHub. Run "
+                f"git -C {shlex.quote(str(kb))} merge {remote_branch}, then resolve the conflicts.") from error
     if ai_copy.commit_id(kb, "HEAD") != ai_copy.commit_id(kb, remote_branch):
         ai_copy.network_git(kb, "push", "-q", "-u", remote, f"{branch}:{remote_branch.split('/', 3)[3]}")
 

@@ -57,7 +57,7 @@ def sections(note: str, text: str) -> list[str]:
     sys.path.insert(0, str(HERE))
     import kb  # noqa: PLC0415
 
-    title = " / ".join(Path(note).with_suffix("").parts)
+    title = " / ".join(kb.folders_and_name(note))
     fields = kb.frontmatter(text)
     head = " ".join(filter(None, [title, " ".join(fields.get("aliases") or []), str(fields.get("summary") or "")]))  # type: ignore[arg-type]
     body = kb.FRONTMATTER.sub("", text)
@@ -291,7 +291,9 @@ def main(argv: list[str]) -> int:
     index = Index(connected, embed)
     n_of_notes_updated = index.update()
     if command == "index":
-        print(f"Embedded {n_of_notes_updated} notes; {len(index.vectors)} sections in {index_path(connected)}.")
+        n_of_sections = len(index.vectors)
+        print(f"Embedded {n_of_notes_updated} note{'s' * (n_of_notes_updated != 1)}; "
+              f"{n_of_sections} section{'s' * (n_of_sections != 1)} in {index_path(connected)}.")
         return 0
     if command == "search" and len(argv) > 1:
         for match in index.search(" ".join(argv[1:]), 5):

@@ -122,7 +122,7 @@ def file_state(project: Project, file: str, detail_without_file: str = "") -> St
     if root is None:
         return State(MISSING, detail_without_file or f"No {file} yet")
     n_of_open_questions = len(approvals.open_questions((root / file).read_text(encoding="utf-8", errors="replace")))
-    n_of_unapproved = len(approvals.Store(root).unreviewed(file))
+    n_of_unapproved = sum(part["status"] != "approved" for part in approvals.Store(root).review_status(file))
     return State(WRITTEN if n_of_open_questions or n_of_unapproved else READY, file, n_of_open_questions, n_of_unapproved)
 
 

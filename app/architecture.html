@@ -11,26 +11,27 @@
 <body>
 <main id="map">
   <header class="top"><div class="bar">
-    <h1>Architecture</h1>
+    <h1 tabindex="-1">Architecture</h1>
     <div class="toolbar">
-      <nav class="views" id="views" aria-label="Views"><a href="#layers">Layers</a><a href="#flow">Flow</a></nav>
-      <div class="seg" id="show" role="group" aria-label="Files lit on the map" hidden><button type="button" id="all-files" aria-pressed="true">All</button><button type="button" id="only-waiting" aria-pressed="false">To review<span class="count" id="n-waiting"></span></button></div>
+      <div class="seg" id="views" role="group" aria-label="View"><button type="button" aria-pressed="true">Layers</button><button type="button" aria-pressed="false">Flow</button></div>
+      <div class="seg" id="show" role="group" aria-label="Files to highlight"><button type="button" id="only-waiting" aria-pressed="false" disabled>To review<span class="count" id="n-waiting"></span></button><button type="button" id="all-files" aria-pressed="false" disabled>All</button></div>
       <div class="search">
-        <label class="searchbox"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" type="search" placeholder="Search the map" aria-label="Search the map and the text of its files" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
+        <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search the map" aria-label="Search the map and the text of its files" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
         <!-- A row follows its text: a long name makes it taller. -->
         <div id="matches" aria-label="Matches" role="region" data-ui-ignore="same-class grid inset" hidden></div>
       </div>
     </div>
     <div class="icons">
-      <div class="icons" id="history" hidden>
-        <button type="button" class="ibtn" id="undo" aria-label="Undo" data-tip="Undo" data-key="⌘Z" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-        <button type="button" class="ibtn" id="redo" aria-label="Redo" data-tip="Redo" data-key="⇧⌘Z" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
-      </div>
-      <button type="button" class="ibtn" id="comments" aria-label="Comments" aria-expanded="false" data-tip="Comments"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg><span class="k-count"></span></button>
+      <button type="button" id="undo" data-tool="undo" disabled></button>
+      <button type="button" id="redo" data-tool="redo" disabled></button>
+      <button type="button" id="comments" data-tool="comments" aria-expanded="false"></button>
     </div></div>
-    <p class="lead" id="lead"></p>
+    <ul class="legend" id="legend" aria-label="Kinds of files"></ul>
+    <p class="lead" id="lead" hidden></p>
   </header>
-  <p id="error" role="alert" hidden></p>
+  <p class="empty" id="loading" role="status">Loading…</p>
+  <div id="error" hidden></div>
+  <nav id="waiting-files" aria-label="Files to review" data-ui-ignore="same-class grid" hidden></nav>
   <div class="stage" id="stage" hidden>
     <svg class="drawing" id="drawing" aria-hidden="true"></svg>
     <div class="index" id="index"></div>
@@ -38,17 +39,14 @@
          starts at its line, wherever it ends ("inset"). -->
     <section class="flow" id="session" aria-label="Flow" data-ui-ignore="same-class"></section>
     <div id="plans" data-ui-ignore="same-class grid"></div>
-    <nav class="others" id="others" aria-label="Other layers"></nav>
   </div>
-  <footer class="foot" id="foot" hidden>
-    <section class="base" id="base"></section>
-    <ul class="legend" id="legend" aria-label="Kinds of files"></ul>
-  </footer>
+  <footer class="foot" id="foot" hidden><section class="base" id="base"></section></footer>
 </main>
 <!-- A card ends with any content: a line of text, a button, a table of changes. -->
 <aside id="pane" class="narrow" tabindex="-1" aria-label="Open file" data-ui-ignore="inset" hidden></aside>
 <div id="tip" role="tooltip" hidden></div>
 <script src="/nav.js"></script>
+<script src="/projects.js"></script>
 <script type="module" src="/architecture_screen.js"></script>
 </body>
 </html>

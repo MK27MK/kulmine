@@ -21,7 +21,7 @@ import settings  # noqa: E402
 PLUGIN = architecture.PLUGIN
 # The verbs a hook's name starts with. A new hook may add its own, in the imperative.
 IMPERATIVE_VERBS = frozenset("""
-block check deny end hand hide inject judge limit mark name note open pass protect require search show suggest sync toggle
+block check deny end hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
 """.split())
 FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
 
@@ -136,6 +136,9 @@ class Architecture(unittest.TestCase):
         moment_ids = {moment["id"] for moment in self.map["moments"]}
         self.assertLessEqual({end for way_back in self.map["returns"] for end in (way_back["from"], way_back["to"])},
                              moment_ids)
+
+    def test_each_moment_has_the_words_that_follow_when_beside_a_file(self) -> None:
+        self.assertEqual([moment["name"] for moment in self.map["moments"] if not moment.get("when")], [])
 
     def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
         settings.choose(self.root, "kb_notes", "off")

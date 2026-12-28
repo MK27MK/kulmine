@@ -4,7 +4,7 @@
   "owner": {
     "name": "kulmine contributors"
   },
-  "description": "kulmine: wake the agent up, and run ambitious work with agents.",
+  "description": "Checks the agent's work, answers on HTML pages and adds skills for ambitious projects.",
   "plugins": [
     {
       "name": "kulmine",
