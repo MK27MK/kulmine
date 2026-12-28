@@ -15,6 +15,7 @@ import hashlib
 import math
 import os
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 from typing import Iterable, Iterator, NamedTuple
@@ -30,6 +31,11 @@ WORDS_HEADER = """\
 # "Acme Corp" also stops acme-corp, acme_corp and AcmeCorp. This file stays on this computer.
 """
 MIN_WORD_CHARS = 3
+# The mark of a list item before a name, as in `* Acme` and `1. Acme`.
+LIST_MARK = re.compile(r"(?:[-*+•·–—]|\d+[.)])\s+")
+QUOTES = "\"'“”‘’«»`"
+# The characters a name never holds, and a dash or a plus between spaces: they separate two names on one line.
+SEPARATOR = re.compile(r"[^\w .&'’@+-]|\s[-+]\s")
 
 EMAIL_ADDRESS = re.compile(
     r"(?<![\w.+%-])([A-Za-z0-9][\w.+%-]{0,63})@((?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,24})(?![\w-])")
@@ -94,20 +100,30 @@ def private_words() -> list[str]:
         lines = WORDS_FILE.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return []
-    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+    words = [without_marks(line) for line in lines if not line.strip().startswith("#")]
+    return [word for word in words if word]
 
 
-def refusal_of_words(words: Iterable[str]) -> str:
-    """The reason to refuse new `words`, or an empty text. A word this refuses would sit in the list and protect nothing: the check
-    looks for a word as a whole, and reads a line that starts with # as a comment."""
-    for word in words:
-        if "," in word:
-            return f'Write each name apart, without commas: "{word}"'
-        if word.startswith("#"):
-            return f'Write the name without the leading #: "{word}"'
-        if len(word) < MIN_WORD_CHARS:
-            return f'A name needs {MIN_WORD_CHARS} characters or more: "{word}"'
-    return ""
+def without_marks(line: str) -> str:
+    """The name in a line of a list: `Acme` in `* Acme`, `1. Acme`, `"Acme"` and `Acme,`. The check looks for a whole word, so with
+    its mark it would find the name in no file."""
+    text = unicodedata.normalize("NFC", line).strip()
+    list_mark = LIST_MARK.match(text)
+    return text[list_mark.end() if list_mark else 0:].lstrip(QUOTES + "#").rstrip(QUOTES + ".,;:!?").strip()
+
+
+class UnfindableName(ValueError):
+    """A typed name the check would never find in a push."""
+
+
+def typed_name(line: str) -> str:
+    """The name in a line the user typed. A line with two names raises `UnfindableName`, and so does a name too short to look for."""
+    name = without_marks(line)
+    if SEPARATOR.search(name):
+        raise UnfindableName(f'Write one name at a time, without separators or notes: "{line.strip()}"')
+    if len(name) < MIN_WORD_CHARS:
+        raise UnfindableName(f'A name needs {MIN_WORD_CHARS} characters or more: "{line.strip()}"')
+    return name
 
 
 def save_words(words: Iterable[str]) -> None:

@@ -234,13 +234,15 @@ class SetupRoutes:
         return self.recorded(sign_in)
 
     def choose_private_words(self, form: dict) -> dict:
-        words, listed_words = [str(word).strip() for word in form.get("words") or []], personal_data.private_words()
-        if not words and not listed_words:
+        """Save the names the user ticked, `words`, and the lines they typed, `typed`."""
+        try:
+            typed_names = [personal_data.typed_name(str(line)) for line in form.get("typed") or [] if str(line).strip()]
+        except personal_data.UnfindableName as refusal:
+            raise setup.Invalid(f"{refusal}.") from refusal
+        names = [*map(str, form.get("words") or []), *typed_names]
+        if not names and not personal_data.private_words():
             raise setup.Invalid("Write a name first.")
-        refusal = personal_data.refusal_of_words(word for word in words if word not in listed_words)
-        if refusal:
-            raise setup.Invalid(f"{refusal}.")
-        return self.recorded(lambda: personal_data.save_words(words))
+        return self.recorded(lambda: personal_data.save_words(names))
 
     def install_desktop_app(self, form: dict) -> dict:
         """Build the app in the background, which takes about a minute the first time. The screen reads the state again to know

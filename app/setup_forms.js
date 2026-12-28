@@ -112,15 +112,14 @@ async function drawPrivateWords(element, {onDone, isOpen}) {
   const options = [...known.words.map(word => ({value: word, name: word, details: "On your list", isChecked: true})),
     ...known.suggestions.filter(({word}) => !isKnown(word)).map(({word, origin, is_ambiguous: isAmbiguous}) => ({value: word, name: word,
       details: isAmbiguous ? `${origin}. A common word: it would stop many pushes.` : origin, isChecked: !isAmbiguous}))];
-  drawStep(element, {title: "Choose the private names", text: "A push to a public repository stops when it would publish one of these names.",
+  drawStep(element, {title: "Choose the private names", text: "A push to a public repository stops when it would publish one of these names. Write the shortest form: \"Acme\" also stops \"Acme Lighting\".",
     body: `${options.length ? picksHTML({name: "word", label: "Names", isMultiple: true, options}) : ""}<div class="fields"><label><span>${options.length ? "Other names" : "Names"}, one per line</span>` +
       `<textarea name="others" rows="3" autocapitalize="off" spellcheck="false" placeholder="A customer&#10;A private project"></textarea></label></div>` +
       hintHTML("lock", "The list stays on this computer."),
     buttons: submitHTML("Save the names")},
   {send: async picked => {
-    const others = picked.get("others").split("\n").map(line => line.trim()).filter(Boolean);
-    const words = [...new Set([...picked.getAll("word"), ...others])];
-    onDone(await post("/api/setup/private-words", {words}), words.length ? "Saved the private names" : "Emptied the list of private names");
+    const words = picked.getAll("word"), typed = picked.get("others").split("\n").filter(line => line.trim());
+    onDone(await post("/api/setup/private-words", {words, typed}), words.length + typed.length ? "Saved the private names" : "Emptied the list of private names");
   }});
 }
 

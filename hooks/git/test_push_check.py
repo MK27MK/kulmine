@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -275,6 +276,13 @@ class Installation(Repository):
         self.assertEqual(self.start_session(), {})
         self.assertEqual(self.hook.read_text(), script)
 
+    def test_the_first_message_asks_for_the_names_only_while_the_list_is_empty(self) -> None:
+        self.assertIn("Private names", self.start_session()["systemMessage"])
+        self.hook.unlink()
+        self.config.mkdir(exist_ok=True)
+        self.config.joinpath("private-words.txt").write_text("Acme Corp\n", encoding="utf-8")
+        self.assertNotIn("Private names", self.start_session()["systemMessage"])
+
     def test_a_shell_hook_keeps_working(self) -> None:
         for shebang in ("#!/bin/sh", "#!/usr/bin/env bash", "#!/bin/bash -e", "#!/bin/zsh"):
             if not Path(shebang.split()[0][2:]).exists():
@@ -450,6 +458,20 @@ class Kinds(unittest.TestCase):
         matches = personal_data.PersonalData(words, Path("/Users/jane")).found_in("AcmeCorp and acme-corp")
         self.assertEqual({match.text for match in matches}, {"Acme Corp"})
 
+    def test_the_check_finds_a_name_however_the_user_lists_it(self) -> None:
+        for typed_line in ("Acme Corp", "- Acme Corp", "* Acme Corp", "• Acme Corp", "1. Acme Corp", "2) Acme Corp", '"Acme Corp",',
+                           "#Acme Corp", "  Acme Corp.", "Acme Corp!"):
+            self.assertEqual(personal_data.typed_name(typed_line), "Acme Corp", typed_line)
+        for client in ("Rossi S.r.l.", "Bianchi & Figli", "AT&T", "O'Brien", "J. Roe", "acme-site", "3M Italia", "Caffè Roma"):
+            words = (personal_data.typed_name(unicodedata.normalize("NFD", client)),)
+            self.assertEqual(kinds(f"Lamps for {client}, ready", words), [personal_data.WORD], client)
+
+    def test_a_line_with_two_names_is_refused(self) -> None:
+        for typed_line in ("Acme, Roe", "Acme; Roe", "Acme / Roe", "Acme | Roe", "Acme - Roe", "Acme – Roe", "Acme + Roe", "Acme\tRoe",
+                           "Acme: Roe", "Acme (Roe)", "- [ ] Acme", "ab", "* ab", "#", ""):
+            with self.subTest(typed_line), self.assertRaises(personal_data.UnfindableName):
+                personal_data.typed_name(typed_line)
+
     def test_an_added_line_that_looks_like_a_header(self) -> None:
         patch_lines = ["\0" + "a" * 40, "diff --git a/x b/x", "--- a/x", "+++ b/x", "@@ -1 +1,2 @@", "--- b", "+++ b/fake", "+second",
                        "@@ -9,0 +11 @@", "+third"]
@@ -490,7 +512,7 @@ class Words(Repository):
         self.privacy("words", "remove", "ROE")
         printed = self.privacy("words")[1]
         self.assertEqual(printed.splitlines()[:-1], ["Acme Corp", "Bluebird"])
-        for refused_word in ("ab", "Acme Corp, Roe", "#Roe"):
+        for refused_word in ("ab", "Acme Corp, Roe"):
             self.assertEqual(self.privacy("words", "add", refused_word)[0], 1, refused_word)
         self.assertEqual(self.privacy("words")[1], printed)
 
