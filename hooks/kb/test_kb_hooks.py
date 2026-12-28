@@ -153,6 +153,28 @@ class KbHooks(unittest.TestCase):
             self.assertEqual([note for note in self.listed_notes(prompt) if note in ("creare un logo", "scrivere copy")],
                              procedures, prompt)
 
+    def test_a_request_for_the_result_of_a_job_finds_its_procedure_though_the_field_shares_the_word(self):
+        self.write_logo_notes()
+        for job_name, note_summary, aliases in (
+                ("creare sito web", "Know-how per un sito web.", "fare un sito, build a website, landing page"),
+                ("progettare UI", "Know-how per l'aspetto di un sito.", "stile di un sito, interfaccia elegante"),
+                ("progettare UX", "Know-how per l'uso di un sito.", "struttura di un sito, menu di navigazione"),
+                ("fare SEO", "Know-how per la SEO di un sito.", "indicizzazione di un sito"),
+                ("scrivere copy", "Know-how per i testi di un sito.", "scrivere i testi di un sito, scrivi un annuncio")):
+            (self.kb / "meta-task" / f"{job_name}.md").write_text(f"---\nsummary: {note_summary}\naliases: [{aliases}]\n---\nFasi.")
+        for prompt in ("fammi un sito", "fare un sito", "devo fare un sito per un ristorante, da zero, che converta", "mi serve un sito",
+                       "voglio un sito da 20k che converta", "rifai il sito", "ho bisogno di un nuovo sito", "make a website",
+                       "rifai da zero il sito", "il sito va rifatto", "Il sito è vecchio. Rifacciamolo", "sito per idraulico",
+                       "partiamo col sito", "tiriamo su un sito", "put together a website for the bar", "crea una landing page"):
+            self.assertEqual(self.listed_notes(prompt)[:1], ["creare sito web"], prompt)
+        for prompt, procedure in (("fammi due varianti di annuncio", "scrivere copy"), ("riordina il menu del sito", "progettare UX"),
+                                  ("l'interfaccia è brutta, rendila elegante", "progettare UI")):
+            self.assertEqual(self.listed_notes(prompt)[:1], [procedure], prompt)
+        for prompt in ("fai un backup del sito", "voglio vedere il sito", "il sito è lento", "pubblica il sito", "make the website faster",
+                       "scrivi i test del componente", "rinomina il logo in brand", "logo.png non si carica", "apri il progetto"):
+            self.assertEqual([note for note in self.listed_notes(prompt) if note.startswith(("creare", "progettare", "fare", "scrivere"))],
+                             [], prompt)
+
     def test_a_job_with_a_question_in_it_is_still_a_job(self):
         self.write_logo_notes()
         prompt = ("Rifai il logo della pasticceria. Tieni la torta e la psicologia dei colori. Togli la scritta sotto. "

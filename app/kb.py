@@ -41,6 +41,8 @@ EXCLUDED = Path(".kulmine") / "excluded.json"
 # The folders the lint skips, the archive of closed courses or projects: search still reads them.
 LINT_SKIPPED = Path(".kulmine") / "lint-skipped.json"
 EVAL = Path(".kulmine") / "search-eval.json"
+# The folder of the procedures, at the top of the KB: the hooks read it by this name.
+META_TASKS = "meta-task"
 # Obsidian's own list of the folders it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
                     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
@@ -618,6 +620,16 @@ def summary(kb: Path, note: str) -> str:
         return ""
 
 
+def test_set(files: list[Path], kb: Path) -> list[dict]:
+    """The cases of the test-set file matching the KB's folders: the KB holds the most of its expected notes. The first file wins
+    a tie. The agent's branch moves its test set with its notes, so its file matches once the user takes the agent's tree."""
+    def n_of_notes_found(cases: list[dict]) -> int:
+        return sum((kb / note).is_file() for case in cases for note in case.get("expected") or [])
+
+    existing_files = [file for file in files if file.is_file()] or files[:1]
+    return max((json.loads(file.read_text(encoding="utf-8")) for file in existing_files), key=n_of_notes_found)
+
+
 def evaluate(kb: Path, cases: list[dict], n_of_notes: int = 5) -> dict:
     """How well `search` finds the expected notes of each case `{query, expected, kind}`: `recall` is the share of
     cases whose first expected note is among the first `n_of_notes` results (a case expecting none passes when search
@@ -1020,7 +1032,8 @@ def main(argv: list[str]) -> int:
     lint_including = commands.add_parser("lint-include", help="remove FOLDER from the folders the lint skips")
     lint_including.add_argument("folder", nargs="+")
     evaluating = commands.add_parser("eval", help="measure the search on a JSON test set of {query, expected, kind} "
-                                                  "(default: .kulmine/search-eval.json in the KB)")
+                                                  "(default: .kulmine/search-eval.json of your KB or of the agent's "
+                                                  "branch, the one whose expected notes your KB holds)")
     evaluating.add_argument("cases", nargs="?", default="")
     commands.add_parser("ids", help="give every note an id, in one commit, so a rename or a move never separates your "
                                     "version of a note from the agent's")
@@ -1073,8 +1086,9 @@ def main(argv: list[str]) -> int:
             print("\n".join(entries) if entries else f"No change logged yet in {kb / LOG}.")
             return 0
         if options.command == "eval":
-            cases_file = Path(options.cases) if options.cases else kb / EVAL
-            cases = json.loads(cases_file.read_text(encoding="utf-8"))
+            import ai_copy  # noqa: PLC0415
+
+            cases = test_set([Path(options.cases)] if options.cases else [kb / EVAL, ai_copy.copy_path(kb) / EVAL], kb)
             print(json.dumps(evaluate(kb, cases), ensure_ascii=False, indent=2))
             return 0
         if options.command == "lint":

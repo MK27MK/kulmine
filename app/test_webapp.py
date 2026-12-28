@@ -831,6 +831,17 @@ class WebApp(AppCase):
         self.assertEqual(report["recall_by_kind"], {"negative": 1.0, "paraphrase": 0.0, "title": 1.0})
         self.assertEqual([miss["query"] for miss in report["misses"]], ["reward per unit of risk"])
 
+    def test_eval_follows_the_notes_into_the_agents_tree(self) -> None:
+        agent_file, own_file = self.kb / "agent.json", self.kb / "own.json"
+        own_cases, agent_cases = ([{"query": "sharpe ratio", "expected": [note]}] for note in (
+            "Finance/Quant/Sharpe ratio.md", "Finance/Ratios/Sharpe ratio.md"))
+        own_file.write_text(json.dumps(own_cases))
+        self.assertEqual(kb.test_set([own_file, agent_file], self.kb), own_cases)
+        agent_file.write_text(json.dumps(agent_cases))
+        self.assertEqual(kb.test_set([own_file, agent_file], self.kb), own_cases)
+        (self.kb / "Finance/Quant").rename(self.kb / "Finance/Ratios")
+        self.assertEqual(kb.test_set([own_file, agent_file], self.kb), agent_cases)
+
     def test_a_proposed_note_goes_into_the_kb_folder_its_term_names(self) -> None:
         kb.connect(str(self.kb))
         terms = {"terms": [{"name": "Kelly", "folder": "Notes/Finance/Quant"}, {"name": "Beta", "folder": "Quant"},

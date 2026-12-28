@@ -24,7 +24,7 @@ sys.path[:0] = [str(HOOKS.parent / "app"), str(HOOKS), str(HOOKS / "kb")]
 import kb  # noqa: E402
 import kb_version  # noqa: E402
 import semantic  # noqa: E402
-from agent_notes import META_TASKS, ai_copy  # noqa: E402
+from agent_notes import ai_copy  # noqa: E402
 from procedures import line_of, procedures_on  # noqa: E402
 from transcript import own_words  # noqa: E402
 
@@ -120,7 +120,7 @@ def is_named(folder: Path, match: dict, prompt: str) -> bool:
 def context(connected_kb: Path, prompt: str) -> str:
     agent_copy = ai_copy.copy_path(connected_kb)
     matches, agent_matches = ([match for match in notes_on(connected_kb, prompt, agents)
-                               if not match["path"].startswith(META_TASKS + "/")] for agents in (False, True))
+                               if not match["path"].startswith(kb.META_TASKS + "/")] for agents in (False, True))
     # The field's resources serve the work too: the notes a job leaves out still tell its field.
     field_matches = matches + agent_matches
     procedures, asks_for_explanation = procedures_on(connected_kb, prompt), is_question(prompt)

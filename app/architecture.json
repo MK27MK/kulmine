@@ -11,7 +11,7 @@
               "file": "hooks/kb/search_kb.py",
               "name": "Search the KB",
               "says": "Lists the notes for your message, from My KB and AI KB: the procedure for the job in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
-              "files": ["app/semantic.py", "hooks/kb/procedures.py"]
+              "files": ["app/semantic.py", "hooks/kb/procedures.py", "hooks/kb/asked_results.py"]
             },
             {
               "file": "hooks/kb/show_procedures.py",

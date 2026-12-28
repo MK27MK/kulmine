@@ -17,7 +17,6 @@ import ai_copy  # noqa: E402
 import kb  # noqa: E402
 
 KNOW_HOW, RESOURCES = "know-how", "resources"
-META_TASKS = "meta-task"
 MAX_META_TASK_WORDS = 400
 MAX_PHASE_WORDS = 150
 MAX_WORDS_OUTSIDE_PHASES = 200
@@ -129,7 +128,7 @@ def missing_notes(markdown: str, note: str, copy: Path) -> list[str]:
 
 def know_how_faults(markdown: str, note: str, copy: Path) -> list[str]:
     """The faults code finds in a know-how note, at the path `note` in the AI copy."""
-    faults = [] if note.startswith(f"{META_TASKS}/") else [WRONG_FOLDER.format(folder=META_TASKS)]
+    faults = [] if note.startswith(f"{kb.META_TASKS}/") else [WRONG_FOLDER.format(folder=kb.META_TASKS)]
     if missing := missing_notes(markdown, note, copy):
         faults.append(MISSING_NOTES.format(targets=", ".join(f"`{target}`" for target in missing)))
     if phases := text_by_phase(markdown):
