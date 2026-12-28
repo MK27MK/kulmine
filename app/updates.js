@@ -7,7 +7,8 @@ const CHECK_MS = 60_000;
 // The next check while an update waits for the user to finish.
 const RETRY_MS = 3_000;
 // The time a screen has to draw the content that a scrolled position needs.
-const RETURN_MS = 3_000;
+const RETURN_MS = 3_200;
+const FRAME_MS = 16;
 const PLACE_KEY = "kulmine.place";
 const desktopApp = window.webkit?.messageHandlers?.kulmine;
 const isPage = location.pathname.startsWith("/pages/");
@@ -53,18 +54,20 @@ export function placeOnScreen() {
 export function returnTo(place) {
   const {address, top, topById} = JSON.parse(place);
   if (address !== location.pathname + location.search + location.hash) return;
-  const endAt = performance.now() + RETURN_MS, stop = new AbortController();
+  const stop = new AbortController();
   for (const type of ["wheel", "pointerdown", "keydown", "touchstart"]) addEventListener(type, () => stop.abort(), {signal: stop.signal, passive: true, capture: true});
-  (function scrollBack() {
-    if (stop.signal.aborted) return;
-    if (performance.now() > endAt) return stop.abort();
+  let n_of_tries = RETURN_MS / FRAME_MS;
+  // A timer, because the browser draws no frame of a tab in the background, and slows its timers down.
+  const timer = setInterval(scrollBack, FRAME_MS);
+  stop.signal.addEventListener("abort", () => clearInterval(timer));
+  function scrollBack() {
+    if (!n_of_tries--) return stop.abort();
     if (Math.abs(scrollY - top) > 1) scrollTo({top, behavior: "instant"});
     for (const [id, elementTop] of Object.entries(topById)) {
       const element = document.getElementById(id);
       if (element && Math.abs(element.scrollTop - elementTop) > 1) element.scrollTo({top: elementTop, behavior: "instant"});
     }
-    requestAnimationFrame(scrollBack);
-  })();
+  }
 }
 
 const placeBefore = sessionStorage.getItem(PLACE_KEY);

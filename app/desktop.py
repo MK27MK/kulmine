@@ -32,6 +32,9 @@ IDENTIFIER = "io.github.mk27mk.kulmine"
 URL_SCHEME = "kulmine"
 OLDEST_MACOS = "14.0"
 COMPILER_FLAGS = ("-O", "-swift-version", "5")
+# macOS remembers the user's permission to read a folder, like Documents, for the app that meets this requirement. By default
+# a local signature names one build, and macOS would ask again after every update.
+SIGNATURE = ("--sign", "-", "--requirements", f'=designated => identifier "{IDENTIFIER}"')
 # Most of the first build goes on macOS's own modules: kept here, they serve the next builds.
 MODULES = Path(os.environ.get("KULMINE_CACHE") or Path.home() / ".cache" / "kulmine") / "swift-modules"
 CLAUDE_FOLDER = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
@@ -64,6 +67,9 @@ def information() -> dict:
         "LSApplicationCategoryType": "public.app-category.developer-tools", "NSHighResolutionCapable": True,
         # This computer serves the web app over http.
         "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+        # macOS shows this reason when it asks the user for access to a folder with their projects.
+        **{f"NS{folder}FolderUsageDescription": "kulmine reads and writes the projects you keep in this folder."
+           for folder in ("Documents", "Desktop", "Downloads")},
         # A project's folder dropped on the app's icon joins the sidebar.
         "CFBundleDocumentTypes": [{"CFBundleTypeName": "Folder", "CFBundleTypeRole": "Viewer",
                                    "LSHandlerRank": "None", "LSItemContentTypes": ["public.folder"]}],
@@ -79,7 +85,7 @@ def information() -> dict:
 
 def source_version() -> str:
     """A hash that changes with everything an app is built from."""
-    digest = hashlib.sha256(plistlib.dumps(information()) + " ".join(COMPILER_FLAGS).encode())
+    digest = hashlib.sha256(plistlib.dumps(information()) + " ".join((*COMPILER_FLAGS, *SIGNATURE)).encode())
     for file in (SOURCE / "icon.icns", *sorted(SOURCE.glob("*.swift"))):
         digest.update(file.name.encode() + file.read_bytes())
     return digest.hexdigest()[:16]
@@ -103,8 +109,8 @@ def run(command: list[str]) -> None:
     completed = subprocess.run(command, capture_output=True, text=True)
     if completed.returncode:
         report = (completed.stderr or completed.stdout).strip()
-        # The compiler prints the code around each error too.
-        errors = [line for line in report.splitlines() if "error:" in line]
+        # The compiler prints the code around each error too, with the error again beside it.
+        errors = [line for line in report.splitlines() if ": error: " in line]
         raise NotBuilt("\n".join(errors[:3]) or report or f"{command[0]} failed")
 
 
@@ -133,7 +139,7 @@ def build(folder: Path) -> Path:
         run(["/usr/bin/xcrun", "swiftc", *COMPILER_FLAGS, "-module-cache-path", str(MODULES),
              "-target", f"{os.uname().machine}-apple-macosx{OLDEST_MACOS}", "-o", str(contents / "MacOS" / "kulmine"),
              *map(str, sorted(SOURCE.glob("*.swift")))])
-        run(["/usr/bin/codesign", "--force", "--sign", "-", str(built_app)])
+        run(["/usr/bin/codesign", "--force", *SIGNATURE, str(built_app)])
         if app.exists():
             app.rename(replaced_app)
         try:

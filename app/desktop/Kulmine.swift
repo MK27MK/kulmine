@@ -47,9 +47,14 @@ enum Kulmine {
         shell.standardOutput = output
         shell.standardError = FileHandle.nullDevice
         guard (try? shell.run()) != nil else { return own }
-        // A shell whose startup files wait for something never ends by itself.
-        let deadline = DispatchWorkItem { shell.terminate() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: deadline)
+        // A shell may wait while macOS asks the user for access to a folder in its PATH, and a shell whose startup files read
+        // the keyboard waits forever. An interactive shell ignores a request to terminate, and its commands hold its output
+        // open: the deadline kills the whole group of processes.
+        let deadline = DispatchWorkItem {
+            kill(-shell.processIdentifier, SIGKILL)
+            kill(shell.processIdentifier, SIGKILL)
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30,execute: deadline)
         let printed = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         deadline.cancel()
         let printedSections = printed.components(separatedBy: mark)

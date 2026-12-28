@@ -8,14 +8,15 @@ final class Updater {
     /// The version of the code this process runs. An update replaces the files of the app under it, so it is read once.
     private let runningVersion = Bundle.main.object(forInfoDictionaryKey: "KulmineSourceVersion") as? String ?? ""
     private let browser: Browser
+    private static let secondsWithoutKeys: TimeInterval = 3
     /// The update on the disk that waits for a restart.
     private var ready: (version: String, app: URL)?
     private var postponedVersion: String?
     private var isChecking = false
-    /// The last version a build started for. A version whose build failed is built again only when the user asks.
-    private var attemptedVersion: String? {
-        get { UserDefaults.standard.string(forKey: "attempted-version") }
-        set { UserDefaults.standard.set(newValue, forKey: "attempted-version") }
+    /// The last version whose build failed. The app builds it again only when the user asks.
+    private var failedVersion: String? {
+        get { UserDefaults.standard.string(forKey: "failed-version") }
+        set { UserDefaults.standard.set(newValue, forKey: "failed-version") }
     }
 
     init(browser: Browser) { self.browser = browser }
@@ -27,15 +28,14 @@ final class Updater {
     func updateAtLaunch(openingAddresses addresses: () -> [URL]) async -> Bool {
         isChecking = true
         defer { isChecking = false }
-        guard let version = await newVersion(), version != attemptedVersion else { return false }
+        guard let version = await newVersion(), version != failedVersion else { return false }
         browser.mainWindow.show(progress: "Updating kulmine…")
         do {
-            guard let app = try await build(version) else { return false }
-            var session = Session.taken() ?? Session()
-            session.addresses += addresses()
-            try await start(app, with: session)
+            guard let app = try await build() else { return false }
+            try await start(app, with: Session(addresses: addresses()))
             return true
         } catch {
+            failedVersion = version
             tellFailure(error)
             return false
         }
@@ -47,6 +47,8 @@ final class Updater {
     /// and when they ask in the menu.
     func check(on occasion: Occasion) async {
         let isAskedByUser = occasion == .menu
+        // The user's own request waits for the end of a check in progress.
+        while isAskedByUser && isChecking { try? await Task.sleep(for: .milliseconds(100)) }
         guard !isChecking else { return }
         isChecking = true
         defer { isChecking = false }
@@ -56,11 +58,12 @@ final class Updater {
             return
         }
         if ready?.version != version {
-            guard isAskedByUser || version != attemptedVersion else { return }
+            guard isAskedByUser || version != failedVersion else { return }
             do {
-                guard let app = try await build(version) else { return }
+                guard let app = try await build() else { return }
                 ready = (version, app)
             } catch {
+                failedVersion = version
                 return tellFailure(error)
             }
         }
@@ -74,8 +77,7 @@ final class Updater {
     }
 
     /// Puts the update in place of this app on the disk. Nil when the user moved the app to the Trash meanwhile.
-    private func build(_ version: String) async throws -> URL? {
-        attemptedVersion = version
+    private func build() async throws -> URL? {
         let folder = Bundle.main.bundleURL.deletingLastPathComponent().path
         let appPath = try await Kulmine.run("app", "update", "--folder", folder)
         return appPath.isEmpty ? nil : URL(fileURLWithPath: appPath)
@@ -83,6 +85,10 @@ final class Updater {
 
     private func proposeRestart(isAskedByUser: Bool) async {
         guard let ready else { return }
+        // A dialog that opens while the user types takes their keys, and Return would restart the app.
+        while CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < Self.secondsWithoutKeys && !isAskedByUser {
+            try? await Task.sleep(for: .seconds(1))
+        }
         let hasUnsavedText = await browser.hasUnsavedText()
         // An unasked question waits for a return that it leaves undisturbed.
         guard isAskedByUser || NSApp.isActive && !hasUnsavedText && !browser.isShowingDialog else { return }

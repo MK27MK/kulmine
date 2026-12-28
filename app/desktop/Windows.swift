@@ -113,8 +113,11 @@ final class Browser: NSObject {
         mainWindow.window.setFrameAutosaveName("main")
     }
 
+    /// The window in use, also while its dialog has the keyboard or another app is active.
     private var frontWindow: WebWindow {
-        pageTabs.first { $0.window.isKeyWindow } ?? mainWindow
+        let selectedTab = mainWindow.window.tabGroup?.selectedWindow
+        return pageTabs.first { $0.window.isKeyWindow || $0.window.attachedSheet?.isKeyWindow == true }
+            ?? pageTabs.first { $0.window === selectedTab } ?? mainWindow
     }
 
     var frontView: WKWebView? { frontWindow.webView }

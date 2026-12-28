@@ -22,10 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func launch() async {
-        if await updater.updateAtLaunch(openingAddresses: { [self] in waitingAddresses }) { return }
+        browser.mainWindow.show(progress: "Opening your projects…")
+        // A session comes from the version before, so this one is the update.
         if let session = Session.taken() {
             waitingAddresses = session.addresses + waitingAddresses
             if session.shownScreen != nil || !session.pages.isEmpty { await browser.open(session) }
+        } else if await updater.updateAtLaunch(openingAddresses: { [self] in waitingAddresses }) {
+            return
         }
         hasLaunched = true
         await open(waitingAddresses)
