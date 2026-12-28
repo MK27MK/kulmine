@@ -231,6 +231,11 @@ class AccessTest(unittest.TestCase):
             with self.subTest(reason), self.linear_api(answer), self.assertRaisesRegex(ValueError, reason):
                 linear.access_with_key("lin_api_a")
 
+    def test_the_refusal_of_an_app_names_its_two_codes(self):
+        refusal = linear.urllib.error.HTTPError(linear_headers.TOKEN_URL, 401, "Unauthorized", None, io.BytesIO(b"invalid_client"))
+        with self.linear_api(refusal), self.assertRaisesRegex(ValueError, "copied both codes whole"):
+            linear.access_with_app("id", "secret")
+
 
 class CheckTest(unittest.TestCase):
     def test_refuses_a_key_of_another_workspace_or_without_the_team(self):

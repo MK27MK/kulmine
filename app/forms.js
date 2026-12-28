@@ -29,9 +29,10 @@ export const formHTML = ({stepCount = "", title, text, body = "", buttons}) => `
 export const submitHTML = words => `<button type="submit" class="btn primary">${escapeHtml(words)}</button>`;
 export const quietHTML = (words, act) => `<button type="button" class="btn quiet" data-act="${act}">${escapeHtml(words)}</button>`;
 
-/** Runs `act` on each submit, one at a time, and shows the failure reason in the form. */
+/** Runs `act` on each submit, one at a time, and shows the failure reason in the form until the user changes an answer. */
 export function onSubmit(form, act) {
   const alertElement = form.querySelector("[role=alert]");
+  form.addEventListener("input", () => { alertElement.textContent = ""; });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (form.ariaBusy === "true") return;

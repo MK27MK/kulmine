@@ -40,9 +40,9 @@ function askCredential(element, {address, isAgentUser, n_of_steps, send, onOther
 }
 
 const AGENT_USER = {isAgentUser: true, title: "Give the agent its own user in Linear",
-  text: "It signs the issues it writes with its own name, so you tell them from yours. It takes no paid seat."};
+  text: "The agent signs the issues it writes with its own name, so you tell them from yours. It takes no paid seat."};
 const OWN_KEY = {isAgentUser: false, title: "Let the agent write as you",
-  text: "Its issues carry your name, so Linear sends you no notification about them."};
+  text: "The issues the agent writes carry your name, so Linear sends you no notification about them."};
 
 function drawLinear(element, {setup, onDone}) {
   const {workspaces, tracker, new_app_url: newAppUrl, new_key_url: newKeyUrl} = setup.linear;
@@ -61,7 +61,8 @@ function drawLinear(element, {setup, onDone}) {
   }
 
   if (!workspaces.length) return asAgent();
-  drawStep(element, {title: "Choose the workspace", text: "This computer already reaches a workspace of Linear from another project.",
+  drawStep(element, {title: "Choose the workspace", text: tracker.workspace ? `${setup.project} keeps its issues in the workspace ${tracker.workspace}.`
+    : "This computer already reaches a workspace of Linear from another project.",
     body: picksHTML({name: "workspace", label: "Workspace", options: [
       ...workspaces.map((name, place) => ({value: name, name, details: "No new sign-in", isChecked: tracker.workspace ? name === tracker.workspace : !place})),
       {value: "", name: "Another workspace", details: "You sign in to it next", isChecked: Boolean(tracker.workspace) && !workspaces.includes(tracker.workspace)}]}),

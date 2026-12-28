@@ -227,7 +227,7 @@ def kb_state(project: Project) -> State:
     folder = kb.connected()
     if folder is None:
         return State(MISSING, "No folder of notes connected")
-    return State(READY, f"{folder}, {counted(len(kb.notes(folder)), 'note')}")
+    return State(READY, f"{folder}, {counted(len(kb.notes(folder)), 'note')} the agent can read")
 
 
 def private_folders_state(project: Project) -> State:

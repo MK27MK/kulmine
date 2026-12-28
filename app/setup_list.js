@@ -30,10 +30,10 @@ function cardHTML({name, benefit, reason = "", action, key}, stepCount) {
     <div class="buttons">${actionHTML(action, "primary")}${skipHTML(key)}${hint}</div></section>`;
 }
 
-/** The next step, or a part worth setting up in this project once no step is left. */
+/** The next step, or a part worth setting up once no step is left. */
 function nextHTML({next, suggestion}) {
   if (next) return cardHTML(next, next.n_of_steps_left === 1 ? "Last step" : `${next.n_of_steps_left} steps left`);
-  return suggestion ? cardHTML(suggestion, "Suggested for this project") : "";
+  return suggestion ? cardHTML(suggestion, "Suggested") : "";
 }
 
 function partHTML({key, name, benefit, status, detail, action, is_skipped: isSkipped}) {

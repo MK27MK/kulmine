@@ -218,7 +218,7 @@ class PartsToSetUp(Screen):
 
     def test_the_card_names_the_last_step_then_a_suggestion_then_goes(self) -> None:
         self.assertIn("Last step", self.drawn(next={**PROJECT_STEP, "n_of_steps_left": 1}))
-        self.assertIn("Suggested for this project", self.drawn(next=None, suggestion={**PROJECT_STEP, "reason": "It has a login."}))
+        self.assertIn('aria-label="Suggested"', self.drawn(next=None, suggestion={**PROJECT_STEP, "reason": "It has a login."}))
         self.assertNotIn("next-step", self.drawn(next=None))
 
     def test_a_part_shows_its_state(self) -> None:
