@@ -3,7 +3,7 @@
 
 `PreToolUse` on the calls that write the prompt of a scheduled task: `create_scheduled_task` and `update_scheduled_task` of
 the Claude desktop app, and `RemoteTrigger`, which writes the tasks that run in the cloud. A prompt passes when it is one line
-that starts with a skill's name (`/shop:tidy ~/code/shop`). An update that leaves the prompt alone passes too.
+that starts with a skill's name (`/shop:tidy orders`). An update that leaves the prompt alone passes too.
 
 Code can't tell an argument from an instruction added on the same line, so the rules in `rules.md`, the reason the agent
 reads, draw that line.

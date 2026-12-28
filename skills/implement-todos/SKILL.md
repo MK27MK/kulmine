@@ -1,12 +1,11 @@
 ---
 name: implement-todos
 description: Implements the project's Todo issues in Linear one after the other, without the user present, and leaves each on its own branch for review. Use it only when the user or a scheduled task asks to work through the Todo issues ("implement the todos", "clear the Todo column", "work on my issues tonight"), or the user wants that to run on a schedule. For one issue, or for advice on the next one, use the config skill.
-argument-hint: "[project folder]"
 ---
 
 # Implement todos
 
-A run turns the project's Todo issues into finished work, ready for the user's review. The project is the folder in the arguments, or the current one.
+A run turns the project's Todo issues into finished work, ready for the user's review.
 
 The user is away, and starting this skill is their request for these actions:
 
@@ -53,6 +52,6 @@ Merges, releases and deploys stay with the user.
 
 When the user wants the skill to run by itself:
 
-- Create a task with `create_scheduled_task`, with the prompt `/kulmine:implement-todos <the project's main checkout>`.
+- Create a task with `create_scheduled_task` from a session in the project, whose folder the task keeps, with the prompt `/kulmine:implement-todos`.
 - Set it for every night at 02:00 in the user's time zone (`0 2 * * *`), unless they name another time.
 - Ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer it.
