@@ -11,18 +11,24 @@ export const nameOfFile = path => path === GLOSSARY ? "Glossary" : nameOf(nameOf
 
 /** The key the server gives to the text before the first heading of a file. */
 export const TOP_OF_FILE = "(top of the file)";
+const INLINE_TAG = /<\/?(?:a|abbr|b|br|cite|code|del|em|i|ins|kbd|mark|picture|q|s|samp|small|source|span|strong|sub|sup|u|var)(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?\/?>/gi;
+const BLOCK_TAG = /<!--|-->|<\/?(?:blockquote|center|dd|details|div|dl|dt|figcaption|figure|h[1-6]|hr|li|ol|p|pre|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?\/?>/gi;
+const withoutTags = markdown => markdown.replace(/<img\s(?:"[^"]*"|'[^']*'|[^>"'])*>/gi, tag => /\salt\s*=\s*"([^"]*)"/i.exec(tag)?.[1] ?? "").replace(INLINE_TAG, "").replace(BLOCK_TAG, " ");
+/** Some markdown as the words the open file shows for it: a picture by its description, a tag outside HTML or in a code span as
+ * written. An asterisk without its pair, as in `src/**`, stays. */
+const shownWords = markdown => markdown.split(/(`[^`]+`)/).map((piece, index) => index % 2 ? piece : withoutTags(piece)).join("")
+  .replace(/!\[([^\[\]]*)\]\([^)]*\)/g, "$1").replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+  .replace(/(?<![\w/*])(`+|\*\*|__|\*)(?=\S)(.*?\S)\1/g, "$2").replace(/\s+/g, " ").trim();
 /** The name of a section on the screen. */
-export const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of the file" : heading;
+export const nameOfSection = ({key, heading}) => key === TOP_OF_FILE ? "Top of the file" : shownWords(heading) || heading;
 
 /** The mark that starts a list item. */
 export const BULLET = /^\s*([-*+]|\d+[.)])\s/;
 /** The words of a table row, `Express, 9.90 EUR`, and any other line as it is. The divider under the column names becomes empty. */
 const wordsOfRow = line => /^\s*\|.*\|\s*$/.test(line) ? line.trim().slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.trim()).filter(cell => cell && !/^:?-+:?$/.test(cell)).join(", ") : line;
 const withoutFence = line => /^\s*(`{3,}|~{3,})[^`]*$/.test(line) ? "" : line;
-/** Some markdown as the words the open file shows for it, on one line. An asterisk without its pair, as in `src/**`, stays. */
-export const plainText = markdown => markdown.split("\n").map(line => wordsOfRow(withoutFence(line)).replace(BULLET, "").replace(/^\s*(#+|>|\[[ xX]\])\s/, "")).join(" ")
-  .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-  .replace(/(?<![\w/*])(`+|\*\*|__|\*)(?=\S)(.*?\S)\1/g, "$2").replace(/\s+/g, " ").trim();
+/** Some lines of markdown as the words the open file shows for them, on one line. */
+export const plainText = markdown => shownWords(markdown.split("\n").map(line => wordsOfRow(withoutFence(line)).replace(BULLET, "").replace(/^\s*(#+|>|\[[ xX]\])(\s|$)/, "")).join(" "));
 
 export const isWaitingPart = part => isToReview(part) || part.n_of_open_threads > 0;
 

@@ -61,6 +61,8 @@
 
 /* ---- A disabled part stays in its place, struck through, until the user enables it again. */
 .k-disabled { color: var(--muted); text-decoration: line-through; } button.k-disabled { padding: 0; border: 0; background: none; font: inherit; text-align: left; } .k-disabled * { color: inherit; }
+/* A block inside a line, like the HTML after a bullet, takes no line-through from the text around it. */
+:is(.k-disabled, .k-gone) :is(.k-md-html, .k-md-hidden) { text-decoration: inherit; }
 @media (hover: hover) and (pointer: fine) { button.k-disabled:hover { color: var(--fg); } }
 /* On a touch screen each disabled part is as tall as a touch target, so the tools of two parts stay apart. */
 @media (pointer: coarse) { .part-text { padding-top: 12px; } .part-text > .k-disabled:not(.k-md-blank) { padding-block: 10px !important; }

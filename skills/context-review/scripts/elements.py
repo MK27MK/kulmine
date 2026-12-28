@@ -4,8 +4,9 @@ section with its approved text, element by element.
 An element is a run of whole lines of a section, without its heading: a `paragraph`, an `item` of a list (its own lines, up
 to its first nested item), a `row` of a table (the first with the delimiter line under it), a block of `code`, a `quote`, a
 block of `html` or a `property` of the YAML front matter. The nested items of an item, and the blocks after the first of
-them, are its children, one level (`depth`) deeper. A line that only divides (`---`) and a link reference definition
-(`[name]: address`) belong to the element before them, or to the next one when none is before.
+them, are its children, one level (`depth`) deeper. A line that only divides (`---`), a link reference definition
+(`[name]: address`) and invisible tags (`<div align="center">`) belong to the element before them, or to the next one
+when none is before.
 
 Two elements are equal when their kind, their depth and their `meaning` are: the meaning is the text without trailing spaces,
 the padding of table cells, the number of an ordered item and the indentation of the list around it. Standard library only,
@@ -19,6 +20,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+from html import unescape
 
 from file_sections import normal
 
@@ -47,7 +49,14 @@ LONE_TAG = re.compile(
     r"|</[a-z][a-z0-9-]*\s*>)\s*$", re.IGNORECASE)
 TAG = re.compile(r"<!--.*?-->|<(?P<slash>/?)(?P<name>[a-z][a-z0-9-]*)(?:\"[^\"]*\"|'[^']*'|[^>\"'])*>",
                  re.IGNORECASE | re.DOTALL)
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+# The tags that are invisible by themselves.
+UNSEEN_TAGS = {"a", "article", "aside", "br", "center", "div", "footer", "header", "hr", "main", "nav", "p", "section", "span", "wbr"}
+# The tags inside a line of text; the drawn page puts nothing between their text and the text beside them.
+INLINE_TAGS = {"a", "abbr", "b", "bdo", "cite", "code", "del", "dfn", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "small",
+               "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var", "wbr"}
+IMAGE_ALT = re.compile(r"\salt\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE)
 
 # The least share of words that an element and its rewritten version share.
 LEAST_SHARED_WORDS = 0.4
@@ -66,7 +75,7 @@ class Line:
 
 @dataclass
 class Block:
-    """A piece of markdown while it is read. `above` and `below` are the dividing lines and the definitions that belong to it."""
+    """A piece of markdown while it is read. `above` and `below` hold its dividing lines, definitions and invisible tags."""
     kind: str
     lines: list[Line]
     meaning: str
@@ -168,6 +177,30 @@ def next_blank(lines: list[Line], index: int) -> int:
     return index
 
 
+def without_code(lines: list[Line]) -> str:
+    """The text of an HTML block with spaces in place of its markdown code, where a tag is only an example. Markdown begins
+    after a blank line and ends at the next line that begins HTML."""
+    line_texts: list[str] = []
+    is_html, fence_mark = True, None
+    for index, line in enumerate(lines):
+        text = line.text.lstrip()
+        if fence_mark:
+            fence_mark = None if closes_fence(text, fence_mark) else fence_mark
+            text = ""
+        elif not text.strip():
+            is_html = False
+        elif not is_html:
+            is_after_blank = not lines[index - 1].text.strip()
+            is_html = bool(RAW_HTML.match(text) or BLOCK_TAG.match(text) or html_beginning(text)
+                           or is_after_blank and LONE_TAG.match(text))
+            if not is_html and (fence := FENCE.match(text)):
+                fence_mark, text = fence[1], ""
+            elif not is_html:
+                text = CODE_SPAN.sub(lambda code: " " * len(code[0]), text)
+        line_texts.append(text)
+    return "\n".join(line_texts)
+
+
 def html_end(lines: list[Line], index: int) -> int:
     """The index after the HTML block that begins at `index`: after the line that closes the outermost tag opened on its first
     line, blank lines included, or at the next blank line when that tag never closes."""
@@ -177,6 +210,7 @@ def html_end(lines: list[Line], index: int) -> int:
         end_mark = f"</{raw_tag[1].lower()}>" if raw_tag else HTML_END_BY_BEGINNING[beginning]
         end = text.lower().find(end_mark.lower(), indentation_of(text) + len(beginning or ""))
         return next_blank(lines, index) if end < 0 else index + text.count("\n", 0, end) + 1
+    text = without_code(lines[index:])
     open_tags: list[str] = []
     n_of_lines = 0  # up to the line that closed the last open tag
     for tag in TAG.finditer(text):
@@ -193,6 +227,11 @@ def html_end(lines: list[Line], index: int) -> int:
             del open_tags[len(open_tags) - 1 - open_tags[::-1].index(name):]
             n_of_lines = text.count("\n", 0, tag.end()) + 1 if not open_tags else n_of_lines
     return index + n_of_lines if n_of_lines and not open_tags else next_blank(lines, index)
+
+
+def is_unseen(lines: list[Line]) -> bool:
+    text = "\n".join(line.text for line in lines)
+    return not TAG.sub(lambda tag: "" if (tag["name"] or "").lower() in UNSEEN_TAGS else tag[0], text).strip()
 
 
 def closes_fence(text: str, fence_mark: str) -> bool:
@@ -308,12 +347,16 @@ def blocks(lines: list[Line], margin_columns: int = 0, is_in_item: bool = False)
             elif not INDENTED_HEADING.match(text):
                 end = paragraph_end(lines, index)
             block_lines = without_blank_end(lines[index:end])
+            if kind == "html" and is_unseen(block_lines):
+                (found[-1].last_inside().below if found else lines_above).extend(block_lines)
+                index = end
+                continue
             new_blocks = [Block(kind, block_lines, meaning_of(kind, block_lines), margin_columns)]
         new_blocks[0].above, lines_above = lines_above, []
         found += new_blocks
         index = end
     if lines_above:
-        # A section of dividing lines and definitions alone.
+        # A section of dividing lines, definitions and invisible tags.
         found.append(Block("paragraph", lines_above, meaning_of("paragraph", lines_above), margin_columns))
     return found
 
@@ -391,11 +434,14 @@ def name_of(block: Block) -> str:
     if block.kind in ("item", "quote"):
         # Its first paragraph alone.
         line_texts = [line.text for line in block.lines[:next_blank(block.lines, 0)]]
+    elif block.kind == "html":
+        # A tag may take several lines.
+        line_texts = without_tags("\n".join(line_texts)).split("\n")
     if block.kind == "code" and line_texts and FENCE.match(line_texts[0]):
         line_texts = [text for text in line_texts[1:2] if not FENCE.match(text)] or line_texts[:1]
     elif block.kind == "row":
         line_texts = [", ".join(filter(None, cells(line_texts[0])))]
-    words = one_line(line_texts if block.kind == "code" else map(plain_words, line_texts))
+    words = one_line(line_texts if block.kind == "code" else (unescape(plain_words(line_text)) for line_text in line_texts))
     words = words or one_line(line.text for line in (*block.above, *block.lines))
     if len(words) <= LONGEST_NAME:
         return words
@@ -408,9 +454,31 @@ def one_line(line_texts) -> str:
     return " ".join(" ".join(line_texts).split())
 
 
+def words_of_tag(tag: re.Match) -> str:
+    """The text that stands for a tag in a name: the description of an image, and the tag itself where HTML has no such tag."""
+    name = (tag["name"] or "").lower()
+    if name == "img":
+        alt = IMAGE_ALT.search(tag[0])
+        return f" {alt[1] or alt[2] or ''} " if alt else " "
+    if name in INLINE_TAGS:
+        return ""
+    is_known = name in VOID_TAGS or name in ("picture", "script", "style", "pre", "ruby", "rt", "rp") or BLOCK_TAG.match(f"<{name}>")
+    return " " if is_known else tag[0]
+
+
+def without_tags(text: str) -> str:
+    """The text without its tags. A tag in a code span is an example, and stays."""
+    pieces, end = [], 0
+    for code in CODE_SPAN.finditer(text):
+        pieces += [TAG.sub(words_of_tag, text[end:code.start()]), code[0]]
+        end = code.end()
+    return "".join([*pieces, TAG.sub(words_of_tag, text[end:])])
+
+
 def plain_words(text: str) -> str:
     text = re.sub(r"^\s*(?:>\s*)*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(?:\[[ xX]\]\s+)?(?:#+\s+)?", "", text)
-    text = re.sub(r"<!--|-->|</?[a-zA-Z][^>]*>", " ", text)
+    text = re.sub("<!--|-->", " ", without_tags(text))
+    text = re.sub(r"!\[([^\[\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"!?\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", text)
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
     # A sign without its pair, as in `src/**`, stays.

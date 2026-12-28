@@ -74,6 +74,27 @@ class Reading(unittest.TestCase):
         self.assertEqual(len(numbers), len(set(numbers)))
         self.assertEqual([number for number, line in enumerate(GUIDE.split("\n")) if line.strip() and number not in numbers], [0])
 
+    def test_an_html_block_ends_at_its_own_closing_tag(self) -> None:
+        for example in ("```html\n</details>\n```", "- Pack.\n\n    ```html\n    </details>\n    ```", "Write `</details>` last."):
+            text = f"\n<details>\n\n{example}\n\nHidden words.\n\n</details>\n\nShown words."
+            self.assertEqual([(element.kind, element.last) for element in elements.read_approved(text, False).elements],
+                             [("html", text.count("\n") - 2), ("paragraph", text.count("\n"))], example)
+
+    def test_tags_that_show_nothing_belong_to_the_element_beside_them(self) -> None:
+        text = '\n<div align="center">\n\nCeramics by post.\n\n</div>\n\nOpen every day.'
+        self.assertEqual([(element.name, element.first, element.last) for element in elements.read_approved(text, False).elements],
+                         [("Ceramics by post.", 1, 5), ("Open every day.", 7, 7)])
+        self.assertEqual(statuses(text.replace("center", "right"), text), [("Ceramics by post.", "changed"), ("Open every day.", "approved")])
+
+    def test_html_is_named_by_the_words_it_shows(self) -> None:
+        for text, name in (('<p align="center">\n  <img src="shelf.png"\n       alt="A wide shelf">\n</p>', "A wide shelf"),
+                           ("H<sub>2</sub>O and <kbd>Ctrl</kbd> + <kbd>K</kbd> &amp; more", "H2O and Ctrl + K & more"),
+                           ("Run kulmine blame <name> now", "Run kulmine blame <name> now"),
+                           ("Write `<details>` first", "Write <details> first"),
+                           ("[![Build](badge.png)](https://example.com) of today", "Build of today"),
+                           ("<table><tr><td>Post</td><td>5 euros</td></tr></table>", "Post 5 euros")):
+            self.assertEqual([element.name for element in elements.read_approved(f"\n{text}", False).elements], [name])
+
     def test_the_front_matter_is_read_property_by_property(self) -> None:
         self.assertEqual(outline("---\nname: release\npaths:\n  - src/**\n---\n\nRun the tests.", True), [
             ("property", 0, "name: release"), ("property", 0, "paths: src/**"), ("paragraph", 0, "Run the tests.")])

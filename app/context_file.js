@@ -20,6 +20,8 @@ const LONGEST_QUOTE = 40;
 const ROW_KINDS = ["row", "property"];
 /** A blank line or a line that only divides, like `---`. */
 const DIVIDER = /^\s*(?:([-*_])(?:\s*\1){2,}\s*)?$/;
+/** A line of tags that are invisible by themselves, like `<div align="center">`. */
+const UNSEEN_TAG = /^\s*(?:<\/?(?:a|article|aside|br|center|div|footer|header|hr|main|nav|p|section|span|wbr)(?:\s(?:"[^"]*"|'[^']*'|[^>"'])*)?\/?>\s*)+$/i;
 /** The lines to draw above the approved text of an element for its look, by its kind. The approved text lacks the list item
  * around a nested one, or the column names of a row, while they wait for the user. */
 const LINES_AROUND = {
@@ -53,9 +55,10 @@ function withoutNumbers(lines) {
   return lines;
 }
 
-/** The drawn lines of an element without the dividers around its text. */
+/** The drawn lines of an element without the dividers and the invisible tags around its text. */
 function withoutDividers(lines) {
-  const isText = line => !line.matches(".k-md-blank") && !$(":scope > .k-md-hr", line);
+  const isUnseen = line => line.matches(".k-md-html") && !line.textContent.trim() && !$("img, input", line);
+  const isText = line => !line.matches(".k-md-blank") && !$(":scope > .k-md-hr", line) && !isUnseen(line);
   return lines.some(isText) ? lines.slice(lines.findIndex(isText), lines.findLastIndex(isText) + 1) : lines;
 }
 
@@ -177,7 +180,7 @@ export class FilePane extends ReviewPane {
     this.element.innerHTML = this.headHTML({tools: `${sectionsToReview.length ? toolHTML("nextToReview") : ""}${toolHTML("delete", {name: "Delete file"})}`, mainAction: this.mainActionHTML()}) +
       `<div class="paper"><div class="reading">${this.screen.aboutHTML(this.path)}${this.lostPartsHTML()}${this.parts.length ? "" : '<p class="empty">This file is empty.</p>'}</div>` +
       `${headings.length < FEWEST_OUTLINED ? "" : this.outlineHTML(headings.map(section =>
-        ({key: section.key, name: section.heading, level: section.text.match(/^#+/)[0].length, isWaiting: isToReview(section)})))}</div>`;
+        ({key: section.key, name: nameOfSection(section), level: section.text.match(/^#+/)[0].length, isWaiting: isToReview(section)})))}</div>`;
     const readingColumn = $(".reading", this.element);
     readingColumn.append(box);
     readingColumn.insertAdjacentHTML("beforeend", this.endHTML("Nothing to review in this file."));
@@ -260,7 +263,7 @@ export class FilePane extends ReviewPane {
   drawControls(entries, controls) {
     controls.innerHTML = entries.map(({node, disabledPart, pieces}) => {
       if (disabledPart) return toolHTML("enable", {className: "element-tool", label: `Enable ${quoteOf(disabledPart.text)}`, attributes: {"data-part": disabledPart.id}});
-      const name = this.nameOfNode(node), attributes = {"data-element": node.id}, extent = this.screen.canDisable && pieces.length ? this.extentOf(node) : null;
+      const name = this.nameOfNode(node), attributes = {"data-element": node.id}, extent = this.screen.canDisable && pieces.length ? this.extentOf(node, pieces) : null;
       return ringHTML(node, name, {className: "element-ring", attributes}) +
         (extent ? toolHTML("disable", {className: "element-tool", label: `Disable ${name}`, attributes: {...attributes, "data-first": extent.first, "data-last": extent.last}}) : "");
     }).join("");
@@ -271,13 +274,18 @@ export class FilePane extends ReviewPane {
     }
   }
 
-  /** The lines of the file an element goes with, `{first, last}`: its own and those of the elements inside it, without the dividers
-   * around them. Null for a removed
-   * one and for the column names, since the rows of their table need them. */
-  extentOf(node) {
-    const {kind, first: firstNumber, last: lastNumber} = node.element, isDivider = number => DIVIDER.test(this.lineAt(number));
+  /** The lines of the file an element goes with, `{first, last}`: its own, drawn as `pieces`, and those of the elements inside it,
+   * without the dividers around them. Null for a removed one and for the column names, since the rows of their table need them. */
+  extentOf(node, pieces) {
+    const {kind, first: firstNumber, last: lastNumber} = node.element, isHtml = kind === "html";
+    const isDivider = number => DIVIDER.test(this.lineAt(number)) || !isHtml && UNSEEN_TAG.test(this.lineAt(number));
     if (!firstNumber || kind === "row" && lastNumber > firstNumber) return null;
     let first = firstNumber, last = Math.max(...this.tree.coveredBy(node).map(({element}) => element.last ?? 0));
+    if (isHtml) {
+      // Its own tags may look like the ones around it, so the drawn block tells where it ends.
+      const presentPieces = pieces.filter(({dataset}) => dataset.line), {line: lastLine, last: endOfBlock = lastLine} = presentPieces.at(-1).dataset;
+      [first, last] = [Number(presentPieces[0].dataset.line), Number(endOfBlock)];
+    }
     while (first < last && isDivider(first)) first++;
     while (last > first && isDivider(last)) last--;
     return {first, last};
