@@ -54,6 +54,7 @@ The texts follow `@hooks/writing/rules.md`.
 - Label a button with its verb and its object, as in "Approve all".
 - Start the description of a part of kulmine with a verb, as in "Checks the agent's work before you see it."
 - Use one word for one thing on every screen: "to review", "My KB" for the user's knowledge base, "AI KB" for the agent's.
+- Call a note or a folder "renamed" when its name changes, "moved" when its parent folder does, and both when both do. Show the old name or folder and the new one, and count a folder as one difference.
 - Leave out a subtitle that repeats the title.
 
 ## Components
@@ -69,6 +70,7 @@ The texts follow `@hooks/writing/rules.md`.
 - Name in `label` the thing a tool acts on, as in "Delete Cart": a screen reader reads the tools without the rows around them.
 - Take the controls from `@app/workspace.css`, and the toast, the tooltip and the side panel from `@app/shared.js`. The pages under `/pages/` use the second file too.
 - Give every change an Undo, with `Changes` of `@app/changes.js`, in place of a question before it.
+- Draw the HTML of a markdown file as GitHub draws it. Show a hidden comment or a script, too, as one muted, expandable line: GitHub hides them, and an agent reads them.
 
 The user approves a file under review as a whole, by section, or by element of a section (a paragraph, a list item, a table row). `@app/context_gutter.js` places these controls:
 
