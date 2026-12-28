@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import kb_backup  # noqa: E402
+from kb_sides import KBSides  # noqa: E402
 from test_note_html import browser, report_of  # noqa: E402
 
 # The frame is as wide as a desktop window: the headless browser opens a narrow one.
@@ -92,6 +95,25 @@ class Forms(unittest.TestCase):
         self.assertEqual(report["title"], "Choose your notes folder")
         self.assertLess(report["distance"], 1)
         self.assertTrue(report["isClear"])
+
+    def test_the_choice_of_another_folder_clears_the_message_of_the_earlier_step(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        kb = Path(folder.name).resolve() / "Archive"
+        kb.mkdir()
+        (kb / "Tea.md").write_text("Steep for three minutes.")
+        state = {**KBSides(kb).state(), "kb": str(kb), "version": "1", "backup": kb_backup.backup_state(kb)}
+        report = self.report("/kb.html#settings", {"/api/kb/state": state, "/api/kb/pages": {"projects": []},
+                             "/api/kb/snippets": {"source": "export default []"}, "/api/kb/known": {
+            "folders": [ARCHIVE, NOTES], "new_folder": "/New", "has_folder_window": False}}, """
+            frame.contentWindow.eval('import("/shared.js").then(({toast}) => toast("Connected Archive"))');
+            await settled();
+            report.earlier = find(".k-ui-toast").innerText;
+            find("[data-change-kb]").click();
+            await settled();
+            report.title = find(".setup-form h1").textContent;
+            report.message = find(".k-ui-toast").innerText;""")
+        self.assertEqual(report, {"earlier": "Connected Archive", "title": "Choose your notes folder", "message": ""})
 
 
 if __name__ == "__main__":
