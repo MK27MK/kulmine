@@ -194,6 +194,41 @@ class AICopy(KBWithGit):
         self.assertEqual(ai_copy.agent_notes(self.kb), set())
         self.assertEqual(run_git(self.kb, "status", "--porcelain").replace('"', "").count("Health"), 1)
 
+    def test_unsaved_notes_reach_the_agents_branch_beside_private_folders_git_ignores(self) -> None:
+        import kb  # noqa: PLC0415
+
+        (self.kb / "Health").mkdir()
+        (self.kb / "Health/Checkup.md").write_text("Blood pressure readings.")
+        (self.kb / "Diary").mkdir()
+        (self.kb / "Diary/Monday.md").write_text("A private diary entry.")
+        (self.kb / "Archive").mkdir()
+        (self.kb / "Archive/Old.md").write_text("An old note.")
+        (self.kb / ".gitignore").write_text("Health/\nDiary/\nArchive/\n.kulmine/\n")
+        # Notes committed before their folder went into `.gitignore`: git keeps tracking them.
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "add", "-f", "Health/Checkup.md", "Archive/Old.md")
+        run_git(self.kb, "commit", "-q", "-m", "Ignore the private folders")
+        (self.kb / "Health/Checkup.md").write_text("New private readings.")
+        (self.kb / "Archive/Old.md").write_text("An old note, corrected.")
+        (self.kb / "Archive/Ignored.md").write_text("Never committed.")
+        (self.kb / "Finance/Draft.md").write_text("A draft on drawdowns.")
+        kb.save_excluded(self.kb, ["Diary", "Health"])
+        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
+        self.assertEqual((agent_kb / "Finance/Draft.md").read_text(), "A draft on drawdowns.")
+        self.assertEqual((agent_kb / "Archive/Old.md").read_text(), "An old note, corrected.")
+        self.assertFalse((agent_kb / "Archive/Ignored.md").exists())
+        self.assertEqual(run_git(self.kb, "show", "ai:Health/Checkup.md"), "Blood pressure readings.")
+        self.assertEqual(run_git(self.kb, "ls-tree", "-r", "--name-only", "ai", "Diary", ".kulmine"), "")
+
+    def test_unsaved_files_reach_the_agents_branch_whatever_their_name(self) -> None:
+        # Finder names a folder's icon "Icon" and a carriage return.
+        names = ["Icon\r", "Two\nlines.md", 'The "edge".md', "Attività [1].md", "*.md"]
+        for name in names:
+            (self.kb / "Finance" / name).write_text("Unsaved.")
+        agent_kb = Path(ai_copy.open_copy(self.kb)["copy"])
+        for name in names:
+            self.assertEqual((agent_kb / "Finance" / name).read_text(), "Unsaved.", name)
+
     def test_a_folder_included_again_shows_the_agents_changes_in_it(self) -> None:
         import kb  # noqa: PLC0415
 

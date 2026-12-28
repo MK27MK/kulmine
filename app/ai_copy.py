@@ -229,8 +229,16 @@ def user_snapshot(kb: Path) -> str:
         if index.is_file():
             shutil.copyfile(index, temporary_index["GIT_INDEX_FILE"])
         git(kb, "read-tree", "-m", "HEAD", env=temporary_index)
-        git(kb, "add", "-A", "--", ".", f":(exclude){KULMINE_FOLDER}/",
-            *(f":(exclude,literal){folder}" for folder in excluded_folders(kb)), env=temporary_index)
+        shared_files = ["--", ".", f":(exclude){KULMINE_FOLDER}/",
+                        *(f":(exclude,literal){folder}" for folder in excluded_folders(kb))]
+        git(kb, "add", "-u", *shared_files, env=temporary_index)
+        # For new files `git add` fails on an excluded folder that `.gitignore` lists too, while `git ls-files` accepts it
+        # and leaves the ignored files out; `--force` then skips the same check on the files it lists. Without `-z` git
+        # quotes a name with a line break, and reads it back the same way.
+        new_files = git(kb, "ls-files", "--others", "--exclude-standard", *shared_files, env=temporary_index)
+        if new_files:
+            git(kb, "add", "--force", "--pathspec-from-file=-", stdin=new_files,
+                env={**temporary_index, "GIT_LITERAL_PATHSPECS": "1"})
         tree = git(kb, "write-tree", env=temporary_index).strip()
     head = git(kb, "rev-parse", "HEAD").strip()
     if previous_snapshot and git(kb, "rev-parse", f"{previous_snapshot}^{{tree}}").strip() == tree \
