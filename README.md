@@ -57,7 +57,7 @@ The command builds the desktop app on your computer with the Command Line Tools 
 The desktop app follows every update of kulmine by itself:
 
 - An app that is closed updates when you open it, in about ten seconds.
-- In an app that is open, a new version of a screen loads where you were, once you have no unsaved text on it.
+- In an app that is open, a new version of a screen loads where you were, once it has no unsaved text and no open panel, such as **Comments**.
 - When the app itself changed, it asks you to restart as you come back to it, then reopens your projects and pages. After **Later**, the restart waits in the **kulmine** menu.
 
 The dock at the bottom of the app's window leads to the five sections of the project:
