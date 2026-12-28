@@ -4,7 +4,9 @@
 `UserPromptSubmit`: searches the notes of the connected KB, outside the folders it skips (`kb.search`), for the words the
 user typed, and puts the paths of the best matches in the context. The notes serve two uses:
 
-- A meta-task note (`meta-task/`) is the procedure of a job. It comes first when the message asks for a job.
+- A meta-task note (`meta-task/`) is the procedure of a job. It comes first when the message asks for a job. Words find it for
+  a request that names the job or its result. For the other messages the names of all the procedures come in one line, and the
+  agent decides by the meaning.
 - A knowledge note, every other note, serves the dialogue. It comes first when the message asks for an explanation. After the
   procedure of a job that asks no question come only the ones the message names; in any other case all of them come.
 
@@ -25,14 +27,17 @@ import kb  # noqa: E402
 import kb_version  # noqa: E402
 import semantic  # noqa: E402
 from agent_notes import ai_copy  # noqa: E402
-from procedures import line_of, procedures_on  # noqa: E402
+from procedures import BUG_REPORT, every_procedure, line_of, procedures_on  # noqa: E402
 from transcript import own_words  # noqa: E402
 
 JOB_CONTEXT = ("The procedures of the user's KB whose name or summary shares words with this message, best match first. Read the "
                "one for the job it asks for before you start, or another of the procedures listed at the start of the session "
                "when that fits better, and carry the job out by it. Leave them when the message asks for another job.\n{paths}")
+OTHER_WORDS_CONTEXT = ("The words of this message name no procedure of the user's KB. When it asks in other words for one of these "
+                       "jobs or a part of one, read that procedure before you start (the list at the start of the session has "
+                       "the paths): {names}. Any other message needs none.")
 CONTEXT = ("The notes of the user's KB on this message, best match first (`kulmine kb search`), each with its summary "
-           "when it has one. Read the ones on the subject before you answer: build on what they show the user knows, call "
+           "when it has one. Read the ones on the subject before you answer: build on the user's knowledge they show, call "
            "each thing by the user's word for it, and link the note instead of re-explaining it.\n{paths}")
 AGENT_CONTEXT = ("Your own notes on this message, from your branch of the user's KB (the AI copy, `kulmine kb ai "
                  "path`): an earlier session wrote them and the user approved none. Follow the ones that fit this "
@@ -98,6 +103,11 @@ def is_question(prompt: str) -> bool:
     return 2 * sum(asks) > len(asks) or 2 * sum(asks) == len(asks) and asks[:1] == [True]
 
 
+def may_ask_for_a_job(prompt: str) -> bool:
+    """Whether the message may describe a job in words of its own: no question, bug report or command of one word is one."""
+    return len(kb.WORD.findall(prompt)) > 1 and not is_question(prompt) and not BUG_REPORT.search(prompt)
+
+
 def is_quoted(sentence: str) -> bool:
     return sentence.lstrip().startswith(">")
 
@@ -140,6 +150,9 @@ def context(connected_kb: Path, prompt: str) -> str:
     if not (procedures and not asks_for_explanation and links_resources(procedures[0])) \
             and field_matches and (note := resources_note(connected_kb, field_matches)):
         blocks.append(RESOURCES_CONTEXT.format(note=note))
+    if not procedures and may_ask_for_a_job(prompt) and (
+            procedure_names := [note.stem for note in every_procedure(connected_kb)]):
+        blocks.append(OTHER_WORDS_CONTEXT.format(names=", ".join(procedure_names)))
     return "\n\n".join(blocks)
 
 

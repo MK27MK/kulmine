@@ -175,6 +175,32 @@ class KbHooks(unittest.TestCase):
             self.assertEqual([note for note in self.listed_notes(prompt) if note.startswith(("creare", "progettare", "fare", "scrivere"))],
                              [], prompt)
 
+    def test_the_verb_of_a_job_outranks_its_object_and_a_bug_report_opens_no_procedure(self):
+        self.write_logo_notes()
+        for job_name, aliases in (("animare interfacce", "animate, animazioni"), ("creare sito web", "fare un sito, crea un ecommerce"),
+                                  ("progettare UI", "redesign, stile di un sito"), ("scrivere copy", "write an ad")):
+            (self.kb / "meta-task" / f"{job_name}.md").write_text(f"---\naliases: [{aliases}]\n---\nFasi.")
+        for prompt, procedure in (("animate the logo", "animare interfacce"), ("anima il logo", "animare interfacce"),
+                                  ("build an e-commerce site", "creare sito web"), ("mi fai un sitarello per il bar?", "creare sito web"),
+                                  ("redesign the dashboard", "progettare UI"), ("redesign the logo", "creare un logo"),
+                                  ("write a Facebook ad for my course", "scrivere copy")):
+            self.assertEqual(self.listed_notes(prompt)[:1], [procedure], prompt)
+        for prompt in ("il logo non si carica in produzione", "test_logo_upload va aggiornato", "in quale cartella sta il logo?",
+                       "apri il file del logo", "scrivi una mail ad Anna"):
+            self.assertNotIn("creare un logo", self.listed_notes(prompt), prompt)
+            self.assertNotIn("scrivere copy", self.listed_notes(prompt), prompt)
+
+    def test_a_request_in_other_words_gets_the_names_of_the_procedures(self):
+        def context(prompt: str) -> str:
+            return self.run_hook("search_kb.py", {"hook_event_name": "UserPromptSubmit", "prompt": prompt})
+
+        self.connect()
+        self.assertEqual(context("fammi un simbolo col lupo"), "")
+        self.write_logo_notes()
+        self.assertIn("in other words for one of these jobs", context("fammi un simbolo col lupo"))
+        for prompt in ("fammi un logo", "continua", "che ore sono?", "la build dà errore 500"):
+            self.assertNotIn("in other words", context(prompt), prompt)
+
     def test_a_job_with_a_question_in_it_is_still_a_job(self):
         self.write_logo_notes()
         prompt = ("Rifai il logo della pasticceria. Tieni la torta e la psicologia dei colori. Togli la scritta sotto. "

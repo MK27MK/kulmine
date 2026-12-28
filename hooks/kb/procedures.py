@@ -15,12 +15,13 @@ from __future__ import annotations
 import math
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import kb  # noqa: E402
 from agent_notes import ai_copy  # noqa: E402
-from asked_results import CHANGING, HANDLING, MAKING, asked_results, made_result, objects_of  # noqa: E402
+from asked_results import CHANGING, HANDLING, INFINITIVE, MAKING, asked_results, made_result, objects_of  # noqa: E402
 
 N_OF_PROCEDURES = 3
 NAME_WEIGHT, ALIAS_WEIGHT, SUMMARY_WEIGHT = 3, 2, 1
@@ -34,8 +35,20 @@ CHANGED_WORD_FACTOR = 2
 MIN_WEIGHT = 2.3
 MIN_SHARE_OF_BEST = 0.5
 VOWELS = "aeiouàèéìòù"
-# "logo.png" names a file, not a logo to make.
-FILE_NAME = re.compile(r"\b[\w-]+\.[a-z]{2,4}\b")
+# "logo.png", "test_logo_upload" and "il file del logo" name files and code, not a logo to make, and "in quale cartella sta il
+# logo?" looks for a file.
+CODE_NAME = re.compile(r"\b[\w-]+\.[a-z]{2,4}\b|\b\w*_\w+\b"
+                       r"|\b(?:file|cartella|percorso|path|folder|svg|png|immagine|image)\s+"
+                       r"(?:d[ei]l(?:la|lo|l['’])?|di|of(?: the)?)\s*\w+"
+                       r"|\b(?!(?:il|lo|un|del|nel|al|the|a|this)\b)\w+\s+(?:file|folder|path|svg|png)\b", re.IGNORECASE)
+# "Il logo non si carica" and "the landing page returns 500" report a bug: a job on the page needs a request for its result.
+BUG_REPORT = re.compile(r"\bnon (?:si )?(?:carica|funziona|parte|compila)\b|\bschermata bianca\b"
+                        r"|\b(?:errore|bug|debug|fallisc\w+|crash\w*|exception|traceback|fail(?:s|ed|ing)?)\b"
+                        r"|\b(?:dà|da|returns?|restituisce) (?:un )?[45]\d\d\b", re.IGNORECASE)
+LOCATION_QUESTION = re.compile(r"\b(?:dove|dov|in (?:quale|che) \w+|where|(?:in )?which \w+)\W+"
+                               r"(?:sta|stanno|è|sono|si trova|si trovano|is|are)\b[^.?!\n]*", re.IGNORECASE)
+# "Sitarello" and "sitino" ask for a "sito".
+DIMINUTIVE = re.compile(r"(?<=\w{3})(?:ar)?(?:in|ett|ell)[oaie]$")
 # The article or preposition of "dell'aspetto" and "l'icona".
 ELIDED_WORD = re.compile(r"\b\w+['’](?=\w)")
 # The ending of a verb in the infinitive ("animare"), the first person plural ("animiamo") or the imperative with "mi"
@@ -63,21 +76,37 @@ def weight_by_word(note: Path) -> dict[str, int]:
     """The words of the note's trigger, each with the weight of the most important part that holds it. An alias of one word
     ("restyling") is a name of the job."""
     text = note.read_text(encoding="utf-8", errors="replace")
-    name, *aliases = kb.note_names(note.name, text)
-    names = [name, *(alias for alias in aliases if len(kb.WORD.findall(alias)) == 1)]
+    file_name, *aliases = kb.note_names(note.name, text)
     weights = {}
     for trigger, weight in ((kb.note_fields(text)["summary"], SUMMARY_WEIGHT), (" ".join(aliases), ALIAS_WEIGHT),
-                            (" ".join(names), NAME_WEIGHT)):
+                            (file_name, NAME_WEIGHT)):
         # A verb that makes any result ("scrivi", "progettare") tells no job, and shares its stem with "progetto".
         telling_words = [word for word in kb.WORD.findall(trigger) if not MAKING.fullmatch(word.lower())]
         weights.update(dict.fromkeys(word_forms(" ".join(telling_words)), weight))
-    return weights
+    return weights | dict.fromkeys(word_forms(" ".join(one_word_aliases(aliases))), NAME_WEIGHT)
+
+
+def one_word_aliases(aliases: list[str]) -> list[str]:
+    return [alias for alias in aliases if len(kb.WORD.findall(alias)) == 1]
+
+
+def result_forms(result_words: list[str]) -> set[str]:
+    """The words of a result as `word_forms` gives them, with those of two letters ("ad", "ui")."""
+    return word_forms(" ".join(result_words)) | {word for word in result_words if len(word) == 2}
 
 
 def results_of(note: Path) -> list[set[str]]:
     """The words of each result the note's job makes."""
     job_names = kb.note_names(note.name, note.read_text(encoding="utf-8", errors="replace"))
-    return [words for job_name in job_names if (words := word_forms(" ".join(made_result(job_name))))]
+    return [forms for job_name in job_names if (forms := result_forms(made_result(job_name)))]
+
+
+def own_verbs(note: Path) -> set[str]:
+    """The verbs of this job alone, whose object is no other job: "animare" of "animare interfacce", and its aliases of one
+    word ("animate")."""
+    file_name, *aliases = map(kb.comparable, kb.note_names(note.name, note.read_text(encoding="utf-8", errors="replace")))
+    verbs = [verb for verb in kb.WORD.findall(file_name)[:1] if INFINITIVE.fullmatch(verb)] + one_word_aliases(aliases)
+    return word_forms(" ".join(verb for verb in verbs if not MAKING.fullmatch(verb)))
 
 
 def every_procedure(connected_kb: Path) -> list[Path]:
@@ -99,21 +128,30 @@ def line_of(note: Path) -> str:
 def procedures_on(connected_kb: Path, message: str) -> list[Path]:
     """The procedures of the job the message asks for, best first."""
     weights_by_note = {note: weight_by_word(note) for note in every_procedure(connected_kb)}
-    message = FILE_NAME.sub(" ", message)
+    message = LOCATION_QUESTION.sub(" ", CODE_NAME.sub(" ", message))
+
+    def object_forms(is_verb: Callable[[str], object]) -> set[str]:
+        return word_forms(" ".join(word for object_words in objects_of(is_verb, message) for word in object_words))
+
     # A message writes "ui" for the "UI" of a trigger.
     message_words = word_forms(message) | {word.lower() for word in kb.WORD.findall(message) if len(word) == 2}
-    handled_words, changed_words = (set().union(*(word_forms(" ".join(object_words)) for object_words in objects_of(verb, message)))
-                                    for verb in (HANDLING, CHANGING))
-    message_words -= handled_words
+    message_words = set() if BUG_REPORT.search(message) else message_words - object_forms(HANDLING.fullmatch)
+    changed_words = object_forms(CHANGING.fullmatch)
+    # "Animate the logo" asks for an animation, not for a logo.
+    objects_by_note = {note: object_forms(lambda word, verbs=own_verbs(note): word_forms(word) & verbs) for note in weights_by_note}
+
+    def objects_of_other_jobs(note: Path) -> set[str]:
+        return set().union(*(objects for other_note, objects in objects_by_note.items() if other_note != note))
 
     def rarity(n_of_matching_triggers: int) -> float:
         return math.log(1 + (len(weights_by_note) - n_of_matching_triggers + 0.5) / (n_of_matching_triggers + 0.5))
 
     rarity_by_word = {word: rarity(sum(word in weights for weights in weights_by_note.values())) for word in message_words}
-    forms_by_asked_result = [word_forms(" ".join(result_words)) for result_words in asked_results(message)]
+    forms_by_asked_result = [result_forms(result_words) | result_forms([DIMINUTIVE.sub("o", word) for word in result_words])
+                             for result_words in asked_results(message)]
     score_by_note = {
         note: sum(weights[word] * rarity_by_word[word] * (CHANGED_WORD_FACTOR if word in changed_words else 1)
-                  for word in message_words & weights.keys())
+                  for word in message_words & weights.keys() - objects_of_other_jobs(note))
         + ASKED_RESULT_WEIGHT * rarity(1) * any(
             result <= asked_result for result in results_of(note) for asked_result in forms_by_asked_result)
         for note, weights in weights_by_note.items()}

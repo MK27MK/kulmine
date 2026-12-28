@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
@@ -19,7 +20,7 @@ MAKING = re.compile(
     r"(?:ri|re)?(?:(?:fai|fare|far|fammi|facci|farmi|farci|farne|facciamo|fate|fatemi|facessi|faccia"
     r"|(?:cre|realizz|svilupp|gener|prepar|progett|disegn|prototip|butt)(?:a|are|iamo|ate|ami|aci|arci|armi|ando)"
     r"|costrui(?:re|sci|scimi|amo|rmi|rci)|scriv(?:i|ere|imi|iamo|ermi|erci))"
-    r"|do|make|making|build|building|create|creating|design|designing|develop|developing|write|writing|draw)")
+    r"|(?:re)?(?:do|make|making|build|building|create|creating|design|designing|develop|developing|write|writing|draw))")
 WANTING = re.compile(r"voglio|vogliamo|vuole|vogliono|vorrei|vorremmo|vorrebbe|vorrebbero|serve|servono|servirebbe|bisogno|chiede"
                      r"|chiedono|chiesto|più|want|wants|need|needs|wanted|asked|more")
 # "Partiamo col sito", "let's start with the logo".
@@ -28,14 +29,21 @@ HANDLING = re.compile(r"(?:apr|rinomin|spost|copi|convert|scaric|caric|elimin|ca
                       r"(?:a|i|iamo|are|ire|ere|ami|imi|armi|irmi)|open|rename|move|copy|convert|download|upload|delete|remove|compress|export|send")
 # "Make the site faster" asks for a change, "make a site" for a site.
 MAKING_SO = re.compile(r"\bmake\s+(?=(?:the|it|this|that|these|those|sure|my|our)\b)")
-MAKING_OF_TWO_WORDS = re.compile(r"\b(?:put together|come up with|(?:tir|mett)(?:a|i|iamo|are|ere) (?:su|in piedi))\b")
+# "Find a slogan" asks to write one, "find the logo" for a file.
+MAKING_OF_TWO_WORDS = re.compile(r"\b(?:put together|come up with|(?:tir|mett)(?:a|i|iamo|are|ere) (?:su|in piedi)"
+                                 r"|(?:trova(?:mi|re|rmi)?|inventa(?:mi|re|rmi)?|find(?: me)?|invent)(?= (?:un|uno|una|a|an)\b))")
+# The "e" of "e-commerce" is no conjunction.
+ONE_LETTER_PREFIX = re.compile(r"\b([a-z])-(?=[a-z])")
+# "Scrivi una mail ad Anna" asks for no English "ad".
+ITALIAN_AD = re.compile(r"\bad (?=a(?!bout\b))")
 # "Three versions of a logo" asks for a logo, "rifai da zero il sito" for a site.
 WORDS_BEFORE_OBJECT = re.compile(
     r"\b(?:(?:variant[ei]|version[ei]|ide[ae]|propost[ae]|bozz[ae]|paio|po['’]?|versions?|ideas?|drafts?|couple|options?)"
-    r"\s+(?:di|of)|da (?:zero|capo)|from scratch|per favore)\b")
+    r"\s+(?:di|of)|da (?:zero|capo)|from scratch|per favore|please|insieme|together|anche|also|subito)\b")
 # "Riordina il menu": the message is about its object more than about the words around it.
 CHANGING = re.compile(r"(?:cambi|miglior|semplific|semplifich|riordin|riorganizz|organizz|ripens|rived|modific|modifich|scegli)"
-                      r"(?:a|i|iamo|are|ere|ami|imi)?|change|improve|simplify|reorganize|restructure|restyle|choose|pick")
+                      r"(?:a|i|iamo|are|ere|ami|imi)?|change|improve|simplify|reorganize|restructure|restyle|choose|pick"
+                      r"|rework|revamp|redesign|redo|ri(?:fai|fare|facciamo|progetta|progettare|disegna|disegnare)")
 # "Il sito va rifatto", "the site needs to be redone": the result is the subject.
 TO_BE_MADE = re.compile(r"\b(?:va|vanno|andrebbe|andrebbero|da|be)\s+(?:ri|re)?(?:fatt[oaie]|fare|costruit[oaie]|costruire"
                         r"|creat[oaie]|creare|disegnat[oaie]|disegnare|scritt[oaie]|scrivere|made|done|built|designed|written)\b")
@@ -74,9 +82,10 @@ def asked_results(message: str) -> list[list[str]]:
                 results.append(noun(words[start + (words[start:start + 1] in (["di"], ["for"])):]))
             elif STARTING.fullmatch(word):
                 results.append(noun(words[start + (words[start:start + 1] != [] and words[start] in NOUN_END):]))
-        # "Sito per il bar" and "nuovo sito" are requests without their verb.
-        is_bare_request = words[:1] and words[0] not in ARTICLES - INDEFINITE_ARTICLES and (
-            NEW & set(subject) or {"per", "for"} & set(words[len(subject):len(subject) + 2]))
+        # "Sito per il bar", "nuovo sito" and "un sito, veloce" are requests without their verb.
+        is_bare_request = words[0] not in ARTICLES - INDEFINITE_ARTICLES and (
+            NEW & set(subject) or {"per", "for"} & set(words[len(subject):len(subject) + 2])
+            or not subject_before and words[0] in INDEFINITE_ARTICLES and len(subject) == len(words) - 1)
         if is_bare_request or TO_BE_MADE.search(clause):
             results.append(subject)
         if MAKING_IT.search(clause):
@@ -85,14 +94,17 @@ def asked_results(message: str) -> list[list[str]]:
     return [result for result in results if result]
 
 
-def objects_of(verb: re.Pattern[str], message: str) -> list[list[str]]:
+def objects_of(is_verb: Callable[[str], object], message: str) -> list[list[str]]:
     """The words of the object of each such verb in the message: with `HANDLING`, "logo" of "rinomina il logo in brand"."""
-    return [noun(words[start:]) for words, _ in clauses(message) for start, word in enumerate(words, 1) if verb.fullmatch(word)]
+    return [noun(words[start:]) for words, _ in clauses(message) for start, word in enumerate(words, 1) if is_verb(word)]
 
 
 def clauses(message: str) -> list[tuple[list[str], str]]:
     """The words of each clause of the message, with its text."""
-    text = MAKING_OF_TWO_WORDS.sub("create", MAKING_SO.sub(" ", WORDS_BEFORE_OBJECT.sub(" ", kb.comparable(message))))
+    text = kb.comparable(message)
+    for pattern, replacement in ((ONE_LETTER_PREFIX, r"\1"), (ITALIAN_AD, "al "), (WORDS_BEFORE_OBJECT, " "), (MAKING_SO, " "),
+                                 (MAKING_OF_TWO_WORDS, "create")):
+        text = pattern.sub(replacement, text)
     return [(words, clause) for clause in CLAUSE.findall(text) if (words := kb.WORD.findall(clause))]
 
 
