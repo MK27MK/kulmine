@@ -156,7 +156,7 @@ async function drawPane({view = null, part = ""} = {}) {
   if (!entry || entry.keys || isLeaving) pane.close();
   if (selected?.isSettings) {
     openNote = null;
-    return drawSettings(notePane, model.state, {read, refresh, reloadSnippets, reconnect: showConnection, togglePrivate});
+    return drawSettings(notePane, model.state, {read, refresh, redraw: drawPane, reloadSnippets, reconnect: showConnection, togglePrivate});
   }
   if (selected?.page) {
     openNote = null;
@@ -192,10 +192,14 @@ async function redrawNote() {
   notePane.scrollTop = scrollTop;
 }
 
+let nOfReadings = 0, latestReading = 0;
 /** Reads the KB again. `isRedrawn` draws the open file anew, as after a change made with a button. */
 async function refresh({isRedrawn = false} = {}) {
+  const reading = ++nOfReadings;
   const kbState = await read(`/api/kb/state?version=${isRedrawn ? "" : model?.state.version || ""}`);
-  if (!kbState) return;
+  // The answer to a reading that started earlier can arrive last, with the KB as it was before a change.
+  if (!kbState || reading < latestReading) return;
+  latestReading = reading;
   if (!kbState.kb) return showConnection(kbState);
   const previousEntry = model?.entryByKey.get(ui.selected?.key);
   model = new KBModel(kbState);
@@ -674,14 +678,21 @@ function showConnection(kbState) {
   document.body.classList.add("is-connecting");
   drawConnection(notePane, kbState, async isConnected => {
     document.body.classList.remove("is-connecting");
-    // Another KB has other notes: the address of the open one leads nowhere there.
+    // Another KB has other notes: the address of the open one leads nowhere there. A user who came for the settings of the KB
+    // stays on them, where the backup is.
     if (isConnected) {
-      history.replaceState(null, "", location.pathname);
+      if (location.hash !== "#settings") history.replaceState(null, "", location.pathname);
       ui.lastHash = "";
     }
     await start();
     keepFocusOnScreen();
-  });
+  }).catch(showFailure);
+}
+
+function showFailure(error) {
+  model = null;
+  document.body.classList.add("has-open");
+  notePane.innerHTML = failureHTML(error);
 }
 
 async function start() {
@@ -709,11 +720,7 @@ async function start() {
     projects = (await read("/api/kb/pages")).projects;
     drawList();
     await drawPane();
-  } catch (error) {
-    model = null;
-    document.body.classList.add("has-open");
-    notePane.innerHTML = failureHTML(error);
-  }
+  } catch (error) { showFailure(error); }
 }
 
 setInterval(() => {

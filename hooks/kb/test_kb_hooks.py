@@ -59,12 +59,12 @@ class KbHooks(unittest.TestCase):
 
     def test_a_connection_saved_under_the_old_key_still_works_and_moves_to_the_new_one(self):
         config = self.base / "config.json"
-        config.write_text(json.dumps({"vault": str(self.kb), "vault_suggested": True}))
+        config.write_text(json.dumps({"vault": str(self.kb), "setup": {"skipped": ["desktop"]}}))
         prompt = {"hook_event_name": "UserPromptSubmit", "prompt": "differenza tra state.raw e state in svelte?"}
         self.assertIn("state.raw vs state.md", self.run_hook("search_kb.py", prompt))
         subprocess.run([sys.executable, str(HOOKS.parents[1] / "app" / "kb.py"), "connect", str(self.kb)], check=True,
                        capture_output=True, env={**os.environ, "KULMINE_CONFIG_HOME": str(self.base)})
-        self.assertEqual(json.loads(config.read_text()), {"kb": str(self.kb.resolve()), "kb_suggested": True})
+        self.assertEqual(json.loads(config.read_text()), {"kb": str(self.kb.resolve()), "setup": {"skipped": ["desktop"]}})
 
     def test_a_message_of_one_word_gets_only_the_note_with_that_name(self):
         (self.kb / "Svelte" / "Continuous deploy.md").write_text("---\naliases: [CD, rilascio continuo]\n---\nShip each commit.")
@@ -165,14 +165,6 @@ class KbHooks(unittest.TestCase):
         self.assertEqual(self.run_hook("deny_kb_writes.py", elsewhere), "")
         reading = {"tool_name": "Bash", "tool_input": {"command": f"cat '{note}'"}, "cwd": str(self.base)}
         self.assertEqual(self.run_hook("deny_kb_writes.py", reading), "")
-
-    def test_the_connect_suggestion_shows_once_and_never_with_a_kb(self):
-        start = {"hook_event_name": "SessionStart"}
-        self.assertIn("kulmine kb connect", json.loads(self.run_hook("suggest_kb.py", start))["systemMessage"])
-        self.assertEqual(self.run_hook("suggest_kb.py", start), "")
-        (self.base / "config.json").unlink()
-        self.connect()
-        self.assertEqual(self.run_hook("suggest_kb.py", start), "")
 
     def test_a_self_improvement_page_without_terms_is_sent_back(self):
         page = self.base / ".kulmine" / "pages" / "self-improvement" / "state.html"

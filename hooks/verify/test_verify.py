@@ -761,26 +761,13 @@ class Row(Session):
         self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
         return self.run_script("row/row_state.py")["verification"]
 
-    def test_the_row_gets_the_projects_choice_the_skill_and_the_switch(self):
-        self.assertEqual(self.row(), {"choice": "auto", "hasSkill": False, "isSwitchedOff": False})
+    def test_the_row_gets_the_projects_choice_and_the_switch(self):
+        self.assertEqual(self.row(), {"choice": "auto", "isSwitchedOff": False})
         self.choose("always")
-        self.write(".claude/skills/verify/SKILL.md", "Start with `python3 app.py`.\n")
         switch = Path(self.env["CLAUDE_PLUGIN_DATA"]) / "verify" / "off" / "s1"
         switch.parent.mkdir(parents=True)
         switch.write_text("")
-        self.assertEqual(self.row(), {"choice": "always", "hasSkill": True, "isSwitchedOff": True})
-
-    def test_the_skill_counts_wherever_claude_code_loads_it_from(self):
-        checkout = self.repo
-        self.write("apps/shop/cart/app.py", "print('cart')\n")
-        self.write("apps/shop/.claude/skills/verify/SKILL.md", "Start with `npm run dev`.\n")
-        self.assertFalse(self.row()["hasSkill"])
-        self.repo = checkout / "apps" / "shop" / "cart"
-        self.assertTrue(self.row()["hasSkill"])
-        self.repo = checkout
-        self.write(".claude/skills/verify/SKILL.md", "Start with `python3 app.py`.\n")
-        self.repo = self.add_worktree()
-        self.assertTrue(self.row()["hasSkill"])
+        self.assertEqual(self.row(), {"choice": "always", "isSwitchedOff": True})
 
     def test_the_row_has_no_verification_while_the_verifier_is_off(self):
         self.choose("off")

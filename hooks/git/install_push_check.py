@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from personal_data import CONFIG_FOLDER  # noqa: E402
+from personal_data import CONFIG_FOLDER, private_words  # noqa: E402
 from repository import checkout, common_folder, git  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -57,7 +57,9 @@ fi
 BLOCK_IN_HOOK = re.compile(re.escape(START) + ".*?" + re.escape(END) + "\n", re.S)
 
 INSTALLED = ("kulmine now checks each push from this repository: one that would publish personal data on a public repository "
-             "stops. Give it the names of your private projects and clients with `kulmine privacy words suggest`.")
+             "stops.")
+# For a user with an empty list.
+ASK_FOR_NAMES = " \"Private names\", in the Settings of the web app, takes the names of your clients and private projects."
 
 
 class Obstacle(Exception):
@@ -177,7 +179,7 @@ def main() -> None:
     if root is None:
         return
     try:
-        message = INSTALLED if install(root) else None
+        message = INSTALLED + ("" if private_words() else ASK_FOR_NAMES) if install(root) else None
     except Obstacle as obstacle:
         reason = str(obstacle)
         message = (f"kulmine: your pushes from this repository go without a check for personal data. {reason[0].upper()}"

@@ -14,31 +14,22 @@ The credential decides whose name Linear shows on the agent's work:
 
 ## The user's steps
 
-Creating the app or the key and pasting its secret are the user's steps, never yours. Ask the user to:
+The user creates the credential, pastes it and picks the team in a form of the Settings screen, which links to Linear's page for each kind of credential. Open the form for the user:
 
-1. Open <https://linear.app/settings/api/applications/new> as a workspace admin.
-2. Give the app the name the agent signs with.
-3. Set its callback URL to `http://localhost`: kulmine never calls it.
-4. Switch on client credentials tokens.
-5. Run this command in a terminal in the project's folder:
+- `kulmine open 'settings#linear' --open` connects the project, also with a workspace this computer already reaches.
+- `kulmine open 'settings#linear_sign_in' --open` signs this computer in to the workspace the project names.
 
-   ```bash
-   kulmine linear --agent
-   ```
+In a terminal, `kulmine linear` asks for the same credential, once `.kulmine/config.json` names the team. There `--agent` and `--me` switch a connected workspace to the other identity.
 
-6. Paste the client ID, then the client secret.
-
-When the user is not an admin, ask for `kulmine linear --me` and a personal API key (Linear → Settings → Account → Security & access).
-
-The command checks that the credential reaches the team in `.kulmine/config.json` and keeps it in `~/.config/kulmine/linear.json`, outside every committed file. It writes `tracker.workspace`, the workspace's name, into the config, the server into `.mcp.json` (replacing any other Linear server there) and its approval into `.claude/settings.json`. The server's `headersHelper` reads the credential and renews the app's 30-day token.
+Forms and command check that the credential reaches the team and keep it in `~/.config/kulmine/linear.json`, outside every committed file. Connecting the project also writes the workspace's name into `.kulmine/config.json`, the server into `.mcp.json`, in place of any other Linear server there, and its approval into `.claude/settings.json`. The server's `headersHelper`, the command Claude Code runs for the request headers, reads the credential and renews the app's 30-day token.
 
 ## Your steps
 
-- Commit `.mcp.json`, `.claude/settings.json` and `.kulmine/config.json`, unless git ignores them.
+- Commit the three project files, unless git ignores them.
 - After a switch of identity, ask the user to run `kulmine linear` in the workspace's other projects too.
 - Merge the new `.mcp.json` into the open branches: the helper in an older one reads only a personal key.
-- Ask the user to restart the session: the `mcp__linear-<workspace>__*` tools load when a session starts.
-- Check the author with `GetCurrentUser`, which names the user the agent signs as.
+- Ask the user to restart the session, after the other steps of a setup: the `mcp__linear-<workspace>__*` tools load when a session starts.
+- Check with `GetCurrentUser` that the new session signs as the chosen user.
 
 ## Cloud sessions
 
@@ -46,4 +37,4 @@ A cloud session starts without `~/.config/kulmine/linear.json` and skips the `he
 
 ## Session start
 
-Every session says at its start which tools reach the project's workspace, or that `kulmine linear` is still to run. When the agent has its own user, kulmine marks as unreviewed an issue the app wrote and no person has edited since.
+Every session says at its start which tools reach the project's workspace, or which form is still to fill in. When the agent has its own user, kulmine marks as unreviewed an issue the app wrote and no person has edited since.

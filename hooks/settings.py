@@ -73,8 +73,7 @@ SETTINGS = (
     Setting("kb_notes", SELF_IMPROVEMENT, "KB notes",
             "Gives the agent the notes about each message, from My KB and AI KB.",
             switch="KULMINE_STYLE",
-            hooks=("kb/search_kb.py", "kb/open_cloud_kb.py", "kb/suggest_kb.py",
-                   "kb/require_page_terms.py", "kb/check_agent_notes.py"),
+            hooks=("kb/search_kb.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py", "kb/check_agent_notes.py"),
             guides=("kb.md",)),
     Setting("result_comments", GIT, "Result comments",
             "Blocks an issue's move to review or done until the agent has left a comment with the result.",
@@ -84,13 +83,13 @@ SETTINGS = (
             "To stop the commits for a session, tell the agent not to commit.",
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
     Setting("commit_notes", GIT, "Note on each commit",
-            "Adds a git note with the session and the agent to each commit an agent makes on this computer. Run "
-            "`kulmine blame FILE:LINE` to trace a line of code to your request.",
+            "Adds a git note with the session and the agent to each commit an agent makes on this computer. Ask Claude why a line "
+            "of code exists, and it traces the line to your request.",
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
     Setting("push_check", GIT, "Personal data in pushes",
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
-            "folder or a word of your own list. It holds in your terminal too. Fill the list with kulmine privacy words "
-            "suggest.",
+            "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", under "
+            "\"Yours\" in Settings.",
             switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
@@ -187,6 +186,11 @@ def choose(folder: Path, key: str, option: str) -> None:
         del choice_by_key[key]
     if choice_by_key:
         config["settings"] = choice_by_key
+    write_config(folder, config)
+
+
+def write_config(folder: Path, config: dict) -> None:
+    """Write the whole configuration file that `read_config` reads."""
     file = (folder_of_choices(folder) / CONFIG).resolve()
     file.parent.mkdir(parents=True, exist_ok=True)
     # The file changes in one step: a hook may read it at any moment.

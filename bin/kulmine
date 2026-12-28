@@ -13,6 +13,11 @@
                                         settings (the parts of kulmine the project turns on and off), and each page:
                                         SCREEN can be a page's file in .kulmine/pages
 
+  kulmine setup [--all | --json]        prints the parts of kulmine you can set up, like the project's direction, your
+                                        KB and Linear, each with its state here, and the next one to set up. --all
+                                        prints also the parts this project has no use for, --json every part for a
+                                        program
+  kulmine setup skip PART               stops proposing PART; restore PART proposes it again
   kulmine app [--no-open]               builds kulmine's desktop app for macOS, puts it in /Applications and opens
                                         it: one window for all your projects. From then on the app updates itself
   kulmine projects                      prints the folder of each project in the app's sidebar, one per line
@@ -104,6 +109,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
 COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
+            "setup": PLUGIN / "app" / "setup.py",
             "app": PLUGIN / "app" / "desktop.py",
             "projects": PLUGIN / "app" / "projects.py",
             "page": PLUGIN / "app" / "page_data.py",

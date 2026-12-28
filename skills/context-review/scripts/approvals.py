@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,9 @@ STORE = Path(".kulmine") / "approvals.json"
 OLD_GLOSSARY_STATES = (Path(".glossary.json"), Path(".kulmine") / "glossary.json")
 GLOSSARY = "GLOSSARY.md"
 EXCLUDED_DIRS = {"vendor", "node_modules", ".kulmine"}
+CODE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
+# A decision the user has still to make, as `kulmine:project-files` marks it in a file. GitHub's Spec Kit has the same mark.
+OPEN_QUESTION = re.compile(r"\[NEEDS CLARIFICATION:(?:[^\[\]]|\[[^\[\]]*\])*\]?")
 # The words the screen shows for the text before the first heading.
 SHOWN_TOP = "Top of the file"
 # The most matches a search answers with.
@@ -64,6 +68,11 @@ N_OF_SHOWN_MATCHES = 60
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def open_questions(source: str) -> list[str]:
+    """The decisions the file leaves to the user, outside the code that quotes the mark."""
+    return OPEN_QUESTION.findall(CODE.sub("", source))
 
 
 def git_root(start: Path) -> Path:

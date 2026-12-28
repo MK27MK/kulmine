@@ -2,8 +2,9 @@
 
 `KBRoutes` is a part of the web app's request handler (`webapp.py`). The screen reads the two sides of the KB,
 the user's `mine` and the agent's `ai` (`state`, `note`, `reached`, `search`, `pages`, `file`), sends each change of the
-user to `change` with the name of its operation, and keeps the KB's settings (`connect`, `excluded`, `ids`, `backup`,
-`snippets`). Standard library only, Python 3.9 or later.
+user to `change` with the name of its operation, and keeps the KB's settings (`excluded`, `ids`, `backup`, `snippets`). The
+connection of a KB, the start of its git repository and of the one on GitHub are in `kb_connection.py` (`known`, `look`,
+`pick-folder`, `connect`, `repository`, `remote`). Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 import ai_copy
 import kb as kb_module
 import kb_backup
+import kb_connection
 import kb_ids
 import latex_snippets
 import note_text
@@ -56,7 +58,7 @@ class KBRoutes:
     def kb_routes(self) -> dict[str, Callable[[dict[str, str]], None]]:
         return {"/api/kb/state": self.send_kb_state, "/api/kb/note": self.send_kb_note,
                 "/api/kb/reached": self.send_kb_link_key, "/api/kb/search": self.send_kb_matches,
-                "/api/kb/pages": self.send_kb_pages,
+                "/api/kb/pages": self.send_kb_pages, "/api/kb/known": self.send_kb_proposals,
                 "/api/kb/file": self.send_kb_file, "/api/kb/snippets": self.send_kb_snippets}
 
     def get_kb(self, path: str, query: str) -> bool:
@@ -85,7 +87,7 @@ class KBRoutes:
         """Every file of both sides, or 204 when the screen has the latest `version` already."""
         sides = sides_of_connected_kb()
         if sides is None:
-            return self.send_json_text({"kb": None, "obsidian_folders": kb_module.obsidian_folders()})
+            return self.send_json_text({"kb": None})
         kb_state = sides.state()
         backed_up_at = kb_backup.latest_backup(sides.kb)["at"]
         version = f"{kb_state['version']}-{backed_up_at:.0f}-{kb_backup.minutes_between_backups(sides.kb)}"
@@ -93,6 +95,9 @@ class KBRoutes:
             return self.send(204, b"", "application/json")
         self.send_json_text({**kb_state, "kb": str(sides.kb), "version": version,
                              "backup": kb_backup.backup_state(sides.kb)})
+
+    def send_kb_proposals(self, _: dict[str, str]) -> None:
+        self.send_json_text(kb_connection.proposals())
 
     def send_kb_note(self, parameters: dict[str, str]) -> None:
         self.send_json_text(self.open_sides().note(parameters.get("key", "")))
@@ -171,6 +176,20 @@ class KBRoutes:
         has_ids = kb_ids.has_ids(self.open_sides().comparison().version_by_side[MINE])
         return note_text.with_id(path, content, note_text.new_id()) if has_ids else content
 
+    def post_kb_connection(self, path: str, body: dict) -> dict | None:
+        """Run a connection step that needs no connected KB and return its answer; None for any other path."""
+        folder = str(body.get("path") or "")
+        if path == "/api/kb/look":
+            return kb_connection.looked_at(folder)
+        if path == "/api/kb/pick-folder":
+            return {"path": kb_connection.picked_folder()}
+        if path == "/api/kb/connect":
+            private_folders = body.get("private")
+            kb_connection.connect(folder, None if private_folders is None else
+                                  [str(private_folder) for private_folder in private_folders], bool(body.get("is_new")))
+            return kb_module.snapshot()
+        return None
+
     def post_kb(self, path: str, body: dict) -> dict | None:
         """Run a change of the KB screen or of its settings, and return the answer; None for a path of another part of
         the app."""
@@ -182,6 +201,14 @@ class KBRoutes:
             kb = self.open_sides().kb
             latex_snippets.save(kb, str(body.get("source") or ""))
             return dict(latex_snippets.of_kb(kb))
+        if path == "/api/kb/repository":
+            kb = self.open_sides().kb
+            kb_connection.start_repository(kb)
+            return kb_backup.backup_state(kb)
+        if path == "/api/kb/remote":
+            kb = self.open_sides().kb
+            kb_connection.connect_remote(kb, str(body.get("address") or "").strip())
+            return kb_backup.backup_state(kb)
         if path == "/api/kb/backup":
             kb = self.open_sides().kb
             if "minutes" in body:

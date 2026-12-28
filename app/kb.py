@@ -55,7 +55,7 @@ class Changed(Invalid):
 
 
 # The keys of a configuration written before the KB had its name, each with the key it has today.
-KEY_BY_OLD_KEY = {"vault": "kb", "vault_suggested": "kb_suggested"}
+KEY_BY_OLD_KEY = {"vault": "kb"}
 
 
 def read_config() -> dict:
@@ -69,8 +69,20 @@ def read_config() -> dict:
 
 
 def save_config(config: dict) -> None:
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    """Write the user's configuration. A file with a syntax error stays: `read_config` finds nothing in it, so a write would
+    erase every choice the user made."""
+    try:
+        json.loads(CONFIG.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except ValueError as error:
+        raise Invalid(f"{CONFIG} is not valid JSON, so nothing was saved: {error}") from error
+    config_path = CONFIG.resolve()
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    # The file changes in one step: a hook or the web app may read it at any moment.
+    unfinished_config_path = config_path.with_name(f"{config_path.name}.{os.getpid()}.new")
+    unfinished_config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    unfinished_config_path.replace(config_path)
 
 
 def connected() -> Path | None:

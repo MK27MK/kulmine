@@ -197,7 +197,6 @@ class CloudKb(unittest.TestCase):
         context = found["hookSpecificOutput"]["additionalContext"]
         self.assertIn(str(cloud / "Notes" / "Svelte" / "Runes.md"), context)
         self.assertNotIn("Private", context)
-        self.assertEqual(self.run_hook("suggest_kb.py", env, hook_event_name="SessionStart"), {})
 
     def test_the_agents_commits_travel_between_the_cloud_and_the_laptop(self):
         laptop_env = self.laptop_session()

@@ -28,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_push import (ALLOWED, Failed, counted, git, git_setting, is_public, places_by_match,  # noqa: E402
                         report, texts_of, web_address)
 from install_push_check import Obstacle,forget_missing_folders, install  # noqa: E402
-from personal_data import MIN_WORD_CHARS, WORDS_FILE, PersonalData, is_private, private_words, save_words  # noqa: E402
+from personal_data import (MIN_WORD_CHARS, WORDS_FILE, PersonalData, UnfindableName, is_private,  # noqa: E402
+                           private_words, save_words, typed_name, without_marks)
 from repository import checkout, main_checkout  # noqa: E402
 
 CLAUDE_CONFIGURATION_FILES = (Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json",
@@ -184,13 +185,13 @@ def words(action: str | None, names: list[str]) -> int:
         return suggest()
     listed_words = private_words()
     if action == "add":
-        short_names = [name for name in names if len(name.strip()) < MIN_WORD_CHARS]
-        if short_names:
-            print(f"kulmine: a word needs {MIN_WORD_CHARS} letters or more: {', '.join(short_names)}", file=sys.stderr)
+        try:
+            save_words([*listed_words, *map(typed_name, names)])
+        except UnfindableName as refusal:
+            print(f"kulmine: {refusal}", file=sys.stderr)
             return 1
-        save_words([*listed_words, *(name.strip() for name in names)])
     elif action == "remove":
-        removed = {name.strip().casefold() for name in names}
+        removed = {without_marks(name).casefold() for name in names}
         save_words(word for word in listed_words if word.casefold() not in removed)
     print("\n".join([*private_words(), f"({WORDS_FILE})"]))
     return 0

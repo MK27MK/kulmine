@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
@@ -202,6 +203,40 @@ class FinishedWithoutCommentTest(unittest.TestCase):
             self.assertEqual(urlopen.call_args[0][0].get_header("Authorization"), header)
 
 
+class AccessTest(unittest.TestCase):
+    ANSWER = {"data": {"organization": {"urlKey": "acme"}, "teams": {"nodes": [{"key": "ENG", "name": "Engineering"}]}}}
+
+    def linear_api(self, answer: dict | Exception):
+        """Linear's API with one answer to every request."""
+        if isinstance(answer, Exception):
+            return mock.patch.object(linear.urllib.request, "urlopen", side_effect=answer)
+        response = mock.MagicMock()
+        response.__enter__.return_value = io.BytesIO(json.dumps(answer).encode())
+        return mock.patch.object(linear.urllib.request, "urlopen", return_value=response)
+
+    def test_a_key_and_an_app_show_the_workspace_and_its_teams(self):
+        with self.linear_api(self.ANSWER) as urlopen:
+            self.assertEqual(linear.access_with_key("lin_api_a"), linear.Access("lin_api_a", "acme", {"ENG": "Engineering"}))
+            self.assertEqual(urlopen.call_args[0][0].get_header("Authorization"), "lin_api_a")
+        token = {"access_token": "t", "expires_at": 9}
+        with self.linear_api(self.ANSWER) as urlopen, mock.patch.object(linear_headers, "request_token", return_value=token):
+            access = linear.access_with_app("id", "secret")
+            self.assertEqual(access.credential, {"client_id": "id", "client_secret": "secret", **token})
+            self.assertEqual(urlopen.call_args[0][0].get_header("Authorization"), "Bearer t")
+
+    def test_a_refusal_and_a_missing_connection_have_a_reason_each(self):
+        refusal = linear.urllib.error.HTTPError(linear.API_URL, 401, "Unauthorized", None, None)
+        for answer, reason in ((refusal, "copied the whole key"), (OSError("no route"), "check the connection"),
+                               ({"errors": [{"message": "expired"}]}, "expired")):
+            with self.subTest(reason), self.linear_api(answer), self.assertRaisesRegex(ValueError, reason):
+                linear.access_with_key("lin_api_a")
+
+    def test_the_refusal_of_an_app_names_its_two_codes(self):
+        refusal = linear.urllib.error.HTTPError(linear_headers.TOKEN_URL, 401, "Unauthorized", None, io.BytesIO(b"invalid_client"))
+        with self.linear_api(refusal), self.assertRaisesRegex(ValueError, "copied both codes whole"):
+            linear.access_with_app("id", "secret")
+
+
 class CheckTest(unittest.TestCase):
     def test_refuses_a_key_of_another_workspace_or_without_the_team(self):
         with self.assertRaises(ValueError):
@@ -223,7 +258,9 @@ class StatusTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={}):
             root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
                            mcp={"mcpServers": {"linear-acme": {}}})
-            self.assertIn("run `kulmine linear`", linear.status(root))
+            self.assertIn("`kulmine open 'settings#linear_sign_in' --open`", linear.status(root))
+            (root / ".kulmine/config.json").write_text(json.dumps({"tracker": {"kind": "linear", "team": "ENG"}}))
+            self.assertIn("`kulmine open 'settings#linear' --open`", linear.status(root))
             self.assertIn("Load the `kulmine:issue-tracking` skill", linear.status(root))
 
     def test_a_cloud_session_gets_the_workspace_and_no_command_to_run(self):
@@ -232,7 +269,7 @@ class StatusTest(unittest.TestCase):
             status = linear.status(project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"})) or ""
             self.assertIn("`mcp__linear-acme__*`", status)
             self.assertIn("Load the `kulmine:issue-tracking` skill", status)
-            self.assertNotIn("run `kulmine linear`", status)
+            self.assertNotIn("`kulmine open", status)
             self.assertIn("`kulmine:cloud-sessions`", status)
 
     def test_silent_without_a_tracker(self):
