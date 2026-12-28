@@ -25,7 +25,7 @@ const isSame = (first, second) => JSON.stringify(first) === JSON.stringify(secon
 let library = null;
 const libraryLoading = (async () => {
   const noteEditor = await import("/note_editor.js"), {editorPackage} = noteEditor;
-  const packages = await Promise.all([import("/note_document.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"),
+  const packages = await Promise.all([import("/note_document.js"), import("/note_folds.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"),
     editorPackage("@codemirror/search@6.7.3")]);
   library = Object.assign({}, noteEditor, ...packages);
 })().catch(() => {});
@@ -486,17 +486,29 @@ export class NotePane {
 
   // ---- The comparison side by side.
   drawSideBySide(parent) {
-    const {note} = this, isEqual = note.mine.body.trim() === note.ai.body.trim(), {EditorView, MergeView, drawMath, noteExtensions} = library;
+    const {note} = this, isEqual = note.mine.body.trim() === note.ai.body.trim(), {EditorView, MergeView, drawMath, foldUnchanged, noteExtensions} = library;
     const markLater = EditorView.updateListener.of(() => this.markLater());
     const [mineOptions, aiOptions] = SIDES.map(side => ({doc: note[side].body, extensions: [noteExtensions(this.editorOptions(side)), markLater]}));
     this.merge = new MergeView({parent, a: mineOptions, b: aiOptions, gutter: false, revertControls: "b-to-a",
-      renderRevertControl: () => { this.markLater(); return create("div", "passage"); },
-      ...(isEqual || this.unfoldedKey ? {} : {collapseUnchanged: {margin: 2, minSize: 6}})});
+      renderRevertControl: () => { this.markLater(); return create("div", "passage"); }});
+    if (!isEqual && !this.unfoldedKey) foldUnchanged(this.merge);
     this.editors = {mine: this.merge.a, ai: this.merge.b};
+    this.openedTexts = new Set();
+    this.merge.dom.addEventListener("toggle", ({target}) => this.toggleBesides(target), true);
     // The library copies one way at the press; here each button copies its own way, at the click.
     parent.querySelector(".cm-merge-revert").addEventListener("mousedown", event => { event.stopImmediatePropagation(); event.preventDefault(); }, true);
     drawMath(this.merge.a);
     drawMath(this.merge.b);
+  }
+
+  /** Opens or closes the same `<details>` of the other version, so the two versions stay side by side. */
+  toggleBesides(details) {
+    if (!this.merge) return;
+    const {a: mineView, b: aiView} = this.merge, views = mineView.dom.contains(details) ? [mineView, aiView] : [aiView, mineView];
+    const nameOfDetails = element => element.querySelector("summary")?.textContent;
+    const [here, there] = views.map(({contentDOM}) => [...contentDOM.querySelectorAll("details")].filter(element => nameOfDetails(element) === nameOfDetails(details)));
+    const counterpart = there[here.indexOf(details)];
+    if (counterpart) counterpart.open = details.open;
   }
 
   markLater() {
@@ -507,15 +519,18 @@ export class NotePane {
   }
 
   /** Marks the tables, the code and the other drawn blocks that differ, since the merge library marks lines alone. Gives each
-   * passage its tools, and the keyboard the stretches of unchanged lines. */
+   * passage its tools. */
   markPassages() {
     if (!this.merge) return;
-    for (const stretch of this.element.querySelectorAll(".cm-collapsedLines:not([role])")) Object.assign(stretch, {role: "button", tabIndex: 0});
     const {a: mineView, b: aiView, chunks} = this.merge;
     for (const [view, start, end] of [[mineView, "fromA", "toA"], [aiView, "fromB", "toB"]]) {
       for (const block of view.contentDOM.querySelectorAll(`:scope > :is(${BLOCKS})`)) {
-        const position = view.posAtDOM(block);
-        block.classList.toggle("is-different", chunks.some(chunk => chunk[start] <= position && position < chunk[end]));
+        const {from: blockFrom, to: blockTo} = view.lineBlockAt(view.posAtDOM(block)), isDifferent = chunks.some(chunk => chunk[start] <= blockTo && blockFrom < chunk[end]);
+        block.classList.toggle("is-different", isDifferent);
+        // A difference inside a closed `<details>` would stay out of sight. It opens once, so the user can close it.
+        if (!isDifferent || this.openedTexts.has(block.textContent)) continue;
+        this.openedTexts.add(block.textContent);
+        for (const details of block.querySelectorAll("details")) details.open = true;
       }
     }
     for (const passage of this.element.querySelectorAll(".passage[data-chunk]")) {
@@ -523,6 +538,8 @@ export class NotePane {
       const hasText = [[mineView, fromA, toA], [aiView, fromB, toB]].some(([view, start, end]) => view.state.sliceDoc(start, Math.max(start, end - 1)).trim());
       drawWhenChanged(passage, hasText ? copyToolsHTML("passage", fromA === toA ? "mine" : fromB === toB ? "ai" : "", {act: "copy-passage", attributes: {"data-index": passage.dataset.chunk}}) : "");
     }
+    // The library aligns the versions while one of them still has its old heights, as when a `<details>` opens in both.
+    this.merge.measure();
     if (this.passageToFocus && this.focusPassage(this.passageToFocus)) this.passageToFocus = null;
   }
 
