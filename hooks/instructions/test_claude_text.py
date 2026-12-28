@@ -190,6 +190,15 @@ class EveryProject(ClaudeTextCase):
         self.git("merge", "-q", "agents-md")
         self.assertEqual(set(self.verdict_by_path()), {"shop/clients/fruit/CLAUDE.md"})
 
+    def test_text_added_while_a_move_waits_is_still_to_move(self) -> None:
+        self.git("switch", "-q", "-c", "agents-md")
+        self.harness("--move", "CLAUDE.md")
+        self.commit()
+        self.git("switch", "-q", "main")
+        self.write("CLAUDE.md", "- Run the tests.\n- Weigh the pears.\n")
+        self.commit()
+        self.assertEqual(self.verdict_by_path()["shop/CLAUDE.md"], "move: on a branch cut from main")
+
     def test_an_old_branch_from_before_the_text_moves_nothing(self) -> None:
         self.write("CLAUDE.md", "@AGENTS.md\n")
         self.commit()

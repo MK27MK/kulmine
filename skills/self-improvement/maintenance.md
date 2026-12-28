@@ -31,6 +31,7 @@ After a run the project's context, harness files and issues match today's code, 
 - Pass over the lines of this run's project: the harness review covers it.
 - Work on the branch `agents-md` of each project with a `move` line, cut from the branch in that line or brought up to date with it.
 - Keep that branch in a worktree under the project's `.claude/worktrees/`.
+- Settle a conflict in a `CLAUDE.md` with the import alone in it and the new lines in its `AGENTS.md`: the user added them after the move.
 - Move there the files of the `move` lines, named after `--move`, by "CLAUDE.md" in the [harness review](harness-review.md).
 - Remove the worktree after the commit.
 - Leave `agents-md` unpushed, for the user to merge.

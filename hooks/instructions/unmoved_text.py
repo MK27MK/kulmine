@@ -76,19 +76,21 @@ def reason_to_leave(project: Path, branch: str, path: str) -> str | None:
     """Why a move of the file's text would repeat or collide with somebody's work, or None."""
     files = [path, shared_path(path)]
 
-    def is_changed_in(commit: str) -> bool:
-        """Whether the commits the default branch lacks change the files. A doubt, as with an unknown commit, counts."""
-        return git(project, "diff", "--name-only", f"{branch}...{commit}", "--", *files) != ""
+    def is_changed(start: str, commit: str, *changed_files: str) -> bool:
+        """Whether the commits `start` lacks change the files. A doubt, as with an unknown commit, counts."""
+        return git(project, "diff", "--name-only", f"{start}...{commit}", "--", *changed_files) != ""
 
     for branch_name in (git(project, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").split():
-        if own_text(project, branch_name, path) == "" and is_changed_in(branch_name):
+        # Text the default branch got after the move is still to move, on that same branch.
+        if (own_text(project, branch_name, path) == "" and is_changed(branch, branch_name, *files)
+                and not is_changed(branch_name, branch, path)):
             return f"the branch {branch_name} already moves it"
     # The move takes the approvals of the file along.
     has_approvals = f'"{path}"' in (git(project, "show", f"{branch}:{APPROVALS}") or "")
     for folder, commit in checkouts(project).items():
         if git(folder, "status", "--porcelain", "--", *files, *([APPROVALS] if has_approvals else [])) != "":
             return f"uncommitted changes in {folder}"
-        if is_changed_in(commit):
+        if is_changed(branch, commit, *files):
             return f"the commits of {folder} change it too"
     return None
 

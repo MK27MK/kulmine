@@ -29,7 +29,7 @@ The hook keeps an agent from writing text into a `CLAUDE.md`; this part moves th
 - Name the files after `--move` to move only those.
 - Merge the moved text into the existing sections of `AGENTS.md`.
 - Correct the relative paths in a text moved out of `.claude/`.
-- Point each reference to the text of `CLAUDE.md` at `AGENTS.md`: `git grep -n 'CLAUDE\.md' ':!vendor'` finds them.
+- Point each reference to the text of `CLAUDE.md` at `AGENTS.md`: `git grep -n 'CLAUDE\.md' -- ':!vendor'` finds them.
 
 ## Review
 
