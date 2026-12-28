@@ -57,7 +57,7 @@ fi
 BLOCK_IN_HOOK = re.compile(re.escape(START) + ".*?" + re.escape(END) + "\n", re.S)
 
 INSTALLED = ("kulmine now checks each push from this repository: one that would publish personal data on a public repository "
-             "stops. Give it the names of your private projects and clients with `kulmine privacy words suggest`.")
+             "stops. \"Private names\", in the Settings of the web app, takes the names of your clients and private projects.")
 
 
 class Obstacle(Exception):
