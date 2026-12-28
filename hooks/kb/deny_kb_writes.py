@@ -33,16 +33,24 @@ DENY_HISTORY = ("`{command}` changes the history of the user's branch of the KB,
                 "the user copies a change of yours into the KB from the KB screen.")
 # The git subcommands that move a branch other than the checked-out one.
 REF_WRITES = frozenset({"update-ref", "branch", "push", "fetch"})
-
-
+# The refs the agent moves: its own branch, and the last commit a maintenance run checked (`skills/maintenance/kb.md`).
+AGENT_REFS = frozenset({f"refs/heads/{ai_copy.AI_BRANCH}", "refs/kulmine/maintenance"})
 BRANCH_MOVING_FLAGS = frozenset({"-f", "-d", "-D", "-m", "-M", "-c", "-C", "--force", "--delete", "--move", "--copy"})
 
 
 def touches_user_branch(arguments: list[str]) -> bool:
     """Whether a ref-moving git command names a target other than the agent's `ai` branch: a ref, a remote or a
-    refspec's destination. A `branch` call counts only with a flag that moves, deletes or copies a branch."""
+    refspec's destination. A `branch` call counts only with a flag that moves, deletes or copies a branch, and
+    `update-ref` moves its first argument alone: the ones after it are the commits it reads."""
+    if "update-ref" in arguments and "-m" in arguments:
+        # The reason for the reflog, which is no target.
+        reason_at = arguments.index("-m") + 1
+        arguments = arguments[:reason_at] + arguments[reason_at + 1:]
     positional_arguments = [argument for argument in arguments if not argument.startswith("-")]
     subcommand, targets = positional_arguments[0], positional_arguments[1:]
+    if subcommand == "update-ref":
+        # Without a ref on the command line (`--stdin`), it may move any.
+        return not targets or targets[0] not in AGENT_REFS
     other_targets = [target for target in targets
                      if target.split(":")[-1].removeprefix("refs/heads/") not in (ai_copy.AI_BRANCH, ".")]
     if subcommand == "branch":

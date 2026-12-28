@@ -124,6 +124,12 @@ class KbHooks(unittest.TestCase):
                            f"NOTES='{self.kb}'; cd \"$NOTES\" && git commit -am 'Fix links'",
                            "bin/kulmine kb ids", "cd /tmp && kulmine kb ids",
                            f"git -C '{agent_kb}' update-ref refs/heads/main ai",
+                           f"git -C '{agent_kb}' update-ref -m '- Move it' refs/heads/main ai",
+                           f"git -C '{agent_kb}' update-ref -d refs/heads/main",
+                           f"git -C '{agent_kb}' update-ref main refs/kulmine/maintenance",
+                           f"git -C '{agent_kb}' update-ref refs/kulmine/user-snapshot ai",
+                           f"echo 'update refs/heads/main ai' | git -C '{agent_kb}' update-ref --stdin",
+                           f"git -C '{agent_kb}' update-ref refs/kulmine/maintenance ai && git -C '{agent_kb}' update-ref refs/heads/main ai",
                            f"git -C '{agent_kb}' push . ai:main", f"git -C '{agent_kb}' branch -f main ai"]
         for command in denied_commands:
             payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
@@ -132,6 +138,11 @@ class KbHooks(unittest.TestCase):
         allowed_commands = [f"git -C '{self.kb}' log --oneline", f"git -C '{agent_kb}' commit -am 'Fix links'",
                             f"cd '{self.kb}' && git status", "kulmine kb ai path",
                             f"(cd '{self.kb}' && git status) && git commit -am 'Fix the page'",
+                            f"git -C '{agent_kb}' update-ref refs/kulmine/maintenance ai",
+                            f"git -C '{self.kb}' update-ref refs/kulmine/maintenance ai",
+                            f"git -C '{agent_kb}' update-ref -m 'Checked' refs/kulmine/maintenance 1f2e3d4 0a1b2c3",
+                            f"git -C '{agent_kb}' update-ref -d refs/kulmine/maintenance",
+                            f"git -C '{agent_kb}' update-ref refs/heads/ai 1f2e3d4",
                             f"git -C '{agent_kb}' branch --list", f"git -C '{agent_kb}' mv a.md b.md"]
         for command in allowed_commands:
             payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.base)}
