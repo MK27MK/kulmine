@@ -205,7 +205,7 @@ class KBSides:
             comparison = self.comparison()
             left = self.signature_by_left_key()
             undo, redo = (changes[-1].label if changes else "" for changes in (self.history.past, self.history.future))
-            shown = (comparison, left, undo, redo, self.sync_error)
+            shown = (comparison, left, undo, redo, self.sync_error, self.has_agent, ai_copy.is_repository(self.kb))
             if self._state is None or self._state[0] != shown:
                 self._state = (shown, self._new_state(comparison, left, undo, redo))
             return self._state[1]
