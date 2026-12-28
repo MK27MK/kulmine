@@ -107,7 +107,7 @@
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
-              "says": "Sends back a note in AI KB that is too long, or that a model finds useful for one job only.",
+              "says": "Sends back a note in AI KB that is too long, a job's map with an incomplete phase, or a note a model finds useful for one job only.",
               "has_model": true,
               "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
@@ -120,6 +120,11 @@
             {
               "file": "skills/self-improvement/SKILL.md",
               "says": "Learns a job with you until the result convinces you, explains a field from your notes and keeps its resources in one note."
+            },
+            {
+              "file": "hooks/kb/show_open_jobs.py",
+              "name": "Show open jobs",
+              "says": "Tells a new session the jobs under way in the project, so the agent resumes them from the decisions already taken."
             },
             {
               "file": "app/terms.js",

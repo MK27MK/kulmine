@@ -6,17 +6,20 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 
 - Update your branch as soon as a session changes your knowledge of a field, so the KB mirrors your current abilities.
 - Prioritize the know-how on meta-tasks, the ways you carry out tasks ([learning.md](learning.md)): a task admits several good procedures, and the case decides the best one.
-- Write for each choice of the meta-task its deciding criterion, by the [rules on know-how](../../hooks/kb/rules.md): a hook checks the note against them.
+- Write a job with several phases as a map, and each smaller meta-task it reuses (copywriting, motion design) as a note of its own, by the [rules on know-how](../../hooks/kb/rules.md): a hook checks the notes against them.
+- Write the steps of the meta-task in their order, and for each choice its deciding criterion.
+- Look for the pattern a job shares with the earlier ones at every level: the strategy (the goal and its audience), the structure (the order and the weight of the parts), the craft (the execution).
 - Read two of the user's own notes on a way of working before you write.
 - Give the note their form.
 - Doubt each criterion as a demanding professional would: look for the case it fails before you write it down.
-- Leave out stray facts, the user's mere preferences ("prefers blue"), procedures written from memory and the steps of the learning phase.
+- Leave out stray facts, the user's mere preferences ("prefers blue"), procedures no source or finished work supports, and the steps of the learning phase.
 - Put a new criterion in the note on the meta-task, in place of the weakest one, before you open another note.
 - Rewrite the note when a result contradicts it: a second version below the first leaves the next reader to choose.
-- Put the note in its field's folder.
 - Name the note with the words a request for that job would use: the search matches them.
+- List in `aliases` the short forms of that request, verb included ("let's build the website", "redo the website"): the search compares whole words, so "build" misses "building".
 - Open its one-line `summary` with "Know-how": the next session tells your knowledge from the user's by it.
 - Link the user's notes the know-how builds on.
+- Link each step to the primary source behind it.
 
 ## The user's notes
 

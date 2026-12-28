@@ -1,8 +1,9 @@
 """The notes the agent writes for itself in its branch of the KB, and the limits of `hooks/kb/rules.md` code can measure.
 
-Two kinds of note are the agent's own: the know-how on a kind of job, whose `summary` opens with "Know-how", and the
+Two kinds of note are the agent's own: the know-how on a meta-task, whose `summary` opens with "Know-how", and the
 `0-resources` note, the list of a field's resources. Every other note of the branch is the user's, or a change the
-agent proposes to the user.
+agent proposes to the user. A know-how note with numbered headings (`## 2. Structure`) is the map of a job, one heading
+for each phase.
 """
 
 from __future__ import annotations
@@ -17,10 +18,25 @@ import kb  # noqa: E402
 
 KNOW_HOW, RESOURCES = "know-how", "resources"
 RESOURCES_NAME = "0-resources.md"
-MAX_KNOW_HOW_WORDS = 200
+META_TASKS = "meta-task"
+MAX_META_TASK_WORDS = 400
+MAX_PHASE_WORDS = 150
+MAX_WORDS_OUTSIDE_PHASES = 200
+N_OF_PHASE_LABELS = 6
 MAX_USE_WORDS = 12
-TOO_LONG = ("The note has {n_of_words} words, and a know-how note at most {limit}: keep the criteria that change the most "
-            "choices of the next job.")
+WRONG_FOLDER = "The note is outside `{folder}/`, the folder of the know-how at the top of the KB: move it there."
+MISSING_NOTES = "These links lead to no note: {targets}. Write each note first, or remove its link."
+TOO_LONG = ("The note has {n_of_words} words, and a note on one meta-task at most {limit}: keep the criteria that change the "
+            "most choices of the next job. The map of a job gives each phase a numbered heading, `## 1. <phase>`.")
+TOO_LONG_PHASE = ("The phase \"{phase}\" has {n_of_words} words, and a phase at most {limit}: move the procedure it holds to a "
+                  "smaller meta-task and link it.")
+TOO_LONG_OUTSIDE = ("The map has {n_of_words} words outside its phases, and at most {limit} fit there: move each detail to the "
+                    "phase that uses it.")
+MISSING_LABELS = ("The phase \"{phase}\" needs six bullets with a bold label: its questions, its output, its finishing "
+                  "condition, the user's decisions, the meta-tasks it reuses and the phases it can reopen. It has {n_of_labels}.")
+OTHER_LABELS = ("The phase \"{phase}\" opens with the labels {labels}, and the first phase with {expected_labels}: give every "
+                "phase the same six labels, in the same order.")
+NO_QUESTION = "The first bullet of the phase \"{phase}\" asks no question: write there the questions the phase answers."
 LONG_USES = "{n_of_uses} uses run past {limit} words, the longest first: {resources}."
 MAX_NAMED_RESOURCES = 5
 FENCED_CODE = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
@@ -30,6 +46,9 @@ LINK = re.compile(r"!?\[([^\[\]]*)\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)")
 BARE_ADDRESS = re.compile(r"https?://\S+")
 COLUMN_BREAK = re.compile(r"(?<!\\)\|")
 TABLE_RULE = re.compile(r"[\s:|-]+")
+SECTION = re.compile(r"^##[ \t]+(.+?)[ \t]*$", re.M)
+PHASE_NAME = re.compile(r"\d+\.\s+\S")
+LABELLED_BULLET = re.compile(r"^[-*+][ \t]+\*\*(?P<label>[^*\n]+)\*\*.*(?:\n[ \t]+\S.*)*", re.M)
 
 
 def kind_of(note: Path) -> str:
@@ -67,13 +86,64 @@ def uses(markdown: str) -> list[tuple[str, str]]:
     return uses_in_order
 
 
-def measured_faults(markdown: str, kind: str) -> list[str]:
-    """The limits a note of this kind exceeds, each worded for the agent."""
+def text_by_phase(markdown: str) -> dict[str, str]:
+    """The text under the numbered heading of each phase of a job's map; empty for a note on one meta-task."""
+    text = FENCED_CODE.sub("", kb.FRONTMATTER.sub("", markdown))
+    headings = list(SECTION.finditer(text))
+    ends = [heading.start() for heading in headings[1:]] + [len(text)]
+    return {heading[1]: text[heading.end():end] for heading, end in zip(headings, ends) if PHASE_NAME.match(heading[1])}
+
+
+def map_faults(markdown: str, phases: dict[str, str]) -> list[str]:
+    """The faults in the form of a job's map."""
+    faults = []
+    bullets_by_phase = {phase: list(LABELLED_BULLET.finditer(text)) for phase, text in phases.items()}
+    # A phase that lost a bullet has other labels than the first complete phase, even when a further bullet fills the count.
+    labels_by_phase = {phase: [bullet["label"].strip(" :") for bullet in bullets[:N_OF_PHASE_LABELS]]
+                       for phase, bullets in bullets_by_phase.items() if len(bullets) >= N_OF_PHASE_LABELS}
+    expected_labels = next(iter(labels_by_phase.values()), [])
+    for phase, text in phases.items():
+        bullets = bullets_by_phase[phase]
+        if phase not in labels_by_phase:
+            faults.append(MISSING_LABELS.format(phase=phase, n_of_labels=len(bullets)))
+        elif labels_by_phase[phase] != expected_labels:
+            faults.append(OTHER_LABELS.format(phase=phase, labels=", ".join(labels_by_phase[phase]),
+                                              expected_labels=", ".join(expected_labels)))
+        elif "?" not in bullets[0][0]:
+            faults.append(NO_QUESTION.format(phase=phase))
+        if n_of_words(text) > MAX_PHASE_WORDS:
+            faults.append(TOO_LONG_PHASE.format(phase=phase, n_of_words=n_of_words(text), limit=MAX_PHASE_WORDS))
+    n_of_words_outside = n_of_words(markdown) - sum(n_of_words(f"## {phase}\n{text}") for phase, text in phases.items())
+    if n_of_words_outside > MAX_WORDS_OUTSIDE_PHASES:
+        faults.append(TOO_LONG_OUTSIDE.format(n_of_words=n_of_words_outside, limit=MAX_WORDS_OUTSIDE_PHASES))
+    return faults
+
+
+def missing_notes(markdown: str, note: str, copy: Path) -> list[str]:
+    """The targets of the note's links that lead to no note or file of the AI copy."""
+    text = kb.CODE.sub("", kb.FRONTMATTER.sub("", markdown))
+    targets = dict.fromkeys(link[1].strip() for link in kb.WIKILINK.finditer(text) if not link[0].startswith("!"))
+    notes_by_name = kb.note_index(copy, every_folder=True) if targets else {}
+    return [target for target in targets if kb.link_destination(target, note, notes_by_name) is None
+            and not kb.files_named(copy, target.rpartition("/")[2])]
+
+
+def know_how_faults(markdown: str, note: str, copy: Path) -> list[str]:
+    """The faults code finds in a know-how note, at the path `note` in the AI copy."""
+    faults = [] if note.startswith(f"{META_TASKS}/") else [WRONG_FOLDER.format(folder=META_TASKS)]
+    if missing := missing_notes(markdown, note, copy):
+        faults.append(MISSING_NOTES.format(targets=", ".join(f"`{target}`" for target in missing)))
+    if phases := text_by_phase(markdown):
+        return faults + map_faults(markdown, phases)
+    if n_of_words(markdown) > MAX_META_TASK_WORDS:
+        faults.append(TOO_LONG.format(n_of_words=n_of_words(markdown), limit=MAX_META_TASK_WORDS))
+    return faults
+
+
+def measured_faults(markdown: str, kind: str, note: str, copy: Path) -> list[str]:
+    """The faults code finds in a note of this kind at the path `note` in the AI copy, each worded for the agent."""
     if kind == KNOW_HOW:
-        n_of_note_words = n_of_words(markdown)
-        if n_of_note_words <= MAX_KNOW_HOW_WORDS:
-            return []
-        return [TOO_LONG.format(n_of_words=n_of_note_words, limit=MAX_KNOW_HOW_WORDS)]
+        return know_how_faults(markdown, note, copy)
     long_uses = sorted(((n_of_words(use), resource) for resource, use in uses(markdown)
                         if n_of_words(use) > MAX_USE_WORDS), reverse=True)
     if not long_uses:
