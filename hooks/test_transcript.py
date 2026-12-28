@@ -198,6 +198,32 @@ class WrittenBySession(unittest.TestCase):
         self.assertWritten("git merge -q prices", PATHS)
         self.assertWritten("git status && git switch -q main && npm install", PATHS)
 
+    def test_a_file_the_session_named_before_the_users_merge_is_theirs(self) -> None:
+        self.merge_prices()
+        self.assertWritten("touch cart.py", [], when=BEFORE, counts_doubts=True)
+        self.call("mcp__ccd_session__start_session", BEFORE, prompt="Fix cart.py, then write the test")
+        self.assertEqual(self.written(counts_doubts=True), set())
+
+    def test_a_file_the_users_merge_deleted_is_theirs(self) -> None:
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "Open the shop")
+        self.git("switch", "-q", "-c", "no-cart")
+        self.git("rm", "-q", "cart.py")
+        self.git("commit", "-q", "-m", "Remove the cart")
+        self.git("switch", "-q", "-")
+        self.git("merge", "-q", "no-cart")
+        later = time.time() + 30  # A later change in the folder hides the time of the deletion.
+        self.call("Bash", BEFORE, command="rm -f cart.py.bak && python3 test_cart.py cart.py")
+        calls = writing_calls(str(self.transcript))
+        with mock.patch("transcript.change_times", return_value=(later, later)):
+            self.assertEqual(written_by_session(self.root, calls, ["cart.py"]), {})
+
+    def test_a_file_the_session_deleted_after_the_users_merge_is_the_sessions(self) -> None:
+        self.merge_prices()
+        (self.root / "cart.py").unlink()
+        for counts_doubts in (False, True):
+            self.assertWritten("rm cart.py", ["cart.py"], counts_doubts=counts_doubts)
+
     def test_a_file_changed_after_the_users_merge_is_the_sessions(self) -> None:
         self.merge_prices()
         (self.root / "cart.py").write_text("rounded\n")
