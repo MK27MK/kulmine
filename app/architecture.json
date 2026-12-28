@@ -580,6 +580,10 @@
               "says": "Finds or opens the issue before the work starts, keeps its pages inside it and moves it to Done."
             },
             {
+              "file": "skills/implement-todos/SKILL.md",
+              "says": "Implements the Todo issues one by one while you are away, each on a branch for you to review. It can run on a schedule."
+            },
+            {
               "file": "hooks/guides/inject_tracker.py",
               "name": "Name the Linear workspace",
               "says": "Tells the agent the Linear tools of this project's workspace.",
@@ -662,6 +666,18 @@
               "file": "hooks/git/privacy.py",
               "name": "kulmine privacy",
               "says": "Keeps your list of private names, and lets a false alarm through."
+            }
+          ]
+        },
+        {
+          "name": "Scheduled tasks",
+          "summary": "Keeps the instructions of a scheduled task in a skill.",
+          "pieces": [
+            {
+              "file": "hooks/schedules/require_skill_invocation.py",
+              "files": ["hooks/schedules/rules.md"],
+              "name": "Require a skill",
+              "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments."
             }
           ]
         },

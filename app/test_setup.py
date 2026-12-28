@@ -97,7 +97,7 @@ class OnAThrowawayComputer(unittest.TestCase):
         linear_headers.write_keys({"shop": {"client_id": "test"}})
         personal_data.change_words(["Acme"])
         self.install_app()
-        self.write("scheduled-tasks/shop/SKILL.md", f"Work in `{self.root}`. Follow /kulmine/{setup.MAINTENANCE_FILES[0]}.",
+        self.write("scheduled-tasks/shop/SKILL.md", f"{setup.MAINTENANCE_INVOCATION} {self.root}",
                    root=Path(os.environ["CLAUDE_CONFIG_DIR"]))
 
     def install_app(self) -> None:

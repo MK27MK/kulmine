@@ -27,6 +27,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 from collections.abc import Callable, Iterable
 from functools import cached_property
@@ -56,8 +57,10 @@ INTERFACE_FILES = (*(f"*.{suffix}" for suffix in ("html", "css", "scss", "less",
 SENSITIVE_FILES = (*(f":(icase)*{word}*" for word in ("login", "signin", "sign_in", "sign-in", "signup", "oauth", "authenticat",
                                                      "password", "credential", "payment", "billing")),
                    ":!*.md", *OUTSIDE_THE_CODE)
-# The file the prompt of a scheduled maintenance names. The second is that of the tasks created before the first existed.
-MAINTENANCE_FILES = ("skills/self-improvement/maintenance/maintenance.md", "skills/maintenance/SKILL.md")
+# The words that start a scheduled maintenance, with the project's folder after them.
+MAINTENANCE_INVOCATION = "/kulmine:self-improvement maintenance"
+# The file that the longer prompt of an older task names.
+MAINTENANCE_FILE = "skills/maintenance/SKILL.md"
 # The names of the languages a project is likely to choose, by their ISO 639-1 code. Any other shows its code.
 LANGUAGE_BY_CODE = {"de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "ja": "Japanese",
                     "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "zh": "Chinese"}
@@ -276,7 +279,9 @@ def maintenance_state(project: Project) -> State:
     configuration_folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     task_texts = (file.read_text(encoding="utf-8", errors="replace")
                   for file in configuration_folder.glob("scheduled-tasks/*/SKILL.md"))
-    if not any(f"`{project.main}`" in text and any(file in text for file in MAINTENANCE_FILES) for text in task_texts):
+    invocation = re.compile(rf"^{MAINTENANCE_INVOCATION} \"?{re.escape(str(project.main))}\"?\s*$", re.M)
+    if not any(invocation.search(text) or (f"`{project.main}`" in text and MAINTENANCE_FILE in text)
+               for text in task_texts):
         return State(MISSING, "It runs only when you type /kulmine:maintenance")
     checked_commit = repository.common_folder(project.root) / "refs" / "kulmine" / "maintenance"
     if not checked_commit.is_file():
