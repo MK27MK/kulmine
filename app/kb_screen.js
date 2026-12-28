@@ -205,14 +205,14 @@ async function refresh({isRedrawn = false} = {}) {
     ? model.moves.find(({mine, ai}) => mine === previousEntry.mine || ai === previousEntry.ai) : entryAt(previousEntry.ai || previousEntry.mine));
   if (entryInSamePlace) takeKey(entryInSamePlace.key);
   draw();
+  // A narrow window shows the open file over the list: a note or a folder that is gone gives the list back.
+  if (ui.selected?.key && !model.entryByKey.has(ui.selected.key)) return select(null, {isPushed: false});
   if (!openNote) {
     // The settings and a page of a project stay as they are.
     if ((isRedrawn || entryInSamePlace) && !ui.selected?.isSettings && !ui.selected?.page) await drawPane();
     return;
   }
-  const entry = model.entryByKey.get(openNote);
-  if (!entry) return select(null, {isPushed: false});
-  const {n_of_saves, view} = pane;
+  const entry = model.entryByKey.get(openNote), {n_of_saves, view} = pane;
   const note = await read(`/api/kb/note?key=${encodeURIComponent(openNote)}`);
   if (openNote !== entry.key || pane.n_of_saves !== n_of_saves) return;
   if (isRedrawn) {
