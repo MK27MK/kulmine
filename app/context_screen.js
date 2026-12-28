@@ -152,7 +152,7 @@ async function readAgain() {
 const search = new Search({field: $("#search"), side: "context", list: listPane, draw: drawList, toggle: toggleFolder});
 const changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => openPath, open, refresh: async () => { if (openPath) await paneOf(openPath).refresh(); }});
 const screen = {isOnlyWaiting: () => ui.isOnlyWaiting, showOnlyWaiting, make: change => changes.make(change), open, openLink, nextPath, readFiles, takeFiles,
-  commentOn: element => comments.writeOn(element), tint: () => comments.tint()};
+  commentOn: (firstPiece, options) => comments.writeOn(firstPiece, options), tint: () => comments.tint()};
 const filePane = new FilePane(openPane, screen), glossaryPane = new GlossaryPane(openPane, screen);
 const paneOf = path => path === GLOSSARY ? glossaryPane : filePane;
 const comments = startReviewComments({side: "context", button: $("#comments"), filePane, onSaved: readAgain, keepChange: change => changes.keep(change),

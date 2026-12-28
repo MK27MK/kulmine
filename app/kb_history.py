@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import uuid
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
@@ -163,6 +165,8 @@ class Change:
     """The note the screen shows again when this change is undone or redone."""
     typing: str = ""
     """The field the user is typing in: its saves, one after the other, make one change."""
+    shared_commit: str = ""
+    """For a change the user took from the agent, the last version both sides shared before it."""
 
     @property
     def files(self) -> list[Path]:
@@ -200,6 +204,21 @@ class History:
         # The next key typed in the same field starts a change of its own.
         self.past[-1].typing = ""
         return self.past[-1]
+
+
+def moves_at_once(kb: Path, new_path_by_path: dict[str, str], steps_between: Iterable[Step] = ()) -> Iterator[Step]:
+    """Move files or folders that swap paths: each waits in a folder of kulmine until all of them have left.
+    `steps_between` run while they wait."""
+    waiting_folder = kb / ".kulmine" / f"moving-{uuid.uuid4().hex[:12]}"
+    if new_path_by_path:
+        yield MakeFolder(waiting_folder)
+    for slot, path in enumerate(new_path_by_path):
+        yield Move(kb / path, waiting_folder / str(slot))
+    yield from steps_between
+    for slot, new_path in enumerate(new_path_by_path.values()):
+        yield Move(waiting_folder / str(slot), kb / new_path)
+    if new_path_by_path:
+        yield RemoveFolder(waiting_folder)
 
 
 def text_of(file: Path) -> str | None:

@@ -57,6 +57,8 @@ class ReviewWords(unittest.TestCase):
             "- Keep prices in **cents**, as `integers`.": "Keep prices in cents, as integers.",
             "- [x] Read [the guide](docs/guide.md) and [[Cart]].": "Read the guide and Cart.",
             "1. Tag the commit.\n   Push it.": "Tag the commit. Push it.",
+            "| Method | Price |\n|---|---:|\n| Express | 9.90 EUR |": "Method, Price Express, 9.90 EUR",
+            "```bash\nnpm test\n```": "npm test",
         }
         self.assertEqual(self.value_of(f"{json.dumps(list(words_by_markdown))}.map(plainText)"), list(words_by_markdown.values()))
         self.assertEqual(self.value_of('nameOfSection({key: "(top of the file)", heading: "(top of the file)"})'), "Top of the file")

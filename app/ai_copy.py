@@ -35,6 +35,7 @@ RETIRED_BRANCH_PREFIX = "ai-old/"
 SYNC_SUBJECT = "Bring in the user's notes from "
 UNSAVED_SUBJECT = "The user's notes not yet committed"
 IDS_SUBJECT = "Give the new notes their id"
+REWOUND_SUBJECT = "The user undid changes they had taken from the agent"
 # The last snapshot of the user's notes merged into the agent's branch: a ref outside the branches, which no one checks
 # out.
 SNAPSHOT_REF = "refs/kulmine/user-snapshot"
@@ -314,6 +315,24 @@ def bring_in(kb: Path, copy: Path, snapshot: str) -> None:
     commit = git(kb, "commit-tree", write_tree(kb, merged_version),
                  *(word for parent in parents for word in ("-p", parent)), "-m", subject).strip()
     git(copy, "merge", "-q", "--ff-only", commit)
+
+
+def rewind_shared_version(kb: Path, copy: Path, shared_commit: str, earlier_commit: str, paths: list[str]) -> None:
+    """Take the files and folders at `paths` back to `earlier_commit` in `shared_commit`, the last version both sides
+    shared, and leave the agent's notes as they are. The user undid changes they had taken from the agent: the next sync
+    would read that undo as an edit of the user's and take the same changes out of the agent's branch."""
+    shared_version, earlier_version = committed_version(kb, shared_commit), committed_version(kb, earlier_commit)
+
+    def is_rewound(file: str) -> bool:
+        return any(kb_version.is_under(file, path) for path in paths)
+
+    rewound_version = kb_merge.Merged()
+    rewound_version.files = {**{path: file for path, file in shared_version.files.items() if not is_rewound(path)},
+                             **{path: file for path, file in earlier_version.files.items() if is_rewound(path)}}
+    snapshot = git(kb, "commit-tree", write_tree(kb, rewound_version), "-p", shared_commit, "-m", REWOUND_SUBJECT).strip()
+    commit = git(kb, "commit-tree", f"{AI_BRANCH}^{{tree}}", "-p", AI_BRANCH, "-p", snapshot, "-m", REWOUND_SUBJECT).strip()
+    git(copy, "merge", "-q", "--ff-only", commit)
+    git(kb, "update-ref", SNAPSHOT_REF, snapshot)
 
 
 def write_tree(repository: Path, merged_version: kb_merge.Merged) -> str:

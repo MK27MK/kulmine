@@ -22,9 +22,9 @@ SHELL_STEP = re.compile(r";|&&|\|\|?|\n")
 SHELL_REDIRECT = re.compile(r">>?\s*['\"]?[^\s'\"]*" + re.escape(APPROVALS))
 SHELL_WRITE = re.compile(r"\btee\b|\bsed\s+-i|\b(?:mv|rm|truncate|dd|sponge)\b|\bgit\s+(?:checkout|restore)\b"
                          r"|\bopen\(|write_text|\.write\(")
-# The app's screens approve sections and terms through these endpoints and the store's approve methods: calling one is
-# approving.
-APPROVE_API = re.compile(r"/api/[\w-]+/approve|\.approve(?:_file|_term)?\(")
+# The app's screens approve through these endpoints and the methods of the store, and put approvals back through the
+# ones named `restore`: calling one is approving.
+APPROVE_API = re.compile(r"/api/[\w-]+/(?:approve|restore-approvals)|\.(?:approve(?:_term)?|restore_approvals)\(")
 
 
 def writes_approvals(tool_name: str, tool_input: dict) -> bool:

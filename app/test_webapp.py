@@ -568,6 +568,42 @@ class WebApp(AppCase):
                         "Finance/notes.txt", "missing.png", "/etc/hosts"):
             self.assertEqual(image(refused), (204, "text/plain; charset=utf-8", b""), refused)
 
+    def test_the_app_serves_the_images_of_the_project_alone(self) -> None:
+        outside = self.root.parent / "outside.png"
+        content_by_path = {"docs/plan [1].png": b"\x89PNG plan", "docs/map.SVG": b"<svg/>", "docs/ignored.png": b"\x89PNG ignored", "docs/notes.txt": b"text",
+                           "docs/page.html": b"<script></script>", ".kulmine/hidden.png": b"\x89PNG hidden", ".git/hidden.png": b"\x89PNG hidden"}
+        for path, content in content_by_path.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_bytes(content)
+        outside.write_bytes(b"\x89PNG outside")
+        (self.root / ".gitignore").write_text("docs/ignored.png\n")
+        for link, target in {"docs/inside.png": self.root / "docs" / "plan [1].png", "docs/outside.png": outside, "docs/loop.png": self.root / "docs" / "loop.png",
+                             "docs/state.png": self.root / ".kulmine" / "hidden.png", "docs/named.png": self.root / "docs" / "notes.txt"}.items():
+            (self.root / link).symlink_to(target)
+
+        def image(path: str) -> tuple[int, bytes]:
+            with urllib.request.urlopen(f"{self.url}/api/context/image?path={urllib.parse.quote(path)}") as response:
+                return response.status, response.read()
+
+        self.assertEqual(image("docs/plan [1].png"), (200, b"\x89PNG plan"))
+        self.assertEqual(image("/docs/../docs/plan [1].png"), (200, b"\x89PNG plan"))
+        self.assertEqual(image("docs/inside.png"), (200, b"\x89PNG plan"))
+        for refused in ("docs/ignored.png", "docs/notes.txt", "docs/page.html", ".kulmine/hidden.png", ".git/hidden.png", ".GIT/hidden.png", "../outside.png",
+                        str(outside), "docs/outside.png", "docs/loop.png", "docs/state.png", "docs/named.png", "docs/*.png", "docs", "docs/a\0.png", "missing.png", ""):
+            self.assertEqual(image(refused), (204, b""), refused)
+
+    def test_an_image_of_the_project_runs_no_script(self) -> None:
+        (self.root / "map.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/api/stop")</script></svg>')
+        (self.root / "page.png").write_text("<script>alert(1)</script>")
+        for path, media_type in {"map.svg": "image/svg+xml", "page.png": "image/png"}.items():
+            with urllib.request.urlopen(f"{self.url}/api/context/image?path={path}") as response:
+                self.assertEqual((response.headers["Content-Type"], response.headers["X-Content-Type-Options"]), (media_type, "nosniff"))
+                self.assertRegex(response.headers["Content-Security-Policy"], r"^default-src 'none';.*sandbox$")
+        request = urllib.request.Request(f"{self.url}/api/context/image?path=map.svg", headers={"Host": "shop.example"})
+        with self.assertRaises(urllib.error.HTTPError) as refusal:
+            urllib.request.urlopen(request)
+        self.assertEqual(refusal.exception.code, 403)
+
     def test_saving_a_note_logs_it(self) -> None:
         kb.connect(str(self.kb))
         self.post("/api/kb/note", {"path": "Finance/Quant/Sortino ratio.md", "content": "Downside only.", "base": None})

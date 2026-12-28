@@ -19,7 +19,7 @@ import kb_merge
 import kb_version
 import page_data
 from kb_compare import AI, MINE, Comparison
-from kb_history import MakeFolder, Move, OpenFolder, RemoveFolder, Step, Write, text_of
+from kb_history import Move, OpenFolder, Step, Write, moves_at_once, text_of
 from kb_version import File, Translation, Version, folder_of, joined, name_of
 
 FINDER_SETTINGS = ".DS_Store"
@@ -53,7 +53,9 @@ class CopyAll:
         for pair in self.comparison.pair_by_key.values():
             is_kept = pair.key in self.left_keys or bool(pair.mine) and not self.mine.is_open(pair.mine)
             if pair.ai and not is_kept:
-                folder = kb_version.place(folder_of(pair.ai), self.kept_folder_by_ai)
+                # A folder the user keeps under its old name may have files of its own under the new one: they stay there.
+                folder = folder_of(pair.ai) if pair.is_in_one_folder \
+                    else kb_version.place(folder_of(pair.ai), self.kept_folder_by_ai)
                 wanted.append((joined(folder, name_of(pair.ai)), self.final_path_by_ai, pair.ai))
             elif pair.mine and (is_kept or not pair.base):
                 wanted.append((kb_version.place(pair.mine, self.new_folder_by_folder), self.final_path_by_mine, pair.mine))
@@ -84,20 +86,10 @@ class CopyAll:
 
     def _moving_steps(self, final_by_path: dict[str, str]) -> Iterator[Step]:
         kb, trash = self.root_by_side[MINE], page_data.HOME / "trash" / "kb" / uuid.uuid4().hex[:12]
-        # Every moved file waits here until all of them have left their place, which another one may take.
-        waiting_room = kb / ".kulmine" / f"moving-{uuid.uuid4().hex[:12]}"
         for path in self.deleted_paths:
             yield Move(kb / path, trash / path)
-        moved = [(path, final_path) for path, final_path in final_by_path.items() if path != final_path]
-        if moved:
-            yield MakeFolder(waiting_room)
-        for number, (path, _) in enumerate(moved):
-            yield Move(kb / path, waiting_room / str(number))
-        yield from self._folder_steps(final_by_path, trash)
-        for number, (_, final_path) in enumerate(moved):
-            yield Move(waiting_room / str(number), kb / final_path)
-        if moved:
-            yield RemoveFolder(waiting_room)
+        new_path_by_path = {path: final_path for path, final_path in final_by_path.items() if path != final_path}
+        yield from moves_at_once(kb, new_path_by_path, self._folder_steps(final_by_path, trash))
 
     def _folder_steps(self, final_by_path: dict[str, str], trash: Path) -> Iterator[Step]:
         """The folders the files left go to the trash, or take the new spelling of their name. The new ones open here, so
