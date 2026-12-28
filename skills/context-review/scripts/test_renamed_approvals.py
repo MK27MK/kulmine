@@ -93,6 +93,55 @@ class RenamedApprovals(unittest.TestCase):
         self.assertEqual(set(self.statuses("AGENTS.md").values()), {"approved"})
         self.assertEqual(set(self.statuses("CLAUDE.md").values()), {"new"})
 
+    def move_into_agents_md(self, claude_text: str, agents_text: str) -> None:
+        """Approve and comment both files, then move the text of the `CLAUDE.md` as `kulmine harness claude-md --move` does."""
+        for path, text in (("CLAUDE.md", claude_text), ("AGENTS.md", agents_text)):
+            self.write(path, text)
+            self.approve(path)
+            self.store.comment({"path": path, "key": self.store.file_status(path)[-1]["key"], "text": f"From {path}"})
+        approvals.harness_files.move_text(self.root / "CLAUDE.md")
+
+    def test_a_moved_text_joins_the_approvals_of_the_agents_md(self) -> None:
+        self.move_into_agents_md(GUIDE, "# Till\n\nCount the coins at closing time.\n")
+        # The next write saves the new places, and a later read finds them there.
+        self.approve("docs/guide.md")
+        self.assertEqual(self.statuses("AGENTS.md"), dict.fromkeys(
+            ["Till", "Shop", "Shop › Opening hours", "Shop › Returns", "Shop › Returns › Receipts"], "approved"))
+        state = json.loads((self.root / approvals.STORE).read_text(encoding="utf-8"))
+        self.assertNotIn("CLAUDE.md", state["files"])
+        self.assertEqual({(comment["path"], comment["key"]) for comment in state["comments"]},
+                         {("AGENTS.md", "Till"), ("AGENTS.md", "Shop › Returns › Receipts")})
+
+    def test_a_moved_text_under_a_title_the_agents_md_has_too_stays_approved(self) -> None:
+        self.move_into_agents_md(GUIDE, "# Shop\n\nCount the coins at closing time.\n")
+        statuses = self.statuses("AGENTS.md")
+        self.assertEqual((len(statuses), set(statuses.values())), (5, {"approved"}))
+
+    def test_a_moved_text_without_a_heading_stays_approved_in_the_section_it_joins(self) -> None:
+        self.move_into_agents_md("@AGENTS.md\n\n- Run the tests before each commit.\n", "# Till\n\nCount the coins at closing time.\n")
+        self.assertEqual(self.statuses("AGENTS.md"), {"Till": "approved"})
+        self.assertEqual({comment["path"] for comment in self.store.read()["comments"]}, {"AGENTS.md"})
+
+    def test_a_moved_text_never_approved_stays_to_review(self) -> None:
+        self.write("AGENTS.md", "# Till\n\nCount the coins at closing time.\n")
+        self.approve("AGENTS.md")
+        self.write("CLAUDE.md", GUIDE)
+        self.store.comment({"path": "CLAUDE.md", "key": "Shop › Returns", "text": "Too long"})
+        approvals.harness_files.move_text(self.root / "CLAUDE.md")
+        statuses = self.statuses("AGENTS.md")
+        self.assertEqual((statuses.pop("Till"), set(statuses.values())), ("approved", {"new"}))
+        self.assertEqual(self.store.read()["comments"][0]["path"], "AGENTS.md")
+
+    def test_the_texts_of_two_claude_md_join_one_agents_md(self) -> None:
+        texts_by_path = {"CLAUDE.md": GUIDE, ".claude/CLAUDE.md": "# Till\n\nCount the coins at closing time.\n"}
+        for path, text in texts_by_path.items():
+            self.write(path, text)
+            self.approve(path)
+        for path in texts_by_path:
+            approvals.harness_files.move_text(self.root / path)
+        statuses = self.statuses("AGENTS.md")
+        self.assertEqual((len(statuses), set(statuses.values())), (5, {"approved"}))
+
     def test_an_approved_import_stays_with_its_claude_md(self) -> None:
         self.write("CLAUDE.md", "@AGENTS.md\n")
         self.approve("CLAUDE.md")

@@ -15,7 +15,7 @@ The project's harness files, without the libraries copied into `vendor/`:
 
 ## Rules kulmine already gives
 
-`kulmine harness given` prints kulmine's own files with the rules this project's sessions get (its guides, the rules of its hooks, its skills), then the rules it writes from the project's configuration. A project's copy of one of them drifts from it, and every session reads both.
+`kulmine harness given` prints kulmine's own files with the rules this project's sessions get (its guides, the rules of its hooks, its skills), then the rules it writes from the project's configuration and the Scale section of its `PRODUCT.md`, which reaches every session. A project's copy of one of them drifts from it, and every session reads both.
 
 - Read the guides and the hooks' rules, then the skills on the subjects of the project's rules, such as delivery, issues, git and writing.
 - Compare the project's sentences with them one at a time, by the behavior each asks for.
