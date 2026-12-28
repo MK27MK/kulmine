@@ -1,17 +1,9 @@
----
-name: issue-tracking
-description: Keeps the project's work in its issue tracker (Linear), with kulmine pages inside the issues. Use it before editing the code of a project with a tracker, even if the session is open in another project, when you open, search, pick, start or close a piece of work, when a work page (spec, plan, prototype, research, review) must end up in an issue, when the user asks for the next task ("What should I do now?"), and to re-read an issue's page.
----
-
-# Issue tracking
+# Issues
 
 Each piece of work has one issue, where the user finds its expected result, its state, its page and its code.
 
-`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`):
-
-- With `tracker` at `null`, stop here: pages stay in `.kulmine/pages/` and go into git.
-- Otherwise the tracker is `tracker.kind` (`linear`, the only kind) and the team is `tracker.team`.
-- The session start says which Linear tools reach the project's workspace. When it says the project is not connected, follow `linear-configuration.md`.
+- Take the tracker from the project's config: `tracker.kind` (`linear`, the only kind) and the team, `tracker.team`.
+- Use the Linear tools the session start names: they reach the project's workspace. When it says the project is not connected, follow [linear-configuration.md](linear-configuration.md).
 
 ## The issue before the work
 

@@ -90,7 +90,7 @@ class State(SetupCase):
         self.assertEqual(state["next"]["key"], snapshot["next"]["key"])
 
     def test_a_request_opens_a_new_session_with_its_prompt_filled(self) -> None:
-        prompt = urllib.parse.quote("/kulmine:setup project", safe="")
+        prompt = urllib.parse.quote("/kulmine:config project", safe="")
         folder = urllib.parse.quote(str(self.root), safe="")
         for entrypoint, is_app_there, link in (
                 ("cli", True, f"claude-cli://open?q={prompt}&cwd={folder}"),

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 KULMINE = Path(__file__).resolve().parents[3]
-for module_folder in ("app", "hooks", "skills/issue-tracking/scripts", "skills/pages/scripts"):
+for module_folder in ("app", "hooks", "skills/config/scripts", "skills/pages/scripts"):
     sys.path.insert(0, str(KULMINE / module_folder))
 import kb  # noqa: E402
 import linear  # noqa: E402

@@ -137,18 +137,18 @@ class Repository(unittest.TestCase):
 
     def test_the_given_rules_are_the_ones_of_the_parts_the_project_keeps_on(self):
         with_everything = self.given({"tracker": {"kind": "linear", "team": "SHOP"}})
-        for path in ("rules/behavior.md", "rules/kb.md", "hooks/chat/rules.md", "hooks/git/rules.md", "skills/issue-tracking/SKILL.md"):
+        for path in ("rules/behavior.md", "rules/kb.md", "hooks/chat/rules.md", "hooks/git/rules.md", "skills/config/issues.md"):
             self.assertIn(path, with_everything)
         # A skill the user alone starts gives its rules to no other session.
         self.assertNotIn("skills/critique/SKILL.md", with_everything)
         with_less = self.given({"tracker": None, "settings": {"commits": "off", "kb_notes": "off"}})
         self.assertEqual(set(with_everything) - set(with_less),
-                         {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/issue-tracking/SKILL.md"})
+                         {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/config/issues.md"})
 
     def test_the_given_rules_on_solutions_are_the_ones_the_sessions_get(self):
         self.assertIn("rules/solutions.md", self.given({}))
         with_mvp = self.given({"settings": {"solutions": "mvp"}})
-        self.assertIn("skills/project-files/mvp.md", with_mvp)
+        self.assertIn("skills/config/mvp.md", with_mvp)
         self.assertNotIn("rules/solutions.md", with_mvp)
         self.write("PRODUCT.md", "# Shop\n\n## Scale\n\nBuild for ten shops.\n")
         self.assertNotIn("rules/solutions.md", self.given({}))

@@ -8,13 +8,13 @@ const NO_COMMENTS = { pages: 0, context: 0, glossary: 0 }
 const VERIFIED = { choice: 'auto', isSwitchedOff: false } as const
 const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS, nextStep: null }
 const PROJECT_STEP: SetupStep = {
-  key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:setup project', reason: '', nOfStepsLeft: 2,
+  key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:config project', reason: '', nOfStepsLeft: 2,
 }
 const LINEAR_STEP: SetupStep = {
   key: 'linear', words: 'Connect Linear', screen: '/settings#linear', request: '', reason: '', nOfStepsLeft: 1,
 }
 const SECURITY_PART: SetupStep = {
-  key: 'security', words: 'Write SECURITY.md', screen: '', request: '/kulmine:setup security',
+  key: 'security', words: 'Write SECURITY.md', screen: '', request: '/kulmine:config security',
   reason: 'login.py deals with sign-ins, passwords or payments.', nOfStepsLeft: 0,
 }
 
@@ -126,7 +126,7 @@ for (const surface of SURFACES) {
     expect(await textOf(ui)).toContain('2 steps left')
     await ui.press({ key: 'next-step' })
     await ui.press({ key: 'next-step' })
-    expect(seen.draft).toBe('/kulmine:setup project')
+    expect(seen.draft).toBe('/kulmine:config project')
     expect(seen.commands).toEqual([])
     await ui.unmount()
   })
@@ -147,7 +147,7 @@ for (const surface of SURFACES) {
     expect(await textOf(ui)).toContain(SECURITY_PART.reason)
     expect(await textOf(ui)).not.toContain('left')
     await ui.press({ key: 'next-step' })
-    expect(seen.draft).toBe('/kulmine:setup security')
+    expect(seen.draft).toBe('/kulmine:config security')
     await ui.press({ key: 'skip-step' })
     await clock.advance(10_000)
     expect(await ui.find({ key: 'next-step' })).toBeUndefined()

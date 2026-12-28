@@ -1,17 +1,10 @@
----
-name: instructing-agents
-description: Reviews all of a project's harness files together (CLAUDE.md, AGENTS.md, skills, subagents, rules, hooks' rules.md) against kulmine's rules for instructing agents, and fixes the faults only a view of several files shows (a rule written twice, a rule in the wrong file or mechanism, a fix worded for one case). Use it when the user asks to review, audit, clean up or tidy the project's agent instructions, CLAUDE.md, skills or rules.
----
-
-# Instructing agents
+# Harness review
 
 kulmine hands the agent its rules for harness files on the session's first edit of one, and a model check reads each edit against them. That check sees one edit at a time; this review reads every harness file at once.
 
 The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude/skills/kulmine` points). The error types they name: `rules/common-errors.md` there.
 
-The project's harness files, without the libraries copied into `vendor/`:
-
-!`kulmine harness`
+`kulmine harness` prints the project's harness files, without the libraries copied into `vendor/`.
 
 ## Rules kulmine already gives
 

@@ -233,8 +233,8 @@ def connect(root: Path, workspace: str, team: str = "") -> list[str]:
 
 
 # An agent told the tools' names calls them straight away, without the skill's rules on issues.
-SKILL_FIRST = (" Load the `kulmine:issue-tracking` skill before the first Linear call, and before you advise the user on "
-               "their next task.")
+SKILL_FIRST = (" Load the `kulmine:config` skill and read its `issues.md` before the first Linear call, and before you advise "
+               "the user on their next task.")
 
 
 # The agent proxy of a cloud session adds the credential outside the session, which can't tell whether it is there.
@@ -242,7 +242,7 @@ CLOUD_STATUS = ("The issues of this project are in the Linear workspace `{worksp
                 "`mcp__{server}__*` tools. When this cloud session lacks them, use another Linear server only after "
                 "`GetCurrentUser` with its `organization` selected shows that workspace. When no server reaches it, tell the "
                 "user to ask Claude, in a session on their computer, to set up the project's cloud sessions with "
-                "`kulmine:cloud-sessions`, and go on only with the work that needs no issue.")
+                "`kulmine:config`, and go on only with the work that needs no issue.")
 
 
 def status(root: Path) -> str | None:

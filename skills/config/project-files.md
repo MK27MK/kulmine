@@ -1,8 +1,3 @@
----
-name: project-files
-description: Creates and updates, with the user, the three files that hold a project's direction - PRODUCT.md (vision, target user, milestone, out of scope, ranked priorities, amount to build ahead of growth), DESIGN.md (visual identity and interface rules) and SECURITY.md (threat model). Use it when the user asks to write, set up, fill in or change one of them, and when they state or change the project's vision, users, priorities, scope, look, threats or the amount to build ahead of growth, as in "keep this one an MVP" or "from now on speed comes before features".
----
-
 # Project files
 
 Three files at the project's root hold the user's direction, so each session decides as the user would:
@@ -35,7 +30,7 @@ Claude Code's own imports and path rules bring the files to the agent, so they w
 
 - Import `PRODUCT.md` in `AGENTS.md`, with `@PRODUCT.md` outside backticks, so every session starts with it.
 - Give the project a `CLAUDE.md` with the one line `@AGENTS.md`: Claude Code skips `AGENTS.md` once any `CLAUDE.md` or `CLAUDE.local.md` applies to the folder.
-- Move the text of an existing `CLAUDE.md` into `AGENTS.md` with `kulmine harness claude-md --move`.
+- Move the text of an existing `CLAUDE.md` by "CLAUDE.md" in [harness-review.md](../self-improvement/harness-review.md).
 - Name `DESIGN.md` and `SECURITY.md` beside that import, in backticks, each with one phrase on its content: a session that plans the work has opened no file yet.
 - Give each of the two a path rule, a file in `.claude/rules/` that Claude Code hands the agent when it opens a file under `paths`:
 
@@ -57,4 +52,4 @@ Claude Code's own imports and path rules bring the files to the agent, so they w
 ## Approval
 
 - Commit the files together with the lines that load them.
-- Ask the user to approve the sections on the Context screen (`kulmine:context-review`): until then each session treats them as a proposal.
+- Ask the user to approve the sections on the Context screen ([context-review.md](../self-improvement/context-review.md)): until then each session treats them as a proposal.

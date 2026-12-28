@@ -14,7 +14,7 @@ For the `kulmine` command in the terminal, link the clone's `bin/kulmine` into y
 
 ## Working on kulmine in a cloud session
 
-A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Ask Claude, in a session on your computer, to set up the cloud sessions of this repository: the `cloud-sessions` skill leads you through it.
+A cloud session on this repository starts without kulmine, your tracker and your knowledge base (KB): `.claude/`, `.mcp.json` and `.kulmine/config.json` stay out of git. A committed `.mcp.json` would also give its server to everyone who installs the plugin, since the root of the repository is the root of the plugin. Ask Claude, in a session on your computer, to set up the cloud sessions of this repository: the `config` skill leads you through it.
 
 The environment's setup script, which `kulmine cloud brief` writes from your configuration, links kulmine to the session's own clone, so the session runs the branch it works on. It puts `.kulmine/config.json` and `.mcp.json` in the folder above the clone, where Claude Code and kulmine look for them after the clone itself.
 

@@ -48,7 +48,7 @@ class Greeting(unittest.TestCase):
         self.assertEqual(self.greeting(), "kulmine is on in shop. Claude checks its work before you see it, and builds on your "
                                           "project's direction, your notes and your issues once you set them up. 3 steps remain, "
                                           "and the first one, \"Prepare the project\", is above the prompt. You can also type "
-                                          "/kulmine:setup.")
+                                          "/kulmine:config.")
         self.assertIsNone(self.greeting())
         self.assertIn("on in blog", self.greeting(self.new_project("blog")))
 

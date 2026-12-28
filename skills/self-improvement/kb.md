@@ -27,10 +27,10 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 
 ## Notes
 
-- Bring your know-how up to your current abilities, by the rules of [notes.md](../self-improvement/notes.md).
+- Bring your know-how up to your current abilities, by the rules of [notes.md](notes.md).
 - Delete from your own notes the content those rules leave out.
 - Write the missing one-line summary of each note: the search reads it.
-- Add the `0-resources` note a field lacks, by [resources.md](../self-improvement/resources.md).
+- Add the `0-resources` note a field lacks, by [resources.md](resources.md).
 - Open again each link of the `0-resources` note left unchanged the longest.
 - Link two notes that contradict each other, each to the other, at the contradicting claim.
 - Leave the user's stubs, empty notes with a title included, as they are: they mark the edge of the user's knowledge.

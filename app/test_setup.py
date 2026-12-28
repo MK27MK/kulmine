@@ -97,7 +97,7 @@ class OnAThrowawayComputer(unittest.TestCase):
         linear_headers.write_keys({"shop": {"client_id": "test"}})
         personal_data.change_words(["Acme"])
         self.install_app()
-        self.write("scheduled-tasks/shop/SKILL.md", f"Work in `{self.root}`. Follow /kulmine/{setup.MAINTENANCE_SKILL}.",
+        self.write("scheduled-tasks/shop/SKILL.md", f"Work in `{self.root}`. Follow /kulmine/{setup.MAINTENANCE_FILES[0]}.",
                    root=Path(os.environ["CLAUDE_CONFIG_DIR"]))
 
     def install_app(self) -> None:
@@ -209,7 +209,7 @@ class States(OnAThrowawayComputer):
         self.write("PRODUCT.md", "# Product\n\n## Users\n\n[NEEDS CLARIFICATION: Who buys? Recommended: hotels]\n\n"
                                  "## Scale\n\n[NEEDS CLARIFICATION: How many orders a day?]\n")
         self.assertEqual(self.states()["product"].status, WRITTEN)
-        self.assertEqual(self.action("product"), {"words": "Answer 2 questions", "screen": "", "request": "/kulmine:setup product"})
+        self.assertEqual(self.action("product"), {"words": "Answer 2 questions", "screen": "", "request": "/kulmine:config product"})
         self.assertIn("PRODUCT.md, 2 questions to answer", self.run_command()[1])
         self.write("PRODUCT.md", "# Product\n\n## Users\n\nHotels.\n\n## Scale\n\nTen orders a day.\n")
         self.assertEqual(self.states()["product"].status, WRITTEN)
@@ -222,7 +222,7 @@ class States(OnAThrowawayComputer):
         self.assertEqual(self.states()["product"].n_of_open_questions, 0)
 
     def test_the_skill_that_writes_the_files_uses_the_mark_the_list_counts(self) -> None:
-        self.assertRegex((setup.PLUGIN / "skills/project-files/SKILL.md").read_text(encoding="utf-8"), approvals.OPEN_QUESTION)
+        self.assertRegex((setup.PLUGIN / "skills/config/project-files.md").read_text(encoding="utf-8"), approvals.OPEN_QUESTION)
 
     def test_the_languages_have_their_names(self) -> None:
         self.write(".kulmine/config.json", {"language": {"tracker": "it", "work": "sw"}})
@@ -313,7 +313,7 @@ class NextStep(OnAThrowawayComputer):
     def test_the_first_step_names_the_parts_the_project_lacks(self) -> None:
         self.assertEqual(self.next_step(), {
             "key": "project", "owner": "project", "name": "Project files", "n_of_steps_left": 3,
-            "action": {"words": "Prepare the project", "screen": "", "request": "/kulmine:setup project"},
+            "action": {"words": "Prepare the project", "screen": "", "request": "/kulmine:config project"},
             "benefit": "The agent reads the code, writes the product direction, the design rules and the verify skill, and asks you "
                        "about the points the code leaves open."})
         self.write("PRODUCT.md", "# Product\n\n## Users\n\nHotels.\n")
@@ -323,7 +323,7 @@ class NextStep(OnAThrowawayComputer):
         self.set_up_project()
         (self.root / "DESIGN.md").unlink()
         self.assertEqual(self.next_action(), self.action("design"))
-        self.assertEqual(self.next_action()["request"], "/kulmine:setup design")
+        self.assertEqual(self.next_action()["request"], "/kulmine:config design")
 
     def test_the_questions_of_the_first_step_come_before_the_second(self) -> None:
         self.set_up_project()
@@ -334,7 +334,7 @@ class NextStep(OnAThrowawayComputer):
         self.assertEqual((step["action"]["words"], step["benefit"]),
                          ("Answer 2 questions", "Your answers complete PRODUCT.md and DESIGN.md."))
         self.write("PRODUCT.md", "# Product\n\n## Vision\n\nHotels.\n")
-        self.assertEqual(self.next_action(), {"words": "Answer 1 question", "screen": "", "request": "/kulmine:setup design"})
+        self.assertEqual(self.next_action(), {"words": "Answer 1 question", "screen": "", "request": "/kulmine:config design"})
         self.write("DESIGN.md", "# Design\n\n## Vision\n\nWood.\n")
         self.assertEqual(self.next_step()["key"], "kb")
 
@@ -420,7 +420,7 @@ class Command(OnAThrowawayComputer):
         self.assertEqual(exit_code, 0)
         self.assertNotIn("KB backup", short_list)
         self.assertIn("Next: Prepare the project (3 steps left).", short_list)
-        self.assertIn("Type in Claude Code: /kulmine:setup project", short_list)
+        self.assertIn("Type in Claude Code: /kulmine:config project", short_list)
         self.assertIn("KB backup", self.run_command("--all")[1])
 
     def test_the_terminal_names_the_command_that_opens_a_screen(self) -> None:
