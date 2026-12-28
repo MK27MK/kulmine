@@ -12,7 +12,7 @@ The harness review (`skills/self-improvement/harness-review.md`) uses these comm
     kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
                                          takes from the project's configuration and `PRODUCT.md`
     kulmine harness claude-md [--move]   print each CLAUDE.md with more than the import of its AGENTS.md; --move moves
-                                         the rest there
+                                         the rest there, with its approvals and its comments
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "kb": "kb
 STARTED_BY_USER = re.compile(r"^disable-model-invocation: *true *$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 # A comment or a code block, where an import is only text.
-QUOTED = re.compile(r"<!--.*?-->|^[ \t]*(```|~~~).*?^[ \t]*\1", re.S | re.M)
+QUOTED = re.compile(r"<!--.*?-->|^[ \t]*(`{3,}(?!`)|~{3,}(?!~)).*?(?:^[ \t]*\1|\Z)", re.S | re.M)
 
 
 def git_root(folder: Path) -> Path:
@@ -129,9 +129,8 @@ def given_lines(root: Path) -> list[str]:
     import inject_languages  # noqa: PLC0415
     import inject_tracker  # noqa: PLC0415
 
-    scale = guides_hook().scale_section(root)
-    return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root),
-                              scale and guides_hook().SCALE.format(section=scale)) if line]
+    scale = guides_hook().scale_section(root) and guides_hook().solutions_rules(root, False)[0]
+    return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root), scale) if line]
 
 
 def shared_file(claude_file: Path) -> Path:
@@ -149,7 +148,7 @@ def without_import(text: str, line: str) -> str:
     stays."""
     quoted_ranges = [quoted.span() for quoted in QUOTED.finditer(text)]
     kept_text, start = "", 0
-    for found in re.finditer(rf"^[ \t]*@(?:\./)?{re.escape(line[1:])}[ \t]*(?:\n|\Z)", text, re.M):
+    for found in re.finditer(rf"^ {{0,3}}@(?:\./)?{re.escape(line[1:])}[ \t]*(?:\n|\Z)", text, re.M):
         if not any(first <= found.start() < end for first, end in quoted_ranges):
             kept_text, start = kept_text + text[start:found.start()], found.end()
     return (kept_text + text[start:]).strip()
@@ -165,14 +164,9 @@ def own_text(claude_file: Path) -> str:
     return text if COMMENT.sub("", text).strip() else ""
 
 
-def is_import_alone(file: Path) -> bool:
-    """Whether a file is a `CLAUDE.md` with only the import of its `AGENTS.md`, so a text it had before moved there."""
-    return file.name == "CLAUDE.md" and file.is_file() and not file.is_symlink() and not own_text(file)
-
-
 def has_moved(file: Path, approved_texts: Iterable[str]) -> bool:
-    """Whether the texts approved in a `CLAUDE.md` left it: only the import is left."""
-    return is_import_alone(file) and any(without_import(text, import_line(file)) for text in approved_texts)
+    """Whether the texts approved in a `CLAUDE.md` left it for its `AGENTS.md`: only the import is left."""
+    return file.name == "CLAUDE.md" and not own_text(file) and any(without_import(text, import_line(file)) for text in approved_texts)
 
 
 def claude_files_with_text(root: Path) -> list[Path]:
@@ -180,14 +174,13 @@ def claude_files_with_text(root: Path) -> list[Path]:
     return [root / path for path in harness_files(root) if Path(path).name == "CLAUDE.md" and own_text(root / path)]
 
 
-def move_text(claude_file: Path) -> Path:
-    """Move the text of a `CLAUDE.md` to the end of its `AGENTS.md`, leave the import in its place and return the `AGENTS.md`."""
+def move_text(claude_file: Path) -> None:
+    """Move the text of a `CLAUDE.md` to the end of its `AGENTS.md` and leave the import in its place."""
     moved_text, agents_file = own_text(claude_file), shared_file(claude_file)
     shared_text = agents_file.read_text(encoding="utf-8").rstrip() if agents_file.is_file() else ""
     # The new home first: a failure in between leaves the text twice, never lost.
     agents_file.write_text("\n\n".join(filter(None, (shared_text, moved_text))) + "\n", encoding="utf-8")
     claude_file.write_text(f"{import_line(claude_file)}\n", encoding="utf-8")
-    return agents_file
 
 
 def main(argv: list[str]) -> int:
@@ -202,9 +195,13 @@ def main(argv: list[str]) -> int:
     if options.command == "given":
         print("\n".join([*map(str, given_files(root)), *(f"\n{line}" for line in given_lines(root))]))
     elif options.command == "claude-md":
+        sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "scripts"))
+        import approvals  # noqa: PLC0415
+
+        store = approvals.Store(root)
         for claude_file in claude_files_with_text(root):
             path = claude_file.relative_to(root)
-            print(f"{path} -> {move_text(claude_file).relative_to(root)}" if options.move else path)
+            print(f"{path} -> {store.move_claude_text(claude_file).relative_to(root)}" if options.move else path)
     else:
         print("\n".join(harness_files(root)))
     return 0
