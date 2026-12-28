@@ -30,7 +30,7 @@ def greeting(project_name: str, step: dict) -> str:
     else:
         steps_left = f"{step['nOfStepsLeft']} steps remain, and the first one, \"{step['words']}\", is above the prompt."
     return (f"kulmine is on in {project_name}. Claude checks its work before you see it, and builds on your project's direction, "
-            f"your notes and your issues once you set them up. {steps_left} You can also type /kulmine:setup.")
+            f"your notes and your issues once you set them up. {steps_left} You can also type /kulmine:config.")
 
 
 def first_greeting(folder: str) -> str | None:

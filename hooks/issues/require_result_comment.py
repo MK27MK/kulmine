@@ -9,9 +9,9 @@
   (`Fixes ENG-12`), since Linear's GitHub integration then moves the issue.
 
 The hook denies the call while an issue in progress lacks a comment from the agent since its work started. It asks Linear
-(`skills/issue-tracking/scripts/linear.py`), so a comment of an earlier session counts. The call passes when Linear
+(`skills/config/scripts/linear.py`), so a comment of an earlier session counts. The call passes when Linear
 fails to answer or this computer lacks a credential for the workspace. `BulkUpdateIssue` passes, since it tidies up
-issues. The skill `kulmine:issue-tracking` describes the contents of the comment.
+issues. `skills/config/issues.md` describes the contents of the comment.
 """
 
 from __future__ import annotations
@@ -24,14 +24,14 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
-sys.path.insert(0, str(HOOKS.parent / "skills" / "issue-tracking" / "scripts"))
+sys.path.insert(0, str(HOOKS.parent / "skills" / "config" / "scripts"))
 import shell  # noqa: E402
 from settings import project  # noqa: E402
 
 MOVE_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__(save_issue|UpdateIssue)$")
 CLOSED_ISSUE = re.compile(r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s+([A-Z][A-Z0-9]*)-(\d+)\b", re.I)
 REASON = ("kulmine: {issues} lacks a comment from you since its work started. Post the comment with the result first "
-          "(`kulmine:issue-tracking`, Comments), then repeat this call.")
+          "(\"Comments\" in the `issues.md` of `kulmine:config`), then repeat this call.")
 
 
 def opens_pull_request(command: str) -> bool:

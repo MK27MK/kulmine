@@ -155,7 +155,9 @@
               "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
-              "file": "skills/instructing-agents/SKILL.md",
+              "file": "skills/self-improvement/harness-review.md",
+              "name": "Harness review",
+              "at": { "Tool": "The agent reviews all harness files when you ask." },
               "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice."
             },
             {
@@ -289,7 +291,9 @@
           "summary": "Gives the agent your direction for the project from three files: PRODUCT.md, DESIGN.md and SECURITY.md.",
           "pieces": [
             {
-              "file": "skills/project-files/SKILL.md",
+              "file": "skills/config/project-files.md",
+              "name": "Project files",
+              "at": { "Tool": "The agent follows it when you state or change your direction." },
               "says": "Writes and updates with you the vision and the priorities, the look of the interface and the threats."
             },
             {
@@ -318,7 +322,10 @@
           "setting": "context_marks",
           "pieces": [
             {
-              "file": "skills/context-review/SKILL.md",
+              "file": "skills/self-improvement/context-review.md",
+              "files": ["commands/context-review.md"],
+              "name": "Context review",
+              "at": { "Tool": "The agent opens the file you want to review." },
               "says": "Opens a file for you to approve, compare and comment on, by section, paragraph or list item."
             },
             {
@@ -411,8 +418,9 @@
               "says": "Shows the parts you can set up, the state of each and the next one."
             },
             {
-              "file": "skills/setup/SKILL.md",
-              "says": "Sets up the parts with you, one step at a time: the agent writes the files and opens the screen for each choice of yours."
+              "file": "skills/config/SKILL.md",
+              "files": ["commands/setup.md"],
+              "says": "Sets up the parts with you, one step at a time, and leads the agent to the rules on issues, on the project files and on cloud sessions."
             },
             {
               "file": "bin/kulmine",
@@ -561,7 +569,9 @@
           "summary": "Ties every piece of work to an issue, from start to finish.",
           "pieces": [
             {
-              "file": "skills/issue-tracking/SKILL.md",
+              "file": "skills/config/issues.md",
+              "name": "Issues",
+              "at": { "Tool": "The agent follows it before it edits the code." },
               "says": "Finds or opens the issue before the work starts, keeps its pages inside it and moves it to Done."
             },
             {
@@ -574,17 +584,20 @@
               }
             },
             {
-              "file": "skills/issue-tracking/scripts/linear.py",
+              "file": "skills/config/scripts/linear.py",
               "name": "kulmine linear",
               "says": "Connects the project to its own Linear workspace.",
               "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
             },
             {
-              "file": "skills/cloud-sessions/SKILL.md",
+              "file": "skills/config/cloud-sessions.md",
+              "files": ["commands/cloud-sessions.md"],
+              "name": "Cloud sessions",
+              "at": { "Tool": "The agent follows it when you ask for cloud sessions." },
               "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB."
             },
             {
-              "file": "skills/cloud-sessions/scripts/cloud.py",
+              "file": "skills/config/scripts/cloud.py",
               "name": "kulmine cloud",
               "says": "Walks you through the form for the Linear credential and writes the instructions for the cloud sessions that set up and check the environment."
             }
@@ -653,15 +666,16 @@
           "pieces": [
             {
               "file": "skills/maintenance/SKILL.md",
+              "files": ["skills/self-improvement/maintenance.md", "skills/self-improvement/kb.md"],
               "says": "Checks docs, glossary, harness files and issues against the code, fixes proven faults on a branch and leaves you one page of decisions."
             },
             {
-              "file": "skills/maintenance/scripts/leftovers.py",
+              "file": "skills/self-improvement/scripts/leftovers.py",
               "name": "Branch cleanup",
               "says": "Deletes merged and abandoned branches with their worktrees, here and on GitHub, after a week without use. Prints a restore command for each."
             },
             {
-              "file": "skills/maintenance/scripts/user_messages.py",
+              "file": "skills/self-improvement/scripts/user_messages.py",
               "name": "Your chat messages",
               "says": "Collects your chat messages since the last run, each with the reply it answers."
             }
@@ -757,7 +771,7 @@
     "steps": [
       { "moment": "SessionStart", "file": "hooks/guides/inject_guides.py", "says": "The agent starts with the guides, the chat rules and the commit rules." },
       { "moment": "UserPromptSubmit", "file": "hooks/kb/search_kb.py", "says": "kulmine adds your note on filters in long lists to the message." },
-      { "moment": "Tool", "file": "skills/issue-tracking/SKILL.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
+      { "moment": "Tool", "file": "skills/config/issues.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
       { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "The agent reads `docs/orders.md`. Its section on time zones is unreviewed, so the agent checks the code first." },
       { "moment": "PostToolUse", "file": "hooks/writing/check_written_text.py", "says": "The check sends back a variable called `df`, and the agent renames it `orders_in_range`." },
       { "moment": "Stop", "file": "hooks/verify/require_verification.py", "goes_back": true, "says": "The code changed, so the hook asks for the verifier before the turn ends." },

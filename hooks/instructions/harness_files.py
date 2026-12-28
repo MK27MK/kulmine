@@ -6,7 +6,7 @@ anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` f
 `agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder; a hook's
 `hooks/<hook>/rules.md`. `mechanism` also names the way each one reaches the agent.
 
-The `instructing-agents` skill reviews them with these commands; each takes `--root DIR` for another repository:
+The harness review (`skills/self-improvement/harness-review.md`) uses these commands; each takes `--root DIR` for another repository:
 
     kulmine harness [list]               print the repository's harness files, one path a line
     kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
@@ -26,6 +26,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[2]
+ISSUE_RULES = PLUGIN / "skills" / "config" / "issues.md"
 MECHANISM_BY_NAME = {"CLAUDE.md": "instructions", "CLAUDE.local.md": "instructions", "AGENTS.md": "instructions", "SKILL.md": "skill"}
 MECHANISM_BY_FOLDER = {"rules": "rule", "agents": "subagent", "output-styles": "output style", "commands": "command"}
 # The folders of copied libraries, whose files belong to another project.
@@ -91,7 +92,7 @@ def harness_files(root: Path) -> list[str]:
 
 def given_files(root: Path) -> list[Path]:
     """kulmine's files with the rules the sessions of the project at `root` get: the ones of a part the project turned off
-    stay out, and so do the skills only the user starts and, in a project without a tracker, the skill on issues."""
+    stay out, and so do the skills only the user starts and, in a project without a tracker, the rules on issues."""
     sys.path.insert(0, str(PLUGIN / "hooks"))
     import settings  # noqa: PLC0415
 
@@ -103,9 +104,9 @@ def given_files(root: Path) -> list[Path]:
     except settings.Invalid:
         has_tracker = True
     skills = [skill for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md"))
-              if (has_tracker or skill.parent.name != "issue-tracking")
-              and not STARTED_BY_USER.search(skill.read_text(encoding="utf-8").partition("\n---\n")[0])]
-    return guides + hook_rules + skills
+              if not STARTED_BY_USER.search(skill.read_text(encoding="utf-8").partition("\n---\n")[0])]
+    skill_files = [file for skill in skills for file in sorted(skill.parent.glob("*.md")) if has_tracker or file != ISSUE_RULES]
+    return guides + hook_rules + skill_files
 
 
 def given_lines(root: Path) -> list[str]:

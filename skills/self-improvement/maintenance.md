@@ -1,9 +1,3 @@
----
-name: maintenance
-description: Keeps the project's docs, decisions, glossary, harness files and issues true to the code, and the user's knowledge base (KB) ordered and free of repetition. Deletes the branches and worktrees of finished work, fixes the causes of the user's corrections, turns recurring mistakes into proposed rules, and leaves the user one page with the decisions only they can take. Runs when the user calls it, or by itself every two days.
-disable-model-invocation: true
----
-
 # Maintenance
 
 After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
@@ -27,7 +21,7 @@ After a run the project's context, harness files and issues match today's code, 
 
 - Check each claim in docs, decisions, glossary and other markdown against the code or its source.
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
-- Do the review of `kulmine:instructing-agents` on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
+- Do the [harness review](harness-review.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
 
 ## KB
 
@@ -37,12 +31,12 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 - Correct each state and blocker git contradicts.
 - Ask the user about each issue duplicated, overtaken by events or in progress for a month without a change.
-- Give every other issue the title and label `kulmine:issue-tracking` asks for, one of the team's existing projects, and the relation to each issue it blocks.
+- Give every other issue the title and label [issues.md](../config/issues.md) asks for, one of the team's existing projects, and the relation to each issue it blocks.
 - Run without an issue of your own: one every two days would bury the user's.
 
 ## Branches and worktrees
 
-- List the finished ones with `python3 "${CLAUDE_SKILL_DIR}/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox (`CLAUDE_SKILL_DIR` is this file's folder).
+- List the finished ones with `python3 "<this file's folder>/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox.
 - Delete them by name, with `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
 - Ask the user about an unfamiliar branch name, and about each file or uncommitted change that alone keeps a finished worktree.
@@ -55,7 +49,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 ## The user's corrections
 
-- Read the user's open comments, changes and chat messages (`kulmine corrections`), and fix their causes by [corrections.md](../self-improvement/corrections.md).
+- Read the user's open comments, changes and chat messages (`kulmine corrections`), and fix their causes by [corrections.md](corrections.md).
 - Put the fixes of the project's harness files on this run's branch.
 
 ## Failed checks
@@ -76,6 +70,6 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
 
-> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/maintenance/SKILL.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, delete the branches and worktrees its script lists as finished, restructure your own branch of my knowledge base, and fix the causes of my corrections: a cause in kulmine on a branch of its own in kulmine's checkout. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
+> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/self-improvement/maintenance.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, delete the branches and worktrees its script lists as finished, restructure your own branch of my knowledge base, and fix the causes of my corrections: a cause in kulmine on a branch of its own in kulmine's checkout. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
 
 Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.

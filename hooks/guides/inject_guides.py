@@ -30,7 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
-sys.path.insert(0, str(ROOT / "skills" / "context-review" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "scripts"))
 import settings  # noqa: E402
 from repository import checkout  # noqa: E402
 
@@ -38,10 +38,10 @@ RULES = ROOT / "rules"
 KB = RULES / "kb.md"
 SOLUTIONS = RULES / "solutions.md"
 # The rules of a project that chose MVP in `settings.solutions` of `.kulmine/config.json`, an option older than `PRODUCT.md`.
-MVP = ROOT / "skills" / "project-files" / "mvp.md"
+MVP = ROOT / "skills" / "config" / "mvp.md"
 MVP_ORIGIN = ("The project chose these rules on solutions with `settings.solutions` in `.kulmine/config.json`, and they hold "
               "until its `PRODUCT.md` has a `## Scale` section. Tell the user once, in one line, that "
-              "`kulmine:project-files` writes that section with them.")
+              "`kulmine:config` writes that section with them.")
 SCALE = "# Solutions\n\nThe project's own rules, from its `PRODUCT.md`:\n\n{section}"
 SCALE_LIMIT = 2_000
 COMMENT = re.compile(r"<!--.*?-->", re.S)

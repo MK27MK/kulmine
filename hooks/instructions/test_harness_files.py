@@ -137,13 +137,13 @@ class Repository(unittest.TestCase):
 
     def test_the_given_rules_are_the_ones_of_the_parts_the_project_keeps_on(self):
         with_everything = self.given({"tracker": {"kind": "linear", "team": "SHOP"}})
-        for path in ("rules/behavior.md", "rules/kb.md", "hooks/chat/rules.md", "hooks/git/rules.md", "skills/issue-tracking/SKILL.md"):
+        for path in ("rules/behavior.md", "rules/kb.md", "hooks/chat/rules.md", "hooks/git/rules.md", "skills/config/issues.md"):
             self.assertIn(path, with_everything)
         # A skill the user alone starts gives its rules to no other session.
         self.assertNotIn("skills/critique/SKILL.md", with_everything)
         with_less = self.given({"tracker": None, "settings": {"commits": "off", "kb_notes": "off"}})
         self.assertEqual(set(with_everything) - set(with_less),
-                         {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/issue-tracking/SKILL.md"})
+                         {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/config/issues.md"})
 
     def test_each_hook_with_rules_serves_a_known_part(self):
         sys.path.insert(0, str(HERE.parent))

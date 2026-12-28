@@ -25,7 +25,7 @@ Forms and command check that the credential reaches the team and keep it in `~/.
 
 ## Your steps
 
-- Commit the three project files, unless git ignores them.
+- Commit the three project files by "The app's changes" in [setup.md](setup.md), unless git ignores them.
 - After a switch of identity, ask the user to run `kulmine linear` in the workspace's other projects too.
 - Merge the new `.mcp.json` into the open branches: the helper in an older one reads only a personal key.
 - Ask the user to restart the session, after the other steps of a setup: the `mcp__linear-<workspace>__*` tools load when a session starts.
@@ -33,7 +33,7 @@ Forms and command check that the credential reaches the team and keep it in `~/.
 
 ## Cloud sessions
 
-A cloud session starts without `~/.config/kulmine/linear.json` and skips the `headersHelper` of a repository. There the credential is a network secret of the project's cloud environment. Anthropic's proxy sends one secret per host, so each workspace needs an environment of its own. Set it up with the `kulmine:cloud-sessions` skill.
+A cloud session starts without `~/.config/kulmine/linear.json` and skips the `headersHelper` of a repository. There the credential is a network secret of the project's cloud environment, so each workspace needs an environment of its own: [cloud-sessions.md](cloud-sessions.md).
 
 ## Session start
 

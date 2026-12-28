@@ -1,8 +1,3 @@
----
-name: cloud-sessions
-description: Sets up a project's Claude Code cloud environment step by step, so its cloud sessions work with kulmine, the project's Linear workspace and the user's knowledge base (KB). Use it when the user asks to configure, fix or check cloud sessions or a cloud environment for a project, when a cloud session answers without kulmine or can't reach Linear, and when the Linear credential of a cloud environment changes.
----
-
 # Cloud sessions
 
 The user approves one button, fills in one form and reads one result. The other steps are yours.

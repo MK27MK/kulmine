@@ -58,7 +58,7 @@ OLD_GLOSSARY_STATES = (Path(".glossary.json"), Path(".kulmine") / "glossary.json
 GLOSSARY = "GLOSSARY.md"
 EXCLUDED_DIRS = {"vendor", "node_modules", ".kulmine"}
 CODE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
-# A decision the user has still to make, as `kulmine:project-files` marks it in a file. GitHub's Spec Kit has the same mark.
+# A decision the user has still to make, as `skills/config/project-files.md` marks it in a file. GitHub's Spec Kit has the same mark.
 OPEN_QUESTION = re.compile(r"\[NEEDS CLARIFICATION:(?:[^\[\]]|\[[^\[\]]*\])*\]?")
 # The words the screen shows for the text before the first heading.
 SHOWN_TOP = "Top of the file"

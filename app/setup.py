@@ -6,7 +6,7 @@
     kulmine setup restore NAME [--root DIR]        propose it again
 
 `PARTS` is the one list: the terminal prints it, and every other place that guides the user (the Settings screen, the row above
-the prompt, the `setup` skill) reads it with `snapshot` or `next_step`. The state of a part comes from the files and the
+the prompt, the `config` skill) reads it with `snapshot` or `next_step`. The state of a part comes from the files and the
 credentials themselves, so it is right also after a change made by hand or in another program. The list never asks a service: a
 credential that Linear revoked still counts as there.
 
@@ -35,8 +35,8 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/context-review/scripts",
-                                                    "skills/issue-tracking/scripts", "skills/pages/scripts")]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/scripts",
+                                                    "skills/config/scripts", "skills/pages/scripts")]
 import kb  # noqa: E402
 import repository  # noqa: E402
 import settings  # noqa: E402
@@ -56,7 +56,8 @@ INTERFACE_FILES = (*(f"*.{suffix}" for suffix in ("html", "css", "scss", "less",
 SENSITIVE_FILES = (*(f":(icase)*{word}*" for word in ("login", "signin", "sign_in", "sign-in", "signup", "oauth", "authenticat",
                                                      "password", "credential", "payment", "billing")),
                    ":!*.md", *OUTSIDE_THE_CODE)
-MAINTENANCE_SKILL = "skills/maintenance/SKILL.md"
+# The file the prompt of a scheduled maintenance names. The second is that of the tasks created before the first existed.
+MAINTENANCE_FILES = ("skills/self-improvement/maintenance.md", "skills/maintenance/SKILL.md")
 # The names of the languages a project is likely to choose, by their ISO 639-1 code. Any other shows its code.
 LANGUAGE_BY_CODE = {"de": "German", "en": "English", "es": "Spanish", "fr": "French", "it": "Italian", "ja": "Japanese",
                     "nl": "Dutch", "pl": "Polish", "pt": "Portuguese", "zh": "Chinese"}
@@ -275,7 +276,7 @@ def maintenance_state(project: Project) -> State:
     configuration_folder = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     task_texts = (file.read_text(encoding="utf-8", errors="replace")
                   for file in configuration_folder.glob("scheduled-tasks/*/SKILL.md"))
-    if not any(MAINTENANCE_SKILL in text and f"`{project.main}`" in text for text in task_texts):
+    if not any(f"`{project.main}`" in text and any(file in text for file in MAINTENANCE_FILES) for text in task_texts):
         return State(MISSING, "It runs only when you type /kulmine:maintenance")
     checked_commit = repository.common_folder(project.root) / "refs" / "kulmine" / "maintenance"
     if not checked_commit.is_file():
@@ -402,7 +403,7 @@ def waiting_items(state: State) -> str:
 
 def request_for(key: str) -> str:
     """The message that has the agent set up a part or a step."""
-    return f"/kulmine:setup {key}"
+    return f"/kulmine:config {key}"
 
 
 def action_of(part: Part, state: State) -> Action:

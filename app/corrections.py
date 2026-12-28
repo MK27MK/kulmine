@@ -35,8 +35,8 @@ from pathlib import Path
 from typing import Optional
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "skills/context-review/scripts",
-                                                    "skills/domain-modeling/scripts", "skills/maintenance/scripts")]
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "skills/self-improvement/scripts",
+                                                    "skills/domain-modeling/scripts")]
 import page_data  # noqa: E402
 import repository  # noqa: E402
 

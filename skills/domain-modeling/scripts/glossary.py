@@ -5,7 +5,7 @@ commented on.
 `glossary.py [open] [--root DIR] [--no-open]` opens the glossary on the Context screen of kulmine's web app, for the git
 repository around DIR (the current directory by default), starting its server if none is running, and prints its address.
 Edits go straight into `GLOSSARY.md` at the repository root, approvals and comments under `glossary` in
-`.kulmine/approvals.json`, the project's review state (`skills/context-review/scripts/approvals.py`).
+`.kulmine/approvals.json`, the project's review state (`skills/self-improvement/scripts/approvals.py`).
 
 An approval holds the exact text the user approved, so a term the agent changes afterwards shows as changed, with the
 approved text beside it, until the user approves it again.
@@ -29,7 +29,7 @@ from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parents[1] / "context-review" / "scripts"), str(HERE.parents[2] / "app")]
+sys.path[:0] = [str(HERE.parents[1] / "self-improvement" / "scripts"), str(HERE.parents[2] / "app")]
 import approvals  # noqa: E402
 import corrections  # noqa: E402
 

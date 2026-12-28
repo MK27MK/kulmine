@@ -76,7 +76,7 @@ class RowState(unittest.TestCase):
         first_step = self.row_state()["nextStep"]
         self.assertEqual(set(first_step), {"key", "words", "screen", "request", "reason", "nOfStepsLeft"})
         self.assertEqual((first_step["words"], first_step["request"], first_step["screen"], first_step["nOfStepsLeft"]),
-                         ("Prepare the project", "/kulmine:setup project", "", 3))
+                         ("Prepare the project", "/kulmine:config project", "", 3))
         self.run_python("app/setup.py", "skip", "project")
         second_step = self.row_state()["nextStep"]
         self.assertEqual((second_step["key"], second_step["request"], second_step["screen"], second_step["nOfStepsLeft"]),
@@ -93,7 +93,7 @@ class RowState(unittest.TestCase):
             self.assertEqual(self.row_state()["nextStep"]["reason"], "")
             self.run_python("app/setup.py", "skip", step_key)
         self.assertEqual(self.row_state()["nextStep"], {
-            "key": "security", "words": "Write SECURITY.md", "screen": "", "request": "/kulmine:setup security",
+            "key": "security", "words": "Write SECURITY.md", "screen": "", "request": "/kulmine:config security",
             "reason": "login.py deals with sign-ins, passwords or payments.", "nOfStepsLeft": 0})
         self.run_python("app/setup.py", "skip", "security")
         self.assertIsNone(self.row_state()["nextStep"])

@@ -89,7 +89,7 @@ SKIP_THE_STEP = """await elements["#setup"].onclick({ target: {
   closest: selector => selector === "[data-skip]" ? { dataset: { skip: "project" } } : null } });"""
 PROJECT_STEP = {"key": "project", "owner": "project", "name": "Project files", "benefit": "Fits kulmine to the project.",
                 "n_of_steps_left": 3,
-                "action": {"words": "Prepare the project", "screen": "", "request": "/kulmine:setup project",
+                "action": {"words": "Prepare the project", "screen": "", "request": "/kulmine:config project",
                            "link": "claude://code/new"}}
 
 
@@ -214,7 +214,7 @@ class PartsToSetUp(Screen):
         markup = self.drawn()
         places = [markup.index(words) for words in ("3 steps left", "The project's", "Yours")]
         self.assertEqual(places, sorted(places))
-        self.assertIn("or type <code>/kulmine:setup project</code>", markup)
+        self.assertIn("or type <code>/kulmine:config project</code>", markup)
         self.assertEqual(markup.count('aria-label="To set up"'), len(setup.PARTS))
 
     def test_the_card_names_the_last_step_then_a_suggestion_then_goes(self) -> None:
@@ -228,7 +228,7 @@ class PartsToSetUp(Screen):
         self.assertNotIn('data-part="linear"', self.drawn(parts=parts_with("linear", status=setup.NOT_NEEDED)))
 
     def test_the_files_a_form_changed_wait_for_a_commit(self) -> None:
-        uncommitted = {"files": [".mcp.json", ".kulmine/config.json"], "request": "/kulmine:setup commit", "link": "claude://code/new"}
+        uncommitted = {"files": [".mcp.json", ".kulmine/config.json"], "request": "/kulmine:config commit", "link": "claude://code/new"}
         self.assertIn("2 files to commit", self.drawn(uncommitted=uncommitted))
 
     def test_a_skipped_step_comes_back_with_undo(self) -> None:
