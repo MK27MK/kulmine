@@ -11,6 +11,7 @@ sys.path.insert(0, str(HERE))
 import ai_copy  # noqa: E402
 import kb  # noqa: E402
 import kb_ids  # noqa: E402
+import kb_merge  # noqa: E402
 import note_text  # noqa: E402
 from test_ai_copy import KBWithGit, run_git  # noqa: E402
 
@@ -48,6 +49,34 @@ class NoteText(unittest.TestCase):
         name_by_name = {"Old": "New", "Old chart.png": "New chart.png"}
         self.assertEqual(note_text.rewritten_links(text, name_by_name.get),
                          "[[New#Risk|the risk]] ![](New%20chart.png) `[[Old]]`\n```\n[[Old]]\n```\n[web](https://x.y/Old)")
+
+
+class MergedLines(unittest.TestCase):
+    def assert_merged(self, base: str, user: str, agent: str, expected: str) -> None:
+        self.assertEqual(kb_merge.merged_lines(base, user, agent), expected)
+
+    def test_lines_added_beside_a_changed_line_stay(self) -> None:
+        self.assert_merged("Intro\nLast", "Intro\nLast one", "Intro\nLast\nFrom disk", "Intro\nLast one\nFrom disk")
+        self.assert_merged("First\nEnd", "First one\nEnd", "From disk\nFirst\nEnd", "From disk\nFirst one\nEnd")
+        self.assert_merged("Intro\nLast", "Intro\nLast\nTyped", "Intro\nLast, changed", "Intro\nLast, changed\nTyped")
+
+    def test_lines_both_sides_added_in_one_place_stay(self) -> None:
+        self.assert_merged("Intro", "Intro\nTyped", "Intro\nFrom disk", "Intro\nTyped\nFrom disk")
+        self.assert_merged("", "Typed", "From disk", "Typed\nFrom disk")
+        self.assert_merged("Intro", "Intro\nSame", "Intro\nSame\nMore", "Intro\nSame\nMore")
+
+    def test_the_users_line_wins_where_both_changed_it(self) -> None:
+        self.assert_merged("Intro\nLast", "Intro\nMine", "Intro\nTheirs", "Intro\nMine")
+        self.assert_merged("Intro\nLast\nEnd", "Intro\nEnd", "Intro\nTheirs\nEnd", "Intro\nEnd")
+
+
+    def test_typing_joins_an_edit_of_the_same_line_word_by_word(self) -> None:
+        for base, typed, on_disk, expected in (
+                ("One\nMiddle line.\nEnd", "One\nMiddle line. typed\nEnd", "One\nCentral line.\nEnd", "One\nCentral line. typed\nEnd"),
+                ("A red  car", "A red  car, new", "A blue  car", "A blue  car, new"),
+                ("A red car", "A green car", "A blue car", "A green car"),
+                ("A red car\n\nEnd", "A red car, new\n\nEnd", "A blue car\nMore\n\nEnd", "A blue car, new\nMore\n\nEnd")):
+            self.assertEqual(kb_merge.merged_typing(base, typed, on_disk), expected)
 
 
 class NoteByNote(KBWithGit):

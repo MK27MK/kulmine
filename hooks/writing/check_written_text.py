@@ -3,14 +3,15 @@
 
 `PostToolUse` on `Edit|Write`, on the text the edit added (`new_string`, or a Write's `content`):
 
-- prose (`.md`, `.html`), and the comments of code: an em dash, and a free relative clause in place of a noun ("what
-  the user knows", `stand_ins.py`);
+- prose (`.md`, `.html`), the comments of code, and the texts a person reads in JSON files, in the strings of code and in
+  HTML attributes (`readable_texts.py`): an em dash, and a free relative clause in place of a noun ("what the user knows",
+  `stand_ins.py`);
 - code (`CODE_SUFFIXES`): a variable named with a forbidden name (the `Forbidden names` section of `rules.md`) or a
   single letter, as an assignment at the start of a line (tuple targets included), a loop variable or a `with` or
   `except` alias, unless the text the edit replaced already had it.
 
-An em dash or a name the user typed this turn passes: the user dictated it. Throwaway code (`is_scratch`) passes too: it has
-no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
+An em dash or a name the user typed this turn passes: the user dictated it. Throwaway code and JSON (`is_scratch`)
+pass too: they have no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
 it into the project.
 
 The rules live in `rules.md` beside this script; the agent meets them only through this hook and the model checks.
@@ -25,6 +26,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from readable_texts import JSON_SUFFIXES, readable_texts  # noqa: E402
 from repository import is_scratch  # noqa: E402
 from transcript import FENCE, read_turn  # noqa: E402
 from stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
@@ -55,6 +57,7 @@ ONE_LINE_STRING = re.compile(r""""(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'""")
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
 COMMENT = re.compile(r"(?:^|\s)(?:#|//)[^\n]*")
 INLINE_CODE = re.compile(r"`[^`\n]*`")
+QUOTE_MARK = re.compile(r"[\"'`]")
 REASON = ("kulmine: the text you just wrote in {name} breaks a rule: {problems}. Fix it now with another edit, "
           "without mentioning this check.")
 
@@ -75,20 +78,25 @@ def bad_names(code: str) -> list[str]:
     return sorted({name for name in names if name in forbidden or (len(name) == 1 and name != "_")})
 
 
-def problems(file_path: str, new_text: str, old_text: str = "", user_words: str = "") -> list[str]:
-    """The rules the new text breaks, leaving out the em dashes and names the user typed: dictated words are theirs."""
+def problems(file_path: str, new_text: str, old_text: str = "", user_words: str = "", file_text: str = "") -> list[str]:
+    """The rules the new text breaks, leaving out the em dashes and names the user typed: dictated words are theirs. `file_text`
+    is the whole file after the edit, to tell the strings from the code where the edit starts inside one."""
     suffix = Path(file_path).suffix.lower()
+    texts = "\n".join(readable_texts(file_path, new_text, file_text))
     new_text = EM_DASH_ENTITY.sub("\u2014", new_text)
     if suffix in PROSE and "—" in INLINE_CODE.sub("", FENCE.sub("", new_text)) and "—" not in user_words:
         return ["it uses an em dash (don't use em dashes)"]
     if suffix in CODE_SUFFIXES and "—" in "".join(COMMENT.findall(new_text)) and "—" not in user_words:
         return ["a comment uses an em dash (don't use em dashes)"]
+    if "—" in EM_DASH_ENTITY.sub("\u2014", texts) and "—" not in user_words:
+        return ["a text for the user has an em dash (don't use em dashes)"]
     written_prose = new_text if suffix in PROSE else "\n".join(COMMENT.findall(new_text))
     replaced_prose = old_text if suffix in PROSE else "\n".join(COMMENT.findall(old_text))
-    if suffix in PROSE | CODE_SUFFIXES:
-        phrases = new_stand_ins(written_prose, replaced_prose, user_words)
-        if phrases:
-            return [stand_in_problem(phrases)]
+    phrases = new_stand_ins(written_prose, replaced_prose, user_words) if suffix in PROSE | CODE_SUFFIXES else []
+    # The replaced text can start in the middle of a string too: every phrase it holds counts as known.
+    phrases += new_stand_ins(texts, QUOTE_MARK.sub("\n", old_text), user_words)
+    if phrases:
+        return [stand_in_problem(list(dict.fromkeys(phrases)))]
     if suffix in CODE_SUFFIXES:
         dictated = set(re.findall(r"\w+", user_words))
         names = sorted(set(bad_names(new_text)) - set(bad_names(old_text)) - dictated)
@@ -106,11 +114,15 @@ def main() -> None:
     except (ValueError, AttributeError):
         return
     file_path = str(tool_input.get("file_path", ""))
-    if Path(file_path).suffix.lower() in CODE_SUFFIXES and is_scratch(file_path, session_folder):
+    if Path(file_path).suffix.lower() in CODE_SUFFIXES | JSON_SUFFIXES and is_scratch(file_path, session_folder):
         return
+    try:
+        file_text = Path(file_path).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        file_text = ""
     new_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
     user_words = read_turn(event.get("transcript_path")).words
-    found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words)
+    found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words, file_text)
     if found:
         reason = REASON.format(name=Path(file_path).name, problems="; ".join(found))
         print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))

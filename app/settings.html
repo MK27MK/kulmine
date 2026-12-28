@@ -6,22 +6,27 @@
 <title>Settings</title>
 <link rel="stylesheet" href="/workspace.css">
 <style>
+html { scroll-padding-bottom: var(--dock-room); }
 code { overflow-wrap: anywhere; }
 main { max-width: 768px; margin: 0 auto; padding: 32px 24px; }
-h1 { font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0 0 8px; }
-.lead { margin: 0; color: var(--muted); max-width: 62ch; text-wrap: pretty; }
+/* The icon of the last tool ends at the edge of the cards. */
+main > header { display: flex; align-items: flex-start; margin: 0 -10px 8px 0; }
+h1 { flex: 1; font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0; } h1:focus { outline: none; }
+h1 small { display: block; font: 400 14px/20px var(--sans); letter-spacing: normal; color: var(--muted); overflow-wrap: anywhere; }
 h2 { font: 600 20px/28px var(--sans); margin: 40px 0 12px; }
+.lead, .saved { margin: 0; color: var(--muted); } .lead { margin-top: 16px; } .saved { margin-top: 24px; }
+a { color: inherit; text-underline-offset: 3px; }
 
 .parts { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.part { display: grid; grid-template-columns: 1fr auto; gap: 4px 32px; align-items: start; padding: 16px; }
+.part { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 32px; align-items: start; padding: 16px; }
 .part + .part { border-top: 1px solid var(--line); }
-.part label.name { font-weight: 600; justify-self: start; }
-.part label.name[for] { cursor: pointer; }
-.part p { grid-column: 1; margin: 0; color: var(--muted); max-width: 56ch; text-wrap: pretty; }
-.part .control { grid-column: 2; grid-row: 1 / span 3; }
+.part label.name { font-weight: 600; justify-self: start; } .part label.name[for] { cursor: pointer; }
+.part p { grid-column: 1; margin: 0; color: var(--muted); text-wrap: pretty; }
+.part .control { grid-column: 2; grid-row: 1 / span 2; }
+.part .more a { position: relative; } .part .more a::after { content: ""; position: absolute; inset: -2px 0; }
 
 /* On and off share a switch, like the one above Claude Code's prompt: filled with the text color while on. */
-.switch { position: relative; display: block; width: 40px; height: 24px; padding: 0; border: 1px solid var(--faint); border-radius: 999px;
+.switch { position: relative; display: block; width: 40px; height: 24px; padding: 0; border: 1px solid var(--field); border-radius: 999px;
   background: var(--soft); cursor: pointer; transition: background-color var(--fast), border-color var(--fast); }
 .switch::before { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted);
   transition: transform var(--fast), background-color var(--fast); }
@@ -37,81 +42,86 @@ h2 { font: 600 20px/28px var(--sans); margin: 40px 0 12px; }
 .choices input:checked + span { background: var(--fg); color: var(--bg); }
 .choices input:focus-visible + span { outline: 2px solid var(--fg); outline-offset: -4px; } .choices input:checked:focus-visible + span { outline-color: var(--bg); }
 @media (hover: hover) and (pointer: fine) { .choices input:not(:checked, :disabled):hover + span { color: var(--fg); } }
-.part.is-locked .control { opacity: .5; }
+.part.is-locked .control { opacity: .45; }
 .part.is-locked .control *, .part.is-locked label.name { cursor: not-allowed; }
-@media (max-width: 600px) { .part.has-choices { grid-template-columns: 1fr; }
+@media (max-width: 600px) { main { padding: 16px; } .part { column-gap: 16px; } .part.has-choices { grid-template-columns: minmax(0, 1fr); }
   .part.has-choices .control { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 8px; } }
 
-/* A part that lacks something the user can have written: the reason, and the request to paste into Claude Code. */
-.missing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; padding-top: 12px;
-  border-top: 1px solid var(--line); }
-.missing p { flex: 1 1 280px; }
-.missing textarea { flex: 1 0 100%; height: 160px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit;
+/* The verifier lacks its instructions for the project: the note belongs to its part, and holds the prompt to paste into Claude Code. */
+.missing { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 8px; padding: 12px; border-radius: 8px; background: var(--soft); }
+.missing p { flex: 1 1 280px; color: var(--fg); }
+.missing textarea { flex: 1 0 100%; height: 160px; padding: 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); color: inherit;
   font: 13px/20px var(--mono); resize: vertical; }
 
-.error { margin: 32px 0 0; }
-/* The look and the place of the message the other screens show after a change (`toast` in `shared.js`), above the dock. */
-.toast { position: fixed; left: calc(var(--projects-width, 0px) + 8px); right: 8px; bottom: var(--dock-room); z-index: 41; width: fit-content; margin: 0 auto; display: flex; align-items: center; gap: 12px;
-  min-height: 48px; padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--fg); color: var(--bg); }
-.toast:has(button[hidden]) { padding-right: 16px; }
-.toast button { flex: none; height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: color-mix(in srgb, currentColor 16%, transparent); }
-.toast button:focus-visible { outline-color: var(--bg); outline-offset: -4px; }
-.toast kbd { margin-left: 8px; font: 12px/1 var(--sans); opacity: .7; }
-@media (pointer: coarse) { .switch::after { inset: -11px -3px; } .choices span { line-height: 42px; } .toast button { height: 44px; } }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::before { transition: none; } }
-</style>
+#failure { padding: 48px 0; text-align: center; } #failure p { margin: 0 0 16px; color: var(--muted); overflow-wrap: anywhere; }
+@media (pointer: coarse) { .switch::after { inset: -11px -3px; } .choices span { line-height: 42px; } .part .more a::after { inset: -12px 0; } }
+@media (forced-colors: active) {
+  .switch[aria-checked="true"], .choices input:checked + span { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .switch::before { background: ButtonText; } .switch[aria-checked="true"]::before { background: HighlightText; }
+}</style>
 </head>
 <body>
 <main>
-  <h1>Settings</h1>
-  <p class="lead">The parts of kulmine that work in <span id="project">this project</span>. A choice applies at once, in the open
-    sessions too, and is saved in the project's <code>.kulmine/config.json</code>.</p>
-  <p class="error" id="error" role="alert" hidden></p>
-  <div id="layers"></div>
+  <header><h1 tabindex="-1">Settings <small id="project">&nbsp;</small></h1>
+    <button type="button" id="undo" data-tool="undo" disabled></button>
+    <button type="button" id="redo" data-tool="redo" disabled></button></header>
+  <div id="failure" role="alert" hidden><p id="reason"></p><button type="button" class="btn" id="retry">Try again</button></div>
+  <div id="settings">
+    <p class="lead">Changes apply at once, also in open sessions.</p>
+    <div id="layers"><p class="empty" role="status">Loading…</p></div>
+    <p class="saved">Saved in the project's <code>.kulmine/config.json</code>.</p>
+  </div>
 </main>
-<div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="toast-undo">Undo<kbd>⌘Z</kbd></button></div>
-<script>
-{
+<script type="module">
+import { ACTIONS, escapeHtml, rich } from "/actions.js";
+import { Changes, watchFailure } from "/changes.js";
+import { hideToast, post, read, toast } from "/shared.js";
 const $ = selector => document.querySelector(selector);
-const esc = text => String(text ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 const settingByKey = new Map();
 const isSwitch = setting => setting.options.map(({ option }) => option).join() === "on,off";
 const optionLabel = (setting, option) => setting.options.find(entry => entry.option === option).label;
 
-function control(setting) {
+function controlHTML(setting) {
   const id = `setting-${setting.key}`, disabled = setting.switch ? " disabled" : "";
   if (isSwitch(setting)) return `<button type="button" class="switch" role="switch" id="${id}" aria-checked="false"${disabled}></button>`;
   return `<div class="choices" role="radiogroup" aria-labelledby="${id}-name">${setting.options.map(({ option, label }) =>
-    `<label><input type="radio" name="${setting.key}" value="${esc(option)}"${disabled}><span>${esc(label)}</span></label>`).join("")}</div>`;
+    `<label><input type="radio" name="${setting.key}" value="${escapeHtml(option)}"${disabled}><span>${escapeHtml(label)}</span></label>`).join("")}</div>`;
 }
 
-function part(setting) {
+// What a part holds beside its control. The KB (knowledge base) keeps its own settings on its screen.
+const EXTRA_BY_KEY = {
+  kb_notes: `<p class="more"><a href="/kb#settings">${ACTIONS.settings.name}</a></p>`,
+  verification: `<div class="missing" id="verify-skill" hidden>
+    <p>This project has no verify skill, so the verifier has no instructions for starting the app. Paste this prompt into Claude Code to create one.</p>
+    <button type="button" class="btn" id="copy-prompt">Copy prompt</button>
+    <textarea id="prompt" aria-label="Prompt for a verify skill" readonly hidden></textarea></div>`,
+};
+
+function partHTML(setting) {
   const id = `setting-${setting.key}`, target = isSwitch(setting) ? ` for="${id}"` : "";
   return `<div class="part${isSwitch(setting) ? "" : " has-choices"}${setting.switch ? " is-locked" : ""}" data-key="${setting.key}">
-    <label class="name" id="${id}-name"${target}>${esc(setting.label)}</label>
-    <p>${esc(setting.description)}</p>
-    ${setting.switch ? `<p>Off in every project of this computer: the environment sets <code>${esc(setting.switch)}=off</code>.</p>` : ""}
-    <div class="control">${control(setting)}</div>
-    ${setting.key === "verification" ? missingVerifySkill : ""}
+    <label class="name" id="${id}-name"${target}>${escapeHtml(setting.label)}</label>
+    <p>${rich(setting.description)}</p>
+    ${setting.switch ? `<p>Off in every project: the environment variable <code>${escapeHtml(setting.switch)}</code> is <code>off</code>.</p>` : ""}
+    <div class="control">${controlHTML(setting)}</div>
+    ${EXTRA_BY_KEY[setting.key] ?? ""}
   </div>`;
 }
-const missingVerifySkill = `<div class="missing" id="verify-skill" hidden>
-  <p>This project has no verify skill, the recipe the verifier follows to start the app and use it.</p>
-  <button type="button" class="btn" id="copy-request">Copy the request for one</button>
-  <textarea id="request" aria-label="The request for a verify skill" readonly hidden></textarea></div>`;
 
-// An answer that changes the parts, as after an update of kulmine, draws them and empties the undo history, whose steps may name a
-// part that is gone. Any other answer only moves the controls, so the keyboard keeps its place.
-let lastAnswer, drawnMarkup;
-function show(answer) {
-  const { project, layers, verify_skill_request: verifySkillRequest } = lastAnswer = answer;
+// ---- The choices of the project. An answer that changes the parts, as after an update of kulmine, draws them and empties the
+// undo history, whose steps may name a part that is gone. Any other answer only moves the controls, so the keyboard keeps its
+// place.
+let drawnMarkup;
+function show({ project, layers, verify_skill_request: verifySkillPrompt }) {
   $("#project").textContent = project;
-  document.title = `Settings · ${project}`;
-  const partsMarkup = layers.map(layer => `<section aria-label="${esc(layer.name)}"><h2>${esc(layer.name)}</h2>
-    <div class="parts">${layer.settings.map(part).join("")}</div></section>`).join("");
+  document.title = `Settings | ${project}`;
+  const partsMarkup = layers.map(layer => `<section aria-label="${escapeHtml(layer.name)}"><h2>${escapeHtml(layer.name)}</h2>
+    <div class="parts">${layer.settings.map(partHTML).join("")}</div></section>`).join("");
   if (partsMarkup !== drawnMarkup) {
     $("#layers").innerHTML = drawnMarkup = partsMarkup;
-    settingByKey.clear(); done.length = undone.length = 0;
+    settingByKey.clear();
+    changes.done.length = changes.undone.length = 0;
+    $("#undo").disabled = $("#redo").disabled = true;
   }
   for (const setting of layers.flatMap(layer => layer.settings)) settingByKey.set(setting.key, setting);
   for (const [key, setting] of settingByKey) {
@@ -119,86 +129,68 @@ function show(answer) {
     if (isSwitch(setting)) $(`#setting-${key}`).setAttribute("aria-checked", String(option === "on"));
     else for (const radio of document.querySelectorAll(`input[name="${key}"]`)) radio.checked = radio.value === option;
     if (key === "verification") {
-      $("#request").value = verifySkillRequest ?? "";
-      $("#verify-skill").hidden = !verifySkillRequest || option === "off";
+      $("#prompt").value = verifySkillPrompt ?? "";
+      $("#verify-skill").hidden = !verifySkillPrompt || option === "off";
     }
   }
 }
 
-class LostServer extends Error {}
+/** Shows the reason of a failed reading in place of the controls, whose choices may be out of date. An empty reason brings the
+ * controls back. */
+function showFailure(reason) {
+  const wasFailed = !$("#failure").hidden;
+  $("#reason").innerHTML = rich(reason);
+  $("#failure").hidden = !reason;
+  $("#settings").hidden = Boolean(reason);
+  if (reason) {
+    // The reason is on the page: the toast of a change that failed would repeat it.
+    hideToast();
+    $("#retry").focus();
+  } else if (wasFailed) $("h1").focus();
+}
 
-async function request(choice) {
-  const response = await fetch("/api/settings", choice
-    ? { method: "POST", headers: { "Content-Type": "application/json", "X-Kulmine-App": "1" }, body: JSON.stringify(choice) }
-    : { cache: "no-store" }).catch(() => { throw new LostServer(); });
-  const answer = await response.json();
-  if (!response.ok) throw new Error(answer.error || response.statusText);
-  return answer;
-}
-// The reason takes the place of the controls, which would show choices the project may no longer have.
-function showProblem(error) {
-  $("#error").innerHTML = error instanceof LostServer ? "The page lost its server: run <code>kulmine open settings</code> again."
-    : `The settings can't be shown. ${esc(error.message)}`;
-  $("#error").hidden = false; $("#layers").hidden = true;
-}
 async function load() {
-  try { show(await request()); $("#error").hidden = true; $("#layers").hidden = false; }
-  catch (error) { showProblem(error); }
+  try {
+    show(await read("/api/settings"));
+    showFailure("");
+  } catch (error) { showFailure(error.message); }
 }
 
-// ---- A change goes on the undo history; an undo or a redo is one more choice sent to the project.
-const done = [], undone = [];
-function toast(text, canUndo) {
-  $("#toast-text").textContent = text; $("#toast-undo").hidden = !canUndo; $("#toast").hidden = false;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => { $("#toast").hidden = true; }, 6000);
+// ---- A change of the user's. An undo or a redo is one more choice sent to the project.
+const changes = new Changes({ undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => "", refresh: load });
+
+function change(key, option) {
+  const setting = settingByKey.get(key), earlierOption = setting.choice;
+  const choose = async chosenOption => show(await post("/api/settings", { key, option: chosenOption }));
+  const label = isSwitch(setting) ? `Turned ${option} ${setting.label}` : `Set ${setting.label} to ${optionLabel(setting, option)}`;
+  return changes.make({ label, run: () => choose(option), takeBack: () => choose(earlierOption) });
 }
-async function choose(key, option, message) {
-  try { show(await request({ key, option })); toast(message, done.length > 0); return true; }
-  catch (error) {
-    if (error instanceof LostServer) showProblem(error); else { show(lastAnswer); toast(error.message); }
-    return false;
+
+// The browser may refuse the clipboard: then the prompt shows, selected, for the user to copy.
+async function copyPrompt() {
+  const prompt = $("#prompt");
+  try {
+    await navigator.clipboard.writeText(prompt.value);
+    toast("Copied the prompt");
+  } catch {
+    prompt.hidden = false;
+    prompt.focus();
+    prompt.select();
+    toast("Copy the selected prompt");
   }
-}
-const described = (key, option) => `${settingByKey.get(key).label}: ${optionLabel(settingByKey.get(key), option)}`;
-async function change(key, option) {
-  const step = { key, option, earlierOption: settingByKey.get(key).choice };
-  done.push(step);
-  if (await choose(key, option, described(key, option))) undone.length = 0; else done.splice(done.indexOf(step), 1);
-}
-async function undo() {
-  const step = done.pop(); if (!step) return;
-  if (await choose(step.key, step.earlierOption, described(step.key, step.earlierOption))) undone.push(step); else done.push(step);
-}
-async function redo() {
-  const step = undone.pop(); if (!step) return;
-  done.push(step);
-  if (!await choose(step.key, step.option, described(step.key, step.option))) { done.pop(); undone.push(step); }
-}
-
-// The browser may refuse the clipboard: then the request shows, selected, for the user to copy.
-async function copyRequest() {
-  const request = $("#request");
-  try { await navigator.clipboard.writeText(request.value); toast("Copied. Paste it into Claude Code"); }
-  catch { request.hidden = false; request.focus(); request.select(); toast("Copy the selected text, then paste it into Claude Code"); }
 }
 
 $("#layers").addEventListener("click", event => {
-  if (event.target.closest("#copy-request")) return copyRequest();
+  if (event.target.closest("#copy-prompt")) return copyPrompt();
   const button = event.target.closest(".switch");
-  if (button) change(button.closest(".part").dataset.key, button.getAttribute("aria-checked") === "true" ? "off" : "on");
+  if (button) return change(button.closest(".part").dataset.key, button.getAttribute("aria-checked") === "true" ? "off" : "on");
 });
 $("#layers").addEventListener("change", event => change(event.target.name, event.target.value));
-$("#toast-undo").addEventListener("click", undo);
-document.addEventListener("keydown", event => {
-  if (!event.metaKey && !event.ctrlKey) return;
-  const key = event.key.toLowerCase();
-  if (key === "z") { event.preventDefault(); event.shiftKey ? redo() : undo(); }
-  else if (key === "y") { event.preventDefault(); redo(); }
-});
+$("#retry").addEventListener("click", load);
 // Another tab or an editor may change the file meanwhile.
 addEventListener("focus", load);
+watchFailure({ hasFailed: () => !$("#failure").hidden, retry: load });
 load();
-}
 </script>
 <script src="/nav.js"></script>
 <script src="/projects.js"></script>

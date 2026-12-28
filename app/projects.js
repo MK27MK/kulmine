@@ -25,24 +25,20 @@
 .projects h2 { margin: 0; font: 500 12px/16px var(--sans); color: var(--muted); }
 .projects ul { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; list-style: none; margin: 0; padding: 0 8px 8px; }
 .projects li { position: relative; }
-.projects button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.projects .project { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; color: var(--muted); text-align: left; }
+.projects .project { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
 .projects .initial { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 12%, transparent); font: 600 12px/16px var(--sans); }
 .projects .words { flex: 1; min-width: 0; } .projects .name { color: inherit; font: inherit; } .projects .words > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .projects small { font-size: 12px; line-height: 16px; color: var(--muted); }
 .projects .project[aria-current="true"] { background: var(--surface); border-color: var(--line); color: var(--fg); }
 .projects .project[aria-current="true"] .initial { background: var(--fg); color: var(--bg); }
 .projects .project[aria-busy="true"] { opacity: .6; }
-.projects .tool { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 8px; color: var(--muted); }
-.projects .remove { position: absolute; right: 0; top: 50%; margin-top: -20px; }
-.projects svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.projects .remove { position: absolute; right: 0; top: 50%; translate: 0 -50%; }
 .projects form { flex: none; display: grid; gap: 8px; padding: 0 8px 16px; } .projects form[hidden] { display: none; }
 .projects label { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); }
-.projects input { width: 100%; height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); font: 14px/20px var(--sans); }
-.projects .add { height: 40px; border-radius: 8px; background: var(--fg); color: var(--bg); }
-.projects :focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; } .projects .add:focus-visible { outline-offset: 2px; }
+.projects input { width: 100%; height: 40px; padding: 0 8px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--fg); font: 14px/20px var(--sans); }
+.projects :is(.project, .k-tool):focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) {
-  .projects .project:not([aria-current="true"]):hover, .projects .tool:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+  .projects .project:not([aria-current="true"]):hover { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
   .projects .remove { opacity: 0; } .projects li:is(:hover, :focus-within) .remove { opacity: 1; }
   .projects li:is(:hover, :focus-within):has(.remove) .project { padding-right: 40px; }
 }
@@ -54,10 +50,9 @@
   sidebar.className = "projects";
   sidebar.id = "projects";
   sidebar.setAttribute("aria-label", "Projects");
-  sidebar.innerHTML = `<header><h2>Projects</h2><button type="button" class="tool" data-act="add" aria-label="Add project" data-tip="Add project">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></header>
+  sidebar.innerHTML = `<header><h2>Projects</h2><button type="button" class="k-tool" data-tool="add" data-act="add" data-tip="Add project"></button></header>
     <form hidden><label>Project folder<input name="path" placeholder="~/code/shop" autocomplete="off" spellcheck="false" required></label>
-      <button class="add">Add project</button></form>
+      <button class="btn primary">Add project</button></form>
     <ul></ul>`;
   const projectList = sidebar.querySelector("ul"), addProjectForm = sidebar.querySelector("form");
   document.body.append(sidebar);
@@ -68,7 +63,7 @@
   toggleButton.setAttribute("aria-label", "Projects");
   toggleButton.setAttribute("aria-controls", "projects");
   Object.assign(toggleButton.dataset, {tip: "Projects", key: "["});
-  toggleButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15"/></svg>';
+  toggleButton.innerHTML = '<span data-icon="sidebar"></span>';
   document.querySelector(".dock").prepend(toggleButton, document.createElement("hr"));
 
   function setShown(isShown) {
@@ -98,8 +93,8 @@
       const row = document.createElement("li"), isCurrent = project.root === sidebarState.current;
       row.dataset.root = project.root;
       row.innerHTML = `<button type="button" class="project" data-act="open" aria-current="${isCurrent}"><span class="initial" aria-hidden="true"></span>
-          <span class="words"><span class="name"></span></span></button>${isCurrent ? "" : `<button type="button" class="tool remove" data-act="remove"
-          data-tip="Remove from the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`}`;
+          <span class="words"><span class="name"></span></span></button>${isCurrent ? "" :
+          '<button type="button" class="k-tool remove" data-tool="removeProject" data-act="remove"></button>'}`;
       row.querySelector(".initial").textContent = [...project.name][0].toUpperCase();
       row.querySelector(".name").textContent = project.name;
       row.querySelector(".remove")?.setAttribute("aria-label", `Remove ${project.name} from the sidebar`);
@@ -113,6 +108,7 @@
       }
       return row;
     }));
+    import("/actions.js").then(({drawTools}) => drawTools(document));
   }
   drawProjects();
 

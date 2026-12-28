@@ -53,7 +53,7 @@ class Handler(glossary.Handler):
         if path == "/api/review/file":
             name = asked.get("path", [""])[0]
             if name not in approvals.context_files(self.store.root):
-                return self.json(404, {"error": f"{name} is not a markdown file under review in this project"})
+                return self.json(404, {"error": f"{name} is no longer in the project. Reload the page."})
             return self.json(200, file_answer(self.store, name))
         if path == "/api/review/version":
             return self.json(200, {"version": version(self.store)})

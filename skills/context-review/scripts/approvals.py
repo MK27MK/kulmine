@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -206,7 +207,7 @@ class LostPlace(Conflict):
 def find_comment(comments: list[dict], comment_id: str | None) -> dict:
     comment = next((comment for comment in comments if comment["id"] == comment_id), None)
     if comment is None:
-        raise Invalid(f"no comment {comment_id}")
+        raise Invalid("This comment no longer exists.")
     return comment
 
 
@@ -214,7 +215,7 @@ def add_comment(comments: list[dict], place: dict, body: dict, by: str) -> dict:
     """Add the comment of `body` on `place`: the `path` and the `key` of a section, or a `term`."""
     text, quote = (body.get("text") or "").strip(), (body.get("quote") or "").strip()
     if not text:
-        raise Invalid("a comment needs text")
+        raise Invalid("Write a comment.")
     comment = {"id": uuid.uuid4().hex[:8], **place, "by": by, "text": text, "at": now(), "resolved": False}
     if quote:
         comment.update(quote=quote, nth=int(body.get("nth") or 0))
@@ -225,9 +226,15 @@ def add_comment(comments: list[dict], place: dict, body: dict, by: str) -> dict:
 
 
 def settle_comment(comments: list[dict], body: dict) -> None:
-    """Resolve, reopen or delete the comment `id` of `body`."""
+    """Resolve, reopen or delete the comment `id` of `body`. `take_back`, the undo of a sent comment, deletes it until the
+    agent answers."""
     comment = find_comment(comments, body.get("id"))
-    if body.get("delete"):
+    if body.get("take_back"):
+        opener_id, later_comments = comment.get("answers") or comment["id"], comments[comments.index(comment) + 1:]
+        if any(later["by"] == "agent" and later.get("answers") == opener_id for later in later_comments):
+            raise Conflict(f"The agent has already answered, so your {'reply' if comment.get('answers') else 'comment'} stays.")
+        comments.remove(comment)
+    elif body.get("delete"):
         comments.remove(comment)
     else:
         comment["resolved"] = bool(body.get("resolved", True))
@@ -236,7 +243,7 @@ def settle_comment(comments: list[dict], body: dict) -> None:
 def restore_comment(comments: list[dict], comment: dict) -> None:
     """Put a deleted comment back, in its place by time: the undo of a delete."""
     if not comment.get("id") or any(other["id"] == comment["id"] for other in comments):
-        raise Invalid("no deleted comment to put back")
+        raise Invalid("This comment is already restored.")
     comments.append(comment)
     comments.sort(key=lambda other: other["at"])
 
@@ -272,12 +279,17 @@ def is_waiting(thread: dict) -> bool:
     return any(comment["by"] == "user" and not comment["resolved"] for comment in turns(thread))
 
 
+def open_threads(comments: list[dict]) -> list[dict]:
+    """The threads that wait for the agent: the number the screens show beside a file, a section and a term."""
+    return [thread for thread in threads(comments) if is_waiting(thread)]
+
+
 def answer_thread(comments: list[dict], comment_id: str, text: str) -> dict:
     """Add the agent's answer to the thread that holds a comment, and resolve the user's comments in it."""
     thread = next((thread for thread in threads(comments, is_every_one=True)
                    if any(comment["id"] == comment_id for comment in turns(thread))), None)
     if thread is None:
-        raise Invalid(f"no comment {comment_id}")
+        raise Invalid("This comment no longer exists.")
     # The section or the term may have changed name since: the thread keeps its own.
     place = {part: thread[part] for part in ("path", "key", "term") if part in thread}
     answer = add_comment(comments, place, {"text": text, "answers": thread["id"]}, by="agent")
@@ -337,14 +349,16 @@ class Store:
     # Status
 
     def file_status(self, path: str, state: dict | None = None) -> list[dict]:
-        """Every section of `path` with its status, its text and, when changed, the approved text."""
+        """Every section of `path` with its status, its text and the number of its threads that wait for the agent. A changed
+        one has the approved text too, and in `compared` that text without the parts disabled since: the page shows those at
+        their place, and the comparison would show them again as removed."""
         state = state or self.read()
         try:
             source = (self.root / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return []
         approved = state["files"].get(path, {})
-        comments = [c for c in state["comments"] if c["path"] == path]
+        n_of_open_threads_by_key = Counter(thread["key"] for thread in open_threads(state["comments"]) if thread["path"] == path)
         found_sections = sections(source)
         placed_parts, _ = disabled.layout(self.root, path, source)
         found = []
@@ -357,7 +371,9 @@ class Store:
                          if first_line <= part.get("after_line", part.get("line", 0)) < next_line]
             found.append({"key": section.key, "heading": section.heading, "line": section.line, "text": section.text,
                           "status": status, "approved": before if status == "changed" else None,
-                          "comments": [c for c in comments if c["key"] == section.key],
+                          "compared": disabled.without_parts(before, self.root, path, {part["id"] for part in own_parts})
+                          if status == "changed" else None,
+                          "n_of_open_threads": n_of_open_threads_by_key[section.key],
                           "lines": [{"number": number, "text": text} for number, text in body], "disabled": own_parts})
         return found
 
@@ -374,14 +390,14 @@ class Store:
     def summary(self) -> list[dict]:
         """Every file under review with its side and its count of sections in each status, and the glossary as `GLOSSARY.md`."""
         state = self.read()
+        n_of_open_threads_by_path = Counter(thread["path"] for thread in open_threads(state["comments"]))
         files = []
         for path in context_files(self.root):
             counts = {"approved": 0, "changed": 0, "new": 0}
             for section in self.file_status(path, state):
                 counts[section["status"]] += 1
-            open_comments = sum(1 for c in state["comments"] if c["path"] == path and c["by"] == "user"
-                                and not c["resolved"])
-            files.append({"path": path, "is_harness": harness_files.is_harness_path(path), **counts, "comments": open_comments})
+            files.append({"path": path, "is_harness": harness_files.is_harness_path(path), **counts,
+                          "comments": n_of_open_threads_by_path[path]})
         glossary = self.glossary_counts(state)
         if glossary is not None:
             files.append({"path": GLOSSARY, "is_harness": False, **glossary})
@@ -396,7 +412,7 @@ class Store:
             before = state["glossary"]["approved"].get(term.name)
             counts["new" if before is None else "approved" if glossary.normal(before) == glossary.normal(term.text())
                    else "changed"] += 1
-        counts["comments"] = sum(1 for c in state["glossary"]["comments"] if c["by"] == "user" and not c["resolved"])
+        counts["comments"] = len(open_threads(state["glossary"]["comments"]))
         return counts
 
     def unreviewed(self, path: str) -> list[dict]:
@@ -447,39 +463,38 @@ class Store:
     # -----------------------------------------------------------------------------------------------------------------
     # Changes the person made on the screens
 
-    def current(self, path: str, key: str, text: str | None) -> Section:
-        """The section `key` of `path` as the file holds it now; Conflict if its text is no longer `text`."""
+    def current(self, path: str, seen_text_by_key: dict[str, str | None]) -> list[Section]:
+        """The sections of `path` with these keys as the file holds them now; Conflict if one no longer has the text the page
+        saw."""
         if not is_context(path) or path not in context_files(self.root):
-            raise Invalid(f"{path} is not a markdown file under review in this project")
-        section = next((s for s in sections((self.root / path).read_text(encoding="utf-8")) if s.key == key), None)
-        if section is None or (text is not None and normal(text) != section.text):
-            raise Conflict(f"{key} changed in {path} since the page loaded it")
-        return section
+            raise Invalid(f"{path} is no longer in the project. Reload the page.")
+        section_by_key = {section.key: section for section in sections((self.root / path).read_text(encoding="utf-8"))}
+        for key, seen_text in seen_text_by_key.items():
+            section = section_by_key.get(key)
+            if section is None or (seen_text is not None and normal(seen_text) != section.text):
+                raise Conflict(f"“{key}” changed in {path}. Review the new text.")
+        return [section_by_key[key] for key in seen_text_by_key]
 
     def approve(self, body: dict) -> None:
-        path, key = body.get("path") or "", body.get("key") or ""
-        with self.lock:
-            state = self.read()
-            section = self.current(path, key, body.get("text"))
-            approved = state["files"].setdefault(path, {})
-            if body.get("approved", True):
-                approved[key] = section.text
-            elif body.get("before"):
-                # The undo of an approval puts back the text approved before it.
-                approved[key] = str(body["before"])
-            else:
-                approved.pop(key, None)
-            self.prune(state)
-            self.write(state)
+        """Approve the section `key`, or take its approval back, as `approve_file` does with several."""
+        key = body.get("key") or ""
+        self.approve_file({**body, "sections": {key: body.get("text")}, "before": {key: body.get("before")}})
 
     def approve_file(self, body: dict) -> None:
-        """Approve every section of a file, as long as none changed since the page loaded them."""
-        path, seen = body.get("path") or "", body.get("sections") or {}
+        """Approve the `sections` of a file, each key with the text the page saw, as long as none changed since. With `approved`
+        false it takes their approvals back, and `before` holds the text approved before each, to compare with again."""
+        path, before_by_key = body.get("path") or "", body.get("before") or {}
         with self.lock:
             state = self.read()
+            current_sections = self.current(path, body.get("sections") or {})
             approved = state["files"].setdefault(path, {})
-            for key, text in seen.items():
-                approved[key] = self.current(path, key, text).text
+            for section in current_sections:
+                if body.get("approved", True):
+                    approved[section.key] = section.text
+                elif before_by_key.get(section.key):
+                    approved[section.key] = str(before_by_key[section.key])
+                else:
+                    approved.pop(section.key, None)
             self.prune(state)
             self.write(state)
 
@@ -497,7 +512,7 @@ class Store:
         """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
         path = body.get("path") or ""
         if path not in context_files(self.root):
-            raise Invalid(f"{path} is not a markdown file under review in this project")
+            raise Invalid(f"{path} is no longer in the project. Reload the page.")
         part = self.keeping_approvals(path, lambda: disabled.disable(
             self.root, path, body.get("start") or {}, body.get("end") or {}, body.get("text") or "", atomic))
         return {"id": part["id"]}
@@ -533,10 +548,11 @@ class Store:
             return result
 
     def threads(self, is_harness: bool) -> list[dict]:
-        """The open threads on one side, the earliest first. Each has the `path` and the `key` of its part, also for a term, and
-        the `quote` it stands on: without one of its own, the part's heading."""
-        state = self.read()
-        found = [thread for thread in threads(state["comments"]) if harness_files.is_harness_path(thread["path"]) == is_harness]
+        """The open threads on the files of one side, the earliest first. Each has the `path` and the `key` of its part, also for a
+        term, and the `quote` it stands on: without one of its own, the part's heading. The threads on a deleted file come back
+        with the file."""
+        state, reviewed_paths = self.read(), set(context_files(self.root, is_harness))
+        found = [thread for thread in threads(state["comments"]) if thread["path"] in reviewed_paths]
         if not is_harness:
             found += [{**thread, "path": GLOSSARY, "key": thread["term"]} for thread in threads(state["glossary"]["comments"])]
         for thread in found:
@@ -554,7 +570,7 @@ class Store:
                 place = {"path": opener["path"], "key": opener["key"]}
             else:
                 place = {"path": body.get("path") or "", "key": body.get("key") or ""}
-                self.current(**place, text=None)
+                self.current(place["path"], {place["key"]: None})
             comment = add_comment(state["comments"], place, body, by="user")
             self.write(state)
             return comment

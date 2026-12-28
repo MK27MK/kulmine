@@ -18,7 +18,7 @@
 body:not(.workspace) { padding-bottom: var(--dock-room); }
 /* The dock is 344 px wide, in the middle of the screen beside the projects, and moves aside for the comments when they would cover it. */
 .dock { position: fixed; z-index: 40; left: min(50% + var(--projects-width, 0px) / 2, 100% - var(--comments-room, 0px) - 180px); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center;
-  gap: 4px; padding: 4px; border-radius: 16px; background: color-mix(in srgb, var(--surface) 72%, transparent);
+  gap: 4px; padding: 4px; border-radius: 16px; background: color-mix(in srgb, var(--surface) 94%, transparent);
   -webkit-backdrop-filter: blur(12px) saturate(1.5); backdrop-filter: blur(12px) saturate(1.5); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / .16); }
 .dock :is(a, button) { position: relative; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--muted); cursor: pointer; }
 .dock a[aria-current="page"] { color: var(--fg); }
@@ -28,8 +28,8 @@ body:not(.workspace) { padding-bottom: var(--dock-room); }
 .dock :is(a, button):active { transform: scale(.96); }
 .dock hr { width: 1px; height: 24px; margin: 0 4px; border: 0; background: var(--line); }
 @media (hover: hover) and (pointer: fine) {
-  .dock :is(a, button):hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); transition: color 120ms, background-color 120ms; }
-  .dock svg { transition: transform 120ms cubic-bezier(0.32, 0.72, 0, 1); } .dock :is(a, button):hover svg { transform: translateY(-2px); }
+  .dock :is(a, button):hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); transition: color var(--fast), background-color var(--fast); }
+  .dock svg { transition: transform var(--fast) cubic-bezier(0.32, 0.72, 0, 1); } .dock :is(a, button):hover svg { transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) { .dock :is(a, button):hover svg { transform: none; } }
 @media (prefers-reduced-transparency: reduce) { .dock { background: var(--surface); } }
