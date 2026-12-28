@@ -17,7 +17,6 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 
 - Restructure on any run, as much as the KB needs.
 - Give each subject one note, in the folder of its field.
-- Keep the know-how on every meta-task in `meta-task/`, at the top of the KB: several fields use the same one.
 - Merge the notes that repeat each other.
 - Keep each fact, opinion and link of the user's in the merged note, in the user's words.
 - Split a note on several subjects.

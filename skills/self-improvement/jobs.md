@@ -23,9 +23,7 @@ A job is work with several phases, such as creating a website. A meta-task is th
 - Take the next step from them.
 - Read a smaller meta-task when you enter a phase that links it.
 - Ask the user only the decisions the map or the state file assigns to them, in the phase that needs them, each with your recommendation.
-- Put two or more questions through `kulmine:interviewing`.
 - Assign a decision the map leaves out to the user only when another answer would change the result they get.
-- Take every other decision yourself.
 - Report the decisions you took at the end of the phase, one line each.
 - Treat a decision under "Decisions taken" as settled.
 - Work ahead on the parts an open decision leaves untouched.
@@ -49,6 +47,4 @@ A job is work with several phases, such as creating a website. A meta-task is th
 ## The map after each phase
 
 - Compare your work with the map: a missing question, a step in the wrong phase, a decision assigned to the wrong person.
-- Look for a pattern shared with other jobs at each level: the strategy (the goal and its audience), the structure (the order and the weight of the parts), the craft (the execution).
-- Put a pattern two jobs share in a smaller meta-task, linked from both maps.
 - Update the map by the rules of [notes.md](notes.md).
