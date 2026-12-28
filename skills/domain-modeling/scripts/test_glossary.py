@@ -137,7 +137,7 @@ class Glossary(unittest.TestCase):
 
     def test_a_term_the_agent_changes_after_approval_shows_as_changed_with_the_approved_text(self) -> None:
         backlist = self.term(self.get("/api/glossary"), "Backlist")
-        self.assertEqual(self.post("/api/glossary/approve", {"name": "Backlist", "base": backlist["hash"]})[0], 200)
+        self.assertEqual(self.post("/api/glossary/approve", {"terms": [{"name": "Backlist", "base": backlist["hash"]}]})[0], 200)
         self.assertEqual(self.term(self.get("/api/glossary"), "Backlist")["status"], "approved")
         (self.root / "GLOSSARY.md").write_text(self.text().replace("still sell.", "still sell every month."))
         changed = self.term(self.get("/api/glossary"), "Backlist")
@@ -183,7 +183,7 @@ class Glossary(unittest.TestCase):
     def test_the_undo_of_a_delete_puts_the_term_back_with_its_approval_and_its_comments(self) -> None:
         self.post("/api/glossary/comment", {"term": "Backlist", "text": "Which year?"})
         backlist = self.term(self.get("/api/glossary"), "Backlist")
-        self.post("/api/glossary/approve", {"name": "Backlist", "base": backlist["hash"]})
+        self.post("/api/glossary/approve", {"terms": [{"name": "Backlist", "base": backlist["hash"]}]})
         approved_backlist = self.term(self.get("/api/glossary"), "Backlist")
         self.post("/api/glossary/delete", {"name": "Backlist", "base": backlist["hash"]})
         status, snapshot = self.post("/api/glossary/restore", {**approved_backlist, "after": "Order"})
@@ -199,13 +199,26 @@ class Glossary(unittest.TestCase):
 
     def test_the_undo_of_an_approval_keeps_the_text_approved_before_it(self) -> None:
         shelf = self.term(self.get("/api/glossary"), "Shelf")
-        self.post("/api/glossary/approve", {"name": "Shelf", "base": shelf["hash"]})
+        self.post("/api/glossary/approve", {"terms": [{"name": "Shelf", "base": shelf["hash"]}]})
         (self.root / "GLOSSARY.md").write_text(self.text().replace("one per genre", "one per author"))
-        shelf_per_author = self.term(self.get("/api/glossary"), "Shelf")
-        self.post("/api/glossary/approve", {"name": "Shelf", "base": shelf_per_author["hash"]})
-        self.post("/api/glossary/approve", {"name": "Shelf", "base": shelf_per_author["hash"], "approved": False,
-                                            "before": shelf_per_author["approved"]})
-        self.assertEqual(self.term(self.get("/api/glossary"), "Shelf"), shelf_per_author)
+        terms_before = self.get("/api/glossary")["terms"]
+        seen_terms = [{"name": term["name"], "base": term["hash"], "before": term["approved"]} for term in terms_before]
+        _, snapshot = self.post("/api/glossary/approve", {"terms": seen_terms})
+        self.assertEqual({term["status"] for term in snapshot["terms"]}, {"approved"})
+        self.post("/api/glossary/approve", {"terms": seen_terms, "approved": False})
+        self.assertEqual(self.get("/api/glossary")["terms"], terms_before)
+
+    def test_a_term_without_a_name_or_a_definition_is_refused_with_the_missing_field(self) -> None:
+        for term, reason in (({"name": " ", "definition": "Where books wait."}, "Enter a term."), ({"name": "Till", "definition": ""}, "Enter a definition.")):
+            status, error = self.post("/api/glossary/save", term)
+            self.assertEqual(status, 400)
+            self.assertIn(reason, error)
+
+    def test_a_comment_and_its_reply_count_as_one_open_thread(self) -> None:
+        self.post("/api/glossary/comment", {"term": "Shelf", "text": "We mix genres."})
+        [comment] = self.term(self.get("/api/glossary"), "Shelf")["comments"]
+        self.post("/api/glossary/comment", {"answers": comment["id"], "text": "And formats."})
+        self.assertEqual(self.term(self.get("/api/glossary"), "Shelf")["n_of_open_threads"], 1)
 
     def test_the_answer_of_the_agent_resolves_the_comment(self) -> None:
         self.post("/api/glossary/comment", {"term": "Shelf", "text": "One per genre is wrong, we mix genres."})

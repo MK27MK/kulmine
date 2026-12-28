@@ -2,7 +2,8 @@
 """Tell the agent which context no person has approved, when it reads it and when a session starts with it.
 
 Context and its review status come from `skills/context-review/scripts/approvals.py`: the sections of the project's
-markdown files and the terms of its glossary, each approved by a person in kulmine's web app or not. The guide that
+markdown files and the terms of its glossary, each approved by a person in kulmine's web app or not. For a section with some
+approved elements (a paragraph, a list item, a table row) the hook names the others. The guide that
 unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
 `deny_approval_writes.py` keeps the agent from approving.
 
@@ -41,41 +42,80 @@ import shell  # noqa: E402
 
 APPROVED_TEXT_LIMIT = 600
 MAX_NAMED_SECTIONS = 8
-# Claude Code shows the agent only the beginning of a text past 10,000 characters.
+MAX_NAMED_ELEMENTS = 8
+MAX_NAMES_LENGTH = 800
+MAX_LISTING_LENGTH = 4_000
 MAX_APPROVED_TEXTS = 10
+# Claude Code shows the agent only the beginning of a text past 10,000 characters.
+MAX_MARK_LENGTH = 9_800
+STATE_BY_STATUS = {"changed": "changed since its approval", "new": "never approved", "removed": "approved, then deleted"}
 PRODUCT = "PRODUCT.md"
 # The characters of a line that tell its document from the others: files that share a phrase hold fewer in common.
 N_OF_MATCHED_CHARACTERS = 40
 READ_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__(get_issue|RetrieveEntities)$")
 ISSUE_URL = re.compile(r"/issue/([A-Za-z0-9]+-\d+)")
 
-READ = "kulmine context review: in `{path}`, a person has not approved the current text of {listing}.{approved}"
+READ = "kulmine context review: in `{path}`, a person has not approved the current text of {listing}."
 ISSUE = ("kulmine context review: your own Linear user wrote {issue} and no person has edited its description "
          "since, so no person has approved it.")
 
 
+def is_partly_approved(section: dict) -> bool:
+    return any(element["status"] == "approved" for element in section.get("elements", []))
+
+
 def label(section: dict) -> str:
-    kind = "changed since its approval" if section["status"] == "changed" else "never approved"
-    return f"«{section['key']}» ({kind})"
+    """The section and its state, or the elements left to approve when a person approved others of it."""
+    if not is_partly_approved(section):
+        return f"«{section['key']}» ({STATE_BY_STATUS[section['status']]})"
+    names = [f"“{element['name']}” ({STATE_BY_STATUS[element['status']]})" for element in section["elements"]
+             if element["status"] != "approved"]
+    return f"«{section['key']}»: " + listed(names, MAX_NAMED_ELEMENTS, MAX_NAMES_LENGTH, "elements")
+
+
+def listed(names: list[str], max_names: int, max_length: int, noun: str) -> str:
+    """The first names, as many as the limits let in, and the number of the others."""
+    n_of_shown = 1
+    while n_of_shown < min(len(names), max_names) and len(", ".join(names[:n_of_shown + 1])) <= max_length:
+        n_of_shown += 1
+    n_of_others = len(names) - n_of_shown
+    return ", ".join(names[:n_of_shown]) + (f" and {n_of_others} more {noun if n_of_others > 1 else noun[:-1]}" if n_of_others else "")
+
+
+def approved_texts(section: dict) -> list[str]:
+    """The approved text of a changed section or term, or of each changed element when a person approved others of it."""
+    if is_partly_approved(section):
+        approved_lines = section["compared"].split("\n")
+        return [f"\n\nApproved text of “{element['name']}” in «{section['key']}»:\n"
+                + "\n".join(approved_lines[element["before"]["first"] - 1:element["before"]["last"]])[:APPROVED_TEXT_LIMIT]
+                for element in section["elements"] if element["status"] == "changed"]
+    if section["status"] != "changed":
+        return []
+    return [f"\n\nApproved text of «{section['key']}»:\n{section['compared'][:APPROVED_TEXT_LIMIT]}"]
 
 
 def after_read(store: approvals.Store, path: str, read_keys: set[str] | None = None) -> str | None:
     """The mark on the unreviewed sections of `path`, or on the ones among `read_keys` when a command printed only
     those."""
-    all_unreviewed = store.unreviewed(path)
-    unreviewed = [section for section in all_unreviewed if read_keys is None or section["key"] in read_keys]
+    all_sections = store.review_status(path)
+    unreviewed = [section for section in all_sections
+                  if section["status"] != "approved" and (read_keys is None or section["key"] in read_keys)]
     if not unreviewed:
         return None
     noun = "sections" if path != approvals.GLOSSARY else "terms"
-    n_of_sections = len(approvals.text_by_key(store.root, path))
-    if len(unreviewed) > MAX_NAMED_SECTIONS and all(section["status"] == "new" for section in all_unreviewed) \
-            and len(all_unreviewed) == n_of_sections:
-        return READ.format(path=path, listing=f"any of its {n_of_sections} {noun}", approved="")
-    changed = [section for section in unreviewed if section["status"] == "changed" and section.get("approved")]
-    approved = "".join(f"\n\nApproved text of «{section['key']}»:\n{section['approved'][:APPROVED_TEXT_LIMIT]}"
-                       for section in changed[:MAX_APPROVED_TEXTS])
-    listing = f"these {noun}: " + ", ".join(label(section) for section in unreviewed)
-    return READ.format(path=path, listing=listing, approved=approved)
+    if len(unreviewed) > MAX_NAMED_SECTIONS and all(
+            section["status"] == "new" and not is_partly_approved(section) for section in all_sections):
+        return READ.format(path=path, listing=f"any of its {len(all_sections)} {noun}")
+    mark = READ.format(path=path, listing=f"these {noun}: " + listed(
+        [label(section) for section in unreviewed], len(unreviewed), MAX_LISTING_LENGTH, noun))
+    texts_to_compare = [text for section in unreviewed for text in approved_texts(section)]
+    n_of_shown = 0
+    while n_of_shown < min(len(texts_to_compare), MAX_APPROVED_TEXTS) \
+            and len(mark) + len(texts_to_compare[n_of_shown]) <= MAX_MARK_LENGTH:
+        mark += texts_to_compare[n_of_shown]
+        n_of_shown += 1
+    n_of_others = len(texts_to_compare) - n_of_shown
+    return mark + (f"\n\nThe approved texts of {n_of_others} more are in `{approvals.STORE}`." if n_of_others else "")
 
 
 def openings(section_text: str) -> Iterator[str]:

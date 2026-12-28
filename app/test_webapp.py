@@ -105,6 +105,20 @@ class WebApp(AppCase):
                 self.assertEqual(response.headers.get_content_type(), "text/css", style)
         self.assertEqual(self.get("/favicon.ico")[0], 204)
 
+    def test_the_version_of_the_app_changes_with_a_screen_and_waits_for_a_server_with_the_new_code(self) -> None:
+        def version() -> str | None:
+            return json.loads(self.get("/api/ping")[1])["web_app"]
+        screens = Path(self.folder.name) / "screens"
+        screens.mkdir()
+        (screens / "home.html").write_text("")
+        with mock.patch.object(webapp, "HERE", screens), mock.patch.object(webapp, "VERSION", webapp.loaded_version()):
+            earlier_version = version()
+            self.assertEqual(version(), earlier_version)
+            (screens / "home.css").write_text("")
+            self.assertNotIn(version(), (None, earlier_version))
+            with mock.patch.object(webapp, "loaded_version", return_value="newer"):
+                self.assertIsNone(version())
+
     def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
         pages = json.loads(self.get("/api/pages")[1])["pages"]
         self.assertEqual([(p["path"], p["type"], p["title"]) for p in pages],
@@ -189,7 +203,7 @@ class WebApp(AppCase):
         for path in paths:
             for body in ([], "off", None, 5):
                 status, answer = self.post(path, body)
-                self.assertEqual((status, answer), (400, {"error": "the request must hold a JSON object"}), (path, body))
+                self.assertEqual((status, answer), (400, {"error": "The request must hold a JSON object."}), (path, body))
 
     def test_the_settings_offer_the_request_for_a_verify_skill_until_the_project_has_one(self) -> None:
         def request() -> str | None:
@@ -257,6 +271,18 @@ class WebApp(AppCase):
         self.assertEqual([file["path"] for file in answer["files"]], ["docs/notes.md"])
         self.assertEqual(notes.read_text(), "# Notes\n\nShip on Fridays.\n")
         self.assertEqual(self.post("/api/context/restore", {"path": "docs/notes.md"})[0], 400)
+
+    def test_a_page_takes_back_a_comment_until_the_agent_answers(self) -> None:
+        def save(collection: str, operation: str, doc_id: str | None = None, doc: dict | None = None) -> tuple[int, dict]:
+            return self.post("/api/page-data", {"page": "plan/checkout.html", "collection": collection, "operation": operation, "id": doc_id, "doc": doc})
+
+        comment_id = save("comments", "add", doc={"text": "why?", "at": "2026-01-01T10:00:00Z"})[1]["id"]
+        self.assertEqual(save("comments", "take_back", comment_id)[1]["collections"]["comments"], {})
+        comment_id = save("comments", "add", doc={"text": "why?", "at": "2026-01-01T10:00:00Z"})[1]["id"]
+        save("replies", "add", doc={"comment": comment_id, "role": "agent", "text": "Because", "at": "2026-01-01T10:01:00Z"})
+        self.assertEqual(save("comments", "take_back", comment_id)[0], 400)
+        reply_id = save("replies", "add", doc={"comment": comment_id, "role": "user", "text": "And then?", "at": "2026-01-01T10:02:00Z"})[1]["id"]
+        self.assertEqual(save("replies", "take_back", reply_id)[0], 200)
 
     def test_a_page_saves_its_reply_for_the_agent(self) -> None:
         reply = {"page": "plan/checkout.html", "collection": "replies", "id": "latest", "operation": "set",
@@ -363,7 +389,7 @@ class WebApp(AppCase):
         self.assertEqual(kb.notes(self.kb), ["Finance/Quant/Sharpe ratio.md"])
         link = {"target": "diary/Tuesday", "note": "Finance/Quant/Sharpe ratio.md"}
         self.assertEqual(self.post("/api/kb/link", link)[1],
-                         {"refused": "Tuesday is in Diary, a folder you excluded from kulmine."})
+                         {"refused": "Tuesday is in Diary, a private folder."})
         kelly, = self.post("/api/kb/terms", {"terms": [{"name": "Kelly", "folder": "diary"}]})[1]["terms"]
         self.assertEqual(kelly["path"], "Kelly.md")
 
@@ -490,10 +516,10 @@ class WebApp(AppCase):
         def refused(target: str) -> dict:
             return self.post("/api/kb/link", {"target": target, "note": "Finance/Quant/Sharpe ratio.md"})[1]
 
-        self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a folder you excluded from kulmine."})
-        self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a folder you excluded from kulmine."})
-        self.assertEqual(refused("recovery-codes"), {"refused": "You excluded the note recovery-codes from kulmine."})
-        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note: open it on the KB screen."})
+        self.assertEqual(refused("Blood test"), {"refused": "Blood test is in Health, a private folder."})
+        self.assertEqual(refused("Health/Diet"), {"refused": "Diet is in Health, a private folder."})
+        self.assertEqual(refused("recovery-codes"), {"refused": "recovery-codes is private."})
+        self.assertEqual(refused("slides.pdf"), {"refused": "slides.pdf is a file, not a note. Open it on the KB screen."})
 
     def test_the_kb_answer_lists_its_folders_for_the_folder_picker(self) -> None:
         kb.connect(str(self.kb))
@@ -541,6 +567,42 @@ class WebApp(AppCase):
         for refused in ("../../config/config.json", "../hidden.png", ".obsidian/hidden.png", "hidden.png",
                         "Finance/notes.txt", "missing.png", "/etc/hosts"):
             self.assertEqual(image(refused), (204, "text/plain; charset=utf-8", b""), refused)
+
+    def test_the_app_serves_the_images_of_the_project_alone(self) -> None:
+        outside = self.root.parent / "outside.png"
+        content_by_path = {"docs/plan [1].png": b"\x89PNG plan", "docs/map.SVG": b"<svg/>", "docs/ignored.png": b"\x89PNG ignored", "docs/notes.txt": b"text",
+                           "docs/page.html": b"<script></script>", ".kulmine/hidden.png": b"\x89PNG hidden", ".git/hidden.png": b"\x89PNG hidden"}
+        for path, content in content_by_path.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_bytes(content)
+        outside.write_bytes(b"\x89PNG outside")
+        (self.root / ".gitignore").write_text("docs/ignored.png\n")
+        for link, target in {"docs/inside.png": self.root / "docs" / "plan [1].png", "docs/outside.png": outside, "docs/loop.png": self.root / "docs" / "loop.png",
+                             "docs/state.png": self.root / ".kulmine" / "hidden.png", "docs/named.png": self.root / "docs" / "notes.txt"}.items():
+            (self.root / link).symlink_to(target)
+
+        def image(path: str) -> tuple[int, bytes]:
+            with urllib.request.urlopen(f"{self.url}/api/context/image?path={urllib.parse.quote(path)}") as response:
+                return response.status, response.read()
+
+        self.assertEqual(image("docs/plan [1].png"), (200, b"\x89PNG plan"))
+        self.assertEqual(image("/docs/../docs/plan [1].png"), (200, b"\x89PNG plan"))
+        self.assertEqual(image("docs/inside.png"), (200, b"\x89PNG plan"))
+        for refused in ("docs/ignored.png", "docs/notes.txt", "docs/page.html", ".kulmine/hidden.png", ".git/hidden.png", ".GIT/hidden.png", "../outside.png",
+                        str(outside), "docs/outside.png", "docs/loop.png", "docs/state.png", "docs/named.png", "docs/*.png", "docs", "docs/a\0.png", "missing.png", ""):
+            self.assertEqual(image(refused), (204, b""), refused)
+
+    def test_an_image_of_the_project_runs_no_script(self) -> None:
+        (self.root / "map.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/api/stop")</script></svg>')
+        (self.root / "page.png").write_text("<script>alert(1)</script>")
+        for path, media_type in {"map.svg": "image/svg+xml", "page.png": "image/png"}.items():
+            with urllib.request.urlopen(f"{self.url}/api/context/image?path={path}") as response:
+                self.assertEqual((response.headers["Content-Type"], response.headers["X-Content-Type-Options"]), (media_type, "nosniff"))
+                self.assertRegex(response.headers["Content-Security-Policy"], r"^default-src 'none';.*sandbox$")
+        request = urllib.request.Request(f"{self.url}/api/context/image?path=map.svg", headers={"Host": "shop.example"})
+        with self.assertRaises(urllib.error.HTTPError) as refusal:
+            urllib.request.urlopen(request)
+        self.assertEqual(refusal.exception.code, 403)
 
     def test_saving_a_note_logs_it(self) -> None:
         kb.connect(str(self.kb))

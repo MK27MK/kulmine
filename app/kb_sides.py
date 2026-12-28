@@ -13,11 +13,11 @@ import binascii
 import datetime
 import itertools
 import json
-import subprocess
+import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 
 import ai_copy
@@ -29,9 +29,9 @@ import kb_merge
 import kb_version
 import note_text
 import page_data
-from kb_compare import AI, MINE, SIDES, Comparison, Pair, other
+from kb_compare import AI, MINE, PLACE_KINDS, SIDES, Comparison, FolderMove, Pair, other
 from kb_copy_all import CopyAll
-from kb_history import Change, History, MakeFolder, Move, Step, Write, text_of
+from kb_history import Change, History, MakeFolder, Move, Step, Write, moves_at_once, text_of
 from kb_version import File, Translation, Version, folder_of, is_under, joined, name_of
 
 LEFT = Path(".kulmine") / "left-different.json"
@@ -39,12 +39,15 @@ FOLDER_PREFIX = "folder:"
 DRAFT_PREFIX = "draft:"
 PARTS_BY_KIND = {"text": ("body",), "links": ("body",), "index": note_text.INDEX_PARTS}
 # The names the KB screen shows.
+NAME_BY_KIND = {"text": "text", "links": "links", "index": "properties"}
+NAME_BY_PART = {"properties": "other properties", "body": "text"}
 NAME_OF_SIDE = {MINE: "My KB", AI: "AI KB"}
 SUFFIX_BY_PASTED_TYPE = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp",
                          "image/svg+xml": ".svg", "image/avif": ".avif", "application/pdf": ".pdf", "text/html": ".html"}
 MAX_MATCHES = 40
 SNIPPET_CHARS = 160
 LOCK_TRIES = 15
+N_OF_SAVES_BEFORE_REFUSAL = 3
 
 
 def stem_of(path: str) -> str:
@@ -66,6 +69,8 @@ class Draft:
         self.contents_of_side = version.contents
         self.steps: list[Step] = []
         self.text_by_path: dict[str, str] = {}
+        # Still on the disk while the change is worked out, and free for another folder.
+        self.left_folders: set[str] = set()
 
     def text(self, path: str) -> str:
         if path not in self.text_by_path:
@@ -100,14 +105,19 @@ class Draft:
             candidate = kb_merge.numbered(path, number)
         return candidate
 
-    def move(self, new_path_by_path: dict[str, str], folders: tuple[str, str] | None = None) -> int:
-        """Move files, or a whole folder with everything in it, and rewrite the links that name them. Returns the
+    def move(self, new_path_by_path: dict[str, str], new_folder_by_folder: dict[str, str] | None = None) -> int:
+        """Move files, or whole folders with everything in them, and rewrite the links that name them. Returns the
         number of notes with a rewritten link."""
         old_version = self.version
         files = {new_path_by_path.get(path, path): file for path, file in old_version.files.items()}
         texts_before = {path: self.text(path) for path in self._linking_paths(new_path_by_path)}
-        moves = [folders] if folders else sorted(new_path_by_path.items())
-        self.steps += [Move(self.root / old_path, self.root / new_path) for old_path, new_path in moves]
+        new_place_by_place = new_folder_by_folder or dict(sorted(new_path_by_path.items()))
+        if new_folder_by_folder:
+            self.left_folders = (self.left_folders | new_folder_by_folder.keys()) - set(new_folder_by_folder.values())
+        if new_place_by_place.keys() & set(new_place_by_place.values()):
+            self.steps += moves_at_once(self.root, new_place_by_place)
+        else:
+            self.steps += [Move(self.root / path, self.root / new_path) for path, new_path in new_place_by_place.items()]
         self._replace_files(files)
         self.text_by_path = {new_path_by_path.get(path, path): text for path, text in self.text_by_path.items()}
         final_path_by_path = {path: new_path_by_path.get(path, path) for path in old_version.files}
@@ -253,7 +263,7 @@ class KBSides:
     def _pair(comparison: Comparison, key: str) -> Pair:
         pair = comparison.pair_by_key.get(key)
         if pair is None:
-            raise kb_module.Changed("this note is no longer in either KB")
+            raise kb_module.Changed("This note is no longer in either KB.")
         return pair
 
     def path_of_id(self, note_id: str) -> str | None:
@@ -266,7 +276,7 @@ class KBSides:
     def _draft(self, comparison: Comparison, side: str) -> Draft:
         version = comparison.version_by_side.get(side)
         if version is None:
-            raise kb_module.Invalid("the agent has no version of your KB yet")
+            raise kb_module.Invalid("AI KB doesn't exist yet.")
         return Draft(self.root_by_side[side], version)
 
     def _run(self, change: Change) -> dict:
@@ -285,22 +295,48 @@ class KBSides:
 
     def undo(self) -> dict:
         with self.lock:
-            change = self.history.undo()
+            shared_commit = self._base_commit() if self.has_agent else ""
+            is_offered_again = self._offer_again(shared_commit)
+            try:
+                change = self.history.undo()
+            except (kb_module.Invalid, OSError):
+                if is_offered_again:
+                    ai_copy.git(self.kb, "update-ref", ai_copy.SNAPSHOT_REF, shared_commit)
+                raise
             self._commit_agent_side(change)
             return self._answer(change)
 
     def redo(self) -> dict:
         with self.lock:
+            shared_commit = self._shared_commit(AI)
             change = self.history.redo()
+            change.shared_commit = change.shared_commit and shared_commit
             self._commit_agent_side(change)
             return self._answer(change)
+
+    def _shared_commit(self, source: str) -> str:
+        """The last version both sides shared, for a change the user takes from `source`; "" when that is their own side."""
+        return self._base_commit() if source == AI and self.has_agent else ""
+
+    def _offer_again(self, shared_commit: str) -> bool:
+        """Keep on the agent's side the changes the user is about to give back, as differences: a sync since they took
+        them made both sides equal, and `shared_commit` the last version they shared. Returns whether there was one."""
+        change = self.history.past[-1] if self.history.past else None
+        if change is None or change.shared_commit in ("", shared_commit):
+            return False
+        paths = sorted({file.relative_to(self.kb).as_posix() for file in change.files if file.is_relative_to(self.kb)})
+        self._with_lock_retries(lambda: ai_copy.rewind_shared_version(
+            self.kb, self.root_by_side[AI], shared_commit, change.shared_commit, paths))
+        return True
 
     def _commit_agent_side(self, change: Change) -> str:
         """Commit the change's files on the agent's branch, those alone: the agent may have a piece of work open there.
         The edits of one note, one after the other, stay one commit until the user explains it or maintenance treats it.
         Returns the id of the correction the commit makes."""
         copy = self.root_by_side[AI]
-        paths = sorted({str(file.relative_to(copy)) for file in change.files if file.is_relative_to(copy)})
+        # The files on their way to another place wait in kulmine's own folder, which git has never seen.
+        paths = sorted({str(file.relative_to(copy)) for file in change.files
+                        if file.is_relative_to(copy) and not file.is_relative_to(copy / ai_copy.KULMINE_FOLDER)})
         if not paths:
             return ""
         trailer = kb_edits.EDIT_TRAILER + (change.note or paths[0])
@@ -311,16 +347,15 @@ class KBSides:
                 and ai_copy.git(copy, "merge-base", "--is-ancestor", commit, ai_copy.REMOTE_AI, check=False) is None
 
         is_amended = is_edit_to_rewrite("HEAD") and not corrections.is_closed(self._last_correction_id())
-        subject = ai_copy.git(copy, "log", "-1", "--format=%s").strip() if is_amended else change.label.rstrip(".")
-        listing = "\0".join(paths)
-        pathspec = ["--pathspec-from-file=-", "--pathspec-file-nul"]
-        self._with_lock_retries(lambda: ai_copy.git(copy, "--literal-pathspecs", "add", "-A", *pathspec, stdin=listing))
-        committed = subprocess.run(
-            [*ai_copy.GIT, "-C", str(copy), "--literal-pathspecs", "commit", "-q", "--allow-empty",
-             *(["--amend"] if is_amended else []), "-m", f"{subject}\n\n{trailer}", "--only", *pathspec],
-            input=listing, capture_output=True, text=True)
-        if committed.returncode != 0:
-            raise ai_copy.Invalid(committed.stderr.strip() or "git could not commit your change on the agent's side")
+        subject = ai_copy.git(copy, "log", "-1", "--format=%s").strip() if is_amended else change.label
+        self._with_lock_retries(lambda: self._stage(copy, paths))
+        with tempfile.TemporaryDirectory() as index_folder:
+            # An index of the last commit and these files alone: the agent's own index may hold its open work.
+            index = {"GIT_INDEX_FILE": str(Path(index_folder) / "index")}
+            ai_copy.git(copy, "read-tree", "HEAD", env=index)
+            self._stage(copy, paths, index)
+            ai_copy.git(copy, "commit", "-q", "--allow-empty", *(["--amend"] if is_amended else []),
+                        "-m", f"{subject}\n\n{trailer}", env=index)
         # A note back to its text before one of the user's last edits takes back that edit and the ones after it: an edit the
         # user explained is a commit of its own, and so is the change that undoes it.
         tree = ai_copy.git(copy, "rev-parse", "HEAD^{tree}")
@@ -331,6 +366,19 @@ class KBSides:
                 return ""
             if not is_edit_to_rewrite(commit_before):
                 return self._last_correction_id()
+
+    @staticmethod
+    def _stage(repository: Path, paths: list[str], index: dict[str, str] | None = None) -> None:
+        """Stage the files and folders at `paths` as they are on the disk. The Mac's disk finds `tools.md` under `Tools.md`
+        too, so git alone would keep the old name after a rename that changes only the case."""
+        old_paths = [path for path in paths if kb_module.is_other_case_on_disk(repository, path)]
+        current_paths = [path for path in paths if path not in old_paths]
+        for listed_paths, command in ((old_paths, ["rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch"]),
+                                      (current_paths, ["add", "-A"])):
+            if listed_paths:
+                ai_copy.git(repository, *command, "--pathspec-from-file=-", "--pathspec-file-nul", stdin="\0".join(listed_paths),
+                            env={"GIT_LITERAL_PATHSPECS": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.ignorecase",
+                                 "GIT_CONFIG_VALUE_0": "false", **(index or {})})
 
     def _last_correction_id(self) -> str:
         """The correction the last commit of the agent's branch makes; "" when it makes none."""
@@ -352,19 +400,28 @@ class KBSides:
     # ---- One note.
     def edit(self, key: str, side: str, part: str, typed: object, base: object) -> dict:
         """Save one part of a note as the user types. `base` is the text the typing started from: when the note changed
-        meanwhile, the two texts merge and the user's lines win."""
+        meanwhile, the two texts merge and the user's words win."""
+        for _ in range(N_OF_SAVES_BEFORE_REFUSAL - 1):
+            try:
+                return self._save_typed(key, side, part, typed, base)
+            except kb_module.Changed:
+                # Another program wrote the file between its reading and its writing here: the new reading has its text.
+                continue
+        return self._save_typed(key, side, part, typed, base)
+
+    def _save_typed(self, key: str, side: str, part: str, typed: object, base: object) -> dict:
         with self.lock:
             comparison = self.comparison()
             path = self._pair(comparison, key).path(side)
             if path is None or part not in note_text.PARTS:
-                raise kb_module.Changed("this note is no longer there")
+                raise kb_module.Changed("This note no longer exists.")
             draft = self._draft(comparison, side)
             text = draft.text(path)
             current = note_text.part_of(path, text, part)
             if part == "body" and current != base:
-                typed = kb_merge.merged_lines(str(base), str(typed), str(current))
+                typed = kb_merge.merged_typing(str(base), str(typed), str(current))
             draft.write(path, note_text.with_part(path, text, part, typed))
-            answer = self._run(Change(f"{stem_of(path)} edited.", draft.steps, key, f"{side}:{key}:{part}"))
+            answer = self._run(Change(f"Edited {stem_of(path)}", draft.steps, key, f"{side}:{key}:{part}"))
             return {**answer, "saved": typed}
 
     def create(self, side: str, folder: str, name: str = "Untitled", body: str = "") -> dict:
@@ -374,20 +431,20 @@ class KBSides:
             path = draft.free_path(joined(self._checked_folder(folder), checked_name(name) + ".md"))
             note_id = note_text.new_id()
             draft.write(path, note_text.with_id(path, body, note_id))
-            return self._run(Change(f"{stem_of(path)} created in {place_name(folder)}.", draft.steps, note_id))
+            return self._run(Change(f"Created {stem_of(path)} in {place_name(folder)}", draft.steps, note_id))
 
     @staticmethod
     def _checked_folder(folder: str) -> str:
         names = [name for name in folder.split("/") if name]
         if any(checked_name(name) != name for name in names):
-            raise kb_module.Invalid(f"{folder} is not a folder of the KB")
+            raise kb_module.Invalid(f"{folder} is not a folder of the KB.")
         return "/".join(names)
 
     def create_folder(self, side: str, folder: str) -> dict:
         with self.lock:
             folder = self._checked_folder(folder)
             self._draft(self.comparison(), side)
-            return self._run(Change(f"Folder {name_of(folder)} created.", [MakeFolder(self.root_by_side[side] / folder)]))
+            return self._run(Change(f"Created the folder {name_of(folder)}", [MakeFolder(self.root_by_side[side] / folder)]))
 
     def place(self, key: str, side: str, folder: str | None = None, name: str | None = None) -> dict:
         """Move a note or a folder into another folder, or give it another name; the links follow it."""
@@ -397,7 +454,7 @@ class KBSides:
             is_folder = key.startswith(FOLDER_PREFIX)
             path = key.removeprefix(FOLDER_PREFIX) if is_folder else self._pair(comparison, key).path(side)
             if not path:
-                raise kb_module.Changed("this note is no longer there")
+                raise kb_module.Changed("This note no longer exists.")
             suffix = "" if is_folder else suffix_of(path)
             new_name = name_of(path) if name is None else checked_name(name) + (
                 "" if is_folder or name.casefold().endswith(suffix.casefold()) and suffix not in kb_version.NOTE_SUFFIXES
@@ -406,29 +463,39 @@ class KBSides:
             if new_path == path:
                 return self._answer(Change("", [], "" if is_folder else key))
             if is_folder and is_under(new_path, path):
-                raise kb_module.Invalid("a folder cannot go inside itself")
-            label = f"Renamed to {stem_of(new_path) if not is_folder else name_of(new_path)}." if name is not None \
-                else f"{stem_of(path) if not is_folder else name_of(path)} moved to {place_name(folder or '')}."
-            n_of_relinked_notes = self._move(draft, path, new_path, is_folder)
-            if n_of_relinked_notes:
-                label += f" Links updated in {n_of_relinked_notes} note{'s' * (n_of_relinked_notes != 1)}."
+                raise kb_module.Invalid("A folder can't move into itself.")
+            n_of_relinked_notes = self._move_folders(draft, {path: new_path}) if is_folder \
+                else self._move_file(draft, path, new_path)
             steps = [*draft.steps, *(self._settings_steps({path: new_path}) if side == MINE else [])]
+            label = place_label(path, new_path, is_folder) + relinking_label(n_of_relinked_notes)
             return self._run(Change(label, steps, "" if is_folder else key))
 
     @staticmethod
-    def _move(draft: Draft, path: str, new_path: str, is_folder: bool) -> int:
-        if not is_folder:
-            if (namesake := draft.version.path_like(new_path)) and namesake != path:
-                raise kb_module.Invalid(f"{stem_of(new_path)} is already in {place_name(folder_of(new_path))}")
-            return draft.move({path: new_path})
-        moved_paths = {inside: new_path + inside[len(path):] for inside in draft.version.files if is_under(inside, path)}
-        if (draft.root / new_path).exists() and kb_module.comparable(path) != kb_module.comparable(new_path):
-            # The two folders join: each file goes by itself.
-            for destination in moved_paths.values():
-                if draft.version.path_like(destination):
-                    raise kb_module.Invalid(f"{stem_of(destination)} is already in {place_name(folder_of(destination))}")
-            return draft.move(moved_paths)
-        return draft.move(moved_paths, folders=(path, new_path))
+    def _move_file(draft: Draft, path: str, new_path: str) -> int:
+        """Returns the number of notes with a rewritten link."""
+        if (namesake := draft.version.path_like(new_path)) and namesake != path:
+            raise kb_module.Invalid(f"{stem_of(new_path)} already exists in {place_name(folder_of(new_path))}.")
+        return draft.move({path: new_path})
+
+    @staticmethod
+    def _move_folders(draft: Draft, new_folder_by_folder: dict[str, str], kept_paths: Collection[str] = ()) -> int:
+        """Move folders at once, since one may take the place of another. The files at `kept_paths` stay in the old folder.
+        Returns the number of notes with a rewritten link."""
+        def is_in_moved_folder(path: str) -> bool:
+            return any(is_under(path, folder) for folder in new_folder_by_folder)
+
+        new_path_by_path = {path: kb_version.place(path, new_folder_by_folder) for path in draft.version.files
+                            if is_in_moved_folder(path) and path not in kept_paths}
+        moved_folders = {kb_module.comparable(folder) for folder in (*new_folder_by_folder, *draft.left_folders)}
+        if any(is_in_moved_folder(path) for path in kept_paths) \
+                or any((draft.root / new_folder).exists() and kb_module.comparable(new_folder) not in moved_folders
+                       for new_folder in new_folder_by_folder.values()):
+            # Two folders join, or some files stay: each file goes by itself.
+            for new_path in new_path_by_path.values():
+                if (namesake := draft.version.path_like(new_path)) and namesake not in new_path_by_path:
+                    raise kb_module.Invalid(f"{stem_of(new_path)} already exists in {place_name(folder_of(new_path))}.")
+            return draft.move(new_path_by_path)
+        return draft.move(new_path_by_path, new_folder_by_folder)
 
     def _settings_steps(self, new_path_by_path: dict[str, str]) -> list[Step]:
         """The settings that name a folder follow its move: a private folder stays private under its new name, and
@@ -455,20 +522,20 @@ class KBSides:
             path = key.removeprefix(FOLDER_PREFIX) if key.startswith(FOLDER_PREFIX) \
                 else self._pair(comparison, key).path(side)
             if not path:
-                raise kb_module.Changed("this note is no longer there")
+                raise kb_module.Changed("This note no longer exists.")
             draft.delete(path)
-            return self._run(Change(f"{stem_of(path)} deleted from {NAME_OF_SIDE[side]}.", draft.steps, key))
+            return self._run(Change(f"Deleted {stem_of(path)} from {NAME_OF_SIDE[side]}", draft.steps, key))
 
     def paste(self, side: str, content_type: str, encoded_content: str, name: str = "") -> dict:
         """Save a file pasted or dropped in a note into the KB's attachment folder, and answer with the name to embed: its
         own, or one with the time for a screenshot, which every browser calls `image.png`."""
         suffix = SUFFIX_BY_PASTED_TYPE.get(content_type)
         if suffix is None:
-            raise kb_module.Invalid("a note takes images, PDF files and HTML pages")
+            raise kb_module.Invalid("A note accepts images, PDF files and HTML pages.")
         try:
             content = base64.b64decode(encoded_content, validate=True)
         except binascii.Error as error:
-            raise kb_module.Invalid("the file arrived damaged") from error
+            raise kb_module.Invalid("The file arrived damaged. Add it again.") from error
         own_name = kb_module.safe_name(Path(name).stem)
         if own_name in ("", "image"):
             own_name = f"Pasted image {datetime.datetime.now():%Y%m%d%H%M%S}"
@@ -476,36 +543,43 @@ class KBSides:
             draft = self._draft(self.comparison(), side)
             path = draft.free_path(joined(draft.version.attachments, own_name + suffix))
             draft.write(path, content.decode("utf-8", errors="surrogateescape"))
-            answer = self._run(Change(f"{name_of(path)} added.", draft.steps))
+            answer = self._run(Change(f"Added {name_of(path)}", draft.steps))
             return {**answer, "name": name_of(path)}
 
     # ---- Copying between the two sides.
     def copy(self, keys: Iterable[str], source: str, parts: Iterable[str] = (), label: str = "") -> dict:
-        """Make the other side match `source` on each difference: on the given parts of a note alone, `place` among them,
-        or on everything that differs. A file the source lacks leaves the other side."""
+        """Make the other side match `source` on each difference: on the given parts of a note alone, its `name` and its
+        `folder` among them, or on everything that differs. A file the source lacks leaves the other side."""
         with self.lock:
-            comparison = self.comparison()
-            draft = self._draft(comparison, other(source))
+            comparison, target = self.comparison(), other(source)
+            draft = self._draft(comparison, target)
             keys, parts = list(keys), list(parts)
             new_folder_by_folder: dict[str, str] = {}
+            n_of_relinked_notes = 0
             for key in keys:
-                if key in comparison.move_by_key:
-                    move = comparison.move_by_key[key]
-                    folder, new_folder = getattr(move, other(source)), getattr(move, source)
-                    self._move(draft, folder, new_folder, is_folder=True)
-                    new_folder_by_folder[folder] = new_folder
+                if move := comparison.move_by_key.get(key):
+                    if move.path(target) in new_folder_by_folder:
+                        continue
+                    moves_to_take = folders_to_take(comparison, move, source, parts, new_folder_by_folder)
+                    kept_paths = {pair.path(target) for pair in comparison.pair_by_key.values() if pair.is_in_one_folder}
+                    n_of_relinked_notes += self._move_folders(draft, moves_to_take, kept_paths)
+                    new_folder_by_folder.update(moves_to_take)
                 else:
-                    self._copy_pair(comparison, draft, self._pair(comparison, key), source, parts)
+                    n_of_relinked_notes += self._copy_pair(comparison, draft, self._pair(comparison, key), source, parts)
             note = keys[0] if len(keys) == 1 else ""
             steps = [*draft.steps, *(self._settings_steps(new_folder_by_folder) if source == AI else [])]
-            return self._run(Change(label or copy_label(comparison, keys[0], source), steps, note))
+            label = label or copy_label(comparison, keys[0], source, parts, n_of_relinked_notes)
+            return self._run(Change(label, steps, note, shared_commit=self._shared_commit(source)))
 
-    def _copy_pair(self, comparison: Comparison, draft: Draft, pair: Pair, source: str, parts: list[str]) -> None:
+    def _copy_pair(self, comparison: Comparison, draft: Draft, pair: Pair, source: str, parts: list[str]) -> int:
+        """Copy one file or the given parts of it. Returns the number of notes whose links follow its new place."""
         source_path, target_path = pair.path(source), pair.path(other(source))
         if source_path is None:
-            return draft.delete(target_path)
+            draft.delete(target_path)
+            return 0
         if target_path is None:
-            return self._add(comparison, draft, source_path, source)
+            self._add(comparison, draft, source_path, source)
+            return 0
         kinds = comparison.kinds_by_key[pair.key]
         is_note = comparison.version_by_side[source].is_note(source_path)
         if is_note:
@@ -513,17 +587,14 @@ class KBSides:
             source_text = self._translated(comparison, source, source_path, target_path)
             target_text = draft.text(target_path)
             for part in copied_parts:
-                if part != "place":
+                if part not in PLACE_KINDS:
                     target_text = note_text.with_part(target_path, target_text, part,
                                                       note_text.part_of(source_path, source_text, part))
             draft.write(target_path, target_text)
         elif "text" in kinds and (not parts or "body" in parts):
             draft.write(target_path, text_of(self.root_by_side[source] / source_path) or "")
-        if "place" in kinds and (not parts or "place" in parts):
-            folder = folder_of(source_path)
-            is_same_folder = comparison.folder_on(other(source), folder) == folder_of(target_path)
-            new_path = joined(folder_of(target_path) if is_same_folder else folder, name_of(source_path))
-            self._move(draft, target_path, new_path, is_folder=False)
+        new_path = path_to_take(comparison, pair, source, parts)
+        return self._move_file(draft, target_path, new_path) if new_path != target_path else 0
 
     def _add(self, comparison: Comparison, draft: Draft, source_path: str, source: str) -> None:
         """Add a file the other side lacks, with the images and documents its note embeds that are missing there too."""
@@ -532,7 +603,11 @@ class KBSides:
         path = draft.free_path(joined(folder, name_of(source_path)))
         if not version.is_note(source_path):
             return draft.write(path, text_of(self.root_by_side[source] / source_path) or "")
-        draft.write(path, self._translated(comparison, source, source_path, path))
+        text = self._translated(comparison, source, source_path, path)
+        # An id given after the copy would count as an edit, and stop the undo.
+        if not version.ids.get(source_path) and kb_ids.has_ids(comparison.version_by_side[MINE]):
+            text = note_text.with_id(path, text, note_text.new_id())
+        draft.write(path, text)
         for target in note_text.link_targets(version.text(source_path)):
             attachment = version.reached(target, source_path)
             if attachment and not version.is_note(attachment) and version.is_open(attachment) \
@@ -560,17 +635,19 @@ class KBSides:
             pair = self._pair(comparison, key)
             source_path, target_path = pair.path(source), pair.path(other(source))
             if source_path is None or target_path is None:
-                raise kb_module.Changed("this note is no longer in both KBs")
+                raise kb_module.Changed("This note is no longer in both KBs.")
             draft = self._draft(comparison, other(source))
             text = draft.text(target_path)
             if note_text.part_of(target_path, text, "body") != base:
-                raise kb_module.Changed("the note changed meanwhile: compare the passage again")
+                raise kb_module.Changed("The note changed meanwhile. Compare the passage again.")
             target_path_by_path = {shared.path(source): shared.path(other(source))
                                    for shared in comparison.pair_by_key.values() if shared.mine and shared.ai}
             passage = Translation(comparison.version_by_side[source], draft.version, target_path_by_path).of(
                 passage, source_path, target_path)
             draft.write(target_path, note_text.with_part(target_path, text, "body", before + passage + after))
-            return self._run(Change(f"Passage copied to {NAME_OF_SIDE[other(source)]}.", draft.steps, key))
+            target_name = NAME_OF_SIDE[other(source)]
+            label = f"Copied the passage to {target_name}" if passage.strip() else f"Deleted the passage from {target_name}"
+            return self._run(Change(label, draft.steps, key, shared_commit=self._shared_commit(source)))
 
     def copy_kind(self, kind: str, source: str) -> dict:
         """Copy one kind of difference on every note that has it and that the user did not leave different."""
@@ -580,9 +657,9 @@ class KBSides:
             keys = [key for key, kinds in comparison.kinds_by_key.items() if kind in kinds
                     and signature_by_left_key.get(key) != comparison.signature(key)]
             if kind not in PARTS_BY_KIND or not keys:
-                raise kb_module.Invalid("nothing to copy")
-            label = f"{len(keys)} note{'s' * (len(keys) != 1)} of {NAME_OF_SIDE[other(source)]} took the {kind} of " \
-                    f"{NAME_OF_SIDE[source]}."
+                raise kb_module.Invalid("Nothing to copy.")
+            label = f"Copied the {NAME_BY_KIND[kind]} of {len(keys)} note{'s' * (len(keys) != 1)} to " \
+                    f"{NAME_OF_SIDE[other(source)]}"
             return self.copy(keys, source, PARTS_BY_KIND[kind], label)
 
     def copy_all(self) -> dict:
@@ -590,10 +667,10 @@ class KBSides:
         has taken in the user's latest edits."""
         with self.lock:
             if not self.has_agent:
-                raise kb_module.Invalid("the agent has no version of your KB yet")
+                raise kb_module.Invalid("AI KB doesn't exist yet.")
             offered_keys = self._keys_of_agent(self.comparison())
             if not self.sync():
-                raise kb_module.Changed(f"the agent is writing in {NAME_OF_SIDE[AI]}: copy its changes once it has finished")
+                raise kb_module.Changed(f"The agent is writing in {NAME_OF_SIDE[AI]}. Copy its changes when it finishes.")
             if self.sync_error:
                 raise kb_module.Invalid(self.sync_error)
             comparison = self.comparison()
@@ -602,14 +679,14 @@ class KBSides:
             copying = CopyAll(self.root_by_side, comparison, left_keys, self._agent_paths())
             steps = [*copying.steps(), *self._settings_steps(copying.new_folder_by_folder)]
             if not steps:
-                raise kb_module.Invalid("nothing to copy: your version stays where both of you changed the same notes"
-                                        if offered_keys else "nothing to copy")
+                raise kb_module.Invalid("Nothing to copy. You and the agent changed the same notes, and your version stays."
+                                        if offered_keys else "Nothing to copy.")
             n_of_changes = max(len(keys), 1)
-            label = f"{NAME_OF_SIDE[MINE]} took {n_of_changes} change{'s' * (n_of_changes != 1)} of {NAME_OF_SIDE[AI]}."
+            label = f"Copied {n_of_changes} change{'s' * (n_of_changes != 1)} to {NAME_OF_SIDE[MINE]}"
             # The two sides changed the same lines: the user's version won when the agent's side took in their edits.
             if n_of_kept := sum(not comparison.kinds_by_key.get(key) for key in offered_keys):
-                label += f" Your version stays in {n_of_kept} more you had changed too."
-            return self._run(Change(label, steps))
+                label += f", kept your version of {n_of_kept} note{'s' * (n_of_kept != 1)} you both changed"
+            return self._run(Change(label, steps, shared_commit=self._shared_commit(AI)))
 
     def _left_keys(self, comparison: Comparison) -> set[str]:
         """The differences the user chose to leave, as long as neither side has changed them since."""
@@ -628,17 +705,28 @@ class KBSides:
         return set(filter(None, listing.split("\0")))
 
     def leave(self, keys: Iterable[str]) -> dict:
-        """Stop showing these differences until one of the two sides changes again; no key shows all of them again."""
+        """Stop showing these differences until one of the two sides changes again."""
         with self.lock:
-            comparison = self.comparison()
-            keys = list(keys)
-            signature_by_key = {key: signature for key, signature in self.signature_by_left_key().items()
-                                if comparison.kinds_by_key.get(key)} if keys else {}
-            signature_by_key.update((key, comparison.signature(key)) for key in keys if comparison.kinds_by_key.get(key))
-            content = json.dumps(signature_by_key, indent=2, ensure_ascii=False) + "\n"
-            step = Write(self.kb / LEFT, text_of(self.kb / LEFT), content)
-            label = "It stays different until one side changes again." if keys else "The differences you left are back."
-            return self._run(Change(label, [step] if step.before != step.after else [], keys[0] if keys else ""))
+            comparison, keys = self.comparison(), list(keys)
+            signature_by_key = {key: comparison.signature(key) for key in keys if comparison.kinds_by_key.get(key)}
+            return self._write_left(comparison, keys, self.signature_by_left_key() | signature_by_key, "Ignored")
+
+    def stop_leaving(self, keys: Iterable[str]) -> dict:
+        """Show these differences again."""
+        with self.lock:
+            comparison, keys = self.comparison(), list(keys)
+            signature_by_key = {key: signature for key, signature in self.signature_by_left_key().items() if key not in keys}
+            return self._write_left(comparison, keys, signature_by_key, "Stopped ignoring")
+
+    def _write_left(self, comparison: Comparison, changed_keys: list[str], signature_by_left_key: dict[str, str],
+                    verb: str) -> dict:
+        """Save the differences the user leaves, without stale differences. `verb` opens the label of the change."""
+        kept_signature_by_key = {key: signature for key, signature in signature_by_left_key.items()
+                                 if comparison.kinds_by_key.get(key)}
+        content = json.dumps(kept_signature_by_key, indent=2, ensure_ascii=False) + "\n"
+        step = Write(self.kb / LEFT, text_of(self.kb / LEFT), content)
+        subject = shown_title(comparison, changed_keys[0]) if len(changed_keys) == 1 else f"{len(changed_keys)} differences"
+        return self._run(Change(f"{verb} {subject}", [step] if step.before != step.after else [], next(iter(changed_keys), "")))
 
     # ---- A page of a project that becomes a note.
     def keep_page(self, root: Path, relative: str, folder: str) -> dict:
@@ -646,7 +734,7 @@ class KBSides:
         along."""
         page = page_data.page_file(root, relative)
         if page is None:
-            raise kb_module.Changed("this page is no longer in its project")
+            raise kb_module.Changed("This page is no longer in its project.")
         with self.lock:
             draft = self._draft(self.comparison(), MINE)
             path = draft.free_path(joined(self._checked_folder(folder), checked_name(page_data.title_of(page)) + ".html"))
@@ -658,7 +746,7 @@ class KBSides:
             if store.is_file():
                 steps.append(Move(store, store_of_note))
             page_data.keep(root, relative, note_id)
-            return self._run(Change(f"{stem_of(path)} is now a note in {place_name(folder)}.", steps, note_id))
+            return self._run(Change(f"Moved {stem_of(path)} to {place_name(folder)} in {NAME_OF_SIDE[MINE]}", steps, note_id))
 
     # ---- The user's latest notes on the agent's side.
     def sync(self) -> bool:
@@ -717,7 +805,7 @@ def readable_text(version: Version, path: str) -> str:
     if note_text.is_html(path):
         return note_text.words_of_html(text)
     summary, aliases, body = (note_text.part_of(path, text, part) for part in ("summary", "aliases", "body"))
-    return "\n".join([str(summary), *aliases, str(body)]).strip()
+    return "\n".join([str(summary), *aliases, note_text.words_of_markdown(str(body))]).strip()
 
 
 def matching_snippet(text: str, words: list[str]) -> str:
@@ -733,20 +821,80 @@ def matching_snippet(text: str, words: list[str]) -> str:
 def checked_name(name: str) -> str:
     safe_name = kb_module.safe_name(name)
     if not safe_name:
-        raise kb_module.Invalid("write a name")
+        raise kb_module.Invalid("Type a name.")
     return safe_name
 
 
 def place_name(folder: str) -> str:
-    return folder or "the top folder"
+    return folder or "the root folder"
 
 
-def copy_label(comparison: Comparison, key: str, source: str) -> str:
+def shown_title(comparison: Comparison, key: str) -> str:
+    """The name of the note, or of the moved folder, with this key."""
     if key in comparison.move_by_key:
-        return f"{name_of(comparison.move_by_key[key].mine)}: {NAME_OF_SIDE[other(source)]} now matches."
+        return name_of(comparison.move_by_key[key].mine)
     pair = comparison.pair_by_key.get(key)
-    name = stem_of(pair.any_path) if pair else "The note"
+    return stem_of(pair.any_path) if pair else "the note"
+
+
+def path_to_take(comparison: Comparison, versions: Pair | FolderMove, source: str, parts: list[str]) -> str:
+    """The path of a file or a folder on the other side once it takes the name, the folder or both from `source`. A new
+    folder the other side has under another name keeps that name."""
+    source_path, target_path = versions.path(source), versions.path(other(source))
+    copied_kinds = [kind for kind in comparison.kinds_by_key[versions.key] if not parts or kind in parts]
+    folder = comparison.folder_on(other(source), folder_of(source_path)) if "folder" in copied_kinds else folder_of(target_path)
+    return joined(folder, name_of(source_path if "name" in copied_kinds else target_path))
+
+
+def folders_to_take(comparison: Comparison, move: FolderMove, source: str, parts: list[str],
+                    moved_folders: Collection[str] = ()) -> dict[str, str]:
+    """The new path of a folder on the other side, and of the folders in its way: one that takes the name of a renamed
+    folder needs that one renamed too. `moved_folders` are already out of the way."""
+    target = other(source)
+    move_by_folder = {candidate.path(target): candidate for candidate in comparison.move_by_key.values()}
+    new_folder_by_folder: dict[str, str] = {}
+    next_move: FolderMove | None = move
+    while next_move and next_move.path(target) not in {*new_folder_by_folder, *moved_folders}:
+        new_folder = path_to_take(comparison, next_move, source, parts if next_move is move else [])
+        new_folder_by_folder[next_move.path(target)] = new_folder
+        next_move = move_by_folder.get(new_folder)
+    return new_folder_by_folder
+
+
+def place_label(path: str, new_path: str, is_folder: bool) -> str:
+    """The words for a rename, a move or both."""
+    # Between two files with one title only the suffix differs.
+    shown_name = name_of if is_folder or stem_of(path) == stem_of(new_path) and name_of(path) != name_of(new_path) else stem_of
+    new_folder = place_name(folder_of(new_path))
+    if name_of(path) == name_of(new_path):
+        return f"Moved {shown_name(path)} to {new_folder}"
+    renaming = f"Renamed {shown_name(path)} to {shown_name(new_path)}"
+    return renaming if folder_of(path) == folder_of(new_path) else f"{renaming} and moved it to {new_folder}"
+
+
+def relinking_label(n_of_relinked_notes: int) -> str:
+    return f", updated the links in {n_of_relinked_notes} note{'s' * (n_of_relinked_notes != 1)}" if n_of_relinked_notes else ""
+
+
+def copy_label(comparison: Comparison, key: str, source: str, parts: list[str], n_of_relinked_notes: int) -> str:
+    target_name, title = NAME_OF_SIDE[other(source)], shown_title(comparison, key)
+    pair = comparison.pair_by_key.get(key)
     if pair and pair.path(source) is None:
-        return f"{name} deleted from {NAME_OF_SIDE[other(source)]}."
-    return f"{name}: {NAME_OF_SIDE[other(source)]} now matches {NAME_OF_SIDE[source]}."
+        return f"Deleted {title} from {target_name}"
+    if pair and pair.path(other(source)) is None:
+        return f"Added {title} to {target_name}"
+    if set(parts or comparison.kinds_by_key.get(key, ())) <= set(PLACE_KINDS):
+        new_path_by_path = {pair.path(other(source)): path_to_take(comparison, pair, source, parts)} if pair \
+            else folders_to_take(comparison, comparison.move_by_key[key], source, parts)
+        first_label, *other_labels = (place_label(path, new_path, pair is None) for path, new_path in new_path_by_path.items())
+        labels = [first_label, *(label[0].lower() + label[1:] for label in other_labels)]
+        return f"{', '.join(labels)} in {target_name}" + relinking_label(n_of_relinked_notes)
+    if parts and pair:
+        copied_names = " and ".join(NAME_BY_PART.get(part, part) for part in parts)
+        source_path = pair.path(source)
+        source_text = comparison.version_by_side[source].text(source_path)
+        if not any(part in PLACE_KINDS or note_text.part_of(source_path, source_text, part) for part in parts):
+            return f"Deleted the {copied_names} of {title} from {target_name}"
+        return f"Copied the {copied_names} of {title} to {target_name}"
+    return f"Copied {title} to {target_name}"
 

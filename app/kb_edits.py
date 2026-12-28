@@ -73,7 +73,9 @@ class Edit:
 
 
 def without_link_targets(line: str) -> str:
-    return note_text.MARKDOWN_LINK.sub(r"\1\3", note_text.WIKILINK.sub(r"\1\3", line))
+    for link in (note_text.WIKILINK, note_text.MARKDOWN_LINK, note_text.HTML_LINK):
+        line = link.sub(r"\1\3", line)
+    return line
 
 
 def edits(kb: Path, commits: str = ai_copy.AI_BRANCH, skipped_ids: Collection[str] = ()) -> Iterator[Edit]:

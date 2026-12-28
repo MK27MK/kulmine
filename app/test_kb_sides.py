@@ -7,11 +7,13 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ai_copy  # noqa: E402
 import kb  # noqa: E402
+import kb_history  # noqa: E402
 import kb_ids  # noqa: E402
 import note_text  # noqa: E402
 import page_data  # noqa: E402
@@ -42,6 +44,11 @@ class TwoSides(KBWithGit):
 
     def body(self, folder: Path, path: str) -> str:
         return str(note_text.part_of(path, (folder / path).read_text(), "body"))
+
+    @staticmethod
+    def files_of(folder: Path) -> dict[str, bytes]:
+        return {str(file.relative_to(folder)): file.read_bytes() for file in folder.rglob("*")
+                if file.is_file() and not str(file.relative_to(folder)).startswith((".git", ".kulmine"))}
 
     def rewrite(self, folder: Path, path: str, old: str, new: str) -> None:
         file = folder / path
@@ -88,18 +95,10 @@ class Comparing(TwoSides):
         self.rewrite(self.agent_kb, KELLY, "see [[Volatility]]", "see Volatility")
         self.assertEqual(self.differences(), {KELLY: {"links": AI}})
 
-    def test_a_renamed_note_differs_in_its_place_alone(self) -> None:
+    def test_a_renamed_note_differs_in_its_name_alone(self) -> None:
         self.move_on_agent_side(SHARPE, "Finance/Quant/Sharpe.md")
         self.rewrite(self.agent_kb, VOLATILITY, "[[Sharpe ratio]]", "[[Sharpe]]")
-        self.assertEqual(self.differences(), {SHARPE: {"place": AI}})
-
-    def test_a_folder_moved_by_the_agent_is_one_difference(self) -> None:
-        self.move_on_agent_side("Finance/Quant", "Methods")
-        self.assertEqual(self.differences(), {"Finance/Quant": {"place": AI}})
-        self.sides.copy(["folder:Finance/Quant"], AI)
-        self.assertTrue((self.kb / "Methods/Kelly.md").is_file())
-        self.assertFalse((self.kb / "Finance/Quant").exists())
-        self.assertEqual(self.differences(), {})
+        self.assertEqual(self.differences(), {SHARPE: {"name": AI}})
 
     def test_a_deleted_note_says_who_deleted_it(self) -> None:
         (self.kb / KELLY).unlink()
@@ -123,9 +122,31 @@ class Comparing(TwoSides):
         self.assertEqual(self.differences(), {})
         self.rewrite(self.agent_kb, SHARPE, "Excess return", "Mean excess return")
         self.assertEqual(self.differences(), {SHARPE: {"text": AI}})
+        self.assertEqual(self.sides.leave([self.key(SHARPE)])["label"], "Ignored Sharpe ratio")
+
+    def test_the_user_shows_again_one_of_the_differences_they_left(self) -> None:
+        self.rewrite(self.agent_kb, SHARPE, "Return over volatility.", "Excess return over volatility.")
+        self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
         self.sides.leave([self.key(SHARPE)])
-        self.sides.leave([])
+        self.sides.leave([self.key(KELLY)])
+        self.assertEqual(self.sides.stop_leaving([self.key(SHARPE)])["label"], "Stopped ignoring Sharpe ratio")
         self.assertEqual(self.differences(), {SHARPE: {"text": AI}})
+        self.sides.undo()
+        self.assertEqual(self.differences(), {})
+
+    def test_the_label_of_a_copy_names_the_part_it_changes(self) -> None:
+        key, first_summary = self.key(SHARPE), self.sides.note(self.key(SHARPE))[AI]["summary"]
+        self.sides.edit(key, AI, "summary", "Excess return.", first_summary)
+        self.assertEqual(self.sides.copy([key], AI, ["summary"])["label"], "Copied the summary of Sharpe ratio to My KB")
+        self.sides.edit(key, AI, "summary", "", "Excess return.")
+        self.assertEqual(self.sides.copy([key], AI, ["summary"])["label"], "Deleted the summary of Sharpe ratio from My KB")
+        user_text = self.sides.note(key)[MINE]["body"]
+        self.assertEqual(self.sides.copy_passage(key, AI, "", "", user_text, user_text)["label"], "Deleted the passage from My KB")
+
+    def test_the_passage_of_a_match_reads_without_markdown(self) -> None:
+        self.rewrite(self.kb, SHARPE, "Return over volatility.", "## Use\n\n- **Return** over [[Kelly|the odds]], `mean` / $\\sigma$.\n\n| a_b | c |\n|---|---|")
+        [match] = [match for match in self.sides.search("mean") if match["path"] == SHARPE]
+        self.assertIn("Use Return over the odds, mean / \\sigma. a_b c", match["snippet"])
 
     def test_the_search_finds_names_words_and_the_agents_own_notes(self) -> None:
         (self.agent_kb / "lessons").mkdir()
@@ -136,6 +157,232 @@ class Comparing(TwoSides):
                          [(KELLY, MINE, "words"), ("lessons/Leverage.md", AI, "words")])
         self.assertIn("And the odds", matches[0]["snippet"])
         self.assertEqual(self.sides.search("kelly")[0]["by"], "name")
+
+
+class RenamingAndMoving(TwoSides):
+    """A file or a folder with another name, in another folder, or both."""
+
+    def add_to_both_sides(self, content_by_path: dict[str, str]) -> None:
+        for path, content in content_by_path.items():
+            (self.kb / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.kb / path).write_text(content)
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "More files")
+        kb_ids.give_ids(self.kb)
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+
+    def move_on_user_side(self, source: str, destination: str) -> None:
+        (self.kb / destination).parent.mkdir(parents=True, exist_ok=True)
+        (self.kb / source).rename(self.kb / destination)
+
+    def test_a_note_and_an_attachment_are_renamed_moved_or_both(self) -> None:
+        self.add_to_both_sides({"Index.md": "The first note.", "curve.png": "A curve.", "Finance/cover.png": "A cover."})
+        for source, destination, kinds in [
+                ("Index.md", "Start.md", {"name": AI}), ("Index.md", "Finance/Index.md", {"folder": AI}),
+                ("Index.md", "Finance/Start.md", {"name": AI, "folder": AI}), (KELLY, "Finance/Kelly.md", {"folder": AI}),
+                (KELLY, "Kelly.md", {"folder": AI}), (KELLY, "Finance/Quant/Bets.md", {"name": AI}),
+                ("curve.png", "line.png", {"name": AI}), ("Finance/cover.png", "Finance/front.png", {"name": AI}),
+                ("Finance/cover.png", "front.png", {"name": AI, "folder": AI})]:
+            with self.subTest(destination=destination):
+                self.move_on_agent_side(source, destination)
+                self.assertEqual(self.differences(), {source: kinds})
+                run_git(self.agent_kb, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_folder_is_renamed_moved_or_both_as_one_difference(self) -> None:
+        self.add_to_both_sides({"0-resources/curve.png": "A curve.", "0-resources/cover.png": "A cover."})
+        for source, destination, kinds in [
+                ("0-resources", "0-attachments", {"name": AI}), ("0-resources", "Finance/0-resources", {"folder": AI}),
+                ("0-resources", "Finance/0-attachments", {"name": AI, "folder": AI}), ("Finance", "Money", {"name": AI}),
+                ("Finance/Quant", "Finance/Methods", {"name": AI}), ("Finance/Quant", "Quant", {"folder": AI}),
+                ("Finance/Quant", "Methods", {"name": AI, "folder": AI})]:
+            with self.subTest(destination=destination):
+                self.move_on_agent_side(source, destination)
+                self.assertEqual(self.differences(), {source: kinds})
+                run_git(self.agent_kb, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_folder_renamed_inside_a_renamed_folder_is_a_difference_of_its_own(self) -> None:
+        self.move_on_agent_side("Finance", "Money")
+        self.move_on_agent_side("Money/Quant", "Money/Methods")
+        self.move_on_agent_side("Money/Methods/Kelly.md", "Money/Methods/Bets.md")
+        self.assertEqual(self.differences(), {"Finance": {"name": AI}, "Finance/Quant": {"name": AI}, KELLY: {"name": AI}})
+        self.assertEqual(self.sides.copy(["folder:Finance/Quant"], AI)["label"], "Renamed Quant to Methods in My KB")
+        self.assertTrue((self.kb / "Finance/Methods/Kelly.md").exists())
+        self.sides.copy(["folder:Finance"], AI)
+        self.assertEqual(self.differences(), {"Money/Methods/Kelly.md": {"name": AI}})
+
+    def test_a_renamed_folder_that_holds_one_renamed_folder_is_two_differences(self) -> None:
+        self.add_to_both_sides({"Art/Color/Contrast.md": "Text needs 4.5:1."})
+        self.move_on_agent_side("Art", "Design")
+        self.move_on_agent_side("Design/Color", "Design/Colour")
+        self.assertEqual(self.differences(), {"Art": {"name": AI}, "Art/Color": {"name": AI}})
+
+    def test_each_side_is_the_author_of_its_own_rename(self) -> None:
+        self.move_on_agent_side("Finance/Quant", "Finance/Methods")
+        self.move_on_agent_side("Finance/Methods/Kelly.md", "Finance/Methods/Bets.md")
+        self.move_on_user_side("Finance", "Money")
+        self.move_on_user_side("Money/Quant/Kelly.md", "Money/Kelly.md")
+        self.assertEqual(self.differences(), {"Money": {"name": MINE}, "Money/Quant": {"name": AI},
+                                              "Money/Kelly.md": {"name": AI, "folder": MINE}})
+
+    def test_a_renamed_attachment_folder_leaves_the_text_of_its_notes_alone(self) -> None:
+        self.add_to_both_sides({
+            "0-resources/curve.png": "A curve.", "0-resources/cover.png": "A cover.", "0-resources/plan.pdf": "A plan.",
+            "Finance/cover.png": "Another cover.",
+            "Finance/Charts.md": "![[0-resources/curve.png]] ![[plan.pdf]] and ![cover](../0-resources/cover.png)."})
+        self.move_on_agent_side("0-resources", "0-attachments")
+        self.rewrite(self.agent_kb, "Finance/Charts.md", "0-resources", "0-attachments")
+        self.assertEqual(self.differences(), {"0-resources": {"name": AI}})
+        (self.agent_kb / "0-attachments/cover.png").write_text("A new cover.")
+        (self.agent_kb / "0-attachments/plan.pdf").unlink()
+        (self.agent_kb / "0-attachments/map.png").write_text("A map.")
+        self.commit_agent()
+        self.assertEqual(self.differences(), {
+            "0-resources": {"name": AI}, "0-resources/cover.png": {"text": AI}, "0-resources/plan.pdf": {"single": AI},
+            "0-attachments/map.png": {"single": AI}})
+
+    def test_a_folder_that_joins_another_moves_file_by_file(self) -> None:
+        self.add_to_both_sides({"Ideas/Moat.md": "A lasting advantage.", "Methods/Bayes.md": "Update a belief.",
+                                "Methods/Fermi.md": "Estimate in steps.", "Art/Color/Contrast.md": "Text needs 4.5:1."})
+        self.move_on_agent_side("Ideas/Moat.md", "Methods/Moat.md")
+        self.move_on_agent_side("Art/Color/Contrast.md", "Art/Contrast.md")
+        self.assertEqual(self.differences(), {"Ideas/Moat.md": {"folder": AI}, "Art/Color/Contrast.md": {"folder": AI}})
+        self.sides.copy([self.key("Art/Color/Contrast.md")], MINE)
+        self.sides.copy([self.key("Ideas/Moat.md")], MINE)
+        self.assertEqual(self.differences(), {})
+        self.assertTrue((self.agent_kb / "Methods/Bayes.md").exists())
+
+    def test_the_files_already_in_the_new_folder_stay_there(self) -> None:
+        self.add_to_both_sides({"0-resources/curve.png": "A curve.", "0-resources/cover.png": "A cover.",
+                                "0-attachments/map.png": "A map."})
+        for path in ("0-resources/curve.png", "0-resources/cover.png"):
+            self.move_on_agent_side(path, path.replace("resources", "attachments"))
+        self.assertEqual(self.differences(), {"0-resources": {"name": AI}})
+        for source in (AI, MINE):
+            self.sides.copy(["folder:0-resources"], source)
+            self.assertEqual(self.differences(), {})
+            self.sides.undo()
+        self.rewrite(self.agent_kb, SHARPE, "Return over volatility.", "Excess return over volatility.")
+        self.sides.leave(["folder:0-resources"])
+        self.sides.copy_all()
+        self.assertTrue((self.kb / "0-attachments/map.png").exists() and (self.kb / "0-resources/curve.png").exists())
+
+    def test_the_name_and_the_folder_cross_one_at_a_time(self) -> None:
+        self.move_on_agent_side(KELLY, "Methods/Bets.md")
+        self.rewrite(self.agent_kb, "Methods/Bets.md", "From the edge.", "From your edge.")
+        kelly_key = self.key(KELLY)
+        self.assertEqual(self.sides.copy([kelly_key], AI, ["name"])["label"], "Renamed Kelly to Bets in My KB")
+        self.assertEqual(self.differences(), {"Finance/Quant/Bets.md": {"text": AI, "folder": AI}})
+        self.assertEqual(self.sides.copy([kelly_key], AI, ["folder"])["label"], "Moved Bets to Methods in My KB")
+        self.assertEqual(self.differences(), {"Methods/Bets.md": {"text": AI}})
+        self.assertEqual(self.sides.undo()["label"], "Moved Bets to Methods in My KB")
+
+    def test_the_labels_tell_a_rename_from_a_move(self) -> None:
+        self.assertEqual(self.sides.place("folder:Finance/Quant", AI, folder="")["label"], "Moved Quant to the root folder")
+        self.assertEqual(self.sides.copy(["folder:Finance/Quant"], MINE)["label"], "Moved Quant to Finance in AI KB")
+        self.sides.place(self.key(SHARPE), AI, name="Sharpe")
+        self.assertEqual(self.sides.copy([self.key(SHARPE)], AI)["label"],
+                         "Renamed Sharpe ratio to Sharpe in My KB, updated the links in 1 note")
+        self.move_on_agent_side("Finance/Quant", "Methods")
+        self.assertEqual(self.sides.copy(["folder:Finance/Quant"], AI)["label"],
+                         "Renamed Quant to Methods and moved it to the root folder in My KB")
+        self.sides.create(AI, "Methods", "Bayes")
+        self.assertEqual(self.sides.copy([self.key("Methods/Bayes.md", AI)], AI)["label"], "Added Bayes to My KB")
+
+    def test_a_note_moves_into_the_folder_as_the_other_side_names_it(self) -> None:
+        self.add_to_both_sides({"Art/Color.md": "Two hues.", "Art/Type.md": "One typeface."})
+        self.move_on_agent_side("Art", "Design")
+        self.move_on_agent_side(KELLY, "Design/Kelly.md")
+        self.assertEqual(self.differences(), {"Art": {"name": AI}, KELLY: {"folder": AI}})
+        self.assertEqual(self.sides.copy([self.key(KELLY)], AI)["label"], "Moved Kelly to Art in My KB")
+        self.assertEqual(self.differences(), {"Art": {"name": AI}})
+
+
+class ReusingAFolderName(TwoSides):
+    """A folder that takes the name another one had, both one difference each."""
+
+    HAS_IDS = True
+
+    def setUp(self) -> None:
+        give_ids = kb_ids.give_ids if self.HAS_IDS else ai_copy.open_copy
+        with mock.patch.object(kb_ids, "give_ids", give_ids):
+            super().setUp()
+        text_by_path = {
+            "Archive/Rent.md": "Paid monthly, see [[Moat]].", "Archive/Water.md": "Paid yearly.", "Archive/cover.png": "A tap.",
+            "Ideas/Moat.md": "A lasting advantage.", "Ideas/Bayes.md": "Update a belief.", "Ideas/cover.png": "A lamp.",
+            "Ideas/Drafts/Fermi.md": "Estimate in steps, see [[Water]]."}
+        for path, text in text_by_path.items():
+            (self.kb / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.kb / path).write_text(text)
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "More files")
+        give_ids(self.kb)
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+
+    def rename_folders(self, root: Path, new_folder_by_folder: dict[str, str]) -> None:
+        for folder in new_folder_by_folder:
+            (root / folder).rename(root / f"{folder} waits")
+        for folder, new_folder in new_folder_by_folder.items():
+            (root / f"{folder} waits").rename(root / new_folder)
+
+    def check_every_way_to_take_it(self, new_folder_by_folder: dict[str, str], label: str) -> None:
+        user_files = self.files_of(self.kb)
+        self.rename_folders(self.agent_kb, new_folder_by_folder)
+        self.commit_agent()
+        agent_files = self.files_of(self.agent_kb)
+        differences = {folder: {"name": AI} for folder in new_folder_by_folder}
+        self.assertEqual(self.differences(), differences)
+        self.assertIn(label, self.sides.copy(["folder:Ideas"], AI)["label"])
+        self.sides.undo()
+        for take in (lambda: self.sides.copy(["folder:Ideas"], AI), self.sides.copy_all,
+                     lambda: self.sides.copy(["folder:Archive", "folder:Ideas"], AI)):
+            take()
+            self.assertEqual(self.differences(), {})
+            self.assertEqual(self.files_of(self.kb).keys(), agent_files.keys())
+            self.sides.sync()
+            self.sides.undo()
+            self.sides.sync()
+            self.assertEqual((self.files_of(self.kb), self.files_of(self.agent_kb)), (user_files, agent_files))
+            self.assertEqual(self.differences(), differences)
+        self.sides.copy(["folder:Archive", "folder:Ideas"], MINE)
+        self.assertEqual((self.differences(), self.files_of(self.agent_kb).keys()), ({}, user_files.keys()))
+        self.sides.undo()
+        self.assertEqual((self.differences(), self.files_of(self.agent_kb)), (differences, agent_files))
+        self.assertEqual(run_git(self.agent_kb, "status", "--porcelain"), "")
+
+    def test_a_folder_takes_the_name_of_one_renamed_too(self) -> None:
+        self.check_every_way_to_take_it({"Archive": "Old", "Ideas": "Archive"},
+                                        "Renamed Ideas to Archive, renamed Archive to Old in My KB")
+
+    def test_two_folders_swap_names(self) -> None:
+        self.check_every_way_to_take_it({"Archive": "Ideas", "Ideas": "Archive"},
+                                        "Renamed Ideas to Archive, renamed Archive to Ideas in My KB")
+
+    def test_the_swap_of_the_user_reaches_the_agent(self) -> None:
+        self.rename_folders(self.kb, {"Archive": "Ideas", "Ideas": "Archive"})
+        self.assertEqual(self.differences(), {"Ideas": {"name": MINE}, "Archive": {"name": MINE}})
+        self.sides.sync()
+        self.assertEqual(self.differences(), {})
+        self.assertEqual(self.files_of(self.agent_kb).keys(), self.files_of(self.kb).keys())
+
+    def test_a_file_the_swap_left_in_place_stays(self) -> None:
+        (self.kb / "Archive/Gas.md").write_text("Paid every two months.")
+        run_git(self.kb, "add", "-A")
+        run_git(self.kb, "commit", "-q", "-m", "One more note")
+        self.sides.sync()
+        self.rename_folders(self.agent_kb, {"Archive": "Ideas", "Ideas": "Archive"})
+        (self.agent_kb / "Ideas/Gas.md").rename(self.agent_kb / "Archive/Gas.md")
+        self.commit_agent()
+        user_files = self.files_of(self.kb)
+        self.sides.copy(["folder:Archive"], AI)
+        self.assertEqual(self.files_of(self.kb).keys(), self.files_of(self.agent_kb).keys())
+        self.sides.undo()
+        self.assertEqual(self.files_of(self.kb), user_files)
+
+
+class ReusingAFolderNameWithoutIds(ReusingAFolderName):
+    HAS_IDS = False
 
 
 class Editing(TwoSides):
@@ -156,6 +403,18 @@ class Editing(TwoSides):
         edit_reply = self.sides.edit(key, MINE, "body", old_body + "\n\nHalf of it.", old_body)
         self.assertIn("From the edge you have.", edit_reply["saved"])
         self.assertTrue(self.body(self.kb, KELLY).endswith("Half of it."))
+
+    def test_an_edit_made_elsewhere_during_the_save_joins_the_users(self) -> None:
+        run_change = self.sides._run
+
+        def run_after_another_edit(change: kb_history.Change) -> dict:
+            self.sides._run = run_change
+            self.rewrite(self.kb, SHARPE, "Return", "Mean return")
+            return run_change(change)
+
+        old_body, self.sides._run = self.body(self.kb, SHARPE), run_after_another_edit
+        self.sides.edit(self.key(SHARPE), MINE, "body", old_body + " Typed", old_body)
+        self.assertEqual(self.body(self.kb, SHARPE), old_body.replace("Return", "Mean return") + " Typed")
 
     def test_an_undo_never_covers_an_edit_made_in_another_program(self) -> None:
         self.sides.edit(self.key(SHARPE), MINE, "body", "Return per risk", "Return over volatility.")
@@ -184,10 +443,10 @@ class Editing(TwoSides):
 
     def test_a_rename_carries_the_links_on_its_side_and_undoes_whole(self) -> None:
         rename_reply = self.sides.place(self.key(SHARPE), MINE, name="Sharpe")
-        self.assertIn("Links updated in 1 note.", rename_reply["label"])
+        self.assertIn("updated the links in 1 note", rename_reply["label"])
         self.assertIn("[[Sharpe]]", self.body(self.kb, VOLATILITY))
         self.assertIn("[[Sharpe ratio]]", self.body(self.agent_kb, VOLATILITY))
-        self.assertEqual(self.differences(), {"Finance/Quant/Sharpe.md": {"place": MINE}})
+        self.assertEqual(self.differences(), {"Finance/Quant/Sharpe.md": {"name": MINE}})
         self.sides.undo()
         self.assertTrue((self.kb / SHARPE).is_file())
         self.assertIn("[[Sharpe ratio]]", self.body(self.kb, VOLATILITY))
@@ -197,6 +456,21 @@ class Editing(TwoSides):
             self.sides.place(self.key(SHARPE), MINE, name="kelly")
         self.sides.place(self.key(SHARPE), MINE, name="sharpe ratio")
         self.assertIn("sharpe ratio.md", [file.name for file in (self.kb / "Finance/Quant").iterdir()])
+
+    def test_a_rename_in_the_case_alone_reaches_the_agent(self) -> None:
+        (self.agent_kb / "Draft.md").write_text("A draft of the agent.")
+        run_git(self.agent_kb, "add", "-A")
+        for path, name, new_path in ((SHARPE, "sharpe Ratio", "Finance/Quant/sharpe Ratio.md"),
+                                     ("folder:Finance", "finance", "finance/Quant/sharpe Ratio.md")):
+            self.sides.place(path if path.startswith("folder:") else self.key(path, AI), AI, name=name)
+            listed_paths = run_git(self.agent_kb, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+            self.assertIn(new_path, listed_paths)
+            self.assertEqual(len(listed_paths), len({listed_path.casefold() for listed_path in listed_paths}))
+            self.assertEqual(run_git(self.agent_kb, "status", "--porcelain").splitlines(), ["A  Draft.md"])
+        self.sides.undo()
+        self.sides.undo()
+        self.assertIn(SHARPE, run_git(self.agent_kb, "ls-tree", "-r", "--name-only", "HEAD").splitlines())
+        self.assertEqual(self.differences(), {"Draft.md": {"single": AI}})
 
     def test_a_private_folder_stays_private_under_its_new_name(self) -> None:
         (self.kb / "Health").mkdir()
@@ -267,7 +541,7 @@ class Copying(TwoSides):
         self.rewrite(self.agent_kb, KELLY, "see [[Volatility]]", "always see [[Vol]]")
         self.sides.copy([self.key(KELLY)], AI)
         self.assertIn("always see [[Volatility]]", self.body(self.kb, KELLY))
-        self.assertEqual(self.differences(), {VOLATILITY: {"place": AI}})
+        self.assertEqual(self.differences(), {VOLATILITY: {"name": AI}})
 
     def test_one_part_crosses_alone(self) -> None:
         self.rewrite(self.agent_kb, KELLY, "summary: Bet sizing.", "summary: The size of a bet.")
@@ -309,7 +583,7 @@ class Copying(TwoSides):
             file = self.agent_kb / path
             file.write_text(note_text.with_part(path, file.read_text(), "summary", f"About {file.stem}."))
         self.commit_agent()
-        self.assertIn("2 notes of My KB took the index of AI KB", self.sides.copy_kind("index", AI)["label"])
+        self.assertEqual(self.sides.copy_kind("index", AI)["label"], "Copied the properties of 2 notes to My KB")
         self.assertEqual(self.differences(), {})
         self.sides.undo()
         self.assertEqual(len(self.differences()), 2)
@@ -326,10 +600,6 @@ class Copying(TwoSides):
 class CopyingAll(TwoSides):
     """Every change of the agent, in one step."""
 
-    def snapshot(self, folder: Path) -> dict[str, bytes]:
-        return {str(file.relative_to(folder)): file.read_bytes() for file in folder.rglob("*")
-                if file.is_file() and not str(file.relative_to(folder)).startswith((".git", ".kulmine"))}
-
     def test_my_kb_takes_everything_the_agent_changed_and_one_undo_gives_it_back(self) -> None:
         (self.kb / ".obsidian/app.json").write_text(json.dumps({"attachmentFolderPath": "0-resources", "theme": "moon"}))
         self.sides.paste(MINE, "image/png", PIXEL)
@@ -343,10 +613,10 @@ class CopyingAll(TwoSides):
         (self.agent_kb / "Finance/Sizing/Bets.md").write_text(
             (self.agent_kb / "Finance/Sizing/Bets.md").read_text().replace("see [[Volatility]]", "see [[Finance/Sizing/Kelly]]"))
         self.commit_agent()
-        before = self.snapshot(self.kb)
+        before = self.files_of(self.kb)
 
-        self.assertIn("My KB took", self.sides.copy_all()["label"])
-        ours, theirs = self.snapshot(self.kb), self.snapshot(self.agent_kb)
+        self.assertIn("Copied 6 changes to My KB", self.sides.copy_all()["label"])
+        ours, theirs = self.files_of(self.kb), self.files_of(self.agent_kb)
         self.assertEqual(json.loads(ours.pop(".obsidian/app.json")), {"attachmentFolderPath": "0-attachments", "theme": "moon"})
         theirs.pop(".obsidian/app.json")
         self.assertEqual(ours, theirs)
@@ -355,7 +625,7 @@ class CopyingAll(TwoSides):
         self.assertEqual(list((self.kb / ".kulmine").glob("moving-*")), [])
 
         self.sides.undo()
-        self.assertEqual(self.snapshot(self.kb), before)
+        self.assertEqual(self.files_of(self.kb), before)
         self.assertFalse((self.kb / "Finance/Sizing").exists() or (self.kb / "0-attachments").exists())
         self.sides.redo()
         self.assertTrue((self.kb / "Finance/Sizing/Bets.md").exists())
@@ -374,7 +644,7 @@ class CopyingAll(TwoSides):
             self.rewrite(folder, SHARPE, "Return over volatility.", words)
         self.rewrite(self.agent_kb, KELLY, "From the edge.", "From your edge.")
         self.assertEqual(self.sides.copy_all()["label"],
-                         "My KB took 1 change of AI KB. Your version stays in 1 more you had changed too.")
+                         "Copied 1 change to My KB, kept your version of 1 note you both changed")
         self.assertEqual(self.body(self.kb, SHARPE), "Return per unit of risk.")
 
     def test_it_says_that_only_the_users_version_was_left(self) -> None:
@@ -464,6 +734,116 @@ class CopyingAll(TwoSides):
         run_git(self.agent_kb, "checkout", "-q", "--", ".")
         with self.assertRaises(kb.Invalid):
             self.sides.copy_all()
+
+
+class UndoingAfterASync(TwoSides):
+    """The agent's changes the user took, gave back, and still finds in AI KB."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.sides.sync()
+        self.move_on_agent_side("Finance/Quant", "Finance/Methods")
+        self.move_on_agent_side("Finance/Methods/Sharpe ratio.md", "Finance/Methods/Sharpe.md")
+        self.rewrite(self.agent_kb, "Finance/Methods/Kelly.md", "From the edge.", "From your edge.")
+        run_git(self.agent_kb, "rm", "-q", VOLATILITY)
+        (self.agent_kb / "Leverage.md").write_text(note_text.with_id("Leverage.md", "Size before you lever.", note_text.new_id()))
+        self.commit_agent()
+
+    def test_every_way_to_take_a_change_gives_it_back_to_the_differences_alone(self) -> None:
+        differences, agent_tree = self.differences(), run_git(self.agent_kb, "rev-parse", "HEAD^{tree}")
+        kelly_key, user_text = self.key(KELLY), self.body(self.kb, KELLY)
+        taken_keys = [entry["key"] for entry in self.sides.state()["entries"] if entry.get("kinds")]
+        take_by_way = {
+            "all": self.sides.copy_all, "each one": lambda: [self.sides.copy([key], AI) for key in taken_keys],
+            "together": lambda: self.sides.copy(taken_keys, AI), "a kind": lambda: self.sides.copy_kind("text", AI),
+            "a passage": lambda: self.sides.copy_passage(kelly_key, AI, "", "From your edge.",
+                                                         user_text.removeprefix("From the edge."), user_text)}
+        for way, take in take_by_way.items():
+            with self.subTest(way=way):
+                take()
+                self.assertTrue(self.sides.sync())
+                while self.sides.history.past:
+                    self.sides.undo()
+                    self.sides.sync()
+                self.assertEqual(self.differences(), differences)
+                self.assertEqual(run_git(self.agent_kb, "rev-parse", "HEAD^{tree}"), agent_tree)
+                self.assertTrue((self.kb / KELLY).exists() and not (self.kb / "Leverage.md").exists())
+
+    def test_the_redo_and_a_second_undo_work_the_same(self) -> None:
+        differences = self.differences()
+        self.sides.copy_all()
+        self.sides.sync()
+        for _ in range(2):
+            self.sides.undo()
+            self.sides.sync()
+            self.assertEqual(self.differences(), differences)
+            self.sides.redo()
+            self.sides.sync()
+            self.assertEqual(self.differences(), {})
+
+    def test_the_users_own_edits_since_the_copy_still_reach_the_agent(self) -> None:
+        self.sides.copy(["folder:Finance/Quant"], AI)
+        self.sides.create(MINE, "Finance", "Drawdown", "The fall from the last peak.")
+        self.sides.history.past.pop()
+        self.sides.sync()
+        (self.kb / "Finance/Drawdown.md").write_text((self.kb / "Finance/Drawdown.md").read_text() + "\n\nIn percent.")
+        self.sides.undo()
+        self.sides.sync()
+        self.assertIn("In percent.", (self.agent_kb / "Finance/Drawdown.md").read_text())
+        self.assertTrue((self.agent_kb / "Finance/Methods/Kelly.md").exists() and (self.kb / KELLY).exists())
+
+    def test_a_note_the_user_added_to_a_taken_folder_stays_on_both_sides(self) -> None:
+        self.sides.copy(["folder:Finance/Quant"], AI)
+        (self.kb / "Finance/Methods/Bayes.md").write_text("Update a belief.")
+        self.sides.sync()
+        self.sides.undo()
+        self.sides.sync()
+        self.assertEqual((self.kb / "Finance/Quant/Bayes.md").read_text(), "Update a belief.")
+        self.assertIn("Update a belief.", (self.agent_kb / "Finance/Methods/Bayes.md").read_text())
+        self.assertEqual(self.differences()["Finance/Quant"], {"name": AI})
+
+    def test_an_undo_that_stops_leaves_the_last_shared_version(self) -> None:
+        self.sides.copy([self.key(KELLY)], AI)
+        self.sides.sync()
+        self.rewrite(self.kb, KELLY, "From your edge.", "From an edge.")
+        shared_commit = self.sides._base_commit()
+        with self.assertRaises(kb.Changed):
+            self.sides.undo()
+        self.assertEqual(self.sides._base_commit(), shared_commit)
+        self.sides.sync()
+        self.assertIn("From an edge.", (self.agent_kb / "Finance/Methods/Kelly.md").read_text())
+
+    def test_it_works_while_the_agent_writes(self) -> None:
+        self.sides.copy_all()
+        self.sides.sync()
+        (self.agent_kb / "Leverage.md").write_text("The agent is writing.")
+        run_git(self.agent_kb, "add", "-A")
+        (self.agent_kb / "Draft.md").write_text("A draft of the agent.")
+        self.sides.undo()
+        self.assertEqual((self.agent_kb / "Leverage.md").read_text(), "The agent is writing.")
+        self.assertEqual(run_git(self.agent_kb, "status", "--porcelain").splitlines(), ["M  Leverage.md", "?? Draft.md"])
+        self.assertIn("Finance/Quant", self.differences())
+
+    def test_a_new_note_of_the_agent_takes_its_id_with_the_copy(self) -> None:
+        (self.agent_kb / "Fermi.md").write_text("Estimate in steps.")
+        self.commit_agent()
+        differences = self.differences()
+        self.sides.copy([self.key("Fermi.md", AI)], AI)
+        self.assertNotIn("Fermi.md", self.differences())
+        self.assertTrue(note_text.id_of("Fermi.md", (self.kb / "Fermi.md").read_text()))
+        self.sides.sync()
+        self.assertNotIn("Fermi.md", self.differences())
+        self.assertEqual((self.kb / "Fermi.md").read_text(), (self.agent_kb / "Fermi.md").read_text())
+        self.sides.undo()
+        self.assertEqual(self.differences(), differences)
+
+    def test_the_undo_of_an_own_edit_reaches_the_agent(self) -> None:
+        self.sides.edit(self.key(SHARPE), MINE, "body", "Return per risk", "Return over volatility.")
+        self.sides.sync()
+        self.assertEqual(self.body(self.agent_kb, "Finance/Methods/Sharpe.md"), "Return per risk")
+        self.sides.undo()
+        self.sides.sync()
+        self.assertEqual(self.body(self.agent_kb, "Finance/Methods/Sharpe.md"), "Return over volatility.")
 
 
 class KeepingPages(TwoSides):

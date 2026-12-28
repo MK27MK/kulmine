@@ -25,6 +25,7 @@ import re
 import sys
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -201,6 +202,7 @@ class Project:
 
     def snapshot(self) -> dict:
         items, state = self.read(), self.state()
+        n_of_open_threads_by_name = Counter(thread["term"] for thread in approvals.open_threads(state["comments"]))
         out = []
         for term in terms(items):
             approved = state["approved"].get(term.name)
@@ -212,7 +214,8 @@ class Project:
                 status = "changed"
             out.append({**term.text(), "section": term.section, "hash": term.hash, "status": status,
                         "approved": approved if status == "changed" else None,
-                        "comments": [c for c in state["comments"] if c["term"] == term.name]})
+                        "comments": [c for c in state["comments"] if c["term"] == term.name],
+                        "n_of_open_threads": n_of_open_threads_by_name[term.name]})
         sections = []
         for term in out:
             if term["section"] not in sections:
@@ -223,7 +226,7 @@ class Project:
     def find(self, items: list, name: str, base: str | None) -> Term:
         term = next((t for t in terms(items) if t.name == name), None)
         if term is None or (base is not None and term.hash != base):
-            raise Conflict(f"{name} changed in {GLOSSARY} since the page loaded it")
+            raise Conflict(f"{name} changed in {GLOSSARY}. Review the new text.")
         return term
 
     def save(self, body: dict) -> str:
@@ -233,12 +236,14 @@ class Project:
         definition = (body.get("definition") or "").strip()
         avoid = re.sub(r"\s+", " ", body.get("avoid") or "").strip()
         aliases = ", ".join(split(re.sub(r"\s+", " ", body.get("aliases") or "")))
-        if not name or "*" in name or "\n" in name:
-            raise Invalid("a term needs a name, without asterisks or line breaks")
+        if not name:
+            raise Invalid("Enter a term.")
+        if "*" in name or "\n" in name:
+            raise Invalid("Write a term without asterisks or line breaks.")
         if any(a.casefold() == name.casefold() for a in split(aliases)):
-            raise Invalid(f"{name} is the term's name, not an alias of it")
+            raise Invalid(f"{name} is the term's name, so it can't be an alias too.")
         if not definition:
-            raise Invalid("a term needs a definition")
+            raise Invalid("Enter a definition.")
         with self.lock:
             items, state = self.read(), self.state()
             old, old_text = body.get("old_name"), ""
@@ -246,8 +251,8 @@ class Project:
                 other = next((t for t in terms(items) if t.name != old
                               and word.casefold() in (n.casefold() for n in t.names())), None)
                 if other is not None:
-                    raise Invalid(f"{word} is already in the glossary" + ("" if other.name.casefold() == word.casefold()
-                                                                          else f", as an alias of {other.name}"))
+                    raise Invalid(f"{word} is already in the glossary" + ("." if other.name.casefold() == word.casefold()
+                                                                          else f", as an alias of {other.name}."))
             new = Term(name, definition, avoid, body.get("section") or "", render(name, definition, avoid, aliases), aliases)
             if old:
                 term = self.find(items, old, body.get("base"))
@@ -284,7 +289,7 @@ class Project:
         with self.lock:
             items, state = self.read(), self.state()
             if any(term.name == text["name"] for term in terms(items)):
-                raise Invalid(f"{text['name']} is already in the glossary")
+                raise Invalid(f"{text['name']} is already in the glossary.")
             restored = Term(text["name"], text["definition"], text["avoid"], body.get("section") or "", render(**text),
                             text["aliases"])
             term_before = next((term for term in terms(items) if term.name == body.get("after")), None)
@@ -304,16 +309,18 @@ class Project:
             return corrections.record(self.root, self.path, restored.name, "", "\n".join(restored.raw))
 
     def approve(self, body: dict) -> None:
+        """Approve the `terms`, each `{name, base, before}`, as long as none changed since the page read it. With `approved` false
+        it takes their approvals back, and `before` is the text approved before, to compare with again."""
         with self.lock:
             items, state = self.read(), self.state()
-            term = self.find(items, body.get("name") or "", body.get("base"))
-            if body.get("approved", True):
-                state["approved"][term.name] = term.text()
-            elif isinstance(before := body.get("before"), dict):
-                # The undo of an approval puts back the text approved before it.
-                state["approved"][term.name] = {field: str(before.get(field) or "") for field in term.text()}
-            else:
-                state["approved"].pop(term.name, None)
+            for seen_term in body.get("terms") or []:
+                term, before = self.find(items, seen_term.get("name") or "", seen_term.get("base")), seen_term.get("before")
+                if body.get("approved", True):
+                    state["approved"][term.name] = term.text()
+                elif isinstance(before, dict):
+                    state["approved"][term.name] = {field: str(before.get(field) or "") for field in term.text()}
+                else:
+                    state["approved"].pop(term.name, None)
             self.save_state(state)
 
     def comment(self, body: dict) -> dict:
@@ -325,7 +332,7 @@ class Project:
             else:
                 name = body.get("term") or ""
                 if not any(term.name == name for term in terms(self.read())):
-                    raise Invalid(f"{name} is not in the glossary")
+                    raise Invalid(f"{name} is no longer in the glossary. Reload the page.")
             comment = approvals.add_comment(state["comments"], {"term": name}, body, by="user")
             self.save_state(state)
             return comment
@@ -386,7 +393,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         except ValueError as error:
             return self.json(400, {"error": str(error)})
-        return body if isinstance(body, dict) else self.json(400, {"error": "the request must hold a JSON object"})
+        return body if isinstance(body, dict) else self.json(400, {"error": "The request must hold a JSON object."})
 
     def do_GET(self) -> None:
         self.last_seen[0] = time.time()

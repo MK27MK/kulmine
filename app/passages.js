@@ -4,6 +4,7 @@
 // section), `elements` are the ones the passage covers, `range` is the text of a selection or a term.
 // `describe` turns a passage into the words kept in the page's store, `findPassages` turns them back into the passages
 // after an agent rewrote the page, and `placeBeside` finds the free place next to a passage for a control of kulmine's.
+import {ABSENT} from "/note_lines.js";
 import {addStyle, attach, uiElement} from "/shared.js";
 
 export const HEADINGS = "h1, h2, h3, h4, h5, h6";
@@ -15,7 +16,7 @@ const KULMINE = ".k-ui, .k-note";
 export const WORKED = `${CONTROLS}, nav, [data-k-reply], .k-news, .k-hint`;
 export const UNREAD = `script, style, template, noscript, ${KULMINE}`;
 // KaTeX repeats each formula in MathML for screen readers.
-const UNSEEN = `${UNREAD}, .katex-mathml`;
+const UNSEEN = `${UNREAD}, ${ABSENT}, .katex-mathml`;
 export const BLOCKS = "address, article, aside, blockquote, caption, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, "
   + "h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, td, th, tr, ul";
 export const SMALLEST_FIGURE = 64;
@@ -246,6 +247,9 @@ export function wordsOf(passage) {
   return picture?.getAttribute("alt") || picture?.getAttribute("aria-label") || "";
 }
 
+/** The first words of a passage, short enough for the name of its controls. */
+export const firstWords = words => words.length > 60 ? `${words.slice(0, 60).trimEnd()}…` : words;
+
 const quoteOf = passage => wordsOf(passage).slice(0, QUOTE_LENGTH);
 const sectionOf = passage => passage.anchor.closest("[data-k-section]")?.id || "";
 
@@ -457,14 +461,15 @@ export function createOutline() {
 }
 
 // ---- The free place beside a passage. Boxes are in the window's coordinates.
-// The shapes a control takes: two buttons side by side, one above the other, or one above the other in a narrow margin.
-const SHAPES = {row: {width: 56, height: 28}, column: {width: 28, height: 56}, slim: {width: 16, height: 48}};
+// The shapes a control takes: three buttons side by side, one above the other, or one above the other in a narrow margin.
+const SHAPES = {row: {width: 84, height: 28}, column: {width: 28, height: 84}, slim: {width: 16, height: 72}};
 const GAP = 8;
 
-/** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, layer, ink, isPinned}`: the
- * margin beside its first line, else the free end of a line. It never covers text, a picture, a neighbour of the passage or
- * a box of `taken`; it is null when the passage is hidden or has no free place. `ink` is the text colour of that area, and
- * a pinned passage stays in the window while the page scrolls. */
+/** The place of a control of kulmine's beside the passage, `{shape, left, top, right, bottom, clockBox, layer, ink, isPinned}`:
+ * the margin beside its first line, else the free end of a line. It never covers text, a picture or a neighbour of the
+ * passage. `clockBox` is the box of its middle button, the clock, beside the line itself and clear of the boxes of `taken`,
+ * the clocks of other passages. The place is null when the passage is hidden or has no free place. `ink` is the text colour
+ * of that area, and a pinned passage stays in the window while the page scrolls. */
 export function placeBeside(passage, taken = []) {
   const {kind, anchor} = passage;
   const own = kind === "section" ? [anchor] : passage.elements;
@@ -477,7 +482,7 @@ export function placeBeside(passage, taken = []) {
   const firstLine = kind === "figure" || !lines.length ? {...box, bottom: box.top + SHAPES.row.height} : lines[0];
   const lastBottom = Math.max(...lines.map(line => line.bottom));
   const lastLine = lines.length ? boxAround(lines.filter(line => line.bottom > lastBottom - 4)) : firstLine;
-  const barriers = [...lines, ...pictures, ...neighboursOf(anchor, own, box), ...markersBeside(kind === "entry" && anchor), ...taken];
+  const barriers = [...lines, ...pictures, ...neighboursOf(anchor, own, box), ...markersBeside(kind === "entry" && anchor)];
 
   const page = document.documentElement.clientWidth;
   const outer = [kind === "entry" ? outermostList(anchor) : passage.elements[0], ...surfacesAround(anchor)]
@@ -512,12 +517,15 @@ export function placeBeside(passage, taken = []) {
   }
   for (const [shape, left, line, limit = page] of places()) {
     const {width, height} = SHAPES[shape];
-    const top = (line.top + line.bottom) / 2 - (shape === "slim" ? 24 : 28) / 2;
+    const top = (line.top + line.bottom - height) / 2;
     const place = {shape, left, top, right: left + width, bottom: top + height};
+    const clockBox = shape === "row" ? {...place, left: left + width / 3, right: left + width * 2 / 3}
+      : {...place, top: top + height / 3, bottom: top + height * 2 / 3};
     // Only the icons have to clear the lines above and below, which may be closer than a button is tall.
     const icons = {...place, top: top + 4, bottom: place.bottom - 4};
-    if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => overlapOf(barrier, icons))) continue;
-    return {...place, layer: layerOf(anchor), ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
+    if (left < 0 || place.right > Math.min(limit, page) || top + scrollY < 0 || barriers.some(barrier => overlapOf(barrier, icons))
+      || taken.some(takenBox => overlapOf(takenBox, clockBox))) continue;
+    return {...place, clockBox, layer: layerOf(anchor), ink: inkAt(place, anchor), isPinned: isPinned(anchor)};
   }
   return null;
 }
@@ -546,11 +554,15 @@ function boxOf(elements) {
   return boxes.length ? boxAround(boxes) : {left: 0, top: 0, right: 0, bottom: 0};
 }
 
+/** Whether the text of a range lies under a point of the window. */
+export const isPointIn = (range, {clientX, clientY}) => [...range.getClientRects()]
+  .some(({left, top, right, bottom}) => left <= clientX && clientX <= right && top <= clientY && clientY <= bottom);
+
 /** The box of a whole passage. */
 export const boxOfPassage = ({range, elements}) => range ? range.getBoundingClientRect() : boxOf(elements);
 
-// The part two boxes have in common, null when it is a pixel or less.
-function overlapOf(first, second) {
+/** The part two boxes have in common, null when it is a pixel or less. */
+export function overlapOf(first, second) {
   const part = {left: Math.max(first.left, second.left), top: Math.max(first.top, second.top),
     right: Math.min(first.right, second.right), bottom: Math.min(first.bottom, second.bottom)};
   return part.right - part.left > 1 && part.bottom - part.top > 1 ? part : null;
@@ -563,8 +575,8 @@ function linesIn(element, isEntry) {
     .flatMap(node => { range.selectNodeContents(node); return [...range.getClientRects()]; });
 }
 
-// The part of the window that shows the element through the ancestors that scroll or cut it.
-function clipAround(element) {
+/** The part of the window that shows the element through the ancestors that scroll or cut it. */
+export function clipAround(element) {
   const clip = {left: 0, top: -Infinity, right: document.documentElement.clientWidth, bottom: Infinity};
   for (let around = element.parentElement; around && around !== document.body; around = around.parentElement) {
     if (getComputedStyle(around).overflowX === "visible") continue;

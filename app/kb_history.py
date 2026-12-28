@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import shutil
+import uuid
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional, Union
@@ -32,7 +34,7 @@ class Write:
 
     def check(self) -> None:
         if text_of(self.file) != self.before:
-            raise kb_module.Changed(f"{self.file.name} changed meanwhile, so this step no longer applies")
+            raise kb_module.Changed(f"{self.file.name} changed meanwhile, so kulmine left it as it is.")
 
     def run(self) -> None:
         if self.after is None:
@@ -57,10 +59,10 @@ class Move:
 
     def check(self) -> None:
         if not self.source.exists():
-            raise kb_module.Changed(f"{self.source.name} is no longer where it was, so this step no longer applies")
+            raise kb_module.Changed(f"{self.source.name} moved meanwhile, so kulmine left it as it is.")
         # On a case-insensitive disk `kelly.md` and `Kelly.md` are one file: that rename is free to go.
         if self.destination.exists() and not self.destination.samefile(self.source):
-            raise kb_module.Invalid(f"{self.destination.stem} is already in {self.destination.parent.name}")
+            raise kb_module.Invalid(f"{self.destination.stem} already exists in {self.destination.parent.name}.")
 
     def run(self) -> None:
         self.destination.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +86,7 @@ class MakeFolder:
 
     def check(self) -> None:
         if self.folder.exists():
-            raise kb_module.Invalid(f"{self.folder.name} is already in {self.folder.parent.name}")
+            raise kb_module.Invalid(f"{self.folder.name} already exists in {self.folder.parent.name}.")
 
     def run(self) -> None:
         self.folder.mkdir(parents=True)
@@ -103,7 +105,7 @@ class RemoveFolder:
 
     def check(self) -> None:
         if not self.folder.is_dir() or any(self.folder.iterdir()):
-            raise kb_module.Changed(f"{self.folder.name} is no longer an empty folder, so this step no longer applies")
+            raise kb_module.Changed(f"{self.folder.name} changed meanwhile, so kulmine left it as it is.")
 
     def run(self) -> None:
         self.folder.rmdir()
@@ -163,6 +165,8 @@ class Change:
     """The note the screen shows again when this change is undone or redone."""
     typing: str = ""
     """The field the user is typing in: its saves, one after the other, make one change."""
+    shared_commit: str = ""
+    """For a change the user took from the agent, the last version both sides shared before it."""
 
     @property
     def files(self) -> list[Path]:
@@ -187,19 +191,34 @@ class History:
 
     def undo(self) -> Change:
         if not self.past:
-            raise kb_module.Invalid("nothing to undo")
+            raise kb_module.Invalid("Nothing to undo.")
         run_steps([step.inverse() for step in reversed(self.past[-1].steps)])
         self.future.append(self.past.pop())
         return self.future[-1]
 
     def redo(self) -> Change:
         if not self.future:
-            raise kb_module.Invalid("nothing to redo")
+            raise kb_module.Invalid("Nothing to redo.")
         run_steps(self.future[-1].steps)
         self.past.append(self.future.pop())
         # The next key typed in the same field starts a change of its own.
         self.past[-1].typing = ""
         return self.past[-1]
+
+
+def moves_at_once(kb: Path, new_path_by_path: dict[str, str], steps_between: Iterable[Step] = ()) -> Iterator[Step]:
+    """Move files or folders that swap paths: each waits in a folder of kulmine until all of them have left.
+    `steps_between` run while they wait."""
+    waiting_folder = kb / ".kulmine" / f"moving-{uuid.uuid4().hex[:12]}"
+    if new_path_by_path:
+        yield MakeFolder(waiting_folder)
+    for slot, path in enumerate(new_path_by_path):
+        yield Move(kb / path, waiting_folder / str(slot))
+    yield from steps_between
+    for slot, new_path in enumerate(new_path_by_path.values()):
+        yield Move(waiting_folder / str(slot), kb / new_path)
+    if new_path_by_path:
+        yield RemoveFolder(waiting_folder)
 
 
 def text_of(file: Path) -> str | None:

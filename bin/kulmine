@@ -3,14 +3,21 @@
 
   kulmine open [SCREEN] [--no-open]     starts kulmine's web app for the git repository you are in, as a background
                                         server that stops after 30 minutes idle; prints its address and, if output
-                                        is a terminal, opens it in the browser (--no-open: only print the address;
-                                        --open: open it in the browser from a script too).
+                                        is a terminal, opens it, in the desktop app when that app is installed,
+                                        otherwise in the browser (--no-open: only print the address; --open: open
+                                        it from a script too).
                                         Its screens: the home page with the project's pages, context (the review of
                                         the docs, the decisions and the glossary), kb (My KB, your notes, beside AI
                                         KB, the agent's notes), architecture (the harness files, to review on the
                                         map of kulmine's layers and of the moments of a session),
                                         settings (the parts of kulmine the project turns on and off), and each page:
                                         SCREEN can be a page's file in .kulmine/pages
+
+  kulmine app [--no-open]               builds kulmine's desktop app for macOS, puts it in /Applications and opens
+                                        it: one window for all your projects. From then on the app updates itself
+  kulmine projects                      prints the folder of each project in the app's sidebar, one per line
+  kulmine projects add PATH             adds the project of the git repository around PATH to the sidebar
+  kulmine projects remove PATH          takes a project out of the sidebar; its files stay
 
   kulmine page data FILE [COLLECTION]   prints what you saved on the page FILE in .kulmine/pages (its reply, its
                                         comments, your marks for later) as JSON
@@ -92,6 +99,8 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1]
 COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
+            "app": PLUGIN / "app" / "desktop.py",
+            "projects": PLUGIN / "app" / "projects.py",
             "page": PLUGIN / "app" / "page_data.py",
             "corrections": PLUGIN / "app" / "corrections.py",
             "kb": PLUGIN / "app" / "kb.py",

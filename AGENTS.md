@@ -6,6 +6,7 @@
 - Keep in `rules/` only what no hook can check: a rule a hook checks lives in that hook's `rules.md`.
 - Build a skill with `anthropic-skills:skill-creator`, a hook in `hooks/hooks.json` with every field checked by `claude-code-guide`, a mod with `plugin-authoring`, and a setting, permission or project hook with `update-config`.
 - Edit the git checkout (where `~/.claude/skills/kulmine` points, or the clone the user names), never the installed copy: it is a cache the next update overwrites.
+- Read `DESIGN.md`, the rules of the web app's interface, before you change the HTML, the CSS or the scripts in `app/`, and follow it.
 - Keep each branch of that checkout in a worktree: every session on the computer runs the checkout's files.
 - A subagent only if it differs from the main agent in information, tools, memory or judge, because it costs a whole run on every use.
 - Give kulmine only the skills that serve any kind of work: the know-how of one kind of work goes in the user's KB (`kulmine:self-improvement`).

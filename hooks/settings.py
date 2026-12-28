@@ -50,41 +50,42 @@ class Setting(NamedTuple):
 
 SETTINGS = (
     Setting("verification", VERIFICATION, "Verifier",
-            "Before the turn ends, a separate agent checks a code change by using the app as you would. \"When needed\" "
+            "Checks each code change before the turn ends: a separate agent uses the app as you would. \"When needed\" "
             "skips tiny changes and work you asked to leave rough or unchecked.",
             default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
             hooks=("verify/require_verification.py", "verify/toggle_verification.tsx")),
     Setting("reply_checks", VERIFICATION, "Reply checks",
-            "A final reply that is too long, unclear or misquotes you goes back to the agent once.",
+            "Returns a final reply to the agent once if it is too long, unclear or misquotes you.",
             switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),
     Setting("writing_checks", VERIFICATION, "Writing checks",
-            "Files, commits, issues and comments follow the writing rules, and code follows the naming rules.",
+            "Sends back files, commits, issues and comments that break the writing rules, and code that breaks the naming "
+            "rules.",
             switch="KULMINE_STYLE",
             hooks=("writing/check_written_text.py", "writing/deny_unchecked_shell_writes.py", "judge/judge_text.py",
                    "instructions/show_harness_rules.py")),
     Setting("source_checks", VERIFICATION, "Source checks",
-            "The agent stops when a link or a file you gave it doesn't open.",
+            "Stops the agent when a link or a file you gave doesn't open.",
             switch="KULMINE_STYLE", hooks=("sources/require_user_sources.py",)),
     Setting("context_marks", INTERACTION, "Unreviewed context",
-            "The agent hears which docs, decisions and glossary terms nobody approved, and checks them before it builds on "
-            "them. Issues it wrote as its own Linear user count too.",
+            "Warns the agent about unreviewed docs, decisions and glossary terms, so it checks them first. The issues the "
+            "agent wrote as its own Linear user count too.",
             switch="KULMINE_CONTEXT", hooks=("context/mark_unapproved_context.py",)),
-    Setting("kb_notes", SELF_IMPROVEMENT, "My KB",
-            "With each message the agent gets your notes on its subject.",
+    Setting("kb_notes", SELF_IMPROVEMENT, "KB notes",
+            "Gives the agent the notes about each message, from My KB and AI KB.",
             switch="KULMINE_STYLE",
             hooks=("kb/search_kb.py", "kb/open_cloud_kb.py", "kb/suggest_kb.py",
                    "kb/require_page_terms.py", "kb/check_agent_notes.py"),
             guides=("kb.md",)),
     Setting("result_comments", GIT, "Result comments",
-            "An issue in progress moves to review or to done only after the agent has left a comment on it with the result.",
+            "Blocks an issue's move to review or done until the agent has left a comment with the result.",
             switch="KULMINE_STYLE", hooks=("issues/require_result_comment.py",)),
     Setting("commits", GIT, "Commits",
-            "The agent commits every change it makes before the turn ends, on a new branch when you are on the default one. "
-            "Tell it not to commit, and it leaves the files as they are.",
+            "Asks the agent to commit its changes before the turn ends, on a new branch when you are on the default one. "
+            "To stop the commits for a session, tell the agent not to commit.",
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
-    Setting("commit_notes", GIT, "Session of each commit",
-            "The commits an agent makes on this computer carry the id of their session and agent, in a git note. Run "
-            "kulmine blame FILE:LINE to go from a line of code to the request behind it.",
+    Setting("commit_notes", GIT, "Note on each commit",
+            "Adds a git note with the session and the agent to each commit an agent makes on this computer. Run "
+            "`kulmine blame FILE:LINE` to trace a line of code to your request.",
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
     Setting("push_check", GIT, "Personal data in pushes",
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
@@ -133,9 +134,9 @@ def read_config(folder: Path) -> dict:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as error:
-        raise Invalid(f"{file} can't be read: {error}") from error
+        raise Invalid(f"kulmine can't read {file}. Correct the file: {error}.") from error
     if not isinstance(config, dict):
-        raise Invalid(f"{file} must contain a JSON object")
+        raise Invalid(f"{file} must contain a JSON object.")
     return config
 
 
@@ -178,7 +179,7 @@ def choose(folder: Path, key: str, option: str) -> None:
     default leaves the file, so the project follows a later change of the default."""
     setting = SETTING_BY_KEY.get(key)
     if setting is None or option not in setting.options:
-        raise Invalid(f"no setting {key!r} with the option {option!r}")
+        raise Invalid(f"No setting {key!r} has the option {option!r}. Reload the page.")
     config = read_config(folder)
     choice_by_key = config.pop("settings", None)
     choice_by_key = {**(choice_by_key if isinstance(choice_by_key, dict) else {}), key: option}

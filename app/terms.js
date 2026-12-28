@@ -14,11 +14,11 @@
 
   const style = document.createElement("style");
   style.textContent = `
-a.k-term { color: inherit; text-decoration: underline 1.5px var(--accent, #2563eb); text-underline-offset: 3px; }
+a.k-term { color: inherit; text-decoration: underline 1.5px var(--accent, currentColor); text-underline-offset: 3px; }
 a.k-term[data-exists="false"] { text-decoration-style: dashed; text-decoration-color: var(--muted, #8a8a8a); }
 :is(h1, h2, h3, h4) > a.k-term:only-child { position: relative; }
 :is(h1, h2, h3, h4) > a.k-term:only-child::after { content: ""; position: absolute; inset: -10px 0; }
-a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, var(--accent, #2563eb) 12%, transparent); border-radius: 3px; }`;
+a.k-term:hover, a.k-term[aria-expanded="true"] { background: color-mix(in srgb, var(--accent, currentColor) 12%, transparent); border-radius: 3px; }`;
   document.head.append(style);
 
   // ---- Link the first occurrence of every term in the page's text, an alias counting as the term.
