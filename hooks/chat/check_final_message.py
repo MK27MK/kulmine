@@ -7,9 +7,10 @@
   session did. The message is the link and one sentence with the result: no lists, headings or tables, at most
   `MAX_PAGE_CHARS` characters of prose. A bare link is sent back too: the user learns the result without opening it.
 
-- **Report of finished work**: the user's prompt asks nothing (no `?`) and the turn changed something (an edit, a
+- **Report of finished work**: the user's prompt asks for no answer and the turn changed something (an edit, a
   write, a commit, a write through an MCP tool, a shell command that writes) with a call that did
-  not fail. The reply is the
+  not fail. A `?` asks for an answer. Without one, a model tells an opinion or an explanation the user wants from a
+  change (`asks_for_answer`), only for a reply that breaks the form of a report. The reply is the
   result and the next step: no headings or tables, at most `MAX_REPORT_CHARS` characters of prose; the steps the user
   takes may form a short list.
 - **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
@@ -22,7 +23,7 @@ in parentheses after its ID and a `>` quote whose words the agent read nowhere i
 sent back to be rewritten in place, and so is a reply with no `>` quote to a prompt that asks two or more questions (two `?` in the typed
 words): the agent quotes each request, or sends the reply again unchanged when the questions are one request. A
 message that asks the user two or more questions (two `?` in its prose) is sent back to `kulmine:interviewing`. Every
-check is code and every problem it names can be fixed, so it reports each wrong attempt, `stop_hook_active` or not.
+problem it names comes from code and can be fixed, so it reports each wrong attempt, `stop_hook_active` or not.
 `hooks/stop/end_turn.py` runs it and decides whether to block: it merges these problems with the model check's and caps the
 attempts per turn.
 """
@@ -35,7 +36,9 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+HOOKS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(HOOKS), str(HOOKS / "judge")]
+from call_judge import ask_judge  # noqa: E402
 from guides.inject_languages import pages  # noqa: E402
 from settings import project  # noqa: E402
 from transcript import FENCE, is_quote, own_words, read_turn  # noqa: E402
@@ -45,6 +48,7 @@ MAX_PAGE_CHARS = 200
 MAX_REPORT_CHARS = 300
 MAX_ANSWER_CHARS = 1500
 MAX_CODE_LINES = 12
+REQUEST_TIMEOUT_SECONDS = 40
 
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
@@ -58,6 +62,13 @@ TABLE = re.compile(r"^\s*\|.*\|\s*$")
 TITLED_ISSUE = re.compile(r"(?<![\w-])([A-Z][A-Z0-9]*-\d+[*_\]]*)\s*\((?:[^()\n]|\([^()\n]*\))+\)")
 # An em dash written as an HTML entity renders as one.
 EM_DASH_ENTITY = re.compile(r"&(?:mdash|#8212|#x2014);", re.I)
+
+REQUEST_PROMPT = """Below are the messages a user typed to a coding agent, in any language and often without question marks. Tell whether they ask for a text to read as the answer.
+
+Return {"ok": true} when at least one message asks for the agent's opinion, advice, judgment, comparison, explanation, analysis or a fact, as in "tell me which one you would pick" or "explain how the cache works", also beside a request for a change.
+Return {"ok": false} when the messages ask only for work whose result is a changed file, page, issue, setting or running program, as in "fix the total" or "write the guide", or only approve or comment. A request to look into a fault and fix it is work too.
+
+The messages, as a JSON string: """
 
 PAGE_REASON = (
     "kulmine: your last chat message links a page and {problem}. When the turn produces, updates or passes on a page, "
@@ -210,6 +221,18 @@ def is_question(prompt: str) -> bool:
     return "?" in typed
 
 
+def asks_for_answer(prompt: str) -> bool:
+    """Whether the user asks for an opinion or an explanation, by a question mark or, without one, in the judgment of a
+    model. Without a verdict the request counts as one for a change."""
+    if is_question(prompt):
+        return True
+    typed = own_words(prompt).strip()
+    if not typed:
+        return False
+    verdict = ask_judge(REQUEST_PROMPT + json.dumps(typed, ensure_ascii=False), timeout_seconds=REQUEST_TIMEOUT_SECONDS)
+    return bool(verdict and verdict["ok"])
+
+
 def request(template: str, broken_rules: list[str], limit: int, reply: str = "the reply") -> dict:
     """The block response: `reason` gives the agent the problems with their fixes, `fault` gives the user the problems
     alone."""
@@ -238,8 +261,9 @@ def main() -> None:
         if found:
             print(json.dumps(request(PAGE_REASON, found, MAX_PAGE_CHARS, "the reply links a page and"), ensure_ascii=False))
         return
-    is_report = turn.has_written and not is_question(turn.words)
-    form_problems = problems(message, is_report)
+    report_problems, answer_problems = problems(message, is_report=True), problems(message, is_report=False)
+    is_report = turn.has_written and report_problems != answer_problems and not asks_for_answer(turn.words)
+    form_problems = report_problems if is_report else answer_problems
     found = form_problems + style_problems
     if found:
         template = REPORT_REASON if is_report else ANSWER_REASON if form_problems else REWRITE_REASON

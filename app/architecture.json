@@ -463,7 +463,9 @@
             {
               "file": "hooks/chat/check_final_message.py",
               "name": "Check length and quotes",
-              "says": "Sends back a reply that is too long or misquotes you. It checks the links and the code blocks too."
+              "says": "Sends back a reply that is too long or misquotes you. It checks the links and the code blocks too. When a reply is too long for finished work and your message has no question mark, a model tells whether you asked for an opinion.",
+              "has_model": true,
+              "files": ["hooks/judge/call_judge.py"]
             }
           ]
         },

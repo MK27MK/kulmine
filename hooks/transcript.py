@@ -22,7 +22,8 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from repository import GIT, checkouts_of, folders_of, git_folder
+from repository import GIT, checkouts_of, folders_of, git_folder, is_scratch
+from shell import WRITE_WORDS, writes_files
 
 # A block of code. A list item indents the block, or opens it on the marker's own line.
 FENCE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^`\n]*$.*?^[ \t]*\1[ \t]*$", re.M | re.S)
@@ -37,15 +38,6 @@ END_OF_BLOCK = re.compile(r"[ \t]*(?=<|$)", re.M)
 
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 WRITE_MCP = re.compile(r"^mcp__.*__(bulk_?)?(save|create|update|upsert|delete|edit|write|post|publish|submit|upload|send|merge)", re.I)
-# The words of a shell command that writes: git, other programs, package managers, formatters, a redirect, a line of code.
-WRITE_SHELL = re.compile(
-    GIT + r"(commit|push|merge|rebase|reset|checkout|switch|pull|stash(?!\s+(list|show))|apply|am|cherry-pick|revert"
-    r"|restore|mv|rm|clean)\b"
-    r"|\b(sed|perl)\s+-\w*i|\b(rm|mv|cp|ln|tee|mkdir|touch|chmod|rsync|patch|unzip|tar)\s|\s(-delete|--fix|--write)\b"
-    r"|\b(curl|wget)\b[^;&|\n]*\s-\w*[oO]|\b(npm|pnpm|yarn|bun|uv|pip3?|cargo|poetry)\s+(add|i|install|remove|update|version)\b"
-    r"|(^|\s)(?!-)[\w-]*(fmt|format)(?![\w./=-])"
-    r"|>>?\s*(?!/dev/null)[\w./~$\"']|\bopen\([^()\n]*,\s*[\"'][wax]|\.write_(text|bytes)\(|writeFile"
-    r"|\b(shutil|os)\.(copy|move|rmtree|remove|rename|replace)|\.unlink\(")
 # Git commands that put back the uncommitted changes they found, the user's among them.
 GIVES_BACK = re.compile(GIT + r"(pull|rebase|stash)\b")
 SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh|[cm]?js|ts|rb|pl)\b")
@@ -82,10 +74,17 @@ class Call:
         elif name == "Bash" or name.startswith("mcp__"):
             words = tool_input.get("command") if name == "Bash" else "\n".join(map(str, tool_input.values()))
             self.command = str(words or "").replace("\\", "")
+        self.shell_command = str(words or "") if name == "Bash" else ""
 
     @cached_property
     def is_writing(self) -> bool:
-        return bool(self.file or WRITE_SHELL.search(self.command))
+        """Whether it can write a file the session keeps. The input of an MCP tool may be code or prose, so a word that
+        writes is enough there."""
+        if self.file:
+            return not is_scratch(os.path.join(self.folder, self.file), Path(self.folder).resolve())
+        if self.shell_command:
+            return writes_files(self.shell_command, self.folder)
+        return bool(WRITE_WORDS.search(self.command))
 
     @cached_property
     def checkouts(self) -> set[Path]:
@@ -145,14 +144,12 @@ def typed_text(content) -> str | None:
     return "\n".join(texts) if texts else None
 
 
-def is_writing_tool(tool_use: dict) -> bool:
-    name = tool_use.get("name", "")
-    tool_input = tool_use.get("input") or {}
-    if name in WRITE_TOOLS or WRITE_MCP.match(name):
-        return True
-    if name == "Bash":
-        return bool(WRITE_SHELL.search(str(tool_input.get("command", ""))))
-    return False
+def is_writing_tool(entry: dict, tool_use: dict) -> bool:
+    """Whether a tool call of the entry changed something: a file the session keeps, or a service through an MCP tool."""
+    name = str(tool_use.get("name"))
+    if name.startswith("mcp__"):
+        return bool(WRITE_MCP.match(name))
+    return Call(entry, {**tool_use, "input": tool_use.get("input") or {}}).is_writing
 
 
 def origin_kind(entry: dict) -> str | None:
@@ -250,7 +247,7 @@ def read_turn(path: str | None) -> Turn:
         tool_uses = [block for block in content if block.get("type") == "tool_use"]
         if tool_uses:
             is_final_text = False
-            has_written = has_written or any(is_writing_tool(tool_use) and tool_use.get("id") not in failed_ids
+            has_written = has_written or any(is_writing_tool(entry, tool_use) and tool_use.get("id") not in failed_ids
                                              for tool_use in tool_uses)
         elif is_final_text:
             final_parts.extend(block.get("text", "") for block in reversed(content) if block.get("type") == "text")
@@ -424,9 +421,9 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
     user, or another session at work in the same checkout, wrote the rest.
 
     An edit tool writes the file it is given. A shell command, or an MCP tool, wrote a file that changed while it ran, if
-    it holds a word that writes (`WRITE_SHELL`) or the file's name, or runs a script that holds the name. The next change
-    in the folder hides the time of a deletion, so the name alone tells the command that deleted a file, or a folder
-    around it. The writes of a background command go unseen, and so do those of a program that gives no name.
+    it writes files (`Call.is_writing`) or holds the file's name, or runs a script that holds the name. The next change in
+    the folder hides the time of a deletion, so the name alone tells the command that deleted a file, or a folder around
+    it. The writes of a background command go unseen, and so do those of a program that gives no name.
 
     With `counts_doubts` the name alone is enough for every file, a git command wrote the changes it put back, and a
     command without a result wrote each file that changed since it began. Without a readable transcript every path

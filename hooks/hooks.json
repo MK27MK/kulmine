@@ -176,7 +176,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"stop/end_turn.py\"",
-            "timeout": 240
+            "timeout": 280
           }
         ]
       }
