@@ -22,8 +22,8 @@ from itertools import takewhile
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from repository import GIT, checkouts_of, folders_of, git_folder, is_scratch
-from shell import WRITE_WORDS, writes_files
+from repository import GIT, checkouts_of, folders_of, git, git_folder, is_scratch
+from shell import WRITE_WORDS, only_reads, writes_files
 
 # A block of code. A list item indents the block, or opens it on the marker's own line.
 FENCE = re.compile(r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^`\n]*$.*?^[ \t]*\1[ \t]*$", re.M | re.S)
@@ -40,6 +40,13 @@ WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 WRITE_MCP = re.compile(r"^mcp__.*__(bulk_?)?(save|create|update|upsert|delete|edit|write|post|publish|submit|upload|send|merge)", re.I)
 # Git commands that put back the uncommitted changes they found, the user's among them.
 GIVES_BACK = re.compile(GIT + r"(pull|rebase|stash)\b")
+# A command that moves the HEAD of a checkout, and the reflog's name for a move that writes files.
+MOVES_HEAD = re.compile(GIT + r"(merge|pull|checkout|switch|reset|rebase|cherry-pick|revert|am|commit|stash)\b"
+                        r"|\bgh\s+(pr\s+(checkout|merge)|repo\s+sync)\b")
+HEAD_MOVE = re.compile(r"(?P<old>\w+) (?P<new>\w+) .*> (?P<second>\d+) [+-]\d+\t"
+                       r"(merge|pull|checkout|reset|rebase|cherry-pick|revert|am|commit \((merge|cherry-pick)\))\b")
+# The record of the texts the user approves and comments on. `hooks/context/deny_approval_writes.py` keeps the agent off it.
+APPROVALS = ".kulmine/approvals.json"
 SCRIPT_NAME = re.compile(r"[\w.-]+\.(?:py|sh|[cm]?js|ts|rb|pl)\b")
 
 # The marks of a call that starts or ends, found without parsing its line: the line of a result can hold megabytes.
@@ -85,6 +92,10 @@ class Call:
         if self.shell_command:
             return writes_files(self.shell_command, self.folder)
         return bool(WRITE_WORDS.search(self.command))
+
+    @cached_property
+    def only_reads(self) -> bool:
+        return bool(self.shell_command) and only_reads(self.shell_command, self.folder)
 
     @cached_property
     def checkouts(self) -> set[Path]:
@@ -415,6 +426,25 @@ def is_named(names: list[str], command: str) -> bool:
     return any(name in command and re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", command) for name in names)
 
 
+def brought_by_others(root: Path, calls: list[Call], since: float) -> set[str]:
+    """The files of the checkout as a git command of somebody else left them `since` a moment: a merge the user ran in a
+    terminal, for one. The reflog holds each move of HEAD, and no call of the session made these."""
+    try:
+        reflog = (git_folder(root) / "logs" / "HEAD").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    brought = set()
+    for move in filter(None, map(HEAD_MOVE.match, reflog.splitlines())):
+        second = int(move["second"])
+        if second < int(since) or any(int(call.start) <= second <= (math.inf if call.end is None else call.end)
+                                      and MOVES_HEAD.search(call.text) for call in calls):
+            continue
+        names = [(git(root, "diff", "--name-only", "--no-renames", "-z", *commits) or "").split("\0")
+                 for commits in ((move["old"], move["new"]), (move["new"],))]
+        brought |= set(names[0]) - set(names[1])  # The second list holds the files changed since the move.
+    return brought
+
+
 def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
                        counts_doubts: bool = True) -> dict[str, float]:
     """The `paths` of the checkout at `root` that the session's `calls` wrote, each with the time of its last write. The
@@ -425,16 +455,20 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
     the folder hides the time of a deletion, so the name alone tells the command that deleted a file, or a folder around
     it. The writes of a background command go unseen, and so do those of a program that gives no name.
 
+    The user's own work stays out though it falls in the time of a command: the record of the texts they approve
+    (`APPROVALS`), and the files their git commands bring in (`brought_by_others`).
+
     With `counts_doubts` the name alone is enough for every file, a git command wrote the changes it put back, and a
     command without a result wrote each file that changed since it began. Without a readable transcript every path
     counts."""
     if calls is None or not paths:  # A long session has thousands of calls and tens of checkouts.
         return dict.fromkeys(paths, 0.0) if counts_doubts else {}
+    paths = [path for path in paths if path != APPROVALS]
     times_by_path = {path: change_times(root / path) for path in paths}
     names_by_path = {path: [Path(path).name, *(folder.name for folder in deleted_folders(root / path))] for path in paths}
     changes = sorted((moment, path) for path, times in times_by_path.items() for moment in times)
     known_by_name = [path for path in paths if counts_doubts or not os.path.lexists(root / path)]
-    moments_by_path = defaultdict(list)
+    moments_by_path, brought = defaultdict(list), None
     # Some disks cut a file's time to the second, and Claude Code cuts the times of the transcript to the millisecond.
     has_fractions = any(moment % 1 for moment, _ in changes)
     for call in calls:
@@ -447,7 +481,12 @@ def written_by_session(root: Path, calls: list[Call] | None, paths: list[str],
                 moments_by_path[path] += [moment for moment, changed in meanwhile if changed == path] or [ended_at]
             continue
         is_sure = call.is_writing and (counts_doubts or not GIVES_BACK.search(call.command))
+        if call.only_reads:
+            continue
         writes = [(moment, path) for moment, path in meanwhile if is_sure or is_named(names_by_path[path], call.text)]
+        if writes and brought is None:
+            brought = brought_by_others(root, calls, since=changes[0][0])
+        writes = [(moment, path) for moment, path in writes if path not in brought]
         if call.is_writing:
             writes += [(ended_at, path) for path in known_by_name
                        if start <= max(times_by_path[path]) and is_named(names_by_path[path], call.command)]
