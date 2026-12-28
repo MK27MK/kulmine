@@ -575,8 +575,8 @@ function linesIn(element, isEntry) {
     .flatMap(node => { range.selectNodeContents(node); return [...range.getClientRects()]; });
 }
 
-// The part of the window that shows the element through the ancestors that scroll or cut it.
-function clipAround(element) {
+/** The part of the window that shows the element through the ancestors that scroll or cut it. */
+export function clipAround(element) {
   const clip = {left: 0, top: -Infinity, right: document.documentElement.clientWidth, bottom: Infinity};
   for (let around = element.parentElement; around && around !== document.body; around = around.parentElement) {
     if (getComputedStyle(around).overflowX === "visible") continue;

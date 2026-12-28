@@ -5,7 +5,7 @@ import {escapeHtml, toolHTML} from "/actions.js";
 import {GLOSSARY, approveAllHTML, isToReview, isWaitingPart, nextFileHTML} from "/context_part.js";
 import {create, plainLines} from "/note_lines.js";
 import {hideTip, toast} from "/shared.js";
-import {BACK, LOADING, failureHTML, folderOf, nameOf} from "/tree.js";
+import {BACK, LOADING, failureHTML, folderOf, followHeadHeight, nameOf} from "/tree.js";
 
 export const $ = (selector, element = document) => element.querySelector(selector);
 export const $$ = (selector, element = document) => [...element.querySelectorAll(selector)];
@@ -65,7 +65,7 @@ export class ReviewPane {
       // The parts whose changes since the approval are hidden.
       keysWithoutChanges: new Set(),
       // Whether the pane shows the reason of a failed reading in place of the file.
-      hasFailed: false});
+      hasFailed: false, keepHeadHeight: followHeadHeight(element)});
     element.tabIndex = -1;
     element.addEventListener("click", event => { if (this.path) this.onClick(event); });
     addEventListener("keydown", event => { if (this.path && !event.isComposing && !event.defaultPrevented) this.onKey(event); });
@@ -138,7 +138,7 @@ export class ReviewPane {
     for (const {key} of this.parts.filter(isWaitingPart)) this.openKeys.add(key);
     this.drawContent();
     copyToolStates();
-    this.element.style.setProperty("--head-height", `${$(".panehead", this.element).offsetHeight}px`);
+    this.keepHeadHeight();
     for (const link of $$(LINK, this.element)) Object.assign(link, {role: "link", tabIndex: 0});
     this.restoreView(placeInView);
     if (isFocusMoved) this.focusOn(focusMove.to.map(selector => $(selector, this.element)).find(Boolean));

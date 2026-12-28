@@ -51,6 +51,12 @@
     keepWidth(side.offsetWidth + widthChange);
   });
 
-  new ResizeObserver(([{contentRect}]) => document.body.classList.toggle("narrow", contentRect.width < NARROW_PX)).observe(document.body);
-  document.body.classList.toggle("narrow", innerWidth < NARROW_PX);
+  const keepLayout = () => {
+    const {paddingLeft, paddingRight} = getComputedStyle(document.body);
+    document.body.classList.toggle("narrow", document.body.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) < NARROW_PX);
+  };
+  keepLayout();
+  new ResizeObserver(keepLayout).observe(document.body);
+  // Before the observer, so that the toast, the menus and the toolbars placed on the same event measure the new layout.
+  addEventListener("resize", keepLayout);
 }

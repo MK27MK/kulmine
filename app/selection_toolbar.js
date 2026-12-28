@@ -1,7 +1,7 @@
 // The toolbar of a selected text, below its last line: the user selects a passage and presses one of its tools. A page shows the
 // same toolbar under a passage the user taps.
 import {addStyle, attach, closeOnEscape, uiElement} from "/shared.js";
-import {pin, selectedPassage} from "/passages.js";
+import {clipAround, pin, selectedPassage} from "/passages.js";
 
 addStyle(`
   &.k-toolbar { position: absolute; z-index: 10070; display: flex; padding: 3px; border: 1px solid transparent; border-radius: 12px;
@@ -34,7 +34,13 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide =
       forgetEscape = closeOnEscape(hide);
       removalObserver.observe(document.body, {childList: true, subtree: true});
     }
-    const {left, top, bottom} = (passage.range || passage.anchor).getBoundingClientRect();
+    putBesidePassage();
+  }
+
+  /** Puts the toolbar below its passage, or above it at the foot of the window. A passage scrolled out of its pane hides it. */
+  function putBesidePassage() {
+    if (!shownPassage) return;
+    const passage = shownPassage, {left, top, bottom} = (passage.range || passage.anchor).getBoundingClientRect();
     const {offsetWidth: width, offsetHeight: height} = toolbar;
     const below = bottom + GAP_PX;
     const above = top - height - GAP_PX;
@@ -44,7 +50,12 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide =
       left: Math.max(GAP_PX, Math.min(start, document.documentElement.clientWidth - width - GAP_PX)),
       top: below + height < innerHeight ? below : above > 0 ? above : innerHeight - height - GAP_PX,
     });
+    const visibleArea = clipAround(passage.anchor);
+    toolbar.style.visibility = bottom <= visibleArea.top || top >= visibleArea.bottom ? "hidden" : "";
   }
+  addEventListener("resize", putBesidePassage);
+  // With the page itself the toolbar scrolls along, without it in a pane that scrolls by itself.
+  document.addEventListener("scroll", ({target}) => { if (target !== document) putBesidePassage(); }, {passive: true, capture: true});
 
   function hide() {
     if (!shownPassage) return;

@@ -1,5 +1,5 @@
-"""The words the review screens take from a thread or from some markdown: node runs the functions of `comments.js` and
-`context_part.js`. Run with `python3 -m unittest`."""
+"""The words the review screens take from a thread or from some markdown, and the height their headings stick at: node runs the
+functions of `comments.js`, `context_part.js` and `tree.js`. Run with `python3 -m unittest`."""
 
 from __future__ import annotations
 
@@ -75,6 +75,28 @@ class ReviewWords(unittest.TestCase):
                 selected_from = source.index(selected)
                 positions = self.value_of(f"withMarks({json.dumps(source)}, {{from: {selected_from}, to: {selected_from + len(selected)}}})")
                 self.assertEqual(source[positions["from"]:positions["to"]], removed)
+
+    def test_the_headings_follow_the_height_of_the_title_bar_after_the_drawing(self) -> None:
+        self.assertEqual(self.value_of("""await (async () => {
+            const resizeListeners = new Map();
+            globalThis.ResizeObserver = class {
+              constructor(listener) { this.listener = listener; }
+              observe(element) { resizeListeners.set(element, this.listener); }
+              disconnect() { resizeListeners.clear(); }
+            };
+            const {followHeadHeight} = await import("/tree.js");
+            const heights = [], narrowBar = {offsetHeight: 363, isConnected: true}, newBar = {offsetHeight: 57, isConnected: true};
+            const pane = {titleBar: narrowBar, querySelector() { return this.titleBar; }, style: {setProperty: (name, height) => heights.push(height)}};
+            const keepHeadHeight = followHeadHeight(pane);
+            keepHeadHeight();
+            narrowBar.offsetHeight = 57;
+            resizeListeners.get(narrowBar)();
+            pane.titleBar = newBar;
+            keepHeadHeight();
+            newBar.offsetHeight = 105;
+            resizeListeners.get(newBar)();
+            return [heights, resizeListeners.has(narrowBar)];
+        })()"""), [["363px", "57px", "57px", "105px"], False])
 
 
 if __name__ == "__main__":

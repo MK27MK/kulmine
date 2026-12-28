@@ -317,6 +317,12 @@ function placeMenu() {
   menu.style.left = `${Math.max(8, Math.min(innerWidth - box.width - 8, button.left))}px`;
   menu.style.top = `${button.bottom + box.height + 12 > innerHeight ? Math.max(8, button.top - box.height - 4) : button.bottom + 4}px`;
 }
+// The keyboard of a touch screen changes the height of the window: a menu with a field stays open with the text the user types.
+addEventListener("resize", () => {
+  if (menu.hidden) return;
+  if ($("input", menu)) placeMenu();
+  else closeMenu({isFocusReturned: true});
+});
 
 function closeMenu({isFocusReturned = false} = {}) {
   if (menu.hidden) return;

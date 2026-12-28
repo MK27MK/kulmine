@@ -6,7 +6,7 @@ import {differences, mergeLines} from "/note_changes.js";
 import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
 import {post, tellFailure, toast} from "/shared.js";
-import {BACK, LOADING, comparable, failureHTML, folderOf, nameOf, plural} from "/tree.js";
+import {BACK, LOADING, comparable, failureHTML, folderOf, followHeadHeight, nameOf, plural} from "/tree.js";
 
 const SAVE_DELAY_MS = 500;
 const RETRY_DELAY_MS = 5000;
@@ -159,7 +159,7 @@ export class NotePane {
       // The passages of the comparison in one column, each with its lines on both sides.
       passages: [], marking: 0, passageToFocus: null,
       // The key of the note whose unchanged lines stay in view: a passage the user has copied would fold away with them.
-      unfoldedKey: ""});
+      unfoldedKey: "", keepHeadHeight: followHeadHeight(element)});
     element.tabIndex = -1;
     addEventListener("pagehide", () => { for (const part of this.waitingParts) part.send({keepalive: true}); });
     element.addEventListener("input", event => this.onInput(event));
@@ -280,7 +280,7 @@ export class NotePane {
       tools: views + (this.isStacked ? "" : this.decisionsHTML()) + openTool + moreTool}));
     drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(entry, note, this.screen.model().state.has_ids));
     for (const area of this.element.querySelectorAll("[data-title]")) fit(area);
-    this.element.style.setProperty("--head-height", `${this.element.querySelector(".panehead").offsetHeight}px`);
+    this.keepHeadHeight();
   }
 
   /** The three decisions on a difference: change My KB, ignore it, change AI KB. They show with both versions in view, or with

@@ -241,13 +241,20 @@ export function toast(text, undo = null) {
     toastBox.insertAdjacentHTML("beforeend", '<button type="button">Undo<kbd>⌘Z</kbd></button>');
     toastBox.querySelector("button").addEventListener("click", undoToast);
   }
-  // The strip of the marks gives in `--k-dock` the height it reaches, the page's own bars included.
-  const {left, right, depth} = takenAt("bottom");
-  Object.assign(toastBox.style, {left: `${left + 8}px`, right: `${right + 8}px`, bottom: `calc(16px + var(--k-dock, ${depth}px))`});
+  placeToast();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, TOAST_MS);
   return () => { if (message.isConnected) hideToast(); };
 }
+
+/** Puts the toast above the page's own bars, whose size changes with the window. */
+function placeToast() {
+  if (!toastBox.hasChildNodes()) return;
+  // The strip of the marks gives in `--k-dock` the height it reaches, the page's own bars included.
+  const {left, right, depth} = takenAt("bottom");
+  Object.assign(toastBox.style, {left: `${left + 8}px`, right: `${right + 8}px`, bottom: `calc(16px + var(--k-dock, ${depth}px))`});
+}
+addEventListener("resize", placeToast);
 
 /** Tells the user that a write to the page's store failed. */
 export const tellFailure = error => toast(`Not saved. ${error.message}`);
@@ -329,5 +336,6 @@ document.addEventListener("keydown", () => { isLastInputKey = true; }, true);
 document.addEventListener("focusin", event => { if (isLastInputKey && event.target.matches("[data-tip]:focus-visible")) showTip(event.target); });
 document.addEventListener("focusout", hideTip);
 document.addEventListener("scroll", hideTip, {passive: true, capture: true});
+addEventListener("resize", hideTip);
 
 drawTools(document);
