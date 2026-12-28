@@ -15,13 +15,16 @@ The project's harness files, without the libraries copied into `vendor/`:
 
 ## Rules kulmine already gives
 
-`kulmine harness given` prints kulmine's own files with the rules every session of this project gets: its guides, the rules of its hooks and its skills. A project's copy of one of them drifts from it, and every session reads both.
+`kulmine harness given` prints kulmine's own files with the rules this project's sessions get (its guides, the rules of its hooks, its skills), then the rules it writes from the project's configuration. A project's copy of one of them drifts from it, and every session reads both.
 
 - Read the guides and the hooks' rules, then the skills on the subjects of the project's rules, such as delivery, issues, git and writing.
 - Compare the project's sentences with them one at a time, by the behavior each asks for.
 - Delete a sentence when a session with kulmine would act the same without it.
 - Keep a sentence that differs from kulmine's rule or adds a fact to it: a command, a name, a person who decides, an exception. In its project it overrides kulmine's rule.
-- Cut only the repeated half of a sentence that does both.
+- Cut the repeated half of a sentence that does both only when each half is a rule of its own: a word less in a project's rule changes the rule and saves nothing.
+- Keep the text a skill of kulmine has the project write, such as a path rule or the verify skill.
+- Keep the rules of a skill or a subagent the project ships to other people: they may work without kulmine.
+- Keep in kulmine's own repository the files `given` prints: they are the source.
 - Name in the report, beside each deleted rule, the file of kulmine that holds the same rule.
 
 ## CLAUDE.md
@@ -32,7 +35,7 @@ A `CLAUDE.md` holds one line, the import of the `AGENTS.md` beside it, so every 
 - Run `kulmine harness claude-md --move` to move the rest of each one into its `AGENTS.md`.
 - Merge the moved text into the existing sections of `AGENTS.md`.
 - Correct the relative paths in a text moved out of `.claude/`.
-- Point each reference to a section of `CLAUDE.md` at `AGENTS.md`: `git grep -n 'CLAUDE\.md'` finds them.
+- Point each reference to the text of `CLAUDE.md` at `AGENTS.md`: `git grep -n 'CLAUDE\.md' ':!vendor'` finds them.
 - Leave `CLAUDE.local.md`, the user's private file, as it is.
 
 ## Review

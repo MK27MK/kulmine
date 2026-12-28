@@ -9,7 +9,8 @@ anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` f
 The `instructing-agents` skill reviews them with these commands; each takes `--root DIR` for another repository:
 
     kulmine harness [list]               print the repository's harness files, one path a line
-    kulmine harness given                print kulmine's files with the rules every session of the project gets
+    kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
+                                         writes from the project's configuration
     kulmine harness claude-md [--move]   print each CLAUDE.md with more than the import of its AGENTS.md; --move moves
                                          the rest there
 """
@@ -32,6 +33,7 @@ LIBRARY_FOLDERS = {"vendor", "node_modules"}
 # The part of kulmine that each hook's rules serve, a key of `hooks/settings.py`. The other hooks' rules always hold.
 SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "kb": "kb_notes", "sources": "source_checks",
                    "writing": "writing_checks"}
+STARTED_BY_USER = re.compile(r"^disable-model-invocation: *true *$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
@@ -88,8 +90,8 @@ def harness_files(root: Path) -> list[str]:
 
 
 def given_files(root: Path) -> list[Path]:
-    """kulmine's files with the rules every session of the project at `root` gets: the ones of a part the project turned
-    off stay out, and so does the skill on issues in a project without a tracker."""
+    """kulmine's files with the rules the sessions of the project at `root` get: the ones of a part the project turned off
+    stay out, and so do the skills only the user starts and, in a project without a tracker, the skill on issues."""
     sys.path.insert(0, str(PLUGIN / "hooks"))
     import settings  # noqa: PLC0415
 
@@ -101,8 +103,18 @@ def given_files(root: Path) -> list[Path]:
     except settings.Invalid:
         has_tracker = True
     skills = [skill for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md"))
-              if has_tracker or skill.parent.name != "issue-tracking"]
+              if (has_tracker or skill.parent.name != "issue-tracking")
+              and not STARTED_BY_USER.search(skill.read_text(encoding="utf-8").partition("\n---\n")[0])]
     return guides + hook_rules + skills
+
+
+def given_lines(root: Path) -> list[str]:
+    """The rules kulmine writes for each session from the project's configuration: its tracker and its languages."""
+    sys.path.insert(0, str(PLUGIN / "hooks" / "guides"))
+    import inject_languages  # noqa: PLC0415
+    import inject_tracker  # noqa: PLC0415
+
+    return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root)) if line]
 
 
 def shared_file(claude_file: Path) -> Path:
@@ -156,7 +168,7 @@ def main(argv: list[str]) -> int:
     if options.move and options.command != "claude-md":
         parser.error("--move goes with claude-md")
     if options.command == "given":
-        print("\n".join(map(str, given_files(root))))
+        print("\n".join([*map(str, given_files(root)), *(f"\n{line}" for line in given_lines(root))]))
     elif options.command == "claude-md":
         for claude_file in claude_files_with_text(root):
             path = claude_file.relative_to(root)
