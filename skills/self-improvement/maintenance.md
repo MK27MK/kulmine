@@ -24,6 +24,17 @@ After a run the project's context, harness files and issues match today's code, 
 - When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
 - Do the [harness review](harness-review.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
 
+## The user's other projects
+
+- Limit the work in these projects to the text of each `CLAUDE.md`.
+- Run `kulmine harness claude-md --everywhere`: it prints each `CLAUDE.md` with text in the projects of the app's sidebar, with `move` and the branch to start from, or `leave` and the reason.
+- Pass over the lines of this run's project: the harness review covers it.
+- Work on the branch `agents-md` of each project with a `move` line, cut from the branch in that line or brought up to date with it.
+- Keep that branch in a worktree under the project's `.claude/worktrees/`.
+- Move there the files of the `move` lines, named after `--move`, by "CLAUDE.md" in the [harness review](harness-review.md).
+- Remove the worktree after the commit.
+- Leave `agents-md` unpushed, for the user to merge.
+
 ## KB
 
 With a KB connected (`kulmine kb show`), restructure and tidy it in your own branch of it: [kb.md](kb.md).
@@ -65,12 +76,13 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
 - Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
 - Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
+- Give each branch `agents-md` of another project that waits for the user its merge command.
 - Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
 
 ## The schedule
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project, create one with `create_scheduled_task` for every two days at 09:00 in the user's time zone (`0 9 */2 * *`), with this prompt:
 
-> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/self-improvement/maintenance.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, delete the branches and worktrees its script lists as finished, restructure your own branch of my knowledge base, and fix the causes of my corrections: a cause in kulmine on a branch of its own in kulmine's checkout. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
+> Work in `<the project's folder>`. Run `cat "$(dirname "$(realpath "$(command -v kulmine)")")/../skills/self-improvement/maintenance.md"` and follow the file it prints. You may commit on your own branch, push it, open a draft pull request, update the issue tracker, delete the branches and worktrees its script lists as finished, restructure your own branch of my knowledge base, move the text of each CLAUDE.md of my other projects into its AGENTS.md on a branch `agents-md` of that project, and fix the causes of my corrections: a cause in kulmine on a branch of its own in kulmine's checkout. My answers on its pages also let you delete the branches and files I give up, merge a branch I want into your branch, and commit the kulmine rules I accept on a branch in kulmine's checkout.
 
 Then ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.

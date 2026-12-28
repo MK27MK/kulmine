@@ -22,14 +22,14 @@ The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude
 
 ## CLAUDE.md
 
-A `CLAUDE.md` holds one line, the import of the `AGENTS.md` beside it, so every agent reads the same instructions.
+The hook keeps an agent from writing text into a `CLAUDE.md`; this part moves the text already there.
 
-- Run `kulmine harness claude-md` to list each `CLAUDE.md` with more than that line.
+- Run `kulmine harness claude-md` to list each `CLAUDE.md` with more than the import of its `AGENTS.md`.
 - Run `kulmine harness claude-md --move` to move the rest of each one into its `AGENTS.md`.
+- Name the files after `--move` to move only those.
 - Merge the moved text into the existing sections of `AGENTS.md`.
 - Correct the relative paths in a text moved out of `.claude/`.
 - Point each reference to the text of `CLAUDE.md` at `AGENTS.md`: `git grep -n 'CLAUDE\.md' ':!vendor'` finds them.
-- Leave `CLAUDE.local.md`, the user's private file, as it is.
 
 ## Review
 
