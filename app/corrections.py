@@ -152,6 +152,21 @@ def answer_glossary_comment(scope: Scope, comment_id: str, text: str) -> bool:
     return False
 
 
+def session_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
+    import session_comments as session_comment_store  # noqa: PLC0415
+
+    for comment in session_comment_store.comments():
+        if scope.holds(comment["project"]) and (is_every_one or session_comment_store.is_waiting(comment)):
+            yield {"id": comment["id"], "at": comment["at"], "project": comment["project"],
+                   "place": f"session {comment['session']}", "quote": comment["quote"], "thread": comment["thread"]}
+
+
+def answer_session_comment(scope: Scope, comment_id: str, text: str) -> bool:
+    import session_comments as session_comment_store  # noqa: PLC0415
+
+    return session_comment_store.answer(comment_id, text)
+
+
 def review_correction(thread: dict, checkout: Path, file: Path, section: str) -> dict:
     """A thread of the user on a section of a file under review, or on a term of the glossary, as the collection lists it."""
     import approvals  # noqa: PLC0415
@@ -203,14 +218,19 @@ def recorded_changes(scope: Scope, is_every_one: bool) -> Iterator[dict]:
 
 def chat_messages(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     """The user's messages since the last maintenance, or of the last month with the flag on. Only their reader can tell
-    a correction from a new request."""
+    a correction from a new request. A message with the words of a comment on the same session stays out: the comment
+    already gives them."""
+    import session_comments as session_comment_store  # noqa: PLC0415
     import user_messages  # noqa: PLC0415
 
+    commented_words = {(comment["session"], " ".join(comment["text"].split())) for comment in session_comment_store.comments()}
     for project in scope.projects:
         if repository.checkout(str(project)) is None:
             continue
         since = user_messages.oldest_time() if is_every_one else user_messages.last_check(project)
         for message in user_messages.project_messages(project, since):
+            if (message.session, message.words) in commented_words:
+                continue
             sent_at = datetime.fromtimestamp(message.sent_at, timezone.utc).isoformat(timespec="milliseconds")
             # A forked session holds a copy of the message: the id goes by the message, whichever session gives it.
             message_id = hashlib.sha256(f"{message.sent_at} {message.words}".encode(errors="replace")).hexdigest()[:12]
@@ -223,6 +243,7 @@ SOURCES = {
     "page": Source("a comment on a page, or on a screen of the app", page_comments, answer_page_comment),
     "context": Source("a comment on a section of the project's markdown files", context_comments, answer_context_comment),
     "glossary": Source("a comment on a term of the glossary", glossary_comments, answer_glossary_comment),
+    "session": Source("a comment on the agent's reply in a session", session_comments, answer_session_comment),
     "kb": Source("the user's change to a note of AI KB, the agent's version of the KB", kb_changes),
     "disabled": Source("a part of a markdown file the user turned off", disabled_instructions),
     "app": Source("a term the user rewrote or deleted, a page they renamed or deleted, a markdown file they deleted",

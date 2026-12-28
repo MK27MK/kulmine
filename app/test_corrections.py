@@ -16,6 +16,7 @@ import ai_copy  # noqa: E402
 import corrections  # noqa: E402
 import kb  # noqa: E402
 import page_data  # noqa: E402
+import session_comments  # noqa: E402
 from kb_sides import AI, MINE  # noqa: E402
 from test_ai_copy import run_git  # noqa: E402
 from test_kb_sides import KELLY, SHARPE, VOLATILITY, TwoSides  # noqa: E402
@@ -113,6 +114,23 @@ class Collection(AppCase):
         self.run_command("answer", on_screen["id"], "Reworded.")
         [reply] = json.loads(self.get(f"/api/page-data?page={address}")[1])["collections"]["replies"].values()
         self.assertEqual(reply["text"], "Reworded.")
+
+    def test_a_comment_on_a_session_waits_for_its_answer_in_its_project_and_everywhere(self) -> None:
+        comment_id = session_comments.add(self.root, "s1", "The tests pass.\n\nMerge it.", "Which tests?")
+        session_comments.add(self.root.parent / "blog", "s2", "Done.", "Say what.")
+        [on_session] = self.listed("--waiting")
+        self.assertEqual({part: on_session[part] for part in ("id", "project", "place", "quote")},
+                         {"id": f"session:{comment_id}", "project": str(self.root), "place": "session s1",
+                          "quote": "The tests pass.\n\nMerge it."})
+        self.assertEqual([turn["text"] for turn in on_session["thread"]], ["Which tests?"])
+        self.assertEqual(self.listed(), [on_session])
+        on_other_session = self.listed("--everywhere")[1]
+        self.assertEqual(self.run_command("done", on_session["id"]).returncode, 1)
+        for comment in (on_session, on_other_session):
+            self.assertEqual(self.run_command("answer", comment["id"], "The cart's.").returncode, 0)
+        self.assertEqual(self.listed("--everywhere"), [])
+        self.assertEqual([[turn["role"] for turn in comment["thread"]] for comment in self.listed("--all")], [["user", "agent"]])
+        self.assertEqual(self.run_command("answer", "session:gone", "x").returncode, 1)
 
     def term(self, name: str) -> dict:
         return next(term for term in json.loads(self.get("/api/glossary")[1])["terms"] if term["name"] == name)

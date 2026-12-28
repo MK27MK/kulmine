@@ -81,6 +81,16 @@ class UserMessages(unittest.TestCase):
         self.assertEqual(self.user_words(), ["Now the footer"])
         self.assertEqual(self.user_words("--all"), ["Shorter, please", "Now the footer"])
 
+    def test_a_message_with_the_words_of_a_comment_on_its_session_shows_as_the_comment_alone(self) -> None:
+        self.ask("Name the\nfailed test")
+        self.ask("Name the failed test", session="s2")
+        subprocess.run([sys.executable, str(CORRECTIONS.with_name("session_comments.py")), "add"], cwd=self.root, check=True,
+                       env={**self.env, "CLAUDE_CODE_SESSION_ID": "s1"}, capture_output=True, text=True,
+                       input=json.dumps({"quote": "One test fails.", "text": "Name the failed\ntest"}))
+        in_other_session, comment = self.listed()
+        self.assertEqual((in_other_session["place"], in_other_session["user"]), ("session s2", "Name the failed test"))
+        self.assertEqual((comment["place"], comment["quote"]), ("session s1", "One test fails."))
+
     def test_only_the_users_own_requests_count(self) -> None:
         self.record({"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "a price"}]}})

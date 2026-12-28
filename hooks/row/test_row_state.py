@@ -42,7 +42,7 @@ class RowState(unittest.TestCase):
         return self.run_python("app/page_data.py", "put", str(page), "comments", "-", json.dumps({"text": "Why?"}))
 
     def test_a_comment_on_a_page_counts_until_the_agent_answers_it(self) -> None:
-        self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 0, "glossary": 0})
+        self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 0, "glossary": 0, "sessions": 0})
         comment_id = self.comment_on(self.page)
         self.assertEqual(self.row_state()["nOfComments"]["pages"], 1)
         self.run_python("app/corrections.py", "answer", f"page:{comment_id}", "Because.")
@@ -63,13 +63,28 @@ class RowState(unittest.TestCase):
         (self.repository / ".kulmine" / "approvals.json").write_text(json.dumps({
             "files": {}, "comments": comments_on(path="README.md", key="Shop"),
             "glossary": {"approved": {}, "comments": comments_on(term="Order")}}))
-        self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 1, "glossary": 1})
+        self.assertEqual(self.row_state()["nOfComments"], {"pages": 0, "context": 1, "glossary": 1, "sessions": 0})
+
+    def test_a_session_comment_counts_until_answered_and_its_answer_shows_until_read(self) -> None:
+        self.environment["CLAUDE_CODE_SESSION_ID"] = "s1"
+        comment = {"quote": "The tests pass.", "text": "-- Which ones?"}
+        comment_id = subprocess.run([sys.executable, str(PLUGIN / "app/session_comments.py"), "add"], input=json.dumps(comment),
+                                    cwd=self.repository, env=self.environment, capture_output=True, text=True,
+                                    check=True).stdout.strip()
+        self.assertEqual((self.row_state()["nOfComments"]["sessions"], self.row_state()["answers"]), (1, []))
+        self.run_python("app/corrections.py", "answer", f"session:{comment_id}", "The cart's.")
+        row_state = self.row_state()
+        self.assertEqual(row_state["nOfComments"]["sessions"], 0)
+        self.assertEqual(row_state["answers"], [{"id": comment_id, "quote": "The tests pass.", "comment": "-- Which ones?",
+                                                 "answer": "The cart's."}])
+        self.run_python("app/session_comments.py", "mark-read", comment_id)
+        self.assertEqual(self.row_state()["answers"], [])
 
     def test_the_verifier_off_leaves_the_rest_of_the_row(self) -> None:
         self.environment["KULMINE_VERIFY"] = "off"
         row_state = self.row_state()
         self.assertIsNone(row_state["verification"])
-        self.assertEqual(row_state["nOfComments"], {"pages": 0, "context": 0, "glossary": 0})
+        self.assertEqual(row_state["nOfComments"], {"pages": 0, "context": 0, "glossary": 0, "sessions": 0})
         self.assertEqual(row_state["nextStep"]["key"], "project")
 
     def test_the_row_proposes_the_steps_of_the_setup_one_at_a_time(self) -> None:

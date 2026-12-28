@@ -21,7 +21,7 @@ import settings  # noqa: E402
 PLUGIN = architecture.PLUGIN
 # The verbs a hook's name starts with. A new hook may add its own, in the imperative.
 IMPERATIVE_VERBS = frozenset("""
-block check deny end greet hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
+block check comment deny end greet hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
 """.split())
 FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
 
