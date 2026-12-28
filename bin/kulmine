@@ -13,8 +13,8 @@
                                         settings (the parts of kulmine the project turns on and off), and each page:
                                         SCREEN can be a page's file in .kulmine/pages
 
-  kulmine app [--no-open]               builds kulmine's desktop app for macOS, puts it in ~/Applications and opens
-                                        it: one window for all your projects
+  kulmine app [--no-open]               builds kulmine's desktop app for macOS, puts it in /Applications and opens
+                                        it: one window for all your projects. From then on the app updates itself
   kulmine projects                      prints the folder of each project in the app's sidebar, one per line
   kulmine projects add PATH             adds the project of the git repository around PATH to the sidebar
   kulmine projects remove PATH          takes a project out of the sidebar; its files stay

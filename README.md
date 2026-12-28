@@ -52,7 +52,13 @@ The app opens in your browser. On macOS it can have a window of its own, where e
 kulmine app
 ```
 
-The command builds the desktop app on your computer with the Command Line Tools for Xcode and puts it in `~/Applications`. From then on **Open kulmine** and `kulmine open` open it instead of the browser, unless you set the `BROWSER` environment variable. After an update of kulmine the desktop app rebuilds itself when you open it, and the new build runs from the next launch.
+The command builds the desktop app on your computer with the Command Line Tools for Xcode and puts it in `/Applications`, where Spotlight finds it like any other app. From then on **Open kulmine** and `kulmine open` open it instead of the browser, unless you set the `BROWSER` environment variable. The first time, macOS asks you to let kulmine read the folders that hold your projects.
+
+The desktop app follows every update of kulmine by itself:
+
+- An app that is closed updates when you open it, in about ten seconds.
+- In an app that is open, a new version of a screen loads where you were, once you have no unsaved text on it.
+- When the app itself changed, it asks you to restart as you come back to it, then reopens your projects and pages. After **Later**, the restart waits in the **kulmine** menu.
 
 The dock at the bottom of the app's window leads to the five sections of the project:
 

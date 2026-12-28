@@ -25,4 +25,8 @@ The desktop app is a small macOS program in Swift that shows kulmine's local web
 
 - Windows and Linux keep the browser, with the same sidebar.
 - The first build takes about a minute, and macOS may ask to install its Command Line Tools before it.
-- A new screen needs no change to the desktop app. A change to the Swift code reaches the user when the app rebuilds itself after an update of kulmine.
+- A new screen needs no change to the desktop app: the open screen loads itself again.
+- The app updates itself, since it is the only one to know that it is open. It compares its version, a hash of its source, with the copy of kulmine that Claude Code loads: at every launch, when the user comes back to it and every five minutes. A build that fails leaves the working app in place.
+- The app proposes a restart by the conventions of [Sparkle](https://sparkle-project.org/documentation/), the updater of most macOS apps, with code of its own: Sparkle downloads signed releases, and here each computer builds its app.
+- The app checks for updates only while it is open, so the first launch after a change to the Swift code waits for the build, about ten seconds. A background service would save that wait and stay on the user's computer for good.
+- Every build is signed under the same identifier, so macOS keeps the user's permission to read a folder across updates. Any program built on the same computer under that identifier would share the permission. A paid developer certificate would close that gap.
