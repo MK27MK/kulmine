@@ -260,7 +260,7 @@
               "file": "app/page_tools.js",
               "name": "Page tools",
               "says": "Lets you comment on a passage, mark it for later or save it as a note.",
-              "files": ["app/passages.js", "app/selection_toolbar.js", "app/page_store.js", "app/shared.js"]
+              "files": ["app/passages.js", "app/formula_text.js", "app/selection_toolbar.js", "app/page_store.js", "app/shared.js"]
             },
             {
               "file": "app/later.js",

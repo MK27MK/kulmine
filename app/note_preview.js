@@ -6,7 +6,7 @@
 // of the note reaches the KB as it happens. A passage of the page opens under a title the user can change. When the
 // KB has a note with that title, the passage goes at its end, and there too the user's save writes it.
 import {iconHTML, rich, toolHTML} from "/actions.js";
-import {addStyle, attach, closeOnEscape, post, showMark, toast} from "/shared.js";
+import {addStyle, attach, closeOnEscape, openAddress, post, showMark, toast} from "/shared.js";
 
 // The editor stays out of `.k-ui`: the reset there would undo the editor's own styles.
 addStyle(`
@@ -548,15 +548,7 @@ function say(text) {
   render();
 }
 
-// Opens the address of a link in a new tab. A browser opens no file from a web page, but a page of this project has an
-// address in the web app too.
-async function visit(address) {
-  if (!address.startsWith("file:")) return open(address, "_blank", "noopener");
-  const [, page] = address.split("/.kulmine/pages/");
-  const response = page && await fetch(`/api/page-data?page=${page}`).catch(() => null);
-  if (response?.ok && (await response.json()).file === address) return open(`/pages/${page}`, "_blank", "noopener");
-  say("The browser blocks a web page from opening a local file.");
-}
+const visit = address => openAddress(address).catch(error => say(error.message));
 
 // ---- Saving.
 // ⌘S on a note in the KB writes the pending edit at once.
