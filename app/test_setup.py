@@ -285,9 +285,21 @@ class States(OnAThrowawayComputer):
         self.git("init", "-q", "-b", "main", str(self.notes), root=self.folder)
         self.assertEqual(self.states()["kb_backup"], setup.State(MISSING, "Off"))
         kb.save_config({"kb": str(self.notes), "backup_minutes": 1})
-        self.assertIn("stay on this computer", self.states()["kb_backup"].detail)
+        self.assertEqual((self.states()["kb_backup"].status, self.states()["kb_backup"].detail),
+                         (MISSING, "Every 1 minute, on this computer alone"))
         self.git("remote", "add", "origin", "https://github.com/example/notes.git", root=self.notes)
         self.assertEqual(self.states()["kb_backup"], setup.State(READY, "Every 1 minute, to GitHub"))
+
+    def test_a_backup_on_this_computer_lacks_only_the_copy_on_github_until_the_user_declines_it(self) -> None:
+        self.write("Lamp.md", "A light.", root=self.notes)
+        self.git("init", "-q", "-b", "main", str(self.notes), root=self.folder)
+        kb.save_config({"kb": str(self.notes), "backup_minutes": 10})
+        for step in setup.STEPS:
+            self.run_command("skip", step.key)
+        self.assertEqual(self.snapshot()["suggestion"]["action"]["words"], "Copy the notes to GitHub")
+        self.run_command("skip", "kb_backup")
+        self.assertIsNone(self.snapshot()["suggestion"])
+        self.assertEqual(self.states()["kb_backup"].status, READY)
 
     def test_a_cloud_session_leaves_out_the_parts_on_the_users_computer(self) -> None:
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}):
@@ -379,7 +391,7 @@ class SkippedParts(OnAThrowawayComputer):
         self.write("PRODUCT.md", "# Product\n\n## Users\n\nHotels.\n")
         printed_list = self.run_command("skip", "product")[1]
         self.assertIn("Product direction: kulmine proposes it no more", printed_list)
-        self.assertIn("PRODUCT.md, 1 section to review, skipped", printed_list)
+        self.assertIn("PRODUCT.md, 1 section to review, proposed no more", printed_list)
         self.assertIn("Nothing to change.", self.run_command("skip", "product")[1])
 
     def test_a_part_the_user_set_up_after_skipping_it_has_its_own_state(self) -> None:
@@ -387,7 +399,7 @@ class SkippedParts(OnAThrowawayComputer):
         self.write("PRODUCT.md", "# Product\n\n[NEEDS CLARIFICATION: Who buys?]\n")
         self.assertEqual(self.states()["product"].status, WRITTEN)
         self.assertNotIn("product", self.next_step()["benefit"])
-        self.assertIn("PRODUCT.md, 1 question to answer, skipped", self.run_command()[1])
+        self.assertIn("PRODUCT.md, 1 question to answer, proposed no more", self.run_command()[1])
 
     def test_a_configuration_with_a_syntax_error_stays_as_it_is(self) -> None:
         for file, key in ((self.root / ".kulmine" / "config.json", "product"), (kb.CONFIG, "kb")):

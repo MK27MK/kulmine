@@ -45,8 +45,10 @@ class Greeting(unittest.TestCase):
                            env=self.environment, capture_output=True, check=True)
 
     def test_each_project_gets_one_greeting(self) -> None:
-        self.assertEqual(self.greeting(), "kulmine is on in shop and works as it is. 3 steps fit it to you, and the first one, "
-                                          "\"Prepare the project\", is above the prompt. You can also type /kulmine:setup.")
+        self.assertEqual(self.greeting(), "kulmine is on in shop. Claude checks its work before you see it, and builds on your "
+                                          "project's direction, your notes and your issues once you set them up. 3 steps remain, "
+                                          "and the first one, \"Prepare the project\", is above the prompt. You can also type "
+                                          "/kulmine:setup.")
         self.assertIsNone(self.greeting())
         self.assertIn("on in blog", self.greeting(self.new_project("blog")))
 
@@ -65,7 +67,7 @@ class Greeting(unittest.TestCase):
 
     def test_the_last_step_is_named_alone(self) -> None:
         self.skip("project", "kb")
-        self.assertIn("One step fits it to you, \"Connect Linear\", and it is above the prompt.", self.greeting())
+        self.assertIn("One step remains, \"Connect Linear\", above the prompt.", self.greeting())
 
     def test_a_project_without_a_step_left_gets_no_greeting(self) -> None:
         self.skip("project", "kb", "linear")

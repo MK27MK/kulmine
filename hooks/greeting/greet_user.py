@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tell the user, once per project, that kulmine is on and the number of steps that fit it to them.
+"""Tell the user, once per project, that kulmine is on, its use to them and the number of steps left to set it up.
 
 `SessionStart`: the first new session of a project with a step left shows a `systemMessage` that names the step the row
 above the prompt proposes (`row/row_state.py`), and the user's config records the project under `setup.greeted_projects`.
@@ -26,11 +26,11 @@ PATH_TO_GREETED = ("setup", "greeted_projects")
 
 def greeting(project_name: str, step: dict) -> str:
     if step["nOfStepsLeft"] == 1:
-        steps_left = f"One step fits it to you, \"{step['words']}\", and it is above the prompt."
+        steps_left = f"One step remains, \"{step['words']}\", above the prompt."
     else:
-        steps_left = (f"{step['nOfStepsLeft']} steps fit it to you, and the first one, \"{step['words']}\", is above the "
-                      "prompt.")
-    return f"kulmine is on in {project_name} and works as it is. {steps_left} You can also type /kulmine:setup."
+        steps_left = f"{step['nOfStepsLeft']} steps remain, and the first one, \"{step['words']}\", is above the prompt."
+    return (f"kulmine is on in {project_name}. Claude checks its work before you see it, and builds on your project's direction, "
+            f"your notes and your issues once you set them up. {steps_left} You can also type /kulmine:setup.")
 
 
 def first_greeting(folder: str) -> str | None:

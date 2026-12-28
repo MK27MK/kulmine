@@ -83,13 +83,13 @@ SETTINGS = (
             "To stop the commits for a session, tell the agent not to commit.",
             switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
     Setting("commit_notes", GIT, "Note on each commit",
-            "Adds a git note with the session and the agent to each commit an agent makes on this computer. Run "
-            "`kulmine blame FILE:LINE` to trace a line of code to your request.",
+            "Adds a git note with the session and the agent to each commit an agent makes on this computer. Ask Claude why a line "
+            "of code exists, and it traces the line to your request.",
             switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
     Setting("push_check", GIT, "Personal data in pushes",
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
-            "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", at the top "
-            "of Settings.",
+            "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", under "
+            "\"Yours\" in Settings.",
             switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}

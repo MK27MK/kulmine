@@ -93,7 +93,10 @@ export async function drawConnection(element, {connected_name: connectedName = "
       clearTimeout(typingPause);
       await lookAtTypedPath();
       // The user reads the private folders before they connect the notes.
-      if (shownFolder.folders.length) return privateFolders.querySelector("input").focus();
+      if (shownFolder.folders.length) {
+        privateFolders.querySelector("input").focus();
+        throw new Error("Mark the folders no session may read, then connect the notes.");
+      }
     }
     const path = isNew ? proposals.new_folder : isOther ? form.path.value : picked();
     const {name} = await post("/api/kb/connect", {path, private: formData.getAll("private"), is_new: isNew});

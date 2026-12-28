@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE))
 import setup  # noqa: E402
 import setup_api  # noqa: E402
 
+import approvals  # noqa: E402
 import desktop  # noqa: E402
 import linear  # noqa: E402
 import linear_headers  # noqa: E402
@@ -100,6 +101,13 @@ class State(SetupCase):
                     mock.patch.object(setup_api, "CLAUDE_APP", claude_app), \
                     mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": entrypoint}):
                 self.assertEqual(self.state()["next"]["action"]["link"], link)
+
+    def test_the_approvals_wait_for_a_commit_beside_the_files_of_the_forms(self) -> None:
+        self.assertEqual(self.state()["uncommitted"]["files"], [])
+        approvals_file = self.root / approvals.STORE
+        approvals_file.parent.mkdir(exist_ok=True)
+        approvals_file.write_text('{"files": {}}')
+        self.assertEqual(self.state()["uncommitted"]["files"], [".kulmine/approvals.json"])
 
     def test_a_page_of_another_site_changes_nothing(self) -> None:
         with self.assertRaises(urllib.error.HTTPError) as refusal:

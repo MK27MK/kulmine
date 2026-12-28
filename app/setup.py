@@ -73,6 +73,9 @@ class State(NamedTuple):
     n_of_open_questions: int = 0
     # The sections or the terms of the part's file no person approved.
     n_of_unapproved: int = 0
+    # The words of the button, for a part that needs another action than the one of its status.
+    action_words: str = ""
+    status_when_skipped: str = SKIPPED
     is_skipped: bool = False
 
     @property
@@ -247,10 +250,12 @@ def kb_backup_state(project: Project) -> State:
     if not backup["minutes"]:
         return State(MISSING, "Off")
     if backup["error"]:
-        return State(MISSING, f"The last backup failed: {backup['error']}")
+        return State(MISSING, f"The last backup failed: {backup['error']}", action_words="See the failed backup")
+    interval = f"Every {counted(backup['minutes'], 'minute')}"
     if not backup["has_remote"]:
-        return State(MISSING, "The commits stay on this computer: the notes have no repository on GitHub")
-    return State(READY, f"Every {counted(backup['minutes'], 'minute')}, to GitHub")
+        # A user who declines the copy on GitHub keeps a backup that works.
+        return State(MISSING, f"{interval}, on this computer alone", action_words="Copy the notes to GitHub", status_when_skipped=READY)
+    return State(READY, f"{interval}, to GitHub")
 
 
 def private_words_state(project: Project) -> State:
@@ -287,7 +292,7 @@ def reason_for_security(project: Project) -> str:
 
 
 def reason_for_backup(project: Project) -> str:
-    return "Your notes have no running backup, so a lost computer takes them along."
+    return "Your latest notes are on this computer alone, so a broken disk takes them away."
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -379,7 +384,7 @@ def state_of(part: Part, project: Project, skipped_keys: set[str]) -> State:
     if part.owner == USER and settings.is_cloud_session():
         return State(NOT_NEEDED, "It is on your computer, out of a cloud session's reach")
     state = part.find_state(project)._replace(is_skipped=part.key in skipped_keys)
-    return state._replace(status=SKIPPED) if state.is_skipped and state.status == MISSING else state
+    return state._replace(status=state.status_when_skipped) if state.is_skipped and state.status == MISSING else state
 
 
 def states(project: Project, parts: Iterable[Part] = PARTS) -> dict[str, State]:
@@ -406,7 +411,7 @@ def action_of(part: Part, state: State) -> Action:
         return Action(f"Answer {waiting_items(state)}", request=request_for(part.key))
     if state.status == WRITTEN:
         return Action(f"Review {waiting_items(state)}", f"/context#{quote(state.detail)}")
-    words = part.change if state.status == READY else part.action
+    words = state.action_words or (part.change if state.status == READY else part.action)
     if not words:
         return Action()
     return Action(words, part.screen) if part.screen else Action(words, request=request_for(part.key))
@@ -545,7 +550,7 @@ def described(state: State) -> str:
         return "Skipped"
     waiting_words = (f", {waiting_items(state)} to {'answer' if state.n_of_open_questions else 'review'}"
                      if state.status == WRITTEN else "")
-    return f"{state.detail}{waiting_words}{', skipped' if state.is_skipped else ''}"
+    return f"{state.detail}{waiting_words}{', proposed no more' if state.is_skipped else ''}"
 
 
 def way_to(action: Action) -> str:

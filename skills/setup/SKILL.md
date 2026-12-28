@@ -19,7 +19,7 @@ allowed-tools: Bash(kulmine setup *) Bash(kulmine open *) Bash(kulmine review *)
 |---|---|
 | None | `next`, or `suggestion` with its `reason` when `next` is null |
 | The key of a part or a step | That one. `part_keys_by_step` lists the parts of each step |
-| `commit` | [The forms' changes](#the-forms-changes) |
+| `commit` | [The app's changes](#the-apps-changes) |
 | A question on the parts left | None: name the parts that are `missing` or have open questions, each with its `benefit` |
 
 - Do in one go every part of the step that is `missing` or has open questions.
@@ -58,11 +58,11 @@ allowed-tools: Bash(kulmine setup *) Bash(kulmine open *) Bash(kulmine review *)
 - Run `kulmine setup skip <key>` when the user declines a part or a step, and only then.
 - Go on with the next step.
 
-## The forms' changes
+## The app's changes
 
-The forms of the Settings screen write `.kulmine/config.json`, `.mcp.json` and `.claude/settings.json` in the main checkout and leave them uncommitted.
+The web app leaves its changes to the project uncommitted: the forms write `.kulmine/config.json`, `.mcp.json` and `.claude/settings.json`, and the user's approvals go into `.kulmine/approvals.json`.
 
-- Commit each changed file of the three there, by path.
+- Commit each changed file of the four in the main checkout, by path.
 
 ## The end of a step
 
