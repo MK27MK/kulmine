@@ -155,7 +155,8 @@ class Repository(unittest.TestCase):
         self.assertIn("Build for ten shops.", self.command("given"))
 
     def test_an_import_in_a_comment_or_a_code_block_is_text(self):
-        text = "<!--\n@AGENTS.md\n-->\n# Shop\n\n```\n@AGENTS.md\n```"
+        text = ("<!--\n@AGENTS.md\n-->\n# Shop\n\n```\n@AGENTS.md\n```\n\n````\n```\n@AGENTS.md\n```\n@AGENTS.md\n````\n\nAs in\n\n"
+                "    @AGENTS.md\n\n~~~\n@AGENTS.md\n~~~")
         self.write("CLAUDE.md", f"@AGENTS.md\n{text}\n")
         self.command("claude-md", "--move")
         self.assertEqual((self.read("CLAUDE.md"), self.read("AGENTS.md")), ("@AGENTS.md\n", f"{text}\n"))
