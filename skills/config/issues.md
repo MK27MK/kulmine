@@ -66,6 +66,7 @@ Rules for every comment:
 - Work on the branch of its `gitBranchName`, which `RetrieveEntities` returns only when selected.
 - Give the pull request the issue's title, `Fixes <ID>` and a description of the diff: its changes and the steps that verify them.
 - Leave the states In Review and Done to Linear's GitHub integration. When the open pull request is missing from the issue's attachments, the integration is missing too: move the issue yourself, to In Review when the request opens (it stays In Progress in a team without that state) and to Done on merge.
+- In a project that merges its branches without pull requests, move the issue to In Review yourself when the work is ready, or leave it In Progress in a team without that state.
 - Move an issue merged without a pull request to Done once its work is on the default branch.
 - Keep the work in Linear and the code (diffs, reviews, CI) on GitHub.
 - Close a GitHub issue with a link to its Linear issue, opened for the work still to do.

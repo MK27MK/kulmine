@@ -18,6 +18,7 @@ Merges, releases and deploys stay with the user.
 
 ## The run
 
+- Tell whether the project works with pull requests from its latest merges on the default branch.
 - Follow `issues.md` of `kulmine:config` for the tracker, the order of the issues, their states, branches and comments.
 - List every issue in Todo before you start the first.
 - Finish one issue before you start the next, so a run that stops early leaves finished work behind.
@@ -32,7 +33,8 @@ Merges, releases and deploys stay with the user.
 ## Each issue
 
 - Work in a worktree under `.claude/worktrees/`: the user may have the main checkout open.
-- Cut the issue's branch from the latest default branch, or from another issue's unmerged branch when the work builds on it.
+- Cut the issue's branch from the latest default branch, the local one when it is ahead of the remote.
+- Cut it from an unmerged branch when the work builds on that branch.
 - Settle an open point with the most sensible default.
 - Name in the result comment each choice you made and the unmerged branch the work builds on.
 - When a point changes the result and only the user can settle it, post the question as a block comment.
@@ -40,7 +42,6 @@ Merges, releases and deploys stay with the user.
 - Answer an RFC with a page of the options and your recommendation, and ask for the decision in a block comment.
 - Run the project's tests before you call the work ready.
 - Start `kulmine:verifier` with the issue's title and description as the request, unless the project's config has `settings.verification` at `off`.
-- In a project without pull requests, move the issue to In Review after the result comment, or leave it In Progress in a team that lacks that state.
 - Remove the worktree once its work is committed.
 
 ## The final message
