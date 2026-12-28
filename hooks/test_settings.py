@@ -54,13 +54,27 @@ class Choices(Project):
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {
             "language": "it", "tracker": {"kind": "linear", "team": "SHOP"}, "settings": {"verification": "off"}})
 
+    def test_a_choice_taken_back_leaves_the_file_as_it_was(self) -> None:
+        for text in ('{\n    "language": {"tracker": "it"},\n\n    "settings": {"commits": "off"}\n}', '{"language":{"tracker":"it"}}\n',
+                     '{\n\t"language": {\n\t\t"tracker": "it"\n\t}\n}\n'):
+            self.write_config(text)
+            settings.choose(self.root, "verification", "off")
+            self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")).pop("settings")["verification"], "off")
+            settings.choose(self.root, "verification", "auto")
+            self.assertEqual(self.config.read_text(encoding="utf-8"), text)
+
+    def test_a_choice_taken_back_leaves_no_file_where_there_was_none(self) -> None:
+        settings.choose(self.root, "verification", "off")
+        settings.choose(self.root, "verification", "auto")
+        self.assertFalse(self.config.exists())
+
     def test_the_default_leaves_the_file(self) -> None:
         settings.choose(self.root, "verification", "always")
         settings.choose(self.root, "reply_checks", "off")
         settings.choose(self.root, "verification", "auto")
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {"settings": {"reply_checks": "off"}})
         settings.choose(self.root, "reply_checks", "on")
-        self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {})
+        self.assertEqual(settings.read_config(self.root), {})
 
     def test_a_choice_no_setting_offers_is_refused(self) -> None:
         for key, option in (("verification", "sometimes"), ("telemetry", "on")):
@@ -115,6 +129,13 @@ class ChoicesOfARepository(Project):
                     self.assertEqual(settings.chosen("verification", self.root / "src"), "off")
                     snapshot = settings.snapshot(worktree)
                     self.assertEqual((snapshot["project"], snapshot["file"]), ("shop", str(self.config)))
+
+    def test_an_empty_file_git_tracks_stays(self) -> None:
+        self.write_config("{}\n")
+        self.git("add", ".kulmine")
+        settings.choose(self.root, "verification", "off")
+        settings.choose(self.root, "verification", "auto")
+        self.assertEqual(self.config.read_text(encoding="utf-8"), "{}\n")
 
     def test_only_the_file_of_the_main_checkout_holds_the_choices(self) -> None:
         for folder in (self.root.parent, self.root / "src"):
