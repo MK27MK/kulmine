@@ -442,6 +442,13 @@ def writes_files(command: str, cwd: str) -> bool:
     return any(map(is_writing, steps_from(command, cwd)))
 
 
+def only_reads(command: str, cwd: str) -> bool:
+    """Whether every program the command runs is known to read alone, so that a file it names stays as it is. An unknown
+    program may write the file it is given."""
+    programs = {step.program for step in steps_from(command, cwd)}
+    return bool(programs) and programs <= READ_ONLY_PROGRAMS | {"", "git", "sleep"} and not writes_files(command, cwd)
+
+
 def read_paths(command: str, cwd: str) -> list[str]:
     """The files the command prints whole or in part: the arguments of `cat`, `head`, `tail` and the like, and of a
     `sed` that does not edit in place, with the files a pattern such as `*.md` matches."""

@@ -173,6 +173,46 @@ class WrittenBySession(unittest.TestCase):
         self.assertEqual(written_by_session(self.root, calls, []), {})
         calls.__iter__.assert_not_called()
 
+    def test_a_command_that_only_reads_leaves_the_file_it_names_to_somebody_else(self) -> None:
+        for command in ("cat cart.py", "grep -n price docs/cart.py | head", "sleep 5; git diff cart.py",
+                        "grep 'git merge' cart.py > /dev/null"):
+            self.assertWritten(command, [], counts_doubts=True)
+
+    def git(self, *arguments: str) -> None:
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Ada", "-c", "user.email=ada@example.com", *arguments],
+                       check=True, capture_output=True)
+
+    def merge_prices(self) -> None:
+        """The user commits the three files on a branch, then merges it, from a terminal."""
+        self.git("commit", "-q", "--allow-empty", "-m", "Open the shop")
+        self.git("switch", "-q", "-c", "prices")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "Round prices")
+        self.git("switch", "-q", "-")
+        self.git("merge", "-q", "prices")
+
+    def test_a_merge_of_the_user_while_a_command_runs_is_theirs(self) -> None:
+        self.merge_prices()
+        for command in ("npm run format", "python3 test_cart.py cart.py", "touch notes.md"):
+            self.assertWritten(command, [], counts_doubts=True)
+        self.assertWritten("git merge -q prices", PATHS)
+        self.assertWritten("git status && git switch -q main && npm install", PATHS)
+
+    def test_a_file_changed_after_the_users_merge_is_the_sessions(self) -> None:
+        self.merge_prices()
+        (self.root / "cart.py").write_text("rounded\n")
+        self.assertWritten("npm run format", ["cart.py"])
+        self.call("Edit", file_path=str(self.root / "docs" / "cart.py"))
+        self.assertEqual(self.written(), {"cart.py", "docs/cart.py"})
+
+    def test_the_approvals_are_the_users(self) -> None:
+        approvals = self.root / ".kulmine" / "approvals.json"
+        approvals.parent.mkdir()
+        approvals.write_text("{}")
+        self.call("Bash", command="npm run format")
+        calls = writing_calls(str(self.transcript))
+        self.assertEqual(written_by_session(self.root, calls, [".kulmine/approvals.json"]), {})
+
     def test_a_stash_gives_back_everybodys_changes(self) -> None:
         for command in ("git stash -q && git merge main && git stash pop", "git pull -q --rebase",
                         "git rebase --autostash main"):

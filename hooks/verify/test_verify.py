@@ -173,6 +173,18 @@ class Verifier(Session):
         (self.repo / "app.py").write_text("print('written by another session')\n")
         self.assertIsNone(self.stop())
 
+    def test_a_merge_of_the_user_while_a_command_runs_ends_the_turn(self):
+        git(self.repo, "switch", "-q", "-c", "export")
+        (self.repo / "app.py").write_text("print('merged')\n")
+        git(self.repo, "commit", "-q", "-am", "export")
+        git(self.repo, "switch", "-q", "-")
+        self.type_prompt("Is the export ready?")
+        for command in ("grep -rn 'print' app.py > /dev/null", "npm run format"):
+            self.log({"type": "assistant", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": f"w{command}", "name": "Bash", "input": {"command": command}}]}})
+        git(self.repo, "merge", "-q", "export")
+        self.assertIsNone(self.stop())
+
     def test_code_a_shell_command_wrote_counts(self):
         self.write("app.py", "print('v2')\n", {"command": "sed -i '' 's/v1/v2/' app.py"})
         self.assertIn("app.py", self.stop()["reason"])
