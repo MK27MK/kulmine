@@ -4,7 +4,7 @@ A job is work with several phases, such as creating a website. A meta-task is th
 
 ## Before the first question
 
-- Find the job's map among the notes the hook lists for the message, or with `kulmine kb search --agents` and the job's name.
+- Find the job's map in the list of procedures at the start of the session, or with `kulmine kb search --agents` and the job's name.
 - Read the whole map.
 - Learn a job without a map by [learning.md](learning.md).
 - Give it a state file all the same.

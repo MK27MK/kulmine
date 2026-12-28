@@ -17,7 +17,7 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 - Put a new criterion in the note on the meta-task, in place of the weakest one, before you open another note.
 - Rewrite the note when a result contradicts it: a second version below the first leaves the next reader to choose.
 - Name the note with the words a request for that job would use: the search matches them.
-- List in `aliases` the short forms of that request, verb included ("let's build the website", "redo the website"): the search compares whole words, so "build" misses "building".
+- List in `aliases` one short request for each other name of the job's result ("build a website", "make a landing page"): the search matches the name of the result, whatever the verb.
 - Open its one-line `summary` with "Know-how": the next session tells your knowledge from the user's by it.
 - Link the user's notes the know-how builds on.
 - Link each step to the primary source behind it.

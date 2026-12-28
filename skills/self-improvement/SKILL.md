@@ -6,7 +6,7 @@ allowed-tools: Bash(kulmine review *)
 
 # Self-improvement
 
-Each session leaves the user and you better than before: the user's new knowledge stays in their notes in their own words, and your know-how in your branch of the knowledge base (KB). A hook hands you the notes on the subject of each message; in a subagent, find them with `kulmine kb search` and the subject's words.
+Each session leaves the user and you better than before: the user's new knowledge stays in their notes in their own words, and your know-how in your branch of the knowledge base (KB). Hooks list the procedures of the KB when a session starts and the notes each message calls for; in a subagent, find them with `kulmine kb search` and the subject's words.
 
 - **Learning phase**: when the user asks to learn a job together, until its result convinces them: [learning.md](learning.md).
 - **Jobs**: when the work has several phases, such as creating a website, at its start and each time a session resumes it: [jobs.md](jobs.md).
