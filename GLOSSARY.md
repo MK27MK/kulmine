@@ -50,5 +50,13 @@ _Avoid_: Human-agent experience
 **Harness files**:
 The files that instruct an agent: `CLAUDE.md`, `AGENTS.md`, skills, subagents, rules, hooks, output styles, and commands
 
+**Guide**:
+A part of the harness that steers the agent before it acts, so that its first attempt is more likely to be right, such as a rule, a skill or a hook that adds instructions to a message. The term comes from [harness engineering](https://martinfowler.com/articles/harness-engineering.html).
+_Avoid_: Feedforward control
+
+**Sensor**:
+A part of the harness that observes what the agent did and reports back, so that the agent corrects itself, such as a test, a linter, the Stop hook that checks each reply or the `kulmine:verifier` subagent. The sensors of kulmine form its verification layer.
+_Avoid_: Feedback control
+
 **Project context**:
 The written knowledge of a project: its docs, briefs, decisions, glossary terms, tracker issues and any other `*.md` file about the project in general, but not its harness files, which instruct the agent.
