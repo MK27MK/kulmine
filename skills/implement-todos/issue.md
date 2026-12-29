@@ -1,37 +1,14 @@
 # One issue of a run
 
-You implement one issue of the project's Todo column, while other agents implement others in the same repository. The user is away and has asked for the actions listed at the top of [SKILL.md](SKILL.md).
+You implement one Todo issue while other agents implement others. The user is away and has asked for the actions at the top of [SKILL.md](SKILL.md). [issues.md](../config/issues.md) gives states, branch and comments.
 
-- Follow [issues.md](../config/issues.md) for the issue's states, branch and comments.
-- Leave the other issues, their branches and their worktrees alone.
+- Touch only your own issue, its branch and its worktree: the starting agent takes the merge, the deploy and the push of the default branch.
+- Work in a worktree under `.claude/worktrees/`, on the issue branch cut from the base your prompt names, or continued from an earlier run, and remove it at the end.
+- Settle an open point with the most sensible default, and name your choices and an unmerged base branch in the result comment.
+- Answer an RFC with a page of the options (`kulmine:pages`).
+- Ask in a block comment, with your recommendation, for the decision on an RFC or on a point only the user can settle, and put the issue back in Todo.
+- Commit your work, unfinished too, before you stop.
+- Start each server on a free port, on test data in a folder of its own, and stop only the processes you started.
+- Run all the project's tests once, on the final code, then start `kulmine:verifier` with the issue and your worktree path, unless the project config has `settings.verification` at `off`.
 
-## The branch
-
-- Work in a worktree under `.claude/worktrees/`: the user may have the main checkout open.
-- Cut the issue's branch from the base your prompt names.
-- Continue on the issue's branch when an earlier run left commits there.
-- Commit unfinished work too, before you stop.
-- Remove the worktree at the end, after the checks.
-
-## The work
-
-- Settle an open point with the most sensible default.
-- Name each choice you made in the result comment.
-- Name the unmerged branch the work builds on in the result comment.
-- When a point changes the result and only the user can settle it, post the question as a block comment.
-- Put an issue that waits for the user back in Todo.
-- Answer an RFC with a page of the options and your recommendation.
-- Ask for the RFC's decision in a block comment.
-
-## The checks
-
-An issue without changes to the code, such as an RFC, needs none of them.
-
-- Start each server on a free port, with test data in a folder of its own: the other agents may run the same app at the same time.
-- Stop only the processes you started.
-- Run the project's tests before you call the work ready.
-- Start `kulmine:verifier` with the issue's title and description and the path of your worktree as the request, unless the project's config has `settings.verification` at `off`.
-
-## Your report
-
-End with the issue's ID, its branch or pull request, and its result or its question for the user.
+End with the issue ID, its branch or pull request, its result or its question for the user, and the issue you opened for each fault you left.

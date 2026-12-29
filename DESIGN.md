@@ -45,7 +45,7 @@ Every colour comes from the variables at the top of `@app/workspace.css`, each w
 
 ## Motion
 
-- Animate only the changed element, for at most 200 ms.
+- Animate only the changed element, for at most 200 ms. The map of the Architecture screen takes up to 400 ms to turn into another drawing.
 - Drop every animation under `prefers-reduced-motion`.
 
 ## Voice & Content Strategy
@@ -87,5 +87,5 @@ The user approves a file under review as a whole, by section, or by element of a
 
 - Keep the focus on the same thing after a redraw, and give it back to the opener when a panel closes.
 - Make every action reachable with the keyboard, and at least 44 px wide on a touch screen.
-- Give each action one key throughout the app: ⌘K and / open the search, ⌘Z takes back the last change.
+- Give each action one key throughout the app: ⌘K and / open the search, ⌘Z takes back the last change. Where the user types, a single letter is text, so the key there has modifiers: Comment is C on Context and ⌥⌘M on the KB screen.
 - Check a change in light and in dark, at 1440 px and at 390 px.

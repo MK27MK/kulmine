@@ -48,6 +48,8 @@ const DRAWINGS = {
   // The ways around.
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   back: '<path d="m15 6-6 6 6 6"/>',
+  arrowLeft: '<path d="M19 12H5"/><path d="m12 5-7 7 7 7"/>',
+  arrowRight: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
   next: '<path d="m9 6 6 6-6 6"/>',
   down: '<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
@@ -95,6 +97,8 @@ export const ACTIONS = {
   close: {icon: "close", name: "Close", key: "Esc"},
   removeProject: {icon: "close", name: "Remove from the sidebar"},
   back: {icon: "back", name: "Back"},
+  stepBack: {icon: "arrowLeft", name: "Back"},
+  stepForward: {icon: "arrowRight", name: "Forward"},
   previous: {icon: "back", name: "Previous", key: "←"},
   next: {icon: "next", name: "Next", key: "→"},
   nextToReview: {icon: "down", name: "Next to review", key: "J"},

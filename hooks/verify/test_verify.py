@@ -769,12 +769,12 @@ class Row(Session):
         switch.write_text("")
         self.assertEqual(self.row(), {"choice": "always", "isSwitchedOff": True})
 
-    def test_the_row_has_no_verification_while_the_verifier_is_off(self):
+    def test_the_row_says_that_the_verifier_is_off(self):
         self.choose("off")
-        self.assertIsNone(self.row())
+        self.assertEqual(self.row(), {"choice": "off", "isSwitchedOff": False})
         self.choose("auto")
         self.env["KULMINE_VERIFY"] = "off"
-        self.assertIsNone(self.row())
+        self.assertEqual(self.row(), {"choice": "off", "isSwitchedOff": False})
 
 
 class Classification(unittest.TestCase):

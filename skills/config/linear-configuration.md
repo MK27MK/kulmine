@@ -1,40 +1,20 @@
-# Connecting a project's Linear workspace
+# Project connection to a Linear workspace
 
-The claude.ai Linear connector, and any OAuth sign-in to `https://mcp.linear.app/mcp`, hold one workspace for every project. kulmine gives each project its own MCP server, `linear-<workspace>`, with a credential of that workspace. Projects in different workspaces stay independent, and their worktrees and clones get the server too.
+kulmine gives each project its own MCP server, `linear-<workspace>`, since the claude.ai Linear connector holds one workspace for every project. The credential decides the author Linear shows, and neither takes a paid seat:
 
-The credential decides whose name Linear shows on the agent's work:
+- **Agent's own user** (default): an OAuth app only a workspace admin can create, for the public teams.
+- **User** (`--me`): a personal API key, for the user's teams.
 
-| | The agent's own user (default) | The user (`--me`) |
-|---|---|---|
-| Credential | An OAuth app with client credentials | A personal API key |
-| Author of issues, comments and status changes | The app, with its name and icon | The user |
-| Paid seat (a billable user license in Linear) | None | None beyond the user's own |
-| Who can create it | A workspace admin | A member, unless an admin forbids it |
-| Teams it reaches | The public ones; an admin changes them on the app's page | The user's |
+## User's steps
 
-## The user's steps
+The user creates the credential in a form. Open it for them:
 
-The user creates the credential, pastes it and picks the team in a form of the Settings screen, which links to Linear's page for each kind of credential. Open the form for the user:
-
-- `kulmine open 'settings#linear' --open` connects the project, also with a workspace this computer already reaches.
-- `kulmine open 'settings#linear_sign_in' --open` signs this computer in to the workspace the project names.
-
-In a terminal, `kulmine linear` asks for the same credential, once `.kulmine/config.json` names the team. There `--agent` and `--me` switch a connected workspace to the other identity.
-
-Forms and command check that the credential reaches the team and keep it in `~/.config/kulmine/linear.json`, outside every committed file. Connecting the project also writes the workspace's name into `.kulmine/config.json`, the server into `.mcp.json`, in place of any other Linear server there, and its approval into `.claude/settings.json`. The server's `headersHelper`, the command Claude Code runs for the request headers, reads the credential and renews the app's 30-day token.
+- `kulmine open 'settings#linear' --open` connects the project to a team.
+- `kulmine open 'settings#linear_sign_in' --open` signs this computer in to the project's workspace, as `kulmine linear` does in a terminal.
 
 ## Your steps
 
-- Commit the three project files by "The app's changes" in [setup.md](setup.md), unless git ignores them.
+- Commit the files by "App changes" in [setup.md](setup.md), unless git ignores them.
 - After a switch of identity, ask the user to run `kulmine linear` in the workspace's other projects too.
-- Merge the new `.mcp.json` into the open branches: the helper in an older one reads only a personal key.
-- Ask the user to restart the session, after the other steps of a setup: the `mcp__linear-<workspace>__*` tools load when a session starts.
-- Check with `GetCurrentUser` that the new session signs as the chosen user.
-
-## Cloud sessions
-
-A cloud session starts without `~/.config/kulmine/linear.json` and skips the `headersHelper` of a repository. There the credential is a network secret of the project's cloud environment, so each workspace needs an environment of its own: [cloud-sessions.md](cloud-sessions.md).
-
-## Session start
-
-Every session says at its start which tools reach the project's workspace, or which form is still to fill in. When the agent has its own user, kulmine marks as unreviewed an issue the app wrote and no person has edited since.
+- Merge the new `.mcp.json` into the open branches: an old one reads only a personal key.
+- Ask the user to restart the session last, since the `mcp__linear-<workspace>__*` tools load at its start, then check the identity with `GetCurrentUser`.

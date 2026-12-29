@@ -1,38 +1,43 @@
 ---
 name: pages
-description: Builds and opens a kulmine HTML page, the format in which the agent answers the user for everything long or interactive that doesn't fit in a chat reply. Use it for every page (plans, specs, explanations, comparisons, reviews, research, reports, questions) and when a page must collect the user's choices and bring them back to the agent.
+description: Use when an answer is too long or too interactive for a chat reply (a plan, spec, explanation, comparison, review, research, report or set of questions), or when a page must bring the user's choices back to you.
 ---
 
 # Pages
 
-A page is worth its effect on the reader divided by the effort it asks of them. It is a project file served by kulmine's local web app: the file is the context you hand to whoever works next (a new session, a subagent, a reviewer), the web app is where the user opens it.
+A page is a project file served by kulmine's local web app, worth its effect on the reader divided by the effort it asks of them.
 
-1. **Place.** `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" path <type> <name>` prints `.kulmine/pages/<type>/<name>.html` and creates its folder. The Pages screen shows one shelf per type, so reuse a type (`plan`, `review`, `report`) before you add one. With a tracker in the config (`pages.py config`) the folder is outside git and the page lives in its issue: follow "Pages in issues" in `kulmine:config`; without one, the folder goes into git.
-2. **Cut.** Decide the content before you write it.
-   - State the page's one answer to the user's question in a sentence; that sentence opens the page.
-   - Keep a block only if the reader needs it to accept or use that answer.
-   - Leave out the facts the user's KB and the conversation already establish.
-3. **Write.** The page is one self-contained file: styles, scripts and pictures inline, libraries only from cdnjs. Design the page around its subject and define the tokens `--bg --surface --ink --muted --line --accent` (for the dark theme too): the shared components use them.
-   - Lay out and animate the page by the KB's know-how on interface design. Find it with `kulmine kb search` and with `kulmine kb search --agents`, your own branch, in the language of the KB's notes.
-   - Take the examples and the tools for the page from the `0-resources` note of that field.
-   - An action that most apps show with the same icon (save, undo, redo, delete, copy, search, close, settings) gets that icon as inline SVG instead of the word, with the name in `aria-label` and in a tooltip with its shortcut.
-   - A page that edits something (text, a list, a layout, a configuration) has undo and redo, as buttons and on ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y elsewhere); inside a text field the field's own undo wins.
-   - Show each piece of information in the form the reader grasps fastest: a picture for a trend, a mechanism, a geometry or quantities to compare, a table for several attributes side by side, words for the rest. The picture sits in the block that makes the claim.
-   - Make a claim that carries the answer interactive when it has something to touch (a parameter, a mechanism, a set of cases, a choice), so the reader sees the effect of each change.
-   - Write all mathematics (formulas, symbols, variables) in LaTeX, `\(…\)` inline and `\[…\]` on its own line, never as Unicode, `<sup>`/`<sub>` or an image. Render it with KaTeX from cdnjs: `katex.min.css`, `katex.min.js` and `contrib/auto-render.min.js` from `https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/`, then `renderMathInElement(document.body, {throwOnError: false})` once the content is in place, and again on every part your script draws later.
-   - Keep each topic in one block with everything the reader needs to judge it, and link to that block from anywhere else: a phrase like "see below" means the topic is split.
-   - Give each topic block a stable `id` and `data-k-section`, in the HTML rather than drawn by your script: an updated page leads the reader to the paragraph, card, list item or table row changed inside them since their last visit, and only these blocks count; a wholly new section or card counts once, as itself.
-   - A report of a change to an app gives the `kulmine:verifier` verdict, a screenshot for each flow it ran and the flows it could not verify, and opens with the defects still open after its last round.
-   - On a page longer than about three screens, put the parts read at different moments in tabs, each a #name on the hash: the first holds the result and any choice you are waiting for.
-4. **Collect the choices.** If the page asks the user something, put `<!-- kulmine:component -->` before your scripts, so `component.html` lands there when you stamp the page. Then use:
-   - `kulmine.interview(el, {areas, questions})`: one question at a time, with a summary. `areas`: `{key: {label, color}}`. Each question: `{id, area, short, topic, q, why, viz, multi, opts: [{t, d, viz, rec}]}`; `viz` is your own inline SVG or HTML, rendered inside the card.
-   - `data-k-id="cart"`, `data-k-label="The cart branch"`, `data-k-options="Merge cart|Keep cart"` on an element: the component draws one button for each label between the bars, inside that element. Name each label after the action it starts. End a single label with a bar (`"Keep it, for now|"`): without a bar, its commas split it.
-   - `kulmine.put(id, label, value, note)`: an entry of the reply from a control of yours; send only what changed.
-   - `<div data-k-reply data-k-title="…">` below the choices, always: it composes the reply, saves it for you and lets the user copy it.
-5. **Check.** Open the file in the Browser pane at 390 px and at 720 px wide and run `scripts/check.js` with the JavaScript tool, on every question of an interview, then the steps of `interface-check.md`; fix the page until they return []. A screenshot is no check, and rerunning the script is no review loop. Never set `overflow:visible` on an svg.
-6. **Open.** Before every update run `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" stamp <file>`: it copies the component in and records which version last changed each section. Then run `kulmine open <file> --no-open` and give the user the address it prints; the same file keeps the same address.
-7. **Read the reply.** When the user writes "done", read the `latest` document of `kulmine page data <file> replies`; if it's missing, ask them to paste the copied reply. When the user asks what a passage means, the passage failed: answer, and rewrite it in the page with the field's term and its consequence.
+## File
 
-- Answer with `kulmine:self-improvement` the comments the user leaves on any passage of a page the web app serves.
-- A later round on the same question (the next questions of an interview, a revised plan) updates the same page: same file, same link.
-- A report of work done is a new page, type `report`, under a new name, holding only what this turn did and found, with a link to the page it follows up: never update an earlier report with the new work added.
+- Get its path from `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" path <type> <name>`, and reuse a type (`plan`, `review`, `report`) before you add one: the Pages screen groups the pages by type.
+- With a tracker in the config (`pages.py config`), follow "Pages in issues" in `kulmine:config`.
+- Update the same file for a later round on the same question, but give each report of finished work a new page with a link to the earlier one.
+
+## Content
+
+- Show a trend, a mechanism, a geometry or quantities as a picture, and several attributes as a table.
+- Make the central claim interactive when it has something to touch, such as a parameter or a set of cases.
+- Give a report of a change to an app the `kulmine:verifier` verdict, a screenshot for each flow it ran, the flows it could not verify and, first, the open defects.
+- Split a page longer than about three screens into tabs, each a #name on the hash, with the result and any pending choice in the first.
+
+## Code
+
+- Write one self-contained file, with libraries only from cdnjs.
+- Define the tokens `--bg --surface --ink --muted --line --accent`, for the dark theme too: the shared components use them.
+- Design by the KB skills on interface design (`kulmine kb search`, and `--agents` for your own branch) and that field's `0-resources` note.
+- Show a common action (save, undo, copy, search, close) as an inline SVG icon, with its name in `aria-label` and in a tooltip with the shortcut.
+- Give a page that edits something undo and redo, as buttons and shortcuts, outside its text fields.
+- Write mathematics in LaTeX, `\(…\)` inline and `\[…\]` on its own line, rendered with KaTeX and its `contrib/auto-render.min.js` from `https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/`, also on each part a script draws later.
+- Give each topic block a stable `id` and `data-k-section` in the HTML: an updated page leads the reader to the changes inside these blocks alone.
+
+## User choices
+
+Put `<!-- kulmine:component -->` before your scripts: the stamp command puts `component.html` there, with an interview, option buttons and the reply, explained at the top of its script.
+
+When the user writes "done", the reply is the `latest` document of `kulmine page data <file> replies`. If it is missing, ask them to paste the copied reply.
+
+## Check and delivery
+
+1. In the Browser pane at 390 and 720 px wide, run `scripts/check.js` with the JavaScript tool, on every question of an interview too, until it returns []. Then follow [interface-check.md](interface-check.md).
+2. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" stamp <file>` before every update.
+3. Run `kulmine open <file> --no-open` and give the user the address it prints.

@@ -1,8 +1,8 @@
 """Find the results a message asks for: "sito" in "fammi un sito", "logo" in "we need a new logo for the bar".
 
-A request is a general verb of making or wanting ("fammi", "we need") with the result as its object. It tells the job where
+A request is a general verb of making or wanting ("fammi", "we need") with the result as its object. It tells the task where
 the words alone do not: "fammi un backup del sito" holds "sito" too, and asks for a backup. The object of a verb that only
-handles a file ("rinomina il logo") asks for no job at all. The verbs are Italian and English.
+handles a file ("rinomina il logo") asks for no task at all. The verbs are Italian and English.
 """
 
 from __future__ import annotations
@@ -108,10 +108,10 @@ def clauses(message: str) -> list[tuple[list[str], str]]:
     return [(words, clause) for clause in CLAUSE.findall(text) if (words := kb.WORD.findall(clause))]
 
 
-def made_result(job_name: str) -> list[str]:
-    """The words of the result the job makes: "sito" of "fare un sito", "landing page" of itself. Empty for the name of a change
+def made_result(task_name: str) -> list[str]:
+    """The words of the result the task makes: "sito" of "fare un sito", "landing page" of itself. Empty for the name of a change
     ("scegli i colori"), since that name is a request in full."""
-    first_word, *others = kb.WORD.findall(kb.comparable(job_name)) or [""]
+    first_word, *others = kb.WORD.findall(kb.comparable(task_name)) or [""]
     if not others or not (others[0] in ARTICLES or INFINITIVE.fullmatch(first_word)):
         return [first_word, *others]
     return noun(others) if MAKING.fullmatch(first_word) else []

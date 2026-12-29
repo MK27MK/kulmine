@@ -2,7 +2,8 @@
 // in the side panel with the agent's answers. A click on a tinted passage opens its thread.
 // Comments live in the page's store as `comments` (kind: "selection", quote: the selected passage, section: the id of its
 // section or "", nth: how many times the section holds the quote before it, missing in older comments, text: the comment,
-// at: the ISO time it was saved, view: on a screen with several views, the address of the commented one) and `replies`
+// at: the ISO time it was saved, view: on a screen with several views, the address of the commented one, is_closed: whether it is
+// out of the agent's reach, as on a deleted note) and `replies`
 // (comment: the id it answers, role: "user" or "agent", text, at). The agent reads and answers them with
 // `kulmine corrections`.
 import {toolHTML} from "/actions.js";
@@ -43,7 +44,8 @@ addStyle(`
     .k-cm-button.k-cm-primary:hover { color: var(--k-bg); opacity: .88; } }
   @media (pointer: coarse) { .k-cm-quote, .k-cm-thread textarea { min-height: 44px; } .k-cm-button { height: 44px; }
     .k-cm-quote { padding: 8px 0; } .k-cm-about .k-tool { margin-top: 0; } .k-cm-thread textarea { font-size: 16px; } }`, `
-  ::highlight(k-comment) { background-color: color-mix(in srgb, var(--k-accent) 22%, transparent); }`);
+  :root { --k-comment: color-mix(in srgb, var(--k-accent) 22%, transparent); }
+  ::highlight(k-comment) { background-color: var(--k-comment); }`);
 
 /** The links of a drawn markdown. */
 const LINK = ".k-markdown :is([data-href], .k-md-wikilink)";
@@ -86,8 +88,14 @@ function tellChange({label, takeBack}) {
  * gives `views`: `now()` is the address of the view on the screen, and `open(address)` shows another. A comment with a `place`,
  * the name of its file, shows it over the quote. `findButton()` gives the button that opens the panel where `button` is out of
  * reach. `openLink(link)` follows a link of an answer. `keepChange(change)` puts a sent or deleted comment in the history of
- * the screen, as `Changes` of changes.js does; a page has no history, so there the toast alone takes it back. */
-export function startComments({store, button, views = null, findButton = () => button, openLink = openWebLink, keepChange = tellChange}) {
+ * the screen, as `Changes` of changes.js does; a page has no history, so there the toast alone takes it back.
+ *
+ * A screen that finds its passages by itself gives `passages`: `describe(selected)` returns the words that find a passage again,
+ * `tint(comments)` tints the ones of the comments, the comment being written included, and `show(comment)` brings one into view
+ * and returns its box, null after it has told the user why it can't. Such a screen opens the thread of a tinted passage with
+ * `openThread`. */
+export function startComments({store, button, views = null, findButton = () => button, openLink = openWebLink, keepChange = tellChange,
+  passages = null}) {
   let comments = [];
   let replies = [];
   let isLoaded = false;
@@ -109,7 +117,7 @@ export function startComments({store, button, views = null, findButton = () => b
 
   const thread = comment => [{role: "user", text: comment.text}, ...(comment.reply ? [{role: "agent", text: comment.reply}] : []),
     ...replies.filter(reply => reply.comment === comment.id)];
-  const isWaiting = comment => thread(comment).at(-1).role !== "agent";
+  const isWaiting = comment => !comment.is_closed && thread(comment).at(-1).role !== "agent";
 
   store.onChange(collections => {
     comments = documents(collections.comments).sort(byTime);
@@ -119,6 +127,7 @@ export function startComments({store, button, views = null, findButton = () => b
   });
 
   function tint() {
+    if (passages) return passages.tint([...comments, ...(passage ? [passage] : [])]);
     if (!window.Highlight) return;
     // A section missing from the page is in another view of the screen, so this view skips its comments.
     const isInOtherView = ({view, section}) => Boolean(view && section) && !document.getElementById(section);
@@ -215,13 +224,13 @@ export function startComments({store, button, views = null, findButton = () => b
       <div class="k-cm-about">${quoteHtml(comment.quote)}${toolHTML("delete", {label: `Delete the comment on “${firstWords(comment.quote)}”`})}</div>
       ${thread(comment).map(({id, role, text}) => `${markedAnswerIds.has(id) ? `<span class="k-cm-new" data-answer="${id}">New answer</span>` : ""}
         <div class="k-cm-message ${role === "agent" ? "k-cm-agent k-markdown" : "k-cm-user"}" role="group"
-        aria-label="${role === "agent" ? "The agent" : "You"}">${escapeHtml(text)}</div>`).join("")}
+        aria-label="${role === "agent" ? "Agent" : "You"}">${escapeHtml(text)}</div>`).join("")}
       ${isWaiting(comment) ? '<span class="k-cm-state">Waiting for the agent</span>' : ""}
       <div class="k-cm-row"><textarea data-act="write" rows="1" aria-label="Reply on ${name}" placeholder="Reply…">${escapeHtml(textByComment[comment.id])}</textarea>
         <button type="button" class="k-cm-button k-cm-primary" data-act="send" aria-label="Send the reply on ${name}">Send</button></div></div>`;
   }
 
-  function open() {
+  function open({isFocused = true} = {}) {
     panel = openPanel({title: "Comments", opener: button, onClose() {
       panel = list = null;
       markObserver.disconnect();
@@ -250,16 +259,24 @@ export function startComments({store, button, views = null, findButton = () => b
       else if (link && getSelection().isCollapsed) openLink(link);
     });
     render();
-    panel.focus({preventScroll: true});
+    if (isFocused) panel.focus({preventScroll: true});
     list.querySelector(".k-cm-new")?.closest(".k-cm-thread").scrollIntoView({block: "nearest"});
   }
 
-  async function show({view, ...comment}) {
+  /** Brings a passage of the page into view and returns its box, null for one that is gone. */
+  async function showOnPage({view, ...comment}) {
     if (view) await views?.open(view);
     const [found] = findPassages([{kind: "selection", ...comment}]);
-    if (!found || !await goTo(found)) return toast("This passage is no longer on the page");
+    if (found && await goTo(found)) return boxOfPassage(found);
+    toast("This passage is no longer on the page");
+    return null;
+  }
+
+  async function show(comment) {
+    const box = await (passages ? passages.show(comment) : showOnPage(comment));
+    if (!box) return;
     // In a narrow window the panel lies over the passage.
-    const {left, right} = boxOfPassage(found);
+    const {left, right} = box;
     if (panel && (left + right) / 2 > panel.getBoundingClientRect().left) closePanel({isFocusReturned: true});
   }
 
@@ -343,9 +360,9 @@ export function startComments({store, button, views = null, findButton = () => b
     render();
   }
 
-  function focusThread(comment) {
+  function focusThread(comment, {isFocused = true} = {}) {
     const quoteButton = comment && list && controlOf(threadOf(comment.id), "show");
-    quoteButton?.focus({preventScroll: true});
+    if (isFocused) quoteButton?.focus({preventScroll: true});
     quoteButton?.closest(".k-cm-thread").scrollIntoView({block: "nearest"});
   }
 
@@ -358,7 +375,7 @@ export function startComments({store, button, views = null, findButton = () => b
     else open();
   });
 
-  document.addEventListener("click", event => {
+  if (!passages) document.addEventListener("click", event => {
     if (event.target.closest(`a, ${WORKED}, .k-ui, .k-note`) || !getSelection().isCollapsed) return;
     const clickedComment = comments.find(({id}) => rangeByComment.has(id) && isPointIn(rangeByComment.get(id), event));
     if (!clickedComment) return;
@@ -369,6 +386,16 @@ export function startComments({store, button, views = null, findButton = () => b
   });
 
   return {
+    isOpen: () => Boolean(list),
+    /** Opens the panel at the thread of a comment. With `isFocused` false the user goes on typing where they are, and the focus stays
+     * there when the panel closes: `findTyped()` gives that text. */
+    openThread(comment, {isFocused = true, findTyped = findButton} = {}) {
+      if (!list) {
+        findOpener = isFocused ? findButton : findTyped;
+        open({isFocused});
+      }
+      focusThread(comment, {isFocused});
+    },
     /** Tints the commented passages again, after the page drew itself anew. */
     refresh: tint,
     /** Opens the panel on a new comment for the selected passage; a comment already being written stays. When the panel closes,
@@ -377,7 +404,7 @@ export function startComments({store, button, views = null, findButton = () => b
       findOpener = findPressed;
       if (textByComment[""]?.trim()) toast("Send or cancel this comment first");
       else {
-        passage = {...describe(selected), ...(views && {view: views.now()})};
+        passage = {...(passages?.describe ?? describe)(selected), ...(views && {view: views.now()})};
         textByComment[""] = "";
       }
       if (list) render();

@@ -1,12 +1,12 @@
-"""Find the procedure for the job a message asks for, among the meta-task notes (`meta-task/`) of the user's KB.
+"""Find the KB skills for the task a message asks for: the skills of the user's KB, `skills/<name>/SKILL.md`.
 
-A procedure's trigger is its name, its aliases (the short forms of the request) and its `summary`. The text below them
-stays out: it speaks of every phase of the job, so its words match the messages on other jobs too. Each word of the message
+A KB skill's trigger is its name, its aliases (the short forms of the request) and its `description`. The text below them
+stays out: it speaks of every phase of the task, so its words match the messages on other tasks too. Each word of the message
 counts more the fewer triggers hold it, by the inverse document frequency of BM25 (the standard full-text relevance
-formula), and more in the name than in the summary.
+formula), and more in the name than in the description.
 
 That count alone misses the shortest requests: the triggers of a field share its main word, so the "sito" of "fammi un sito"
-tells no job from another. A procedure therefore scores as if named when the message asks for the result of its job
+tells no task from another. A KB skill therefore scores as if named when the message asks for the result of its task
 (`asked_results`).
 """
 
@@ -20,18 +20,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import kb  # noqa: E402
+import note_text  # noqa: E402
 from agent_notes import ai_copy  # noqa: E402
 from asked_results import CHANGING, HANDLING, INFINITIVE, MAKING, asked_results, made_result, objects_of  # noqa: E402
 
-N_OF_PROCEDURES = 3
-NAME_WEIGHT, ALIAS_WEIGHT, SUMMARY_WEIGHT = 3, 2, 1
-# A message that asks for the result of a job names the job.
+N_OF_KB_SKILLS = 3
+NAME_WEIGHT, ALIAS_WEIGHT, DESCRIPTION_WEIGHT = 3, 2, 1
+# The words every description opens with.
+USE_WHEN = re.compile(r"^use when\b", re.IGNORECASE)
+# A message that asks for the result of a task names the task.
 ASKED_RESULT_WEIGHT = NAME_WEIGHT
 # The "menu" of "riordina il menu del sito" counts more than its "sito".
 CHANGED_WORD_FACTOR = 2
-# The score of a match in units of a word only one trigger holds. One word of a longer alias or of the summary ("add", "test") is
-# too weak to pick a job: a match needs a word of the name or several others. The list at the start of the session
-# (`show_procedures.py`) covers the jobs these words miss.
+# The score of a match in units of a word only one trigger holds. One word of a longer alias or of the description ("add", "test") is
+# too weak to pick a task: a match needs a word of the name or several others. The list at the start of the session
+# (`show_kb_skills.py`) covers the tasks these words miss.
 MIN_WEIGHT = 2.3
 MIN_SHARE_OF_BEST = 0.5
 VOWELS = "aeiouàèéìòù"
@@ -41,7 +44,7 @@ CODE_NAME = re.compile(r"\b[\w-]+\.[a-z]{2,4}\b|\b\w*_\w+\b"
                        r"|\b(?:file|cartella|percorso|path|folder|svg|png|immagine|image)\s+"
                        r"(?:d[ei]l(?:la|lo|l['’])?|di|of(?: the)?)\s*\w+"
                        r"|\b(?!(?:il|lo|un|del|nel|al|the|a|this)\b)\w+\s+(?:file|folder|path|svg|png)\b", re.IGNORECASE)
-# "Il logo non si carica" and "the landing page returns 500" report a bug: a job on the page needs a request for its result.
+# "Il logo non si carica" and "the landing page returns 500" report a bug: a task on the page needs a request for its result.
 BUG_REPORT = re.compile(r"\bnon (?:si )?(?:carica|funziona|parte|compila)\b|\bschermata bianca\b"
                         r"|\b(?:errore|bug|debug|fallisc\w+|crash\w*|exception|traceback|fail(?:s|ed|ing)?)\b"
                         r"|\b(?:dà|da|returns?|restituisce) (?:un )?[45]\d\d\b", re.IGNORECASE)
@@ -72,18 +75,23 @@ def word_forms(text: str) -> set[str]:
     return forms
 
 
+def names_of(note: Path) -> list[str]:
+    """The names of the task the note is for: the note's own, then its aliases."""
+    return kb.note_names("/".join(note.parts[-3:]), note.read_text(encoding="utf-8", errors="replace"))
+
+
 def weight_by_word(note: Path) -> dict[str, int]:
     """The words of the note's trigger, each with the weight of the most important part that holds it. An alias of one word
-    ("restyling") is a name of the job."""
-    text = note.read_text(encoding="utf-8", errors="replace")
-    file_name, *aliases = kb.note_names(note.name, text)
+    ("restyling") is a name of the task."""
+    own_name, *aliases = names_of(note)
+    description = USE_WHEN.sub("", kb.summary(note.parent, note.name))
     weights = {}
-    for trigger, weight in ((kb.note_fields(text)["summary"], SUMMARY_WEIGHT), (" ".join(aliases), ALIAS_WEIGHT),
-                            (file_name, NAME_WEIGHT)):
-        # A verb that makes any result ("scrivi", "progettare") tells no job, and shares its stem with "progetto".
+    for trigger, weight in ((description, DESCRIPTION_WEIGHT), (" ".join(aliases), ALIAS_WEIGHT),
+                            (own_name, NAME_WEIGHT)):
+        # A verb that makes any result ("scrivi", "progettare") tells no task, and shares its stem with "progetto".
         telling_words = [word for word in kb.WORD.findall(trigger) if not MAKING.fullmatch(word.lower())]
         weights.update(dict.fromkeys(word_forms(" ".join(telling_words)), weight))
-    return weights | dict.fromkeys(word_forms(" ".join(one_word_aliases(aliases))), NAME_WEIGHT)
+    return weights | dict.fromkeys([*word_forms(" ".join(one_word_aliases(aliases))), *kb.short_words(own_name)], NAME_WEIGHT)
 
 
 def one_word_aliases(aliases: list[str]) -> list[str]:
@@ -96,38 +104,44 @@ def result_forms(result_words: list[str]) -> set[str]:
 
 
 def results_of(note: Path) -> list[set[str]]:
-    """The words of each result the note's job makes."""
-    job_names = kb.note_names(note.name, note.read_text(encoding="utf-8", errors="replace"))
-    return [forms for job_name in job_names if (forms := result_forms(made_result(job_name)))]
+    """The words of each result the note's task makes."""
+    return [forms for task_name in names_of(note) if (forms := result_forms(made_result(task_name)))]
 
 
 def own_verbs(note: Path) -> set[str]:
-    """The verbs of this job alone, whose object is no other job: "animare" of "animare interfacce", and its aliases of one
+    """The verbs of this task alone, whose object is no other task: "animare" of "animare interfacce", and its aliases of one
     word ("animate")."""
-    file_name, *aliases = map(kb.comparable, kb.note_names(note.name, note.read_text(encoding="utf-8", errors="replace")))
-    verbs = [verb for verb in kb.WORD.findall(file_name)[:1] if INFINITIVE.fullmatch(verb)] + one_word_aliases(aliases)
+    own_name, *aliases = map(kb.comparable, names_of(note))
+    verbs = [verb for verb in kb.WORD.findall(own_name)[:1] if INFINITIVE.fullmatch(verb)] + one_word_aliases(aliases)
     return word_forms(" ".join(verb for verb in verbs if not MAKING.fullmatch(verb)))
 
 
-def every_procedure(connected_kb: Path) -> list[Path]:
-    """The meta-task notes of the KB by name. The agent keeps them up to date in its branch: its version of one replaces the
-    user's."""
-    note_by_path = {}
+def every_kb_skill(connected_kb: Path) -> list[Path]:
+    """The KB skills of the KB by name, the ones in the old form too. The agent keeps them up to date in its branch: its
+    version of one replaces the user's, and a note moved to today's form replaces the old one."""
+    note_by_name: dict[str, Path] = {}
+    name_by_id: dict[str, str] = {}
     for folder in (connected_kb, ai_copy.copy_path(connected_kb)):
-        if (folder / kb.META_TASKS).is_dir():
-            note_by_path.update({path: folder / path for path in kb.notes(folder, kb.META_TASKS)})
-    return [note_by_path[path] for path in sorted(note_by_path)]
+        paths = [path for skills in (kb.OLD_SKILLS, kb.SKILLS) if (folder / skills).is_dir()
+                 for path in kb.notes(folder, skills) if kb.is_kb_skill(path)]
+        for path in paths:
+            name = note_text.skill_name(kb.note_name(path)) or path
+            if note_id := note_text.id_of(path, (folder / path).read_text(encoding="utf-8", errors="replace")):
+                note_by_name.pop(name_by_id.get(note_id, name), None)
+                name_by_id[note_id] = name
+            note_by_name[name] = folder / path
+    return [note_by_name[name] for name in sorted(note_by_name)]
 
 
 def line_of(note: Path) -> str:
-    """The note's line in a list for the agent: its path and its summary."""
+    """The note's line in a list for the agent: its path and its summary, a skill's `description`."""
     note_summary = kb.summary(note.parent, note.name)
     return f"- {note}" + (f": {note_summary}" if note_summary else "")
 
 
-def procedures_on(connected_kb: Path, message: str) -> list[Path]:
-    """The procedures of the job the message asks for, best first."""
-    weights_by_note = {note: weight_by_word(note) for note in every_procedure(connected_kb)}
+def kb_skills_on(connected_kb: Path, message: str) -> list[Path]:
+    """The KB skills for the task the message asks for, best first."""
+    weights_by_note = {note: weight_by_word(note) for note in every_kb_skill(connected_kb)}
     message = LOCATION_QUESTION.sub(" ", CODE_NAME.sub(" ", message))
 
     def object_forms(is_verb: Callable[[str], object]) -> set[str]:
@@ -140,7 +154,7 @@ def procedures_on(connected_kb: Path, message: str) -> list[Path]:
     # "Animate the logo" asks for an animation, not for a logo.
     objects_by_note = {note: object_forms(lambda word, verbs=own_verbs(note): word_forms(word) & verbs) for note in weights_by_note}
 
-    def objects_of_other_jobs(note: Path) -> set[str]:
+    def objects_of_other_tasks(note: Path) -> set[str]:
         return set().union(*(objects for other_note, objects in objects_by_note.items() if other_note != note))
 
     def rarity(n_of_matching_triggers: int) -> float:
@@ -151,10 +165,10 @@ def procedures_on(connected_kb: Path, message: str) -> list[Path]:
                              for result_words in asked_results(message)]
     score_by_note = {
         note: sum(weights[word] * rarity_by_word[word] * (CHANGED_WORD_FACTOR if word in changed_words else 1)
-                  for word in message_words & weights.keys() - objects_of_other_jobs(note))
+                  for word in message_words & weights.keys() - objects_of_other_tasks(note))
         + ASKED_RESULT_WEIGHT * rarity(1) * any(
             result <= asked_result for result in results_of(note) for asked_result in forms_by_asked_result)
         for note, weights in weights_by_note.items()}
     min_score = max(MIN_WEIGHT * rarity(1), max(score_by_note.values(), default=0) * MIN_SHARE_OF_BEST)
     ranked_notes = sorted(score_by_note, key=lambda note: (-score_by_note[note], note))
-    return [note for note in ranked_notes if score_by_note[note] >= min_score][:N_OF_PROCEDURES]
+    return [note for note in ranked_notes if score_by_note[note] >= min_score][:N_OF_KB_SKILLS]

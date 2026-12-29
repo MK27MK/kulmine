@@ -78,6 +78,19 @@ class Passages(unittest.TestCase):
             Object.assign(report, {symbol: symbol.quote, symbolPlace: passages.findPassages([symbol])[0]?.anchor.closest("p").id});""")
         self.assertEqual(report, {"quote": "S=(R−R_f)/σ", "nth": 1, "place": "second", "isSame": True, "symbol": "σ", "symbolPlace": "second"})
 
+    def test_a_selection_of_removed_words_alone_is_a_passage(self) -> None:
+        report = self.report("<p>The <del class=k-gone><span>cart</span> <span>holds</span></del> <ins>basket keeps</ins> items.</p>", """
+            const paragraph = find("p"), [cart, holds] = [...document.querySelectorAll("del span")].map(word => word.firstChild);
+            const quoteOver = (start, startOffset, end, endOffset) => {
+              getSelection().setBaseAndExtent(start, startOffset, end, endOffset);
+              return passages.describe(passages.selectedPassage()).quote;
+            };
+            report.all = quoteOver(cart, 0, holds, 5);
+            report.part = quoteOver(holds, 0, holds, 4);
+            report.fromTheTextBefore = quoteOver(paragraph.firstChild, 4, holds, 5);
+            report.withPresentWords = quoteOver(paragraph.firstChild, 0, holds, 5);""")
+        self.assertEqual(report, {"all": "cart holds", "part": "hold", "fromTheTextBefore": "cart holds", "withPresentWords": "The"})
+
     def test_each_form_of_a_formula_reads_on_one_line(self) -> None:
         shown_by_mathml = {
             "<mfrac><mn>1</mn><mn>2</mn></mfrac><mi>x</mi>": "1/2 x",
@@ -113,14 +126,19 @@ class Passages(unittest.TestCase):
         self.assertIn(f"[Figure: Costs]({FILE}#costs)", self.report(body, """report.note = noteOf("h2");""")["note"])
 
     def test_a_link_to_a_place_on_the_page_opens_there(self) -> None:
+        local_file = FILE.replace("/pages/", "/local/")
+        for file, address in ((FILE, "/pages/plan/index.html#sales"), (local_file, "/pages/@local/plan/index.html#sales")):
+            with self.subTest(file=file):
+                self.assertEqual(self.opened(file), {"opened": address, "failure": "The browser blocks a web page from opening a local file."})
+
+    def opened(self, file: str) -> dict:
         steps = """
             const {openAddress} = await import("/shared.js");
             window.fetch = async address => ({ok: true, json: async () => ({file: %s})});
             window.open = address => { report.opened = address; };
             await openAddress("%s#sales");
-            report.failure = await openAddress("file:///elsewhere/a.html#sales").then(() => "", error => error.message);""" % (json.dumps(FILE), FILE)
-        report = self.report("<p>Text</p>", steps)
-        self.assertEqual(report, {"opened": "/pages/plan/index.html#sales", "failure": "The browser blocks a web page from opening a local file."})
+            report.failure = await openAddress("file:///elsewhere/a.html#sales").then(() => "", error => error.message);""" % (json.dumps(file), file)
+        return self.report("<p>Text</p>", steps)
 
 
 if __name__ == "__main__":

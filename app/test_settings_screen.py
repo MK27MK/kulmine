@@ -46,6 +46,7 @@ const element = () => ({
   setAttribute(name, text) { this[name] = text; },
   addEventListener(name, handler) { this[`on${name}`] = handler; },
   focus() { document.activeElement = this; },
+  scrollIntoView() { this.isScrolledTo = true; },
 });
 const elements = {}, drawings = [], toasts = [], radios = ["auto", "always", "off"].map(value => ({ value }));
 const controls = () => Object.entries(elements).filter(([selector]) => selector.startsWith("#setting-"));
@@ -152,6 +153,15 @@ class Switches(Screen):
             with self.subTest(change):
                 self.assertEqual(self.printed([earlier, later], COME_BACK + PRINT_SCREEN), self.printed([later], PRINT_SCREEN))
 
+    def test_an_address_that_names_a_switch_leads_to_it(self) -> None:
+        steps = 'print(controls().filter(([, control]) => control.isScrolledTo).map(([selector]) => selector));'
+        for address, selectors in (("#verification", ["#setting-verification-name"]), ("", []), ("#telemetry", [])):
+            with self.subTest(address):
+                self.assertEqual(self.printed([self.answer()], steps, address=address), [selectors])
+        with self.subTest("a screen already open"):
+            later_steps = 'location.hash = "#verification"; tab.onpopstate();' + steps
+            self.assertEqual(self.printed([self.answer()], later_steps), [["#setting-verification-name"]])
+
     def test_an_answer_with_another_choice_only_moves_its_control(self) -> None:
         """A new drawing would blur the focused control."""
         today = self.answer()
@@ -183,6 +193,16 @@ class Switches(Screen):
             print([radios.map(radio => radio.checked), toasts.at(-1), elements["#failure"].hidden]);"""),
                          [[[True, False, False], "Not saved. The disk is full.", True]])
 
+    def test_a_choice_stays_when_a_reading_from_before_it_arrives_later(self) -> None:
+        """The click on an option may also bring the focus back to the window, and that focus starts a reading."""
+        earlier = self.answer()
+        settings.choose(self.root, "verification", "always")
+        self.assertEqual(self.printed([earlier, earlier, self.answer()], """
+            setupAnswers.unshift(new Promise(resolve => setTimeout(resolve, 20, setupAnswers[0])));
+            const reading = tab.onfocus();
+            await elements["#switches"].onchange({ target: { name: "verification", value: "always" } });
+            await reading; await settled(); print(radios.map(radio => radio.checked));"""), [[False, True, False]])
+
     def test_a_stopped_app_shows_one_reason_until_it_answers_again(self) -> None:
         today = self.answer()
         print_failure = """print([elements["#reason"].innerHTML, elements["#settings"].hidden, toasts.at(-1),
@@ -212,7 +232,7 @@ class PartsToSetUp(Screen):
 
     def test_the_next_step_comes_first_then_the_projects_parts_and_the_users(self) -> None:
         markup = self.drawn()
-        places = [markup.index(words) for words in ("3 steps left", "The project's", "Yours")]
+        places = [markup.index(words) for words in ("3 steps left", "Project</h2>", "Personal</h2>")]
         self.assertEqual(places, sorted(places))
         self.assertIn("or type <code>/kulmine:config project</code>", markup)
         self.assertEqual(markup.count('aria-label="To set up"'), len(setup.PARTS))

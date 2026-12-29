@@ -35,7 +35,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/review/scripts",
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/instructing-agents/scripts",
                                                     "skills/config/scripts", "skills/pages/scripts")]
 import kb  # noqa: E402
 import repository  # noqa: E402
@@ -551,7 +551,7 @@ def set_skipped(project: Project, names: Iterable[str], is_skipped: bool) -> lis
 # The command.
 
 MARK_BY_STATUS = {READY: "✓", WRITTEN: "◐", MISSING: "○", SKIPPED: "–", NOT_NEEDED: "·"}
-TITLE_BY_OWNER = {PROJECT: "The project's, for everyone who works on it", USER: "Yours, on this computer"}
+TITLE_BY_OWNER = {PROJECT: "Project (for everyone who works on it)", USER: "Personal (on this computer)"}
 
 
 def counted(count: int, noun: str) -> str:

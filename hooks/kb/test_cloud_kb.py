@@ -122,13 +122,13 @@ class CloudKb(unittest.TestCase):
         self.assertIn(str(self.base / "cloud" / "Notes"), told["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
 
-    def test_a_cloud_session_gets_the_procedures_once_its_kb_is_open(self):
-        self.commit(self.laptop, {"meta-task/creare un logo.md": "---\nsummary: Know-how per creare un logo.\n---\nLa sagoma."},
-                    "Procedure")
+    def test_a_cloud_session_gets_the_kb_skills_once_its_kb_is_open(self):
+        self.commit(self.laptop, {"skills/creare-un-logo/SKILL.md": "---\nname: creare-un-logo\ndescription: Use when creating a logo.\n---\nLa sagoma."},
+                    "KB skill")
         self.git(self.laptop, "push", "-q", "origin", "main")
         env = self.cloud_session("cloud")
-        self.assertEqual(self.run_hook("show_procedures.py", env, hook_event_name="SessionStart"), {})
-        self.assertIn("creare un logo.md: Know-how per creare un logo.",
+        self.assertEqual(self.run_hook("show_kb_skills.py", env, hook_event_name="SessionStart"), {})
+        self.assertIn("creare-un-logo/SKILL.md: Use when creating a logo.",
                       self.start(env)["hookSpecificOutput"]["additionalContext"])
 
     def test_the_message_sent_before_the_kb_was_attached_gets_its_notes(self):

@@ -17,6 +17,7 @@ from pathlib import Path
 import kb as kb_module
 import kb_merge
 import kb_version
+import note_text
 import page_data
 from kb_compare import AI, MINE, Comparison
 from kb_history import Move, OpenFolder, Step, Write, moves_at_once, text_of
@@ -33,7 +34,7 @@ class CopyAll:
         self.root_by_side, self.comparison, self.left_keys = root_by_side, comparison, left_keys
         self.mine: Version = comparison.version_by_side[MINE]
         self.ai: Version = comparison.version_by_side[AI]
-        moves = comparison.move_by_key.values()
+        moves = [*comparison.move_by_key.values(), *comparison.skill_moves]
         self.new_folder_by_folder = {move.mine: move.ai for move in moves if move.key not in left_keys}
         self.kept_folder_by_ai = {move.ai: move.mine for move in moves if move.key in left_keys}
         self.final_path_by_mine: dict[str, str] = {}
@@ -122,7 +123,10 @@ class CopyAll:
     def _writing_steps(self, final_by_path: dict[str, str], new_paths: list[str]) -> Iterator[Step]:
         files = {final_path: File(kb_version.REGULAR_FILE, "") for final_path in (*final_by_path.values(), *new_paths)}
         final_version = Version(files, lambda _: {}, (), kb_version.place(self.mine.attachments, self.new_folder_by_folder))
-        from_ai = Translation(self.ai, final_version, self.final_path_by_ai)
+        # The agent's links to a note the user left as it was reach the user's version of it.
+        kept_path_by_ai = {pair.ai: self.final_path_by_mine[pair.mine] for pair in self.comparison.pair_by_key.values()
+                           if pair.ai and pair.mine in self.final_path_by_mine}
+        from_ai = Translation(self.ai, final_version, {**kept_path_by_ai, **self.final_path_by_ai})
         from_mine = Translation(self.mine, final_version, final_by_path)
         for path, final_path in self.final_path_by_mine.items():
             if path.endswith(".md"):
@@ -136,7 +140,7 @@ class CopyAll:
             if self.ai.is_note(path):
                 text = self.ai.text(path)
                 if path.endswith(".md"):
-                    text = from_ai.of(text, path, final_path)
+                    text = note_text.fitted(final_path, from_ai.of(text, path, final_path), path)
             elif mine_path and self.mine.files[mine_path].blob == self.ai.files[path].blob:
                 continue
             else:

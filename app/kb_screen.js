@@ -3,14 +3,17 @@
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
 import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
+import {startNoteComments} from "/kb_comments.js";
 import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
+import * as steps from "/kb_steps.js";
 import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
 import {Tiles, nearestSide} from "/kb_tiles.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
 import {closeOnEscape, hideTip, hideToast, post, read, toast} from "/shared.js";
-import {LOADING, comparable, failureHTML, folderOf, moveInTree, nameOf, plural} from "/tree.js";
+import {LOADING, comparable, failureHTML, moveInTree, nameOf, plural} from "/tree.js";
+import {folderOf, isKbSkill, shownPath} from "/kb_tree.js";
 
 const POLL_MS = 3000;
 const SEARCH_DELAY_MS = 200;
@@ -91,7 +94,8 @@ const hashOf = selected => !selected ? "" : selected.page ? `#page=${encodeURICo
   : selected.isSettings ? "#settings" : `#${encodeURIComponent(selected.key)}`;
 
 function selectedIn(hash) {
-  const address = decodeURIComponent(hash.replace(/^#/, ""));
+  let address = "";
+  try { address = decodeURIComponent(hash.replace(/^#/, "")); } catch { /* A typed address with a stray percent sign opens no file. */ }
   if (!address || ["kb", "vault"].includes(address)) return null;
   if (address === "settings") return {isSettings: true};
   if (address.startsWith("page=")) return {page: address.slice(5)};
@@ -101,6 +105,8 @@ function selectedIn(hash) {
 }
 
 const entryAt = path => model.files.find(({mine}) => mine === path) || model.files.find(({ai}) => ai === path);
+
+steps.readFilesWith(hash => model ? hashOf(selectedIn(hash)) : "");
 
 function keepLastFile() {
   if (ui.selected?.isSettings) return;
@@ -121,7 +127,7 @@ function takeKey(tile, key) {
   tile.selected = {key};
   if (tile.openNote) tile.openNote = key;
   if (tile === tiles.active) {
-    history.replaceState(null, "", hashOf(tile.selected));
+    steps.rename(hashOf(tile.selected));
     keepLastFile();
   } else keepTiles();
   tile.pane.follow(key);
@@ -131,13 +137,18 @@ function takeKey(tile, key) {
 /** Whether the tiles have their files: until then a change of the layout is the start of the screen, not one of the user's. */
 let areTilesOpen = false;
 const tiles = new Tiles($("#tiles"), {
-  fill: tile => Object.assign(tile, {selected: null, openNote: null, n_of_openings: 0, pane: new NotePane(tile.element, {
-    model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(tile),
-  })}),
+  fill: tile => {
+    Object.assign(tile, {selected: null, openNote: null, n_of_openings: 0, pane: new NotePane(tile.element, {
+      model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(tile), onDrawn: () => comments.refresh(),
+    })});
+    comments.watch(tile.pane);
+  },
   onActivate: tile => {
     // A new tile has no file yet: its opening writes the address.
     if (!areTilesOpen || !model || !tile?.selected) return;
-    history.replaceState(null, "", hashOf(tile.selected) || location.pathname);
+    // Another tile is another file read. After a move in the history the address names it already.
+    if (hashOf(tile.selected) !== hashOf(selectedIn(location.hash))) steps.open(hashOf(tile.selected));
+    updateArrows();
     keepLastFile();
     drawList();
   },
@@ -166,6 +177,14 @@ async function openBeside(selected, {reference = tiles.active, direction = "righ
   await select(selected);
 }
 
+/** Dims the arrows with nowhere to go, in every tile. */
+function updateArrows() {
+  for (const {element} of tiles.all) steps.updateSteps(element);
+}
+
+const comments = startNoteComments({panes: () => tiles.all.map(({pane}) => pane), activePane: () => tiles.active.pane, button: $("#comments"), model: () => model, select,
+  differs: entry => model.differs(entry, ui.kinds)});
+
 async function select(selected, {view = null, part = "", isPushed = true, isTitleFocused = false} = {}) {
   hideTip();
   // One tile for each file: two editors of one note would save over each other.
@@ -173,7 +192,7 @@ async function select(selected, {view = null, part = "", isPushed = true, isTitl
   if (tileThere) tiles.activate(tileThere);
   const tile = tiles.active, {element: notePane} = tile;
   const isSameFile = selected?.key && selected.key === ui.selected?.key, previousKey = ui.selected?.key;
-  if (isPushed && !isSameFile) history.pushState(null, "", hashOf(selected) || location.pathname);
+  if (isPushed && !isSameFile) steps.open(hashOf(selected));
   tile.selected = selected;
   keepLastFile();
   document.body.classList.toggle("has-open", Boolean(selected));
@@ -185,6 +204,7 @@ async function select(selected, {view = null, part = "", isPushed = true, isTitl
   }
   await drawPane({view, part}, tile);
   if (!part) notePane.scrollTop = 0;
+  updateArrows();
   if (isTitleFocused) tile.pane.focusTitle();
 }
 
@@ -221,7 +241,7 @@ async function drawPane({view = null, part = ""} = {}, tile = tiles.active) {
   }
   if (!entry || entry.keys) {
     tile.openNote = null;
-    showInPane(tile, entry ? folderPaneHTML(model, entry, ui.kinds) : '<p class="empty">Select a note.</p>');
+    showInPane(tile, entry ? folderPaneHTML(model, entry, ui.kinds) : `${paneHeadHTML({title: ""})}<p class="empty">Select a note.</p>`);
     return;
   }
   const path = entry.mine || entry.ai;
@@ -259,6 +279,7 @@ async function refresh({isRedrawn = false} = {}) {
   model = new KBModel(kbState);
   const readings = tiles.all.map(tile => refreshTile(tile, previousModel, isRedrawn));
   draw();
+  updateArrows();
   await Promise.all(readings);
 }
 
@@ -350,8 +371,8 @@ function searchFor(query) {
   const words = comparable(query).split(/\s+/).filter(Boolean);
   ui.isSearching = Boolean(words.length);
   ui.matches = !words.length ? [] : model.files.map(entry => ({key: entry.key, side: entry.mine ? "mine" : "ai", path: entry.mine || entry.ai, by: "name", snippet: ""}))
-    .filter(({path}) => words.every(word => comparable(nameOf(path)).includes(word)))
-    .sort((first, second) => nameOf(first.path).length - nameOf(second.path).length).slice(0, 40);
+    .filter(({path}) => words.every(word => comparable(nameOf(shownPath(path))).includes(word)))
+    .sort((first, second) => nameOf(shownPath(first.path)).length - nameOf(shownPath(second.path)).length).slice(0, 40);
   drawList();
   if (!words.length) return;
   searchTimer = setTimeout(async () => {
@@ -411,15 +432,18 @@ function openActions(button) {
   const {menu: kind, entry: key, path, side} = button.dataset;
   menuTarget = {key, path, side};
   const isPrivate = model.state.private.includes(path), isInsidePrivate = model.state.private.some(folder => isUnder(path, folder));
-  const placeRows = [menuRowHTML("rename"), menuRowHTML("move"), menuRowHTML("delete", {name: `Delete from ${NAME[side]}`})];
+  // The agent finds a KB skill only among the others, so it stays there.
+  const moveRows = isKbSkill(model.entryByKey.get(key)?.[side] || `${path}/SKILL.md`) ? [] : [menuRowHTML("move")];
+  const placeRows = [menuRowHTML("rename"), ...moveRows, menuRowHTML("delete", {name: `Delete from ${NAME[side]}`})];
   if (kind === "folder" && side === "mine" && (isPrivate || !isInsidePrivate)) {
-    placeRows.splice(2, 0, menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
+    placeRows.splice(-1, 0,menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
   }
   const newRows = kind === "folder" ? [menuRowHTML("add", {name: "New note", act: "new-note-here"}), menuRowHTML("add", {name: "New folder", act: "new-folder"})] : [];
-  // The open note of a narrow window covers Undo and Redo, at the top of the list.
+  // The open note of a narrow window covers Undo, Redo and Comments, at the top of the list.
   const isListCovered = tiles.active.element.contains(button) && document.body.classList.contains("narrow");
   const historyRows = isListCovered ? ["undo", "redo"].filter(operation => model.state[operation]).map(operation => menuRowHTML(operation)) : [];
   if (kind !== "folder" && !document.body.classList.contains("narrow") && !tileOfNote(key)) placeRows.unshift(menuRowHTML("openBeside", {act: "open-beside"}));
+  if (isListCovered) historyRows.push(menuRowHTML("comments", {name: $("#comments").getAttribute("aria-label")}));
   openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...historyRows, ...newRows, ...placeRows].join("")}</div>`);
 }
 
@@ -524,6 +548,8 @@ const HANDLERS = {
   // The open file.
   "close": () => select(null),
   "close-tile": button => tiles.close(tiles.tileOf(button)),
+  "stepBack": () => takeStep("stepBack"),
+  "stepForward": () => takeStep("stepForward"),
   "menu": openActions,
   "view": ({dataset}) => tiles.active.pane.flush().then(() => drawPane({view: dataset.view})),
   "decide": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source}),
@@ -560,6 +586,10 @@ const HANDLERS = {
   },
   "undo": () => stepInHistory("undo"),
   "redo": () => stepInHistory("redo"),
+  "comments": () => {
+    closeMenu({isFocusReturned: true});
+    $("#comments").click();
+  },
   "new-note-here": () => {
     const {side, path} = targetOfMenu();
     closeMenu({isFocusReturned: true});
@@ -580,6 +610,11 @@ const HANDLERS = {
   },
 };
 
+function takeStep(action) {
+  const fileHash = steps.step(action);
+  if (fileHash) return select(selectedIn(fileHash), {isPushed: false});
+}
+
 function stepInHistory(operation) {
   closeMenu({isFocusReturned: true});
   return change(operation);
@@ -594,7 +629,8 @@ let isClickSpent = false;
 
 document.addEventListener("click", event => {
   const {target} = event;
-  const control = target.closest("[data-act]");
+  // The panel and the toolbar of the comments have tools of the same names, such as Delete, with a handler of their own.
+  const control = target.closest(".k-ui") ? null : target.closest("[data-act]");
   if (isClickSpent || control?.getAttribute("aria-disabled") === "true") return;
   if (!menu.hidden && !menu.contains(target)) {
     const isOpener = control === menuOpener;
@@ -737,7 +773,18 @@ addEventListener("keydown", event => {
 });
 
 // ---- The window.
-addEventListener("popstate", () => { if (model) select(selectedIn(location.hash), {isPushed: false}); });
+addEventListener("popstate", () => {
+  if (!model) return;
+  steps.arrive();
+  select(selectedIn(location.hash), {isPushed: false});
+});
+// The browser can show this screen again as the user left it, after they read other files in a later visit.
+addEventListener("pageshow", () => {
+  if (!model) return;
+  steps.arrive();
+  updateArrows();
+});
+addEventListener("pagehide", steps.leave);
 addEventListener("beforeunload", event => { if ([...tiles.all.map(({pane}) => pane), ...closedPanes].some(({isPending}) => isPending)) { flushAll(); event.preventDefault(); } });
 
 // ---- The start.
@@ -822,17 +869,20 @@ async function start() {
     editorReady = Promise.race([editorLoading, new Promise(resolve => { setTimeout(resolve, EDITOR_WAIT_MS); })]);
     // An editor that arrives late takes the place of the plain text.
     editorLoading.then(([isLoaded]) => { for (const tile of tiles.all) if (isLoaded && $(".no-network", tile.element)) redrawNote(tile); });
-    if (!location.hash && ui.lastHash) history.replaceState(null, "", ui.lastHash);
+    if (!location.hash && ui.lastHash) history.replaceState(history.state, "", ui.lastHash);
     takeSelections();
-    areTilesOpen = true;
     draw();
     // A wide window opens the first note of the list, as Context opens its first file, or the first renamed or moved folder.
     const firstRow = listPane.querySelector(".tree [data-act][data-entry]:not([data-menu])");
     if (!ui.selected && firstRow && !document.body.classList.contains("narrow")) {
       tiles.active.selected = {key: firstRow.dataset.entry};
-      history.replaceState(null, "", hashOf(ui.selected));
+      history.replaceState(history.state, "", hashOf(ui.selected));
       drawList();
     }
+    comments.start();
+    steps.arrive();
+    // After `arrive`: a step added by a change of tile needs its history entry.
+    areTilesOpen = true;
     document.body.classList.toggle("has-open", Boolean(ui.selected));
     projects = (await read("/api/kb/pages")).projects;
     drawList();

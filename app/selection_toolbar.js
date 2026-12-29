@@ -14,13 +14,18 @@ export const select = range => getSelection().setBaseAndExtent(range.startContai
 
 /** Shows the toolbar on every selection from now on. `buttons` is its HTML, and `use(tool, passage, isByKey)` runs on a press:
  * `isByKey` tells a key press from a click. `onShow(passage)` runs before it shows and `onHide()` after it hides, `rangeUnder(click)` gives the text that a click
- * selects, `isKept(tool)` tells a tool that leaves the text selected, and `isOffered(passage)` a text the toolbar is for. */
-export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide = () => {}, rangeUnder = () => null, isKept = () => false, isOffered = () => true}) {
+ * selects, `isKept(tool)` tells a tool that leaves the text selected, and `isOffered(passage)` a text the toolbar is for.
+ * `findSelected()` gives the selected passage. One in an editor, which draws its lines anew, says with `isLost()` when its text is no
+ * longer selected. */
+export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide = () => {}, rangeUnder = () => null, isKept = () => false,
+  isOffered = () => true, findSelected = selectedPassage}) {
   const toolbar = uiElement("div", "k-toolbar", {role: "toolbar", "data-tip-bar": ""});
   toolbar.innerHTML = buttons;
   let shownPassage = null;
   let forgetEscape = null;
-  const isSelectionLost = () => Boolean(shownPassage?.range) && getSelection().isCollapsed;
+  // The focus on the toolbar may clear the selection of an editor, which still knows its passage.
+  const isSelectionLost = () => Boolean(shownPassage?.range)
+    && (shownPassage.isLost && toolbar.contains(document.activeElement) ? shownPassage.isLost() : getSelection().isCollapsed);
   // The browser stays silent when the passage leaves the page: `selectionchange` is for the user's changes.
   const removalObserver = new MutationObserver(() => { if (isSelectionLost() || !shownPassage.anchor.isConnected) hide(); });
 
@@ -45,7 +50,7 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide =
     const below = bottom + GAP_PX;
     const above = top - height - GAP_PX;
     // Around the last word of a selection, where the pointer is, and at the start of a tapped passage.
-    const start = passage.range ? [...passage.range.getClientRects()].at(-1).right - width / 2 : left;
+    const start = passage.range ? ([...passage.range.getClientRects()].at(-1)?.right ?? left) - width / 2 : left;
     pin(toolbar, {
       left: Math.max(GAP_PX, Math.min(start, document.documentElement.clientWidth - width - GAP_PX)),
       top: below + height < innerHeight ? below : above > 0 ? above : innerHeight - height - GAP_PX,
@@ -68,13 +73,13 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide =
 
   // Without a selection the toolbar of a tapped passage stays.
   function followSelection() {
-    const passage = selectedPassage();
+    const passage = findSelected();
     if (passage || shownPassage?.range) show(passage);
   }
 
   toolbar.addEventListener("mousedown", event => event.preventDefault());
-  // Safari drops the selection when the focus moves.
-  toolbar.addEventListener("focusin", () => { if (shownPassage.range) select(shownPassage.range); });
+  // Safari drops the selection when the focus moves. In an editor a new one would take the focus back.
+  toolbar.addEventListener("focusin", () => { if (shownPassage.range && !shownPassage.isLost) select(shownPassage.range); });
   toolbar.addEventListener("click", event => {
     const tool = event.target.closest("button")?.dataset.act;
     if (!tool) return;
@@ -98,7 +103,8 @@ export function startSelectionToolbar({buttons, use, onShow = () => {}, onHide =
   document.addEventListener("keyup", event => { if (event.shiftKey || event.key.startsWith("Arrow")) followSelection(); });
   document.addEventListener("selectionchange", () => { if (isSelectionLost()) hide(); });
   document.addEventListener("keydown", event => {
-    if (event.key !== "Tab" || event.shiftKey || !shownPassage || toolbar.contains(document.activeElement)) return;
+    // In a list of a note, Tab indents the item.
+    if (event.key !== "Tab" || event.shiftKey || event.defaultPrevented || !shownPassage || toolbar.contains(document.activeElement)) return;
     event.preventDefault();
     toolbar.querySelector("button:enabled").focus();
   });

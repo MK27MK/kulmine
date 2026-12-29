@@ -107,6 +107,36 @@ class Writing(unittest.TestCase):
     def test_a_name_the_replaced_text_already_had_passes(self) -> None:
         self.assertIsNone(run({"file_path": "/p/app.py", "old_string": "result = 1", "new_string": "result = 2"}))
 
+    def test_a_page_a_command_wrote_is_sent_back(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder).resolve()
+            subprocess.run(["git", "init", "-q", str(project)], check=True)
+            page = project / ".kulmine" / "pages" / "report" / "week.html"
+            page.parent.mkdir(parents=True)
+            heading = "{} nobody has verified".format("What")
+            page.write_text(f"<h2>{heading}</h2>")
+
+            def decision_after(command: str) -> dict | None:
+                event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": str(project), "session_id": "one",
+                         "duration_ms": 100, "tool_input": {"command": command}}
+                completed = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True,
+                                           text=True, check=True)
+                return json.loads(completed.stdout) if completed.stdout.strip() else None
+
+            stamp = f"python3 pages.py stamp {page}"
+            self.assertIn(heading, decision_after(stamp)["reason"])
+            self.assertIsNone(decision_after("python3 build.py"), "a page the command doesn't name")
+            hour_ago = page.stat().st_mtime - 3600
+            os.utime(page, (hour_ago, hour_ago))
+            self.assertIsNone(decision_after(f"cat {page}"), "a page the command only read")
+            page.write_text("<h2>Unverified</h2>")
+            self.assertIsNone(decision_after(stamp))
+            for page_name in ("first.html", "last.html"):
+                page.with_name(page_name).write_text(f"<h2>{heading}</h2>")
+            reason = decision_after("for page in *; do python3 pages.py stamp $page; done")["reason"]
+            self.assertIn("first.html", reason)
+            self.assertIn("last.html", reason)
+
     def test_other_files_pass(self) -> None:
         self.assertIsNone(run({"file_path": "/p/config.json", "content": "{\"data\": 1}"}))
         self.assertIsNone(run({}))

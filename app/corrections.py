@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Optional
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "skills/self-improvement/review/scripts",
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "skills/self-improvement/instructing-agents/scripts",
                                                     "skills/domain-modeling/scripts")]
 import page_data  # noqa: E402
 import repository  # noqa: E402
@@ -97,9 +97,9 @@ def scope_of(folder: Path, is_everywhere: bool = False) -> Scope:
 
 def page_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     for thread in page_data.comment_threads(is_every_one):
-        project, separator, _ = thread["page"].partition(f"/{page_data.PAGES}/")
-        if scope.holds(project if separator else ""):
-            yield {"id": thread["comment"], "at": thread["thread"][0]["at"], "project": project if separator else "",
+        project = page_data.project_of_page(thread["page"])
+        if scope.holds(project):
+            yield {"id": thread["comment"], "at": thread["thread"][0]["at"], "project": project,
                    "place": thread["page"], "section": thread["section"], "quote": thread["quote"],
                    "occurrence": thread["occurrence"], "thread": thread["thread"]}
 
@@ -111,6 +111,22 @@ def answer_page_comment(scope: Scope, comment_id: str, text: str) -> bool:
                             {"comment": comment_id, "role": "agent", "text": text, "at": now()})
             return True
     return False
+
+
+def note_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
+    import kb_comments  # noqa: PLC0415
+
+    for comment in kb_comments.threads_for_agent():
+        if is_every_one or comment["thread"][-1]["role"] != "agent":
+            yield {"id": comment["id"], "at": comment["at"], "project": "", "place": comment["file"], "quote": comment["quote"],
+                   "occurrence": comment.get("nth", 0) + 1, "thread": comment["thread"],
+                   **({"is_deleted": True} if comment["is_gone"] else {})}
+
+
+def answer_note_comment(scope: Scope, comment_id: str, text: str) -> bool:
+    import kb_comments  # noqa: PLC0415
+
+    return kb_comments.answer(comment_id, text)
 
 
 def context_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
@@ -241,6 +257,8 @@ def chat_messages(scope: Scope, is_every_one: bool) -> Iterator[dict]:
 # The prefix of a correction's id names its source.
 SOURCES = {
     "page": Source("a comment on a page, or on a screen of the app", page_comments, answer_page_comment),
+    "note": Source("a comment on a note of My KB, the user's version of the KB, or of AI KB, the agent's", note_comments,
+                   answer_note_comment),
     "context": Source("a comment on a section of the project's markdown files", context_comments, answer_context_comment),
     "glossary": Source("a comment on a term of the glossary", glossary_comments, answer_glossary_comment),
     "session": Source("a comment on the agent's reply in a session", session_comments, answer_session_comment),

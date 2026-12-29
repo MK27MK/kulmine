@@ -7,7 +7,7 @@
      "nextStep": {"key": "kb", "words": "Choose your notes folder", "screen": "/kb#settings", "request": "", "reason": "",
                   "nOfStepsLeft": 3}}
 
-`verification` is null while the project's verifier is off. `nOfComments` counts, for each place, the comments of the user on
+`verification` holds the project's choice and the switch of the session. `nOfComments` counts, for each place, the comments of the user on
 this project that wait for the agent. `answers` holds the unread answers to the comments on the project's
 sessions: the web app shows the answers to the other comments. `nextStep` is the step `kulmine setup` proposes. Once none
 is left it is the part the project shows a `reason` for, or null.

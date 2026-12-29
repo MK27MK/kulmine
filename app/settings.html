@@ -79,7 +79,7 @@ main:has(> #form:not([hidden])) > :not(#form) { display: none; }
   <div id="settings">
     <div id="setup"><p class="empty" role="status">Loading…</p></div>
     <section aria-labelledby="automatic-work" id="automatic" hidden><h2 id="automatic-work"><span data-icon="settings"></span>Automatic work</h2>
-      <p class="whose">Each switch turns a part on or off for the whole project, at once and also in open sessions.</p>
+      <p class="whose">Each choice applies to the whole project, at once and also in open sessions.</p>
       <div class="parts" id="switches"></div></section>
   </div>
   <div id="form" hidden><button type="button" id="back" class="btn quiet back"><span data-icon="back"></span>Settings</button><div id="form-content"></div></div>
@@ -158,10 +158,15 @@ function showFailure(reason) {
   } else if (wasFailed) $("h1").focus();
 }
 
+// Grows as the save of a choice starts and ends: the click that brings the focus back to the window starts a reading too, and its
+// answer may hold the earlier choice.
+let nOfSaveMoments = 0;
+
 async function load() {
+  const nOfEarlierSaveMoments = nOfSaveMoments;
   try {
     const [switches, newSetup] = await Promise.all([read("/api/settings"), read("/api/setup")]);
-    showSwitches(switches);
+    if (nOfSaveMoments === nOfEarlierSaveMoments) showSwitches(switches);
     showSetup(newSetup);
     showFailure("");
   } catch (error) { showFailure(error.message); }
@@ -173,7 +178,8 @@ const changes = new Changes({ undoButton: $("#undo"), redoButton: $("#redo"), op
 function changeSwitch(key, option) {
   const setting = settingByKey.get(key), earlierOption = setting.choice;
   const choose = async chosenOption => {
-    showSwitches(await post("/api/settings", { key, option: chosenOption }));
+    nOfSaveMoments++;
+    try { showSwitches(await post("/api/settings", { key, option: chosenOption })); } finally { nOfSaveMoments++; }
     // A disabled setting needs no setup.
     showSetup(await read("/api/setup"));
   };
@@ -219,6 +225,12 @@ function showForm() {
   } });
 }
 
+/** Leads to the switch the address names, as the address Claude Code opens for the verifier does. */
+function showNamedSwitch() {
+  const key = location.hash.slice(1);
+  if (settingByKey.has(key)) $(`#setting-${key}-name`).scrollIntoView({ block: "center" });
+}
+
 function closeForm() {
   history.pushState(null, "", location.pathname);
   showForm();
@@ -236,12 +248,13 @@ $("#switches").addEventListener("click", event => {
 $("#switches").addEventListener("change", event => changeSwitch(event.target.name, event.target.value));
 $("#retry").addEventListener("click", load);
 $("#back").addEventListener("click", closeForm);
-addEventListener("popstate", showForm);
+addEventListener("popstate", () => { showForm(); showNamedSwitch(); });
 // Another tab or an editor may change the file meanwhile.
 addEventListener("focus", load);
 watchFailure({ hasFailed: () => !$("#failure").hidden, retry: load });
 await load();
 if (setup) showForm();
+showNamedSwitch();
 </script>
 <script src="/nav.js"></script>
 <script src="/projects.js"></script>

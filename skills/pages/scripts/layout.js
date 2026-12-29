@@ -1,6 +1,8 @@
 // Spacing, alignment, type and contrast findings for the visible elements under a selector (globalThis.uiRoot, default body).
 // Returns [] when clean, and defines uiLayout(selector) to run it again. Mark a deliberate exception with
-// data-ui-ignore="<rule> ..." on the element or an ancestor.
+// data-ui-ignore="<rule> ..." on the element or an ancestor, and a comment with the reason.
+// Run it at 390, 720 and 1280 px, in each state: rest, open, empty, full, error, loading, long text. When the Browser pane
+// drops the emulated width, use a same-origin iframe of that width.
 globalThis.uiLayout = (selector = 'body') => {
 const root = document.querySelector(selector);
 const findingsByRule = {};

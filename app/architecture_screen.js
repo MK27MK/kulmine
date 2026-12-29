@@ -6,7 +6,8 @@ import {HarnessFiles} from "/architecture_files.js";
 import {goOn, isStill, placesNow, stopAnimations, travel} from "/architecture_motion.js";
 import {setPose, traceAll} from "/architecture_plates.js";
 import {KINDS, labelMarkup, markHTML, namedPiece, roomMarkup} from "/architecture_rows.js";
-import {$, all, drawing, foot, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
+import {fillRules, layerOfPlace, markRule, revealPlace, rowOfRule} from "/architecture_rules.js";
+import {$, all, drawing, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
 import {explain, explainLater, explained, hideExplanation} from "/architecture_tip.js";
 import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
@@ -20,6 +21,7 @@ const isByKeyboard = () => lastInput === "keyboard";
 // ---- One view at a time, named by the address.
 function viewAt(hash) {
   const {layers, moments, steps} = state, [viewOrLayer, momentOrStep = ""] = hash.replace("#", "").split("/"), isFlow = viewOrLayer === "flow";
+  if (viewOrLayer === "rules") return {name: "rules", layer: layerOfPlace(momentOrStep), moment: -1, step: -1, place: momentOrStep};
   const layer = layers.findIndex(({slug}) => slug === (isFlow ? momentOrStep : viewOrLayer));
   if (!isFlow) return {name: !isWide() ? "list" : layer < 0 ? "stack" : "plan", layer, moment: -1, step: -1};
   const step = steps.findIndex((_, order) => momentOrStep === `step-${order + 1}`);
@@ -29,15 +31,15 @@ function viewAt(hash) {
 }
 
 function markView() {
-  const {layers, view} = state, isFlow = view.name === "flow", isList = view.name === "list", [toLayers, toFlow] = all("#views button"), chosenSlug = layers[view.layer]?.slug;
+  const {layers, view} = state, isFlow = view.name === "flow", isList = view.name === "list", isRules = view.name === "rules", [toLayers, toFlow, toRules] = all("#views button"), chosenSlug = layers[view.layer]?.slug;
   stage.dataset.view = view.name;
   stage.dataset.size = isWide() ? "wide" : "narrow";
   stage.classList.toggle("is-crowded", stage.clientWidth < 848);
   // The chosen layer stays chosen from one drawing to the other.
-  toLayers.dataset.address = isFlow && chosenSlug ? `#${chosenSlug}` : "#layers";
+  toLayers.dataset.address = (isFlow || isRules) && chosenSlug ? `#${chosenSlug}` : "#layers";
   toFlow.dataset.address = !isFlow && chosenSlug ? `#flow/${chosenSlug}` : "#flow";
-  toLayers.setAttribute("aria-pressed", String(!isFlow));
-  toFlow.setAttribute("aria-pressed", String(isFlow));
+  toRules.dataset.address = !isRules && layerOfPlace(chosenSlug) >= 0 ? `#rules/${chosenSlug}` : "#rules";
+  for (const [button, isShown] of [[toLayers, !isFlow && !isRules], [toFlow, isFlow], [toRules, isRules]]) button.setAttribute("aria-pressed", String(isShown));
   layers.forEach(({label, nameLink, plan, plate, slug}, order) => {
     const isCurrent = order === view.layer;
     // In the list each layer has its name over its files.
@@ -54,6 +56,7 @@ function markView() {
   drawing.classList.toggle("is-told", view.step >= 0);
   if (isFlow) fillPanel();
   if (view.step >= 0) fillStory();
+  if (isRules) markRule();
   harnessFiles.drawMarks();
 }
 
@@ -66,6 +69,7 @@ function draw() {
 }
 
 function place() {
+  if (state.view.name === "rules") return;
   const {layers, pointedLayer, steps, view} = state, isStack = view.name === "stack", isFlow = view.name === "flow";
   const lit = view.step >= 0 ? steps[view.step].layer : !isFlow ? -1 : pointedLayer >= 0 ? pointedLayer : view.layer;
   stage.classList.toggle("is-pointed", isStack && pointedLayer >= 0);
@@ -81,7 +85,9 @@ function place() {
 
 const isSeen = element => element.isConnected && element.checkVisibility({visibilityProperty: true});
 let settledAt = 0, layersScroll = 0;
-function show(next, isInstant) {
+function show(next, isAtOnce) {
+  // The list of the rules has no plates to move.
+  const isInstant = isAtOnce || [state.view.name, next.name].includes("rules");
   const {layers, view} = state, before = placesNow(), wasTold = view.step >= 0, isTold = next.step >= 0, focusBefore = document.activeElement, wasFocused = page.contains(focusBefore);
   const isOtherDrawing = view.name !== next.name || next.name === "plan", isTransition = isOtherDrawing || wasTold !== isTold;
   if (isTransition) stage.style.setProperty("--words", `${($(".layer.is-current .about", stage) ?? $(".about", stage)).offsetWidth}px`);
@@ -95,7 +101,8 @@ function show(next, isInstant) {
   stage.dataset.motion = isInstant ? "none" : isOtherDrawing && next.name !== "stack" ? "long" : isTransition || isTold ? "medium" : "short";
   markView();
   draw();
-  if (isOtherDrawing) {
+  if (next.place) revealPlace();
+  else if (isOtherDrawing) {
     if (["stack", "list"].includes(next.name)) scrollTo(0, layersScroll);
     else if (stage.getBoundingClientRect().top < 0) scrollTo(0, stage.offsetTop - 16);
   }
@@ -138,6 +145,7 @@ function visit(hash, isInstant = isByKeyboard() || isStill.matches) {
 function addressNow() {
   const {layers, moments, view} = state;
   if (view.step >= 0) return `#flow/step-${view.step + 1}`;
+  if (view.name === "rules") return view.place ? `#rules/${view.place}` : "#rules";
   // The list shows several layers: the address is the one of the layer in the middle of the window.
   const layerInView = view.name === "list" && layers.findLast(({label}) => isSeen($("h2", label)) && $("h2", label).getBoundingClientRect().top < innerHeight / 2);
   const layerOrMoment = layerInView || layers[view.layer] || moments[view.moment];
@@ -145,9 +153,11 @@ function addressNow() {
   return layerOrMoment ? `#${layerOrMoment.slug}` : "#layers";
 }
 
-/** Scrolls the list of a narrow window to the layer or the moment of the address, over the card of the story. */
+/** Scrolls the rules to the place of the address, and the list of a narrow window to its layer or its moment, over the card of the
+ * story. */
 function reveal() {
-  if (isWide()) return;
+  if (state.view.place) return revealPlace();
+  if (isWide() || state.view.name === "rules") return;
   const {layers, view} = state, chosenPlace = view.name === "list" ? layers[view.layer]?.plan : $(".moment[aria-current]", session);
   chosenPlace?.scrollIntoView({block: view.step < 0 ? "start" : "nearest", behavior: "instant"});
 }
@@ -235,6 +245,23 @@ function pressPiece(row) {
   else explain(row, {isPinned: true, isByKeyboard: isByKeyboard()});
 }
 
+/** Puts a rule in the address, marks its row and explains it. */
+function pressRule(row) {
+  const isExplained = explained.anchor === row;
+  history.replaceState(null, "", `#rules/${row.dataset.rule}`);
+  state.view = viewAt(location.hash);
+  markView();
+  if (isExplained) hideExplanation();
+  else explain(row, {isPinned: true, isByKeyboard: isByKeyboard()});
+}
+
+/** Opens the file of a rule at its text. */
+async function openRuleFile(ruleId) {
+  const {path, section} = state.ruleById.get(ruleId).rule;
+  await harnessFiles.open(path, {key: section});
+  harnessFiles.revealRule(ruleId);
+}
+
 document.addEventListener("click", event => {
   // Before the map arrives a link changes only the address, and the map opens there.
   if (!state.view || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -244,7 +271,7 @@ document.addEventListener("click", event => {
     event.preventDefault();
     return harnessFiles.leaveForView(() => { visit(linkOverFile.getAttribute("href")); reveal(); });
   }
-  const [link, mark, piece, hit, turnTool] = ['#map :is(a[href^="#"], [data-address])', ".flow-mark", ".piece", ".hits > g", "[data-turn]"].map(selector => target.closest(selector));
+  const [link, mark, piece, rule, hit, turnTool] = ['#map :is(a[href^="#"], [data-address])', ".flow-mark", ".piece", ".rule", ".hits > g", "[data-turn]"].map(selector => target.closest(selector));
   if (link) {
     event.preventDefault();
     followLink(link);
@@ -258,7 +285,13 @@ document.addEventListener("click", event => {
     hideExplanation();
     return harnessFiles.comments.writeOn(row);
   }
+  const linkInTip = target.closest("#tip a");
+  if (linkInTip) {
+    event.preventDefault();
+    return linkInTip.dataset.found ? showPiece(linkInTip.dataset.found) : openRuleFile(linkInTip.dataset.ruleFile);
+  }
   if (piece) pressPiece(piece);
+  else if (rule) pressRule(rule);
   // A match of the search has just opened the explanation of its piece.
   else if (!target.closest("#tip, #list")) hideExplanation();
 });
@@ -272,7 +305,7 @@ function leadMarkup() {
 
 const legendRow = (kind, name, effect, attributes = "", isOff = false) => `<li ${attributes} data-tip="${effect}">${markHTML(kind, isOff)}${name}<span class="unseen">, ${effect}</span></li>`;
 $("#legend").innerHTML = Object.entries(KINDS).map(([kind, {name, effect}]) => legendRow(kind, name, effect, `data-shows="${kind}"`)).join("")
-  + legendRow("program", "Off", "off in this project", 'id="off-mark" hidden', true);
+  + legendRow("hook", "Off", "off in this project", 'id="off-mark" hidden', true);
 
 const turnTools = thing => toolHTML("previous", {name: `Previous ${thing}`, attributes: {"data-turn": "-1"}}) + toolHTML("next", {name: `Next ${thing}`, attributes: {"data-turn": "1"}});
 function sessionMarkup() {
@@ -290,9 +323,10 @@ function sessionMarkup() {
 
 /** Writes the page of a new map, and gives each layer its elements. */
 function build() {
-  const {base, layers, moments} = state, lead = leadMarkup();
+  const {layers, moments} = state, lead = leadMarkup();
   $("#project").textContent = state.project;
   document.title = `Architecture | ${state.project}`;
+  fillRules();
   $("#lead").innerHTML = lead;
   $("#lead").hidden = !lead;
   index.innerHTML = `<a class="all quiet" href="#layers">All layers</a>${layers.map(labelMarkup).join("")}`;
@@ -302,7 +336,6 @@ function build() {
     <g class="leaders"></g><g class="session"></g>${layers.map(() => `<g class="room-names"></g>`).join("")}<g class="hits">${layers.map(() => "<g><path/><g></g></g>").join("")}</g>`;
   session.style.setProperty("--moments", moments.length);
   session.innerHTML = sessionMarkup();
-  $("#base").innerHTML = `<div><h2>${escapeHtml(base.name)}</h2><p>${escapeHtml(base.summary)}</p></div><ul>${base.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul>`;
   $("#off-mark").hidden = ![...state.placeById.values()].some(({piece}) => piece.is_off);
   const [labels, planSections, frames, plates, roomNames, hits] = [[".layer", index], [".plan"], [".frame"], [".plate"], [".room-names"], [".hits > g > path"]].map(([selector, root]) => all(selector, root));
   layers.forEach((layer, order) => {
@@ -311,7 +344,7 @@ function build() {
     Object.assign(layer, {label: labels[order], nameLink: $(".layer-name", labels[order]), plan: planSections[order], rooms: all(".room", planSections[order]), frame: frames[drawnOrder],
       plate: plates[drawnOrder], roomNames: roomNames[order], hit: hits[drawnOrder]});
   });
-  stage.hidden = foot.hidden = false;
+  stage.hidden = false;
 }
 
 let lastMapJson = "";
@@ -320,8 +353,8 @@ function drawMap(map) {
   const mapJson = JSON.stringify(map);
   if (mapJson === lastMapJson) return;
   lastMapJson = mapJson;
-  const {activeElement} = document, pieceId = activeElement.dataset.piece, address = activeElement.getAttribute("href");
-  const focusedSelector = !page.contains(activeElement) ? "" : pieceId ? `.piece[data-piece="${CSS.escape(pieceId)}"]` : address ? `[href="${CSS.escape(address)}"]` : "";
+  const {activeElement} = document, {piece: pieceId, rule: ruleId} = activeElement.dataset, address = activeElement.getAttribute("href");
+  const focusedSelector = !page.contains(activeElement) ? "" : pieceId ? `.piece[data-piece="${CSS.escape(pieceId)}"]` : ruleId ? `.rule[data-rule="${ruleId}"]` : address ? `[href="${CSS.escape(address)}"]` : "";
   takeMap(map);
   build();
   settle();
@@ -339,7 +372,17 @@ async function showPiece(id) {
   if (!rowOf()) visit(`#${state.layers[state.placeById.get(id).layer]?.slug ?? "layers"}`, true);
   const row = rowOf();
   row.scrollIntoView({block: "center", behavior: "instant"});
+  row.focus({preventScroll: true});
   explain(row, {isPinned: true});
+}
+
+/** Shows the row of a rule in the list, with its explanation. */
+async function showRule(id) {
+  await harnessFiles.showMap();
+  visit(`#rules/${id}`, true);
+  revealPlace();
+  rowOfRule(id).focus({preventScroll: true});
+  explain(rowOfRule(id), {isPinned: true});
 }
 
 /** Shows the commented view: a section of a file opens the file, and any other address a view of the map. */
@@ -352,7 +395,7 @@ async function openCommented(address) {
 }
 
 const screenStore = createStore("@screen/architecture");
-const harnessFiles = new HarnessFiles({screenStore, map: {read: readMap, fit: settle, showPiece, hasFailed: () => !$("#error").hidden, start}, views: {now: addressNow, open: openCommented}});
+const harnessFiles = new HarnessFiles({screenStore, map: {read: readMap, fit: settle, showPiece, showRule, hasFailed: () => !$("#error").hidden, start}, views: {now: addressNow, open: openCommented}});
 
 const pathInAddress = () => new URLSearchParams(location.search).get("file") ?? "";
 addEventListener("popstate", async () => {
@@ -401,6 +444,8 @@ async function start() {
   harnessFiles.placeMap(Boolean(location.hash));
   if (path) await harnessFiles.open(path, {historyMethod: ""});
   else if (!location.hash) await harnessFiles.openFirst();
+  // Old feedback may name a deleted rule.
+  if (state.view.place && state.view.layer < 0) toast(`kulmine has no rule ${state.view.place}.`);
   reveal();
 }
 $("#back").innerHTML = BACK;

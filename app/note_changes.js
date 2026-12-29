@@ -1,7 +1,7 @@
 // The changes between two versions of a note, marked in the drawn page: the added words, the removed words beside
 // them, and whole lines where little of the old text remains. It works on the drawn elements, so a table, a list and a code
 // block keep their look, and the marks never touch the markdown.
-import {create, splitText} from "/note_lines.js";
+import {create, keepPlace, placeOfText, placedText, splitText} from "/note_lines.js";
 
 // A number with its separators, an address and a word with an apostrophe are one word each.
 const WORDS = /\s+|[\p{L}\p{N}_]+(?:[.,:/'’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu;
@@ -141,19 +141,29 @@ function markWords(before, now) {
   }, []);
   // From the last to the first: a mark splits its text node, and the places before the split stay.
   for (const {before: [goneFrom, goneTo], after: [cameFrom, cameTo]} of changes.reverse()) {
-    const goneText = wordsBefore.slice(goneFrom, goneTo).map(({node, word, shownWord = word}, index, goneWords) => {
-      const isInNextBlock = index > 0 && blockAround(goneWords[index - 1].node) !== blockAround(node);
-      return isInNextBlock ? ` ${shownWord}` : shownWord;
-    }).join("");
+    const removed = create("del", "k-gone"), goneWords = wordsBefore.slice(goneFrom, goneTo);
+    for (const [index, goneWord] of goneWords.entries()) {
+      if (index && blockAround(goneWords[index - 1].node) !== blockAround(goneWord.node)) removed.append(" ");
+      removed.append(removedWord(goneWord));
+    }
     let follower = wordsNow[cameTo] ? startAt(wordsNow[cameTo]) : null;
     for (const word of wordsNow.slice(cameFrom, cameTo).reverse()) follower = markAdded(word);
-    if (!goneText.trim()) continue;
-    const removed = Object.assign(create("del", "k-gone"), {textContent: goneText});
+    if (!removed.textContent.trim()) continue;
     if (follower) follower.before(removed);
     else now.append(removed);
   }
   // A change inside a closed `<details>` would stay out of sight.
   for (const details of now.querySelectorAll("details:has(ins, del)")) details.open = true;
+}
+
+/** A removed word with its place in the version it comes from. A formula, a link or the row of a table has one place as a whole. */
+function removedWord({node, at, word, shownWord = word}) {
+  const {from, isWhole} = placeOfText(node, at) ?? {};
+  if (from === undefined) return document.createTextNode(shownWord);
+  if (!isWhole) return placedText(shownWord, from);
+  const whole = Object.assign(create("span", ""), {textContent: shownWord});
+  keepPlace(whole, placeOfText(node, at));
+  return whole;
 }
 
 const blockAround = node => node.parentElement.closest("td, th, li, dt, dd, div, p, summary");

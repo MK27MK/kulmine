@@ -4,8 +4,8 @@ import {escapeHtml, iconHTML, rich} from "/actions.js";
 import {plural} from "/tree.js";
 
 const OWNERS = [
-  {owner: "project", title: "The project's", whose: "In git, for everyone who works on it", icon: "people"},
-  {owner: "user", title: "Yours", whose: "On this computer only", icon: "person"},
+  {owner: "project", title: "Project", whose: "In git, for everyone who works on it", icon: "people"},
+  {owner: "user", title: "Personal", whose: "On this computer only", icon: "person"},
 ];
 /** The word a screen reader says for the circle of a state, and the icon in it. */
 const MARK_BY_STATUS = {

@@ -1,55 +1,32 @@
 # Project files
 
-Three files at the project's root hold the user's direction, so each session decides as the user would:
+Three files at the project root hold the user's direction, so each session decides as the user would:
 
-| File | Content | Projects that skip it | Format |
-|---|---|---|---|
-| `PRODUCT.md` | Vision, ranked priorities, scale | None | [product.md](product.md) |
-| `DESIGN.md` | Visual identity, interface rules | The ones without an interface | [design.md](design.md) |
-| `SECURITY.md` | Threat model | The ones without accounts, secrets, payments, personal data or input from strangers | [security.md](security.md) |
+- `PRODUCT.md`, for all projects: vision, ranked priorities and scale ([format](product.md)).
+- `DESIGN.md`, for projects with an interface: visual identity and interface rules ([format](design.md)).
+- `SECURITY.md`, for projects with accounts, secrets, payments, personal data or input from strangers: threat model ([format](security.md)).
 
 ## Content
 
-- Read a file's format before you write the file.
-- Read the project's own words first: `CLAUDE.md`, `AGENTS.md`, the README, the docs, the decision records, the tracker's projects and issues.
-- Move the user's sentences word for word from a harness file (`CLAUDE.md`, `AGENTS.md`, a rule) into the file on their subject: two copies drift apart.
-- Sort them one sentence at a time: a vision often holds rules of the interface, and those belong in `DESIGN.md`.
-- Point to a text written for people (README, docs, decision records) instead of moving it.
-- Update every reference to a section you moved.
-- Take the facts from the code.
-- Ask the user with `kulmine:interviewing` for each decision the sources leave open, with your recommended answer: the vision, the order of the priorities and the scale belong to the user.
-- Write the user's answers in the user's words.
-- Mark each decision that waits for the user in its section, as `[NEEDS CLARIFICATION: Who is the first customer? Recommended: the shop's owner]`: a guess in these files steers every later session, and `kulmine setup` counts the marks.
-- Put the user's answer in the place of its mark.
-- In an update, change only the lines the user's words change.
-- Tell the user when a new line contradicts another line of the three files or a decision record, and ask for the line to keep.
+- Take the facts from the code, and the user's direction from their own words in the harness files, README, docs, decision records and tracker.
+- Move the user's sentences word for word out of a harness file, and point to a text written for people instead of moving it.
+- Ask the user for the decisions the sources leave open or contradict: vision, order of the priorities and scale belong to them.
+- Mark a decision that waits for the user as `[NEEDS CLARIFICATION: Who is the first customer? Recommended: the shop owner]`: a guess here steers every later session, and `kulmine setup` counts the marks.
 
 ## Loading
 
-Claude Code's own imports and path rules bring the files to the agent, so they work in cloud sessions and without kulmine.
-
-- Import `PRODUCT.md` in `AGENTS.md`, with `@PRODUCT.md` outside backticks, so every session starts with it.
-- Give the project a `CLAUDE.md` with the one line `@AGENTS.md`: Claude Code skips `AGENTS.md` once any `CLAUDE.md` or `CLAUDE.local.md` applies to the folder.
-- Move the text of an existing `CLAUDE.md` by "CLAUDE.md" in [harness.md](../self-improvement/review/harness.md).
-- Name `DESIGN.md` and `SECURITY.md` beside that import, in backticks, each with one phrase on its content: a session that plans the work has opened no file yet.
-- Give each of the two a path rule, a file in `.claude/rules/` that Claude Code hands the agent when it opens a file under `paths`:
+- Give the project a `CLAUDE.md` with the one line `@AGENTS.md`: beside a `CLAUDE.local.md`, Claude Code skips `AGENTS.md` without it.
+- Import `PRODUCT.md` in `AGENTS.md`, as `@PRODUCT.md` outside backticks, and name the other two beside it, in backticks, each with one phrase on its content.
+- Give `DESIGN.md` and `SECURITY.md` a path rule each, in `.claude/rules/`: Claude Code loads it when the agent opens a file under `paths`.
 
   ```markdown
   ---
   paths:
     - "web/components/**"
-    - "web/styles/**"
   ---
 
   Read `DESIGN.md` before you change the interface, and follow it.
   ```
 
-- Name the file in the rule in backticks, without `@`: Claude Code loads an import inside a path rule at every start and ignores the `paths`.
-- Write in `.claude/rules/design.md` the folders of the interface.
-- Write in `.claude/rules/security.md` the folders of the code that signs people in, checks permissions, reads input from outside, or handles secrets, payments and personal data.
+- List in `.claude/rules/security.md` the folders that sign people in, check permissions, read outside input, or handle secrets, payments and personal data.
 - Check that each pattern matches a file: `git ls-files ':(glob)web/components/**'`.
-
-## Approval
-
-- Commit the files together with the lines that load them.
-- Ask the user to approve the sections on the Context screen ([context.md](../self-improvement/review/context.md)): until then each session treats them as a proposal.

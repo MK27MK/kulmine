@@ -13,11 +13,14 @@ where `CLAUDE.md` imports the file, because Claude Code starts some subagents, s
 - `UserPromptSubmit` brings the user's switch of a setting (`SWITCHED_KEYS`) to an open session, which holds the guide of
   the earlier choice. The choice a session last heard is in `<setting>/<session>` in the plugin's data folder.
 
-With the argument `judged`, a second hook on the first two events injects the rules the model checks hold. The main session
-gets the chat rules (`CHAT`): the Stop hook reads every final reply against them, and an agent that writes the reply
-without having read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), where those checks do
-not run, every agent gets all of them (`JUDGED`) up front instead. Two hooks share the text because Claude Code shows the
-agent only the beginning of a text past 10,000 characters.
+With the argument `steps`, a second hook on `SessionStart` injects the rules on manual steps, such as merges and pushes
+(`MANUAL_STEPS`), with the section of the project's choice. Only the main session gets them: it reports the work to the user.
+
+Two more hooks on the first two events inject the rules the model checks hold. With the argument `chat` the main session gets
+the chat rules (`CHAT`): the Stop hook reads every final reply against them, and an agent that writes the reply without having
+read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), where those checks do not run, every
+agent gets the chat rules up front, and with the argument `writing` the ones on texts and names (`WRITING`, `CODING`) too.
+Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
 """
 
 from __future__ import annotations
@@ -30,8 +33,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
-sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "review" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "instructing-agents" / "scripts"))
 import settings  # noqa: E402
+from hook_rules import CHAT, CODING, COMMITS, WRITING, source_text, without_ids  # noqa: E402
 from repository import checkout  # noqa: E402
 
 RULES = ROOT / "rules"
@@ -44,19 +48,22 @@ MVP_ORIGIN = ("The project chose these rules on solutions with `settings.solutio
               "`kulmine:config` writes that section with them.")
 SCALE = "# Solutions\n\nThe project's own rules, from its `PRODUCT.md`:\n\n{section}"
 SCALE_LIMIT = 2_000
+MANUAL_STEPS = RULES / "manual-steps.md"
+# The section of `MANUAL_STEPS` for the choices that give the agent merges to make.
+MERGES = "Merges you make"
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-CHAT = ROOT / "hooks" / "chat" / "rules.md"
-COMMITS = ROOT / "hooks" / "git" / "rules.md"
-JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
 # The settings whose switch reaches an open session with the user's next message.
-SWITCHED_KEYS = ("commits", "kb_notes")
+SWITCHED_KEYS = ("commits", "kb_notes", "manual_steps")
 TURNED_ON = "The user turned {part} on for this project. From this message on, follow the rules below.\n\n{guide}"
 COMMITS_OFF = "The user turned commits off for this project. From this message on, commit only when the user asks."
+MANUAL_STEPS_CHANGED = ("The user changed who takes the manual steps of this project. From this message on, the rules below "
+                        "replace the earlier ones.\n\n{guide}")
 IS_CLOUD_SESSION = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
-def text(guide: Path) -> str:
-    return guide.read_text(encoding="utf-8").strip()
+def text(guide: Path | str) -> str:
+    """The text of a guide, given by its file, or of some rules of the hooks, given as a source (`hooks/hook_rules.py`)."""
+    return without_ids(source_text(guide)) if isinstance(guide, str) else guide.read_text(encoding="utf-8").strip()
 
 
 def scale_section(folder: Path) -> str:
@@ -100,10 +107,21 @@ def solutions_rules(folder: Path, is_main_session: bool) -> list[str]:
     return [text(MVP), MVP_ORIGIN] if is_main_session else [text(MVP)]
 
 
+def steps_rules(option: str) -> str:
+    """The rules on manual steps with the sections for the choice `option`, or "" while the environment turns them off."""
+    if option == settings.OFF:
+        return ""
+    headings = {settings.SETTING_BY_KEY["manual_steps"].options[option], *([] if option == "always" else [MERGES])}
+    introduction, *sections = re.split(r"^(?=## )", text(MANUAL_STEPS), flags=re.M)
+    return "".join([introduction, *(section for section in sections
+                                    if section.partition("\n")[0].removeprefix("## ") in headings)]).strip()
+
+
 def rules(folder: Path, is_main_session: bool = False) -> str:
-    """Every guide for the project around `folder`, and in the main session the rules on commits."""
+    """Every guide for the project around `folder` but the one on manual steps, and in the main session the rules on
+    commits."""
     guides = [text(guide) for guide in sorted(RULES.glob("*.md"))
-              if guide != SOLUTIONS and not settings.is_file_off(f"rules/{guide.name}", folder)]
+              if guide not in (SOLUTIONS, MANUAL_STEPS) and not settings.is_file_off(f"rules/{guide.name}", folder)]
     guides += solutions_rules(folder, is_main_session)
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
         guides.append(text(COMMITS))
@@ -115,6 +133,8 @@ def new_guide(key: str, option: str, folder: Path) -> str:
     if key == "kb_notes":
         # Turned off, the KB stops reaching the session, and its guide has nothing left to act on.
         return TURNED_ON.format(part="their KB", guide=text(KB)) if option == settings.ON else ""
+    if key == "manual_steps":
+        return MANUAL_STEPS_CHANGED.format(guide=steps_rules(option))
     if not checkout(str(folder)):
         return ""
     return TURNED_ON.format(part="commits", guide=text(COMMITS)) if option == settings.ON else COMMITS_OFF
@@ -159,8 +179,12 @@ def main() -> None:
     except (OSError, ValueError, AttributeError):
         return
     option_by_key = {key: settings.chosen(key, folder) for key in SWITCHED_KEYS}
-    if sys.argv[1:] == ["judged"]:
-        guides = "\n\n".join(map(text, JUDGED if IS_CLOUD_SESSION else [CHAT] if event == "SessionStart" else []))
+    if sys.argv[1:] == ["chat"]:
+        guides = text(CHAT) if IS_CLOUD_SESSION or event == "SessionStart" else ""
+    elif sys.argv[1:] == ["writing"]:
+        guides = "\n\n".join(map(text, (WRITING, CODING))) if IS_CLOUD_SESSION else ""
+    elif sys.argv[1:] == ["steps"]:
+        guides = steps_rules(option_by_key["manual_steps"])
     elif event == "SubagentStart":
         guides = rules(folder)
     elif event == "SessionStart":

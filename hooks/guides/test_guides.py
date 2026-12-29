@@ -16,8 +16,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import inject_guides  # noqa: E402
 import inject_languages  # noqa: E402
+import hook_rules  # noqa: E402
 from settings import choose  # noqa: E402
 
+# The rules the model checks hold, which a cloud session reads up front.
+JUDGED = (inject_guides.CHAT, inject_guides.WRITING, inject_guides.CODING)
 LONG_TERM, MVP = map(inject_guides.text, (inject_guides.SOLUTIONS, inject_guides.MVP))
 HOOKS_BY_EVENT = json.loads((inject_guides.ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
 # Claude Code keeps a longer text of a hook in a file and shows the agent only its first 2,000 characters
@@ -25,16 +28,16 @@ HOOKS_BY_EVENT = json.loads((inject_guides.ROOT / "hooks" / "hooks.json").read_t
 TEXT_LIMIT_CHARACTERS = 10_000
 
 
-def run_hook(script: str, event: str, cwd: Path, data_folder: Path | None = None) -> str:
+def run_hook(script: str, event: str, cwd: Path, *arguments: str, data_folder: Path | None = None) -> str:
     env = {name: setting for name, setting in os.environ.items() if name not in {"KULMINE_STYLE", "CLAUDE_CODE_REMOTE"}}
     env.update(CLAUDE_PLUGIN_DATA=str(data_folder or cwd / "plugin-data"), KULMINE_CONFIG_HOME=str(cwd))
-    return subprocess.run([sys.executable, "-I", str(HERE / script)], input=json.dumps(
+    return subprocess.run([sys.executable, "-I", str(HERE / script), *arguments], input=json.dumps(
         {"hook_event_name": event, "cwd": str(cwd), "session_id": "s1"}), env=env, capture_output=True, text=True,
         check=True).stdout
 
 
-def context(script: str, event: str, cwd: Path) -> str:
-    hook_output = run_hook(script, event, cwd)
+def context(script: str, event: str, cwd: Path, *arguments: str) -> str:
+    hook_output = run_hook(script, event, cwd, *arguments)
     return json.loads(hook_output)["hookSpecificOutput"]["additionalContext"] if hook_output else ""
 
 
@@ -106,9 +109,16 @@ class GuidesTest(Project):
     def test_judged_rules_are_the_ones_the_judges_read(self) -> None:
         sys.path.insert(0, str(inject_guides.ROOT / "hooks" / "judge"))
         import judges
-        sources = {source.partition("#")[0] for judge in [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.PUBLISH_JUDGE]
-                   for source in judge["sources"]}
-        self.assertEqual({str(rule.relative_to(inject_guides.ROOT)) for rule in inject_guides.JUDGED}, sources)
+        sources = {source for judge in [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.PUBLISH_JUDGE] for source in judge["sources"]}
+        # The page section is part of the chat rules.
+        self.assertEqual(set(JUDGED), sources - {judges.PAGE})
+
+    def test_an_agent_reads_the_rules_without_their_ids(self) -> None:
+        for source in (*JUDGED, inject_guides.COMMITS):
+            with self.subTest(source):
+                self.assertTrue(hook_rules.ids_in(source))
+                self.assertEqual(hook_rules.ID.findall(inject_guides.text(source)), [])
+                self.assertEqual(inject_guides.text(source).count("\n- "), hook_rules.source_text(source).count("\n- "))
 
     def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_kb(self) -> None:
         kb_guide = inject_guides.text(inject_guides.KB)
@@ -119,6 +129,33 @@ class GuidesTest(Project):
         self.assertIn(kb_guide, context("inject_guides.py", "UserPromptSubmit", self.root))
         choose(self.root, "kb_notes", "off")
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+
+
+class ManualStepsTest(Project):
+    def headings(self, guide: str) -> list[str]:
+        return [line for line in guide.splitlines() if line.startswith("#")]
+
+    def test_the_main_session_gets_the_section_of_the_projects_choice(self) -> None:
+        for option, sections in ((None, ["## Adaptive", "## Merges you make"]), ("never", ["## Never", "## Merges you make"]),
+                                 ("always", ["## Always"])):
+            with self.subTest(option):
+                if option:
+                    choose(self.root, "manual_steps", option)
+                self.assertEqual(self.headings(context("inject_guides.py", "SessionStart", self.root, "steps")),
+                                 ["# Manual steps", *sections])
+
+    def test_the_other_guides_leave_them_out(self) -> None:
+        for event in ("SessionStart", "SubagentStart"):
+            self.assertNotIn("# Manual steps", context("inject_guides.py", event, self.root))
+
+    def test_another_choice_reaches_an_open_session_once(self) -> None:
+        context("inject_guides.py", "SessionStart", self.root)
+        for option, section in (("always", "## Always"), ("adaptive", "## Adaptive")):
+            choose(self.root, "manual_steps", option)
+            guide = context("inject_guides.py", "UserPromptSubmit", self.root)
+            self.assertIn("replace the earlier ones", guide)
+            self.assertIn(section, self.headings(guide))
+            self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
 
 class StartTextsTest(Project):
@@ -153,17 +190,19 @@ class StartTextsTest(Project):
         return texts
 
     def test_each_agent_gets_its_rules_whole(self) -> None:
-        guides = [*(guide for guide in inject_guides.RULES.glob("*.md") if guide != inject_guides.SOLUTIONS), inject_guides.MVP]
-        commits, chat, judged = inject_guides.COMMITS, inject_guides.CHAT, inject_guides.JUDGED
+        guides = [*(guide for guide in inject_guides.RULES.glob("*.md")
+                    if guide not in (inject_guides.SOLUTIONS, inject_guides.MANUAL_STEPS)), inject_guides.MVP]
+        commits, chat = inject_guides.COMMITS, inject_guides.CHAT
         for event, is_cloud, rule_files in (("SessionStart", False, [*guides, commits, chat]),
-                                            ("SessionStart", True, [*guides, commits, *judged]),
+                                            ("SessionStart", True, [*guides, commits, *JUDGED]),
                                             ("SubagentStart", False, guides),
-                                            ("SubagentStart", True, [*guides, *judged])):
+                                            ("SubagentStart", True, [*guides, *JUDGED])):
             with self.subTest(event=event, is_cloud=is_cloud):
                 texts = self.hook_texts(event, is_cloud)
-                arrived_files = {rule_file for rule_file in (*guides, commits, *judged)
+                arrived_files = {rule_file for rule_file in (*guides, commits, *JUDGED)
                                  if any(inject_guides.text(rule_file) in text for text in texts)}
                 self.assertEqual(arrived_files, set(rule_files))
+                self.assertEqual(inject_guides.steps_rules("adaptive") in texts, event == "SessionStart")
                 for words in ["Linear is not connected"] + (
                         ["the user's latest requests"] if event == "SubagentStart" else []):
                     self.assertTrue(any(words in text for text in texts), words)

@@ -124,10 +124,10 @@ class FolderByFolder(unittest.TestCase):
                                         (versions[::-1], {new: old for old, new in new_folder_by_folder.items()})):
             self.assertEqual(kb_version.matched_folders(left, right, kb_version.paired(left, right)), expected)
 
-    def test_a_note_filed_among_the_procedures_leaves_its_folder_in_place(self) -> None:
+    def test_a_note_filed_among_the_kb_skills_leaves_its_folder_in_place(self) -> None:
         for second_note in ({}, {"Logo/Kinds.md": "Kinds"}):
-            shared_notes = {"Logo/Procedure.md": "Procedure", **second_note}
-            agent_notes = self.after(shared_notes, ("Logo/Procedure.md", "meta-task/draw a logo.md"), ("Logo/Kinds.md", "Kinds.md"))
+            shared_notes = {"Logo/Steps.md": "Steps", **second_note}
+            agent_notes = self.after(shared_notes, ("Logo/Steps.md", "skills/draw-a-logo/SKILL.md"), ("Logo/Kinds.md", "Kinds.md"))
             with self.subTest(second_note=second_note):
                 self.assert_moved(shared_notes, agent_notes, {})
                 user_notes = {**shared_notes, "Logo/Clients.md": "Clients"}

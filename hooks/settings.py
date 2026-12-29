@@ -53,7 +53,7 @@ SETTINGS = (
             "Checks each code change before the turn ends: a separate agent uses the app as you would. \"When needed\" "
             "skips tiny changes and work you asked to leave rough or unchecked.",
             default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
-            hooks=("verify/require_verification.py", "verify/toggle_verification.tsx")),
+            hooks=("verify/require_verification.py",)),
     Setting("reply_checks", VERIFICATION, "Reply checks",
             "Returns a final reply to the agent once if it is too long, unclear or misquotes you.",
             switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),
@@ -66,14 +66,20 @@ SETTINGS = (
     Setting("source_checks", VERIFICATION, "Source checks",
             "Stops the agent when a link or a file you gave doesn't open.",
             switch="KULMINE_STYLE", hooks=("sources/require_user_sources.py",)),
+    Setting("manual_steps", INTERACTION, "Manual steps",
+            "Decides who merges, pushes and deploys the finished work. \"Never\": the agent takes every step it can. "
+            "\"Adaptive\": the agent merges small, tested changes on your computer and leaves you the other merges, the "
+            "pushes and the deploys. \"Always\": you take each of them.",
+            default="adaptive", options={"never": "Never", "adaptive": "Adaptive", "always": "Always"},
+            switch="KULMINE_STYLE", guides=("manual-steps.md",)),
     Setting("context_marks", INTERACTION, "Unreviewed context",
             "Warns the agent about unreviewed docs, decisions and glossary terms, so it checks them first. The issues the "
             "agent wrote as its own Linear user count too.",
             switch="KULMINE_CONTEXT", hooks=("context/mark_unapproved_context.py",)),
     Setting("kb_notes", SELF_IMPROVEMENT, "KB notes",
-            "Gives the agent the notes about each message and the procedures for your jobs, from My KB and AI KB.",
+            "Gives the agent the notes about each message and the KB skills for your tasks, from My KB and AI KB.",
             switch="KULMINE_STYLE",
-            hooks=("kb/search_kb.py", "kb/show_procedures.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py",
+            hooks=("kb/search_kb.py", "kb/show_kb_skills.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py",
                    "kb/check_agent_notes.py"),
             guides=("kb.md",)),
     Setting("result_comments", GIT, "Result comments",
@@ -90,8 +96,8 @@ SETTINGS = (
     Setting("push_check", GIT, "Personal data in pushes",
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
             "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", under "
-            "\"Yours\" in Settings.",
-            switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
+            "\"Personal\" in Settings.",
+            switch="KULMINE_STYLE", hooks=("git/install_push_check.py", "git/check_push.py")),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.

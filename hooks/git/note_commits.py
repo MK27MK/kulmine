@@ -88,6 +88,11 @@ def called_at(event: dict) -> float:
                  if transcript.stem == author for entry in entries_with(transcript, call_ids) if calls_in(entry)), 0)
 
 
+def command_start(event: dict) -> float:
+    """When the command began: the time of its call, or the earliest one its duration allows."""
+    return called_at(event) or time.time() - (event.get("duration_ms") or 0) / 1000 - START_DELAY_SECONDS
+
+
 def created_since(root: Path, start: float) -> list[Commit]:
     """The commits HEAD's reflog gained since `start`, oldest first."""
     reflog = git(root, "log", "--walk-reflogs", "--date=unix", f"--max-count={MAX_REFLOG_LINES}", "--no-show-signature",
@@ -153,7 +158,7 @@ def note(root: Path, commits: list[Commit], author: str) -> None:
             authors = (git(root, "notes", f"--ref={REF}", "show", commit.sha) or "").strip().split("\n\n")
             if author not in authors:
                 git(root, *IDENTITY, "notes", f"--ref={REF}", "append", "-m", author, commit.sha)
-        only_commit = git(root, *IDENTITY, "commit-tree", f"{REF}^{{tree}}", "-m", "The session of each commit")
+        only_commit = git(root, *IDENTITY, "commit-tree", f"{REF}^{{tree}}", "-m", "Session of each commit")
         if only_commit:
             git(root, "update-ref", REF, only_commit.strip())
 

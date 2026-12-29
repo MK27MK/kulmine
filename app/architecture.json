@@ -10,69 +10,18 @@
             {
               "file": "hooks/kb/search_kb.py",
               "name": "Search the KB",
-              "says": "Lists the notes for your message, from My KB and AI KB: the procedure for the job in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
-              "files": ["app/semantic.py", "hooks/kb/procedures.py", "hooks/kb/asked_results.py"]
+              "says": "Lists the notes for your message, from My KB and AI KB: the KB skills for the task in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
+              "files": ["app/semantic.py", "hooks/kb/matching_kb_skills.py", "hooks/kb/asked_results.py"]
             },
             {
-              "file": "hooks/kb/show_procedures.py",
-              "name": "Show procedures",
-              "says": "Tells a new session the procedures in My KB and AI KB with the job of each, so the agent follows the right one when you ask for that job."
+              "file": "hooks/kb/show_kb_skills.py",
+              "name": "Show KB skills",
+              "says": "Tells a new session the KB skills in My KB and AI KB with the tasks each is for, so the agent follows the right one when you ask for that task."
             },
             {
               "file": "rules/kb.md",
               "name": "KB guide",
               "says": "Tells the agent to start from your notes and use your words."
-            },
-            {
-              "file": "app/kb.py",
-              "name": "kulmine kb",
-              "says": "Connects a KB, searches it and lists its gaps, such as links to missing notes. It skips private folders."
-            }
-          ]
-        },
-        {
-          "name": "KB screen",
-          "summary": "Lets you write your notes and compare them with the agent's.",
-          "pieces": [
-            {
-              "file": "app/kb.html",
-              "name": "My KB and AI KB",
-              "says": "Shows the two KBs in one tree, with the two versions of each note side by side.",
-              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_tiles.js", "app/vendor/dragon.js", "app/vendor/dragon.css", "app/vendor/build_dragon.sh", "app/note_folds.js", "app/kb_settings.js"]
-            },
-            {
-              "file": "app/kb_connection.py",
-              "name": "KB connection",
-              "says": "Connects your notes folder with the private folders you mark, and puts the notes under git and on GitHub."
-            },
-            {
-              "file": "app/kb_ids.py",
-              "name": "Note ids",
-              "says": "Gives every note an id that survives a move or a rename.",
-              "files": ["app/note_text.py"]
-            },
-            {
-              "file": "app/kb_compare.py",
-              "name": "Comparison of the two KBs",
-              "says": "Pairs the two versions of each note and lists their differences in text, name, folder, links and properties.",
-              "files": ["app/kb_version.py"]
-            },
-            {
-              "file": "app/kb_sides.py",
-              "name": "KB changes",
-              "says": "Writes, moves, copies and deletes notes in either KB, updates the links to them and undoes each change.",
-              "files": ["app/kb_copy_all.py", "app/kb_history.py", "app/kb_merge.py"]
-            },
-            {
-              "file": "app/kb_backup.py",
-              "name": "KB backup",
-              "says": "Commits your notes at the interval you choose and syncs them with GitHub."
-            },
-            {
-              "file": "app/latex_snippets.js",
-              "name": "LaTeX snippets",
-              "says": "Expands the shorthands you type in a note into LaTeX, starting from your Obsidian snippets when you have them.",
-              "files": ["app/latex_snippets.py", "app/latex_default_snippets.js"]
             }
           ]
         },
@@ -90,16 +39,6 @@
               }
             },
             {
-              "file": "app/cloud_kb.py",
-              "name": "Clone the KB in the cloud",
-              "says": "Clones the KB from GitHub beside the project in a cloud session, without attachments and private folders."
-            },
-            {
-              "file": "app/ai_copy.py",
-              "name": "AI KB folder",
-              "says": "Keeps AI KB, a git branch, in a folder beside My KB and brings your latest notes into it."
-            },
-            {
               "file": "hooks/kb/sync_ai_branch.py",
               "name": "Sync AI KB",
               "says": "Pushes the agent's commits to GitHub and pulls the ones made in the cloud or on another computer."
@@ -107,12 +46,14 @@
             {
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect My KB",
-              "says": "Blocks the agent's edits to My KB."
+              "says": "Blocks the agent's edits to My KB.",
+              "rules": ["hooks/kb/rules.md#User's branch of the KB"]
             },
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
-              "says": "Sends back a note in AI KB that is too long, a job's map with an incomplete phase, or a note a model finds useful for one job only.",
+              "says": "Sends back a note in AI KB that is too long, a KB skill outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
+              "rules": ["hooks/kb/rules.md#Agent's notes in the KB"],
               "has_model": true,
               "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
@@ -124,28 +65,18 @@
           "pieces": [
             {
               "file": "skills/self-improvement/SKILL.md",
-              "says": "Learns a job with you until the result convinces you, explains a field from your notes and keeps its resources in one note."
+              "says": "Learns a skill with you until the result convinces you, explains a field from your notes and keeps its resources in one note."
             },
             {
-              "file": "hooks/kb/show_open_jobs.py",
-              "name": "Show open jobs",
-              "says": "Tells a new session the jobs under way in the project, so the agent resumes them from the decisions already taken."
-            },
-            {
-              "file": "app/terms.js",
-              "name": "Linked terms",
-              "says": "Links each term on a page to its note, which you read and edit there.",
-              "files": ["app/note_preview.js", "app/note_editor.js", "app/folder_picker.js"]
-            },
-            {
-              "file": "app/page_markdown.js",
-              "name": "Notes from pages",
-              "says": "Saves any passage of a page as a note in My KB."
+              "file": "hooks/kb/show_open_runs.py",
+              "name": "Show open runs",
+              "says": "Tells a new session the tasks with several phases under way in the project, so the agent resumes them from the decisions already taken."
             },
             {
               "file": "hooks/kb/require_page_terms.py",
               "name": "Require a page's terms",
-              "says": "Sends back a self-improvement page without its terms and their notes."
+              "says": "Sends back a self-improvement page without its terms and their notes.",
+              "rules": ["hooks/kb/rules.md#Terms of a self-improvement page"]
             }
           ]
         },
@@ -157,10 +88,11 @@
               "file": "hooks/instructions/show_harness_rules.py",
               "name": "Show the rules before editing",
               "says": "Shows the agent the rules for harness files before its first edit of one, and sends text for a `CLAUDE.md` to its `AGENTS.md`.",
+              "rules": ["hooks/instructions/rules.md"],
               "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
-              "file": "skills/self-improvement/review/harness.md",
+              "file": "skills/self-improvement/instructing-agents/harness.md",
               "name": "Harness review",
               "at": { "Tool": "The agent reviews all harness files when you ask." },
               "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice."
@@ -177,27 +109,11 @@
           "summary": "Fixes the instruction behind each mistake you comment on or correct.",
           "pieces": [
             {
-              "file": "app/comments.js",
-              "name": "Comments",
-              "says": "Lets you comment on any passage of a page, a file or this map."
-            },
-            {
               "file": "hooks/row/comment_on_reply.tsx",
               "name": "Comment on a reply",
               "says": "Lets you comment on a reply of the agent from the row above the prompt while its turn goes on, and shows you the answer there.",
               "files": ["hooks/row/read_answers.tsx", "app/session_comments.py"],
               "at": { "Render": "Draws the field for your comment and the agent's answer under the row." }
-            },
-            {
-              "file": "app/reason_menu.js",
-              "name": "Reason for a change",
-              "says": "Asks you why after you change the agent's work. The answer is optional."
-            },
-            {
-              "file": "app/corrections.py",
-              "name": "Collection of your corrections",
-              "says": "Lists your comments for the agent to answer, and your changes and chat messages for maintenance to act on.",
-              "files": ["app/kb_edits.py"]
             }
           ]
         }
@@ -264,22 +180,6 @@
             {
               "file": "skills/handoff/SKILL.md",
               "says": "Writes a very short brief for the session that continues the work."
-            },
-            {
-              "file": "app/page_data.py",
-              "name": "kulmine page",
-              "says": "Stores your marks on each page, and your answers and comments for the agent to read."
-            },
-            {
-              "file": "app/page_tools.js",
-              "name": "Page tools",
-              "says": "Lets you comment on a passage, mark it for later or save it as a note.",
-              "files": ["app/passages.js", "app/formula_text.js", "app/selection_toolbar.js", "app/page_store.js", "app/shared.js"]
-            },
-            {
-              "file": "app/later.js",
-              "name": "Marked passages",
-              "says": "Lists the passages you marked for later on every page and steps through them."
             }
           ]
         },
@@ -323,7 +223,7 @@
               "name": "Load the guides",
               "says": "Gives the agent the rules no hook can check.",
               "at": {
-                "SessionStart": "Loads the guides, the chat rules and the commit rules. In the cloud it adds the writing rules and the `kulmine` command.",
+                "SessionStart": "Loads the guides, the chat rules, the commit rules and your choice on manual steps. In the cloud it adds the writing rules and the `kulmine` command.",
                 "SubagentStart": "Gives every subagent the guides.",
                 "UserPromptSubmit": "Applies a new choice in Settings to an open session from your next message."
               }
@@ -331,20 +231,25 @@
           ]
         },
         {
+          "setting": "manual_steps",
+          "pieces": [
+            {
+              "file": "rules/manual-steps.md",
+              "name": "Manual steps guide",
+              "at": { "SessionStart": "Gives the session the rules for the project's choice." },
+              "says": "Divides the merges, the pushes and the deploys between the agent and you."
+            }
+          ]
+        },
+        {
           "setting": "context_marks",
           "pieces": [
             {
-              "file": "skills/self-improvement/review/context.md",
+              "file": "skills/self-improvement/instructing-agents/context.md",
               "files": ["commands/context-review.md"],
               "name": "Context review",
               "at": { "Tool": "The agent opens the file you want to review." },
               "says": "Opens a file for you to approve, compare and comment on, by section, paragraph or list item."
-            },
-            {
-              "file": "app/context.html",
-              "name": "Context screen",
-              "says": "Shows the project's docs, decisions and glossary as formatted documents, for you to approve by section, paragraph or list item.",
-              "files": ["app/context.css", "app/context_screen.js", "app/context_pane.js", "app/context_file.js", "app/context_tree.js", "app/context_gutter.js", "app/context_glossary.js", "app/context_part.js", "app/note_document.js", "app/note_drawing.js", "app/note_html.js", "app/note_changes.js", "app/note_lines.js", "app/context_search.js", "app/file_tree.js", "app/context_comments.js"]
             },
             {
               "file": "hooks/context/mark_unapproved_context.py",
@@ -365,6 +270,7 @@
               "file": "hooks/context/deny_approval_writes.py",
               "name": "Protect your approvals",
               "says": "Blocks the agent from approving docs for you.",
+              "rules": ["hooks/context/rules.md"],
               "files": ["hooks/context/rules.md"]
             }
           ]
@@ -384,67 +290,15 @@
           "summary": "Holds the project's pages, context, KB and settings in one app on your computer.",
           "pieces": [
             {
-              "file": "app/webapp.py",
-              "name": "kulmine open",
-              "says": "Serves the app from your computer and stops after 30 minutes unused.",
-              "files": ["app/pages.html"]
-            },
-            {
-              "file": "app/settings.html",
-              "name": "Settings screen",
-              "says": "Lists the parts to set up with the next step on top, opens a form for each choice of yours, and turns the automatic parts on and off.",
-              "files": ["app/setup_api.py", "app/setup_list.js", "app/setup_forms.js", "app/forms.js"]
-            },
-            {
-              "file": "app/architecture.html",
-              "name": "Architecture screen",
-              "says": "Lists your harness files in a tree, opens them for you to approve and comment on, and draws this map.",
-              "files": ["app/architecture.py", "app/architecture.json", "app/architecture.css", "app/architecture_screen.js", "app/architecture_state.js", "app/architecture_rows.js", "app/architecture_plates.js", "app/architecture_drawings.js", "app/architecture_motion.js", "app/architecture_tip.js", "app/architecture_files.js"]
-            },
-            {
-              "file": "app/nav.js",
-              "name": "Dock",
-              "says": "Links the sections of the app in a bar at the bottom of every screen."
-            },
-            {
-              "file": "app/projects.js",
-              "name": "Projects sidebar",
-              "says": "Takes you from one project to another, and adds and removes them.",
-              "files": ["app/projects.py"]
-            },
-            {
-              "file": "app/desktop.py",
-              "name": "kulmine app",
-              "says": "Gives the web app a window of its own on macOS, with your projects beside it and each page in a tab.",
-              "files": ["app/desktop/main.swift", "app/desktop/Windows.swift", "app/desktop/Kulmine.swift", "app/desktop/Updater.swift", "app/desktop/icon.icns"]
-            },
-            {
-              "file": "app/workspace.css",
-              "name": "Workspace",
-              "says": "Gives every screen the same look, and each action the same icon and name.",
-              "files": ["app/workspace.js", "app/tree.js", "app/actions.js", "app/changes.js", "app/updates.js"]
-            },
-            {
-              "file": "app/setup.py",
-              "name": "kulmine setup",
-              "says": "Shows the parts you can set up, the state of each and the next one."
-            },
-            {
               "file": "skills/config/SKILL.md",
               "files": ["commands/setup.md"],
               "says": "Sets up the parts with you, one step at a time, and leads the agent to the rules on issues, on the project files and on cloud sessions."
             },
             {
-              "file": "bin/kulmine",
-              "name": "kulmine",
-              "says": "Runs every kulmine command, for you and for the agent.",
-              "at": { "Tool": "The agent runs the commands with Bash." }
-            },
-            {
               "file": "hooks/row/show_row.tsx",
               "name": "Show kulmine's row",
               "says": "Adds a row above the prompt: a button that opens the app, the next step of the setup, and a button that asks the agent to answer your comments.",
-              "files": ["hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
+              "files": ["hooks/modules.tsx", "hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
               "at": { "Render": "Draws the row above the prompt." }
             },
             {
@@ -471,8 +325,9 @@
               "file": "hooks/verify/require_verification.py",
               "name": "Require the verifier",
               "says": "Keeps the turn open until the verifier passes the changed code. A model lets small changes and rough work through.",
+              "rules": ["hooks/verify/rules.md"],
               "has_model": true,
-              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py"],
+              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py", "hooks/verify/rules.md"],
               "at": {
                 "SessionStart": "Records the code at the start of the session.",
                 "UserPromptSubmit": "Records the code at the start of the turn.",
@@ -484,7 +339,7 @@
             {
               "file": "hooks/verify/toggle_verification.tsx",
               "name": "Toggle the verifier",
-              "says": "Turns the verifier off for one session from the row above the prompt.",
+              "says": "Shows in the row above the prompt whether the verifier is on, and turns it off for one session.",
               "at": { "Render": "Draws its part of the row above the prompt." }
             }
           ]
@@ -496,6 +351,7 @@
               "file": "hooks/stop/end_turn.py",
               "name": "End the turn",
               "says": "Runs the last checks and returns their findings together. While the reply checks are on, a model reads the reply too.",
+              "rules": ["hooks/chat/rules.md"],
               "has_model": true,
               "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
             },
@@ -515,6 +371,7 @@
               "file": "hooks/judge/judge_text.py",
               "name": "Judge the writing",
               "says": "Reads each text against the writing rules with a model, then checks the fixes with code.",
+              "rules": ["hooks/writing/rules.md#Writing", "hooks/writing/rules.md#Coding"],
               "has_model": true,
               "at": {
                 "PreToolUse": "Reads a commit, a pull request, an issue or a comment before it goes out.",
@@ -525,13 +382,14 @@
             {
               "file": "hooks/writing/check_written_text.py",
               "name": "Check the names",
-              "says": "Sends back a vague name like `df`, or an em dash.",
-              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py"]
+              "says": "Sends back a vague name like `df`, an em dash, or a heading like \"The orders\".",
+              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py", "hooks/writing/label_faults.py", "hooks/written_pages.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
               "name": "Block unchecked shell writes",
-              "says": "Blocks a shell command that would write a file without these checks."
+              "says": "Blocks a shell command that would write a file without these checks.",
+              "rules": ["hooks/writing/rules.md#Shell commands"]
             }
           ]
         },
@@ -542,6 +400,7 @@
               "file": "hooks/sources/require_user_sources.py",
               "name": "Require your sources",
               "says": "Checks that the agent opened each source you gave.",
+              "rules": ["hooks/sources/rules.md"],
               "at": {
                 "PreToolUse": "Blocks every edit while a source you gave fails to open.",
                 "Stop": "Asks the agent to open a source it skipped, and to name one that failed."
@@ -557,7 +416,9 @@
             {
               "file": "hooks/docs/require_claude_docs.py",
               "name": "Require the docs",
-              "says": "Blocks edits to Claude Code's configuration until the session has read the docs."
+              "says": "Blocks edits to Claude Code's configuration until the session has read the docs.",
+              "files": ["hooks/docs/rules.md"],
+              "rules": ["hooks/docs/rules.md"]
             },
             {
               "file": "hooks/docs/mark_claude_docs_read.py",
@@ -588,7 +449,7 @@
             },
             {
               "file": "skills/implement-todos/SKILL.md",
-              "says": "Implements the Todo issues several at a time while you are away, each on a branch for you to review. It can run on a schedule."
+              "says": "Implements the Todo issues several at a time while you are away, each merged or on a branch for you to review. It can run on a schedule."
             },
             {
               "file": "hooks/guides/inject_tracker.py",
@@ -600,22 +461,11 @@
               }
             },
             {
-              "file": "skills/config/scripts/linear.py",
-              "name": "kulmine linear",
-              "says": "Connects the project to its own Linear workspace.",
-              "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
-            },
-            {
               "file": "skills/config/cloud-sessions.md",
               "files": ["commands/cloud-sessions.md"],
               "name": "Cloud sessions",
               "at": { "Tool": "The agent follows it when you ask for cloud sessions." },
               "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB."
-            },
-            {
-              "file": "skills/config/scripts/cloud.py",
-              "name": "kulmine cloud",
-              "says": "Walks you through the form for the Linear credential and writes the instructions for the cloud sessions that set up and check the environment."
             }
           ]
         },
@@ -625,7 +475,9 @@
             {
               "file": "hooks/issues/require_result_comment.py",
               "name": "Require a result comment",
-              "says": "Blocks an issue's move, or the pull request that closes it, while the comment with the result is missing."
+              "says": "Blocks an issue's move, or the pull request that closes it, while the comment with the result is missing.",
+              "files": ["hooks/issues/rules.md"],
+              "rules": ["hooks/issues/rules.md"]
             }
           ]
         },
@@ -636,6 +488,7 @@
               "file": "hooks/git/require_commit.py",
               "name": "Require a commit",
               "says": "Asks the agent once to commit the files it changed.",
+              "rules": ["hooks/git/rules.md#Commits"],
               "files": ["hooks/git/rules.md"]
             }
           ]
@@ -647,11 +500,6 @@
               "file": "hooks/git/note_commits.py",
               "name": "Record each commit's session",
               "says": "Records the session and the subagent behind each commit in a git note."
-            },
-            {
-              "file": "hooks/git/blame.py",
-              "name": "kulmine blame",
-              "says": "Traces a line of code to its commit, its session and your request."
             }
           ]
         },
@@ -661,18 +509,9 @@
             {
               "file": "hooks/git/install_push_check.py",
               "name": "Install the push check",
-              "says": "Adds the check for personal data to the repository's `pre-push` hook, which git runs before each push."
-            },
-            {
-              "file": "hooks/git/check_push.py",
-              "name": "Push check",
-              "says": "Reads the files, messages and authors of the commits a push would publish, and stops it at personal data.",
-              "files": ["hooks/git/personal_data.py"]
-            },
-            {
-              "file": "hooks/git/privacy.py",
-              "name": "kulmine privacy",
-              "says": "Keeps your list of private names, and lets a false alarm through."
+              "says": "Adds the check for personal data to the repository's `pre-push` hook. Git runs it before each push, and it stops a push that would publish some.",
+              "rules": ["hooks/git/rules.md#Pushes"],
+              "files": ["hooks/git/check_push.py", "hooks/git/personal_data.py"]
             }
           ]
         },
@@ -684,7 +523,8 @@
               "file": "hooks/schedules/require_skill_invocation.py",
               "files": ["hooks/schedules/rules.md"],
               "name": "Require a skill",
-              "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments."
+              "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments.",
+              "rules": ["hooks/schedules/rules.md"]
             }
           ]
         },
@@ -695,17 +535,7 @@
             {
               "file": "skills/maintenance/SKILL.md",
               "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md", "hooks/instructions/unmoved_text.py"],
-              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
-            },
-            {
-              "file": "skills/self-improvement/maintenance/scripts/leftovers.py",
-              "name": "Branch cleanup",
-              "says": "Deletes merged and abandoned branches with their worktrees, here and on GitHub, after a week without use. Prints a restore command for each."
-            },
-            {
-              "file": "skills/self-improvement/review/scripts/user_messages.py",
-              "name": "Your chat messages",
-              "says": "Collects your chat messages since the last run, each with the reply it answers."
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. Turns the ways of working and the resources in your notes into the agent's own notes, in AI KB. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
             }
           ]
         }
@@ -737,45 +567,6 @@
       "subagent": { "at": ["Tool"], "says": "The agent starts a subagent with these instructions." },
       "style": { "at": ["SessionStart"], "says": "Shapes every reply once you choose it." }
     }
-  },
-  "base": {
-    "name": "Shared code",
-    "summary": "Runs the hooks and reads the session for every layer.",
-    "pieces": [
-      {
-        "file": "hooks/run_hook.py",
-        "name": "Hook starter",
-        "says": "Runs each hook on its event. If the install is broken, the session continues.",
-        "files": ["hooks/hooks.json", "hooks/modules.tsx", ".claude-plugin/plugin.json"]
-      },
-      {
-        "file": "hooks/settings.py",
-        "name": "Project settings",
-        "says": "Stores the parts each project turned on or off.",
-        "files": ["hooks/json_layout.py"]
-      },
-      {
-        "file": "hooks/transcript.py",
-        "name": "Turn reader",
-        "says": "Reads the session so far: your messages, the agent's tool calls and the files they changed."
-      },
-      {
-        "file": "hooks/repository.py",
-        "name": "Repository reader",
-        "says": "Finds the checkout around a folder, its main checkout, and the folders a command works in."
-      },
-      {
-        "file": "hooks/shell.py",
-        "name": "Command reader",
-        "says": "Finds the files a shell command reads and writes."
-      },
-      {
-        "file": "hooks/vendor/vendor.py",
-        "name": "Cloud copy",
-        "says": "Copies kulmine into the project for cloud sessions, which load no plugins.",
-        "files": ["hooks/vendor/consumer-workflow.yml"]
-      }
-    ]
   },
   "moments": [
     { "id": "SessionStart", "name": "Session starts", "when": "a session starts", "says": "A session opens, resumes or starts again from its summary." },

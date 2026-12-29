@@ -15,7 +15,7 @@
       <button type="button" id="undo" data-tool="undo" disabled></button>
       <button type="button" id="redo" data-tool="redo" disabled></button>
       <button type="button" id="comments" data-tool="comments" aria-expanded="false"></button></div>
-    <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search files and the map" aria-label="Search the harness files, their text and the map" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
+    <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search files and the map" aria-label="Search the harness files, their text, the rules and the map" aria-keyshortcuts="/ Meta+P Control+P" autocomplete="off"><kbd>/</kbd></label>
     <div class="seg" id="show" role="group" aria-label="Show"><button type="button" id="only-waiting" aria-pressed="false" disabled>To review<span class="count" id="n-waiting"></span></button><button type="button" id="all-files" aria-pressed="false" disabled>All</button></div>
   </header>
   <!-- A row follows its text: a long name makes it taller. -->
@@ -24,7 +24,7 @@
 <script src="/workspace.js"></script>
 <div id="overview"><main id="map">
   <header class="top"><div class="bar"><span id="back"></span><h2>Map</h2>
-    <div class="seg" id="views" role="group" aria-label="View"><button type="button" aria-pressed="true">Layers</button><button type="button" aria-pressed="false">Flow</button></div></div>
+    <div class="seg" id="views" role="group" aria-label="View"><button type="button" aria-pressed="true">Layers</button><button type="button" aria-pressed="false">Flow</button><button type="button" aria-pressed="false">Rules</button></div></div>
     <ul class="legend" id="legend" aria-label="Kinds of files"></ul>
     <p class="lead" id="lead" hidden></p>
   </header>
@@ -37,8 +37,9 @@
          starts at its line, wherever it ends ("inset"). -->
     <section class="flow" id="session" aria-label="Flow" data-ui-ignore="same-class"></section>
     <div id="plans" data-ui-ignore="same-class grid"></div>
+    <!-- A rule's row is as tall as its text. -->
+    <section id="rules" aria-label="Rules" data-ui-ignore="same-class grid"></section>
   </div>
-  <footer class="foot" id="foot" hidden><section class="base" id="base"></section></footer>
 </main></div>
 <!-- A card ends with any content: a line of text, a button, a table of changes. -->
 <aside id="pane" tabindex="-1" aria-label="Open file" data-ui-ignore="inset" hidden></aside>

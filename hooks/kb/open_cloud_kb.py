@@ -19,7 +19,7 @@ import ai_copy  # noqa: E402
 import cloud_kb  # noqa: E402
 import kb  # noqa: E402
 import search_kb  # noqa: E402
-import show_procedures  # noqa: E402
+import show_kb_skills  # noqa: E402
 from settings import is_cloud_session  # noqa: E402
 from transcript import entries_of, typed_words  # noqa: E402
 
@@ -91,10 +91,10 @@ def late_notes(payload: dict) -> str:
     return LATE_NOTES.format(notes=notes) if notes else ""
 
 
-def session_procedures() -> str:
-    """The procedures of the KB, which `show_procedures.py` lists at the start of a session on the user's computer."""
+def session_kb_skills() -> str:
+    """The KB skills of the KB, which `show_kb_skills.py` lists at the start of a session on the user's computer."""
     connected_kb = kb.connected()
-    return show_procedures.listed_procedures(connected_kb) if connected_kb else ""
+    return show_kb_skills.listed_kb_skills(connected_kb) if connected_kb else ""
 
 
 def main() -> None:
@@ -112,7 +112,7 @@ def main() -> None:
     if event == "PostToolUse" and not is_attached and not is_connected_by_agent:
         return
     instruction, warning = ("", "") if is_connected_by_agent else open_cloud_kb(project, is_attached)
-    instruction = "\n\n".join(filter(None, [instruction, session_procedures(),
+    instruction = "\n\n".join(filter(None, [instruction, session_kb_skills(),
                                              late_notes(payload) if event == "PostToolUse" else ""]))
     if not instruction:
         return

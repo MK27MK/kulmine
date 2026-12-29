@@ -3,9 +3,10 @@
 import {markCurrent} from "/architecture_drawings.js";
 import {hideExplanation, momentWords} from "/architecture_tip.js";
 import {KINDS, kindOf, markHTML, plainName} from "/architecture_rows.js";
+import {rowOfRule} from "/architecture_rules.js";
 import {$, all, list, momentOrder, page, pane, state, sum, tip} from "/architecture_state.js";
 import {escapeHtml, rich, toolHTML} from "/actions.js";
-import {countWaiting, isWaitingFile, marksHTML} from "/context_part.js";
+import {countWaiting, isWaitingFile, marksHTML, plainText} from "/context_part.js";
 import {Changes, watchReview} from "/changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
@@ -17,8 +18,8 @@ const CHOICES_KEY = "kulmine.architecture.choices";
 const side = $("#side");
 const isNarrow = () => document.body.classList.contains("narrow");
 
-/** `map` moves the map: `read()` reads it again, `fit()` draws it again around its marks, and `showPiece(id)` shows the row of a
- * piece with its explanation. `hasFailed()` tells that an error stands in its place, and `start()` reads everything again.
+/** `map` moves the map: `read()` reads it again, `fit()` draws it again around its marks, `showPiece(id)` shows the row of a
+ * piece with its explanation, and `showRule(id)` the row of a rule. `hasFailed()` tells that an error stands in its place, and `start()` reads everything again.
  * `views` and `screenStore` are those of `startReviewComments`. */
 export class HarnessFiles {
   constructor({map, views, screenStore}) {
@@ -55,7 +56,6 @@ export class HarnessFiles {
     this.version = version;
     $("#n-waiting").textContent = sum(this.files.map(countWaiting)) || "";
     $("#show").hidden = !this.files.length;
-    for (const button of all("#show button")) button.disabled = false;
     this.map.fit();
     this.drawAbout();
     if (isMapOld) this.mapReading = this.map.read();
@@ -105,6 +105,8 @@ export class HarnessFiles {
     page.classList.toggle("is-only-waiting", this.isOnlyWaiting && this.files.length > 0);
     $("#only-waiting").setAttribute("aria-pressed", this.isOnlyWaiting);
     $("#all-files").setAttribute("aria-pressed", !this.isOnlyWaiting);
+    // The filter is about files, and the list of the rules has none.
+    for (const button of all("#show button")) button.disabled = !this.version || state.view.name === "rules";
     for (const mark of all("[data-piece]", page)) {
       const {managed} = state.placeById.get(mark.dataset.piece).piece, counts = this.countsOf(managed);
       mark.classList.toggle("is-waiting", Boolean(counts) && isWaitingFile(counts));
@@ -188,6 +190,12 @@ export class HarnessFiles {
   /** Takes out of reach the map under the open file, or under the tree of a narrow window. */
   coverMap() { page.inert = !pane.hidden || isNarrow() && !this.isMapShown; }
 
+  /** Brings the rule with this id to the middle of the open file. */
+  revealRule(id) {
+    const idInFile = all(".k-md-code, code", pane).find(({textContent}) => textContent.trim() === id);
+    idInFile?.closest("[data-line]")?.scrollIntoView({block: "center", behavior: "instant"});
+  }
+
   /** In a narrow window, which has room for one pane, shows the map or the tree when no file is open. */
   placeMap(isShown) {
     this.isMapShown = isShown;
@@ -247,37 +255,41 @@ export class HarnessFiles {
     return [...waitingPaths.slice(openIndex + 1), ...waitingPaths.slice(0, openIndex)][0] || "";
   }
 
-  /** Empties the pane and gives the focus back to the row of the closed file in the tree, or to the search. */
+  /** Empties the pane and gives the focus back to the rule in the address, to the row of the closed file in the tree, or to the search. */
   leavePane(closedPath) {
     pane.innerHTML = "";
-    (all("[data-file]", list).find(({dataset}) => dataset.file === closedPath) ?? this.search.field).focus({preventScroll: true});
+    const chosenRow = state.view?.place && rowOfRule(state.view.place);
+    (chosenRow || all("[data-file]", list).find(({dataset}) => dataset.file === closedPath) || this.search.field).focus({preventScroll: true});
   }
 
   /** The words over an open file: the reason Claude Code loads it, and the links to its layer and to its moments on the map. */
   aboutHTML(path) {
     const {piece, part, layer: layerOrder} = state.placeByPath.get(path), kind = kindOf(piece), layer = state.layers[layerOrder];
     const linkTo = (address, words) => `<a class="quiet" href="#${address}">${words}</a>`;
-    const layerLink = layer ? linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`)) : "";
+    const layerLink = linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`));
     const momentLinks = momentWords(piece).map((words, position) => linkTo(`flow/${state.moments[momentOrder(piece.moments[position].moment)].slug}`, words));
     const places = [layerLink, momentLinks.length && `When: ${momentLinks.join(", ")}`].filter(Boolean).map(place => `<span>${place}</span>`).join("");
     return `<section class="about-file"><p>${markHTML(kind)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}</span></p><p class="places">${places}</p></section>`;
   }
 
-  // ---- The search, among the files and among the other pieces of the map.
+  // ---- The search, among the files, the hook rules and the other pieces of the map.
   matchesHTML() {
     const {search} = this;
     const otherPieces = [...state.placeById.values()].filter(({piece}) => !piece.managed.length && search.isIn(`${plainName(piece)} ${piece.file} ${piece.says}`));
     const pieceRows = otherPieces.map(({piece, layer}) => `<li><div class="line"><button type="button" class="file" data-found="${escapeHtml(piece.id)}">` +
-      `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer]?.name ?? state.base.name)}</span></button></div></li>`);
-    return search.matchesHTML(this.files, matchGroupHTML("On the map", pieceRows));
+      `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer].name)}</span></button></div></li>`);
+    const ruleRows = [...state.ruleById.values()].filter(({rule}) => search.isIn(`${rule.id} ${rule.text}`)).map(({rule}) => `<li><div class="line"><button type="button" class="file" data-rule="${rule.id}">` +
+      `${markHTML(rule.kind, rule.is_off)}<span class="name">${rule.id}${smallHTML(plainText(rule.text))}</span></button></div></li>`);
+    return search.matchesHTML(this.files, matchGroupHTML("Rules", ruleRows) + matchGroupHTML("On the map", pieceRows));
   }
 
   pick(control) {
     if (!control) return;
-    const {found, file, key, toggle, map} = control.dataset;
+    const {found, rule, file, key, toggle, map} = control.dataset;
     if (toggle !== undefined) this.toggleFolder(control);
     else if (map !== undefined) this.showMap();
     else if (found) this.map.showPiece(found);
+    else if (rule) this.map.showRule(rule);
     else this.open(file, {key});
   }
 }

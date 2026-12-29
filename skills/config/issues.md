@@ -1,72 +1,46 @@
 # Issues
 
-Each piece of work has one issue, where the user finds its expected result, its state, its page and its code.
+Each piece of work has one issue in the tracker of the project you change (`tracker.team` in its config). Without a Linear connection, follow [linear-configuration.md](linear-configuration.md).
 
-- Take the tracker from the project's config: `tracker.kind` (`linear`, the only kind) and the team, `tracker.team`.
-- Use the Linear tools the session start names: they reach the project's workspace. When it says the project is not connected, follow [linear-configuration.md](linear-configuration.md).
-
-## The issue before the work
-
-- Find or open the issue first, before you explore the code, plan or write a page.
-- Go by the config of the project you will change, also in a session opened in another one.
-- Open a new issue for new work, also during other work.
-- Search with `SearchEntities` (`entityType` Issue) before you open one: the same work may have an issue already.
-- Open it with `CreateIssue`: team, title, one of the team's projects (`ListProjects`), exactly one type label, the priority the user gave, and the expected result in two or three sentences.
-- Add the user to the new issue's `subscribers` when you act as your own Linear user, so that Linear notifies them of your comments.
-- Treat Canceled and Duplicate issues as discarded work, also when a link or a relation leads there. `ListIssues` filters by `status` (Backlog, Todo, In Progress, In Review, and Done only to look for finished work); `SearchEntities` has no such filter, so skip them in its results.
+- Find or open the issue before you explore the code, plan or write a page, also for new work that comes up during other work.
+- Open it with a project of the team, one type label, the priority the user gave and the expected result in two or three sentences.
+- Add the user to its `subscribers` when you act as your own Linear user: Linear then notifies them of your comments.
+- Treat Canceled and Duplicate issues as discarded work: `SearchEntities` returns them too.
 
 ## Titles
 
-An issue, its page (`<title>`) and its pull request share one title, each in its own language (`language.tracker`, `language.chat` and `language.work` in the config).
+An issue, its page (`<title>`) and its pull request share one title, each in its own language (`language.tracker`, `language.chat`, `language.work` in the config).
 
-- Write `Area: change`, at most 72 characters, capitalized only at the start and in proper nouns, without brackets, IDs or a trailing period.
-- Take as area the part of the product the user knows by name (`Checkout`, `Search`, `Notifications`), never a file, a module or a skill the user has not met.
-- State in the change the user's gain, in the user's words: `Checkout: pay with a card saved on a past order`, never the operation on the code, as in `Checkout: reuse PaymentMethod in the order service`.
-- Ask in an RFC's title the question its decision answers: `Search: index product reviews too?`.
+- Write `Area: change` in at most 72 characters, with a part of the product the user knows by name and their gain in their words: `Checkout: pay with a card saved on a past order`.
+- Ask the question to decide in an RFC's title: `Search: index product reviews too?`.
 
 ## Labels
 
-A label gives the type of result, the one fact Linear has no field for: a label that repeats a state, a priority or a project becomes a second truth that drifts from the first.
+Use only these four, and create a missing one with its description:
 
-| Label | The issue produces |
-|---|---|
-| Bug | A fix: something was broken. |
-| Feature | Something new. |
-| Improvement | Something existing, made better. |
-| RFC | A decision written in `docs/decisions/`, without code; it closes when the record exists. |
-
-Use these four alone. Create one a team lacks with `CreateIssueLabel`, with its table row as description.
+- **Bug:** a fix of something broken.
+- **Feature:** something new.
+- **Improvement:** something existing, made better.
+- **RFC:** a decision written in `docs/decisions/`, without code; it closes when the record exists.
 
 ## Pages in issues
 
-Specs, plans, prototypes, research and reviews live in their issue, and the file in `.kulmine/pages/` is a working copy outside git. Self-improvement pages and throwaway reports stay in the web app.
+Specs, plans, prototypes, research and reviews live in their issue, with a working copy in `.kulmine/pages/`, outside git. Self-improvement pages and throwaway reports stay in the web app.
 
-- After every update, upload the file to the issue's Resources under the issue's title (`PrepareFileUpload`, a PUT with `curl --data-binary`, `CreateAttachmentFromUpload`), then remove the previous version with `DeleteAttachment`.
-- To pick the page up again, download it into the same folder with `curl` from the signed `url` in the issue's `attachments` (`RetrieveEntities`), then edit and open it with `kulmine:pages`.
+- Upload the page to the issue's Resources after every update: `PrepareFileUpload`, a PUT with `curl --data-binary`, `CreateAttachmentFromUpload`, then `DeleteAttachment` on the previous version.
+- Download it from the signed `url` in the issue's `attachments` to pick it up again.
 
 ## Comments
 
-The user follows the work from its issue. Comment on it with `PostComment` at three moments, and leave the rest to the issue's state, page and pull request:
+Comment at three moments, in five sentences or a short list, and answer a comment of the user in its thread:
 
-- **Decision:** when one changes the expected result, write the decision, its author and its reason, and update the description.
-- **Block:** when the work waits for the user, write the one question or step you need, with your recommendation.
-- **Result:** when the work is ready or you stop halfway, and before the pull request opens or the issue changes state, write the change the user sees, the way to check it and the work left.
+- **Decision** that changes the expected result: the decision, its author and its reason, with the description updated.
+- **Block**: the one question or step you need from the user, with your recommendation and a mention (`<user id="..." />`).
+- **Result**, ready or halfway: the change the user sees, its check and the work left.
 
-Rules for every comment:
+## States
 
-- Keep it to five sentences or a short list.
-- Mention the user in a block (`<user id="..." />`, with the id from `ListUsers`).
-- Answer a comment of the user in its thread.
-
-## From start to finish
-
-- When the user asks for the next task or for advice on it, list the team's open issues with `ListIssues` before you answer, also in a session that has just opened or read some of them: the answer depends on the whole list.
-- Take the Todo issues first and then the Backlog ones, by priority (1 urgent … 4 low, 0 none last) and the oldest first on a tie.
-- Move the issue to In Progress with `UpdateIssue` when you start.
-- Work on the branch of its `gitBranchName`, which `RetrieveEntities` returns only when selected.
-- Give the pull request the issue's title, `Fixes <ID>` and a description of the diff: its changes and the steps that verify them.
-- Leave the states In Review and Done to Linear's GitHub integration. When the open pull request is missing from the issue's attachments, the integration is missing too: move the issue yourself, to In Review when the request opens (it stays In Progress in a team without that state) and to Done on merge.
-- In a project that merges its branches without pull requests, move the issue to In Review yourself when the work is ready, or leave it In Progress in a team without that state.
-- Move an issue merged without a pull request to Done once its work is on the default branch.
-- Keep the work in Linear and the code (diffs, reviews, CI) on GitHub.
-- Close a GitHub issue with a link to its Linear issue, opened for the work still to do.
+- Advise on the next task from the team's open issues: Todo before Backlog, then by priority (1 urgent, 4 low, 0 none), then the oldest.
+- Move the issue to In Progress when you start, and work on the branch in its `gitBranchName`, which `RetrieveEntities` returns only when selected.
+- Give the pull request the issue title, `Fixes <ID>`, the changes and the verification steps.
+- Move the issue to In Review when the work is ready, if the team has that state, and to Done once it is on the default branch, unless its attachments show the pull request: Linear then moves it.

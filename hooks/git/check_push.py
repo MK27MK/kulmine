@@ -336,7 +336,8 @@ def check(remote: str, url: str, refs: list[PushedRef]) -> int:
             f" Your list of private names is empty: fill it with `{command()} privacy words suggest`.")
         tell(f"no personal data in the {counted(len(commits), 'new commit')} for {name}.{hint}")
         return 0
-    tell(f"push stopped. {counted(len(found), 'thing')} would become public on {name}:\n\n"
+    broken_rules = sorted({"PUSH002" if match.kind == LOCAL_REF else "PUSH001" for match in found})
+    tell(f"push stopped by {' and '.join(broken_rules)}. {counted(len(found), 'thing')} would become public on {name}:\n\n"
          f"{report(found)}\n\n{way_out(found, commits)}")
     if is_visible is None:
         print(f"  - Its host gave no answer on who can read {name}. If it is private: "

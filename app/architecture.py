@@ -5,8 +5,9 @@ the part of kulmine they belong to.
 
 `architecture.json` holds the words. Code computes the rest, so the map can't drift from the plugin: the moments and the
 tools of a hook come from `hooks/hooks.json` and from the scripts `hooks/stop/end_turn.py` runs, the files of a skill from its
-folder, the person or agent that starts a skill from its frontmatter, and the parts the project turned off from
-`hooks/settings.py`. `test_architecture.py` fails when the map misses a file of the plugin.
+folder, the person or agent that starts a skill from its frontmatter, the parts the project turned off from
+`hooks/settings.py`, and the rules of the hooks from their `rules.md` files, each with the hooks that check it (`rule_checks`).
+`test_architecture.py` fails when the map misses a file that acts on the agent, or a rule of the plugin.
 """
 
 from __future__ import annotations
@@ -18,12 +19,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-for scripts in (PLUGIN / "hooks", PLUGIN / "hooks" / "stop", PLUGIN / "hooks" / "instructions",
-                PLUGIN / "skills" / "self-improvement" / "review" / "scripts"):
+for scripts in (PLUGIN / "hooks", PLUGIN / "hooks" / "stop", PLUGIN / "hooks" / "instructions", PLUGIN / "hooks" / "judge",
+                PLUGIN / "skills" / "self-improvement" / "instructing-agents" / "scripts"):
     sys.path.insert(0, str(scripts))
 import approvals  # noqa: E402
 import end_turn  # noqa: E402
 import harness_files  # noqa: E402
+import hook_rules  # noqa: E402
+import judges  # noqa: E402
 import settings  # noqa: E402
 
 WORDS = HERE / "architecture.json"
@@ -37,7 +40,10 @@ MOMENT_BY_EVENT = {"PostToolUseFailure": "PostToolUse"}
 
 
 def tool_names(matcher: str) -> list[str]:
-    """The names in a hook's matcher, for a person to read: a pattern over the tools of Linear's server is "Linear"."""
+    """The names in a hook's matcher, for a person to read: a pattern over the tools of Linear's server is "Linear", and one over
+    the tools that write a scheduled task "scheduled tasks"."""
+    if "mcp__scheduled-tasks__" in matcher:
+        return ["scheduled tasks"]
     one_tool = ONE_TOOL.fullmatch(matcher)
     if "mcp__" in matcher and not one_tool:
         return ["Linear"]
@@ -107,13 +113,13 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
     elif file.startswith("agents/"):
         kind, name, tools_by_moment = "subagent", f"kulmine:{Path(file).stem}", {"Tool": []}
     elif file.startswith("rules/"):
-        kind, tools_by_moment = "guide", {"SessionStart": [], "SubagentStart": []}
+        kind, tools_by_moment = "guide", tools_by_moment or {"SessionStart": [], "SubagentStart": []}
     elif file.endswith(".md"):
         kind = "guide"
     elif file.endswith(".tsx"):
         kind = "module"
     else:
-        kind = "hook" if file in tools_by_moment_by_file else "program"
+        kind = "hook"
     return {"file": file, "name": name or Path(file).name, "kind": kind, "has_model": words.get("has_model", False),
             "says": words["says"], "files": files, "is_off": settings.is_file_off(file, root),
             "moments": [{"moment": moment, "tools": tools, "says": words.get("at", {}).get(moment, words["says"])}
@@ -125,15 +131,60 @@ def described_pieces(words: list[dict], tools_by_moment_by_file: dict[str, dict[
     return [described_piece(piece, tools_by_moment_by_file, root) for piece in words if (PLUGIN / piece["file"]).is_file()]
 
 
-def described_part(words: dict, tools_by_moment_by_file: dict[str, dict[str, list[str]]], root: Path) -> dict:
+def described_part(words: dict, tools_by_moment_by_file: dict[str, dict[str, list[str]]],
+                   checks_by_rule: dict[str, list[dict]], root: Path) -> dict:
     """One part of a layer. A part with a setting takes its name and its summary from it, and shows the project's choice."""
     pieces = described_pieces(words["pieces"], tools_by_moment_by_file, root)
+    rules = [rule for piece in words["pieces"] for source in piece.get("rules", [])
+             for rule in described_rules(source, piece["file"], checks_by_rule, root)]
+    # Two hooks may share a rules file, whose order the reader finds in the list too.
+    rules.sort(key=lambda rule: (rule["path"], hook_rules.ids_in(rule["path"]).index(rule["id"])))
     if "setting" not in words:
-        return {"name": words["name"], "summary": words["summary"], "is_off": False, "choice": None, "pieces": pieces}
+        return {"name": words["name"], "summary": words["summary"], "is_off": False, "choice": None, "pieces": pieces, "rules": rules}
     setting = settings.SETTING_BY_KEY[words["setting"]]
     option = settings.chosen(setting.key, root)
     return {"name": setting.label, "summary": setting.description, "is_off": option == settings.OFF,
-            "choice": {**setting.options, settings.OFF: "Off"}[option], "pieces": pieces}
+            "choice": {**setting.options, settings.OFF: "Off"}[option], "pieces": pieces, "rules": rules}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The rules of the hooks.
+
+def rule_checks(layers: list[dict], root: Path) -> dict[str, list[dict]]:
+    """The checks of each rule, by its id: the hooks whose code cites the id in its feedback, then those that ask a model
+    with the rule in its prompt. `is_off` tells a check the project turned off."""
+    checks_by_rule: dict[str, list[dict]] = {}
+    for hook in (piece for layer in layers for part in layer["parts"] for piece in part["pieces"]):
+        scripts = [file for file in (hook["file"], *hook.get("files", [])) if file.startswith("hooks/") and file.endswith(".py")]
+        for rule_id in sorted({rule_id for script in scripts for rule_id in hook_rules.cited_ids(PLUGIN / script)}):
+            checks_by_rule.setdefault(rule_id, []).append(
+                {"file": hook["file"], "has_model": False, "is_off": settings.is_file_off(hook["file"], root)})
+    for judge in judges.JUDGES:
+        is_off = settings.is_file_off(judge["hook"], root) or "setting" in judge and not settings.is_on(judge["setting"], root)
+        check = {"file": judge["hook"], "has_model": True, "is_off": is_off}
+        for rule_id in {rule_id for source in judge["sources"] for rule_id in hook_rules.ids_in(source)} - set(judge["left_out"]):
+            if check not in checks_by_rule.setdefault(rule_id, []):
+                checks_by_rule[rule_id].append(check)
+    return checks_by_rule
+
+
+def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]], root: Path) -> list[dict]:
+    """The rules in `source` (`hooks/hook_rules.py`), each with its place in the file and its checks. Without a check the rule
+    only reaches the agent, from the script `hook`. The kind, a mark of the map, comes from the checks the project keeps on:
+    "hook" for one in code, "model" for a model alone, "guide" for a rule the agent only reads."""
+    path, rule_ids = source.partition("#")[0], set(hook_rules.ids_in(source))
+    source_rules = []
+    for section in approvals.sections((PLUGIN / path).read_text(encoding="utf-8")):
+        for rule in hook_rules.RULE.finditer(section.text):
+            if rule["id"] not in rule_ids:
+                continue
+            checks = checks_by_rule.get(rule["id"], [])
+            checks_on = [check for check in checks if not check["is_off"]]
+            kind = "guide" if not checks else "model" if all(check["has_model"] for check in checks_on or checks) else "hook"
+            is_off = not checks_on if checks else settings.is_file_off(hook, root)
+            source_rules.append({"id": rule["id"], "text": rule["text"], "path": path, "section": section.key, "heading": section.heading,
+                                 "kind": kind, "checks": checks, "told_by": hook, "is_off": is_off})
+    return source_rules
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -214,31 +265,29 @@ def project_layer(paths: list[str], words: dict, root: Path) -> dict | None:
         # The files about the whole project come before those about one folder, and CLAUDE.md before the file it may import.
         pieces.sort(key=lambda piece: (bool(folder_of(piece["file"])), Path(piece["file"]).name == "AGENTS.md"))
         if pieces:
-            parts.append({"name": part["name"], "summary": part["summary"], "is_off": False, "choice": None, "pieces": pieces})
+            parts.append({"name": part["name"], "summary": part["summary"], "is_off": False, "choice": None, "pieces": pieces, "rules": []})
     return {"name": words["name"], "summary": words["summary"], "is_project": True, "parts": parts} if parts else None
 
 
 def snapshot(root: Path) -> dict:
-    """The whole map, as the project around `root` has it: its layers, the files under every layer, the moments of a
-    session, the ways back from one moment to an earlier one, and the story of one turn. In each piece `managed` names the
+    """The whole map, as the project around `root` has it: its layers, the moments of a session, the ways back from one moment to an earlier one, and the story of one turn. In each piece `managed` names the
     project's harness files behind it."""
     words = json.loads(WORDS.read_text(encoding="utf-8"))
     tools_by_moment_by_file = hook_moments()
     events = {event for tools_by_moment in tools_by_moment_by_file.values() for event in tools_by_moment}
     moment_ids = [moment["id"] for moment in words["moments"]]
+    checks_by_rule = rule_checks(words["layers"], root)
     layers = [{"name": layer["name"], "summary": layer["summary"], "is_project": False,
-               "parts": [described_part(part, tools_by_moment_by_file, root) for part in layer["parts"]]}
+               "parts": [described_part(part, tools_by_moment_by_file, checks_by_rule, root) for part in layer["parts"]]}
               for layer in words["layers"]]
-    base = {**words["base"], "pieces": described_pieces(words["base"]["pieces"], tools_by_moment_by_file, root)}
     paths = approvals.context_files(root, is_harness=True)
     is_own_map = is_kulmine(root)
-    for part in (*(part for layer in layers for part in layer["parts"]), base):
-        for piece in part["pieces"]:
-            piece["moments"].sort(key=lambda acting: moment_ids.index(acting["moment"]))
-            piece["managed"] = [file for file in piece["files"] if is_own_map and file in paths]
-            paths = [path for path in paths if path not in piece["managed"]]
+    for piece in (piece for layer in layers for part in layer["parts"] for piece in part["pieces"]):
+        piece["moments"].sort(key=lambda acting: moment_ids.index(acting["moment"]))
+        piece["managed"] = [file for file in piece["files"] if is_own_map and file in paths]
+        paths = [path for path in paths if path not in piece["managed"]]
     if (own_layer := project_layer(paths, words["project"], root)) is not None:
         layers.insert(0, own_layer)
-    return {"layers": layers, "base": base,
+    return {"layers": layers,
             "moments": [{**moment, "event": moment["id"] if moment["id"] in events else None} for moment in words["moments"]],
             "returns": words["returns"], "story": words["story"]}

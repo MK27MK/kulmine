@@ -17,16 +17,27 @@ The user's own version of the KB: the notes only the user writes.
 _Avoid_: Your KB
 
 **AI KB**:
-The agent's version of the KB: the user's notes with the agent's own changes and additions, for the user to compare with My KB.
+The version of the KB that belongs to AI agents. User's notes with the agent's own changes and additions, for the user to compare with My KB.
 _Avoid_: Agent's KB
 
-**Meta-task**:
-The procedure for carrying out a task. When the task is to create a website, the meta-task is your way of creating it. Often, there is no single "right" way to perform a meta-task.
-_Avoid_: Subtask
+**Knowledge note**:
+A note of the KB the user wrote. It shows the agent the user's knowledge, words and opinions.
+_Avoid_: User note, personal note
+
+**Agent Skill**:
+_Aliases_: Skill
+A folder with a `SKILL.md` file, which holds metadata (at least a `name` and a `description`) and the instructions for an agent to perform a specific task. The folder can also hold scripts, reference materials and templates. The format is an [open standard](https://agentskills.io/specification). kulmine's plugin holds the skills for any kind of work, as harness files.
+_Avoid_: Meta-task, job, procedure, know-how, map of a job
+
+**KB skill**:
+An Agent Skill in the `skills/` folder of the KB, for one kind of task, such as creating a website.
+
+**Skill note**:
+A note of the KB linked to a KB skill, with knowledge the task needs, such as a note on typography linked to the skill for creating a website.
 
 **Resources note**:
 _Aliases_: `0-resources`
-The one note of a KB field with the tools, guides, finished works, communities and people its professionals rely on.
+The one note of a KB field with the tools, guides, finished works, communities and people most proficient professionals rely on.
 _Avoid_: Practitioners note, link list
 
 **Verification layer**:

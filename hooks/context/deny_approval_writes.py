@@ -13,9 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import shell  # noqa: E402
+from hook_rules import text_of  # noqa: E402
 
 APPROVALS = ".kulmine/approvals.json"
-RULES = Path(__file__).resolve().parent / "rules.md"
 # One step of a shell command: the text between `;`, `&&`, `||`, `|` and line breaks.
 SHELL_STEP = re.compile(r";|&&|\|\|?|\n")
 # A write to the approvals file: a redirect into it, or an in-place edit or file tool in a step naming the file.
@@ -40,8 +40,7 @@ def writes_approvals(tool_name: str, tool_input: dict) -> bool:
 
 def deny_reason() -> str:
     """The approval rules of `rules.md`, as the reason the agent reads when the write is denied."""
-    bullets = [line[2:] for line in RULES.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
-    return "kulmine: " + " ".join(bullets)
+    return "kulmine: " + " ".join(f"{rule_id} {text_of(rule_id)}" for rule_id in ("APPROVAL001", "APPROVAL002"))
 
 
 def main() -> None:

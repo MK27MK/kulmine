@@ -33,8 +33,9 @@ AI_BRANCH = "ai"
 OLD_BRANCH_PREFIX = "ai/"
 RETIRED_BRANCH_PREFIX = "ai-old/"
 SYNC_SUBJECT = "Bring in the user's notes from "
-UNSAVED_SUBJECT = "The user's notes not yet committed"
+UNSAVED_SUBJECT = "User's notes not yet committed"
 IDS_SUBJECT = "Give the new notes their id"
+LINKS_SUBJECT = "Repair the links to the renamed notes"
 REWOUND_SUBJECT = "The user undid changes they had taken from the agent"
 # The last snapshot of the user's notes merged into the agent's branch: a ref outside the branches, which no one checks
 # out.
@@ -341,6 +342,36 @@ def rewind_shared_version(kb: Path, copy: Path, shared_commit: str, earlier_comm
     commit = git(kb, "commit-tree", f"{AI_BRANCH}^{{tree}}", "-p", AI_BRANCH, "-p", snapshot, "-m", REWOUND_SUBJECT).strip()
     git(copy, "merge", "-q", "--ff-only", commit)
     git(kb, "update-ref", SNAPSHOT_REF, snapshot)
+
+
+def commit_version(kb: Path, copy: Path, next_version: kb_merge.Merged, subject: str) -> str:
+    """Commit the agent's next version on its branch, and bring the AI copy to it. Returns the commit."""
+    commit = git(kb, "commit-tree", write_tree(kb, next_version), "-p", AI_BRANCH, "-m", subject).strip()
+    git(copy, "merge", "-q", "--ff-only", commit)
+    return commit
+
+
+def repair_links(kb: Path, copy: Path, user: kb_version.Version, agent_path_by_user: dict[str, str]) -> None:
+    """Lead each broken link of the agent's notes to the note it still reaches in the user's KB: the agent can rename a note and
+    leave its own links with the old name."""
+    user_path_by_agent = {agent_path: path for path, agent_path in agent_path_by_user.items()}
+    if all(path == agent_path for path, agent_path in agent_path_by_user.items()):
+        return
+    agent = committed_version(kb, AI_BRANCH)
+    next_version = kb_merge.Merged()
+    next_version.files = dict(agent.files)
+    for path in agent.notes:
+        def renamed(written: str, linking_path: str = path) -> str | None:
+            if agent.reached(written, linking_path):
+                return None
+            user_path = user.reached(written, user_path_by_agent.get(linking_path, linking_path))
+            agent_path = agent_path_by_user.get(user_path or "")
+            return agent.link_to(agent_path, linking_path, written) if agent_path else None
+
+        if (repaired_text := note_text.rewritten_links(agent.text(path), renamed)) != agent.text(path):
+            next_version.text_by_path[path] = repaired_text
+    if next_version.text_by_path:
+        commit_version(kb, copy, next_version, LINKS_SUBJECT)
 
 
 def write_tree(repository: Path, merged_version: kb_merge.Merged) -> str:

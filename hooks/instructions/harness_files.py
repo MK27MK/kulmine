@@ -6,7 +6,7 @@ anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` f
 `agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder; a hook's
 `hooks/<hook>/rules.md`. `mechanism` also names the way each one reaches the agent.
 
-The harness review (`skills/self-improvement/review/harness.md`) uses these commands; each takes `--root DIR` for another repository:
+The harness review (`skills/self-improvement/instructing-agents/harness.md`) uses these commands; each takes `--root DIR` for another repository:
 
     kulmine harness [list]               print the repository's harness files, one path a line
     kulmine harness given                print kulmine's files with the rules the project's sessions get, then the ones it
@@ -37,8 +37,8 @@ MECHANISM_BY_FOLDER = {"rules": "rule", "agents": "subagent", "output-styles": "
 # The folders of copied libraries, whose files belong to another project.
 LIBRARY_FOLDERS = {"vendor", "node_modules"}
 # The part of kulmine that each hook's rules serve, a key of `hooks/settings.py`. The other hooks' rules always hold.
-SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "kb": "kb_notes", "sources": "source_checks",
-                   "writing": "writing_checks"}
+SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "issues": "result_comments", "kb": "kb_notes",
+                   "sources": "source_checks", "verify": "verification", "writing": "writing_checks"}
 STARTED_BY_USER = re.compile(r"^disable-model-invocation: *true *$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 # A comment or a code block, where an import is only text.
@@ -212,7 +212,7 @@ def move_text(claude_file: Path) -> None:
 
 def move_texts(claude_files: list[Path]) -> None:
     """Move the text of each `CLAUDE.md` with its approvals and its comments, and print where it went."""
-    sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "review" / "scripts"))
+    sys.path.insert(0, str(PLUGIN / "skills" / "self-improvement" / "instructing-agents" / "scripts"))
     import approvals  # noqa: PLC0415
 
     for claude_file in claude_files:

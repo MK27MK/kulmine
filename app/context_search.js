@@ -65,8 +65,11 @@ export class Search {
       event.preventDefault();
       field.focus();
       field.select();
-    } else if (event.target === field && event.key === "Enter") list.querySelector(".file")?.click();
-    else if (event.target === field && event.key === "Escape") this.clear();
+    } else if (event.target === field && event.key === "Enter") {
+      // The match may take the focus, and the key would press it again.
+      event.preventDefault();
+      list.querySelector(".file")?.click();
+    } else if (event.target === field && event.key === "Escape") this.clear();
     else if (!isCommand && event.key.startsWith("Arrow") && (!isInText || event.target === field)) {
       if (moveInTree(event, {list, searchField: field, toggle: this.toggle})) event.preventDefault();
     }

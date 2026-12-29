@@ -59,6 +59,13 @@ def is_hidden(path: str) -> bool:
     return path.startswith(".") or "/." in path
 
 
+def stored_path(shown_path: str) -> str:
+    """The path on the disk of a skill the user knows at `shown_path` (`kb.shown_path`). Out of the folder of the skills it is a
+    note like any other."""
+    skill_name = note_text.skill_name(name_of(link_name(shown_path))) if folder_of(shown_path) == kb.SKILLS else ""
+    return f"{kb.SKILLS}/{skill_name}/{kb.SKILL_FILE}" if skill_name else shown_path
+
+
 def link_name(path: str) -> str:
     """The path as a link writes it: a note without its `.md`."""
     return path[:-3] if path.casefold().endswith(".md") else path
@@ -148,7 +155,8 @@ class Version:
         if written and self.reached(written, linking_path) == path:
             return written
         name = link_name(path)
-        is_bare = "/" not in written
+        # Every skill's file is called `SKILL.md`: its bare name says nothing.
+        is_bare = "/" not in written and not kb.is_skill_file(path)
         return name_of(name) if is_bare and self.reached(name_of(name), linking_path) == path else name
 
 
@@ -240,8 +248,15 @@ def paired(one: Version, other: Version) -> dict[str, str]:
     partner_by_path: dict[str, str] = {}
     taken: set[str] = set()
 
+    def is_in_two_skills(path: str, partner: str) -> bool:
+        """Whether the two files belong to different skills: `build.py` of each is a file of its own. Two notes with the
+        same id are one note, moved."""
+        skill, partner_skill = skill_around(one, path), skill_around(other, partner)
+        has_same_id = one.is_note(path) and other.is_note(partner) and one.ids.get(path, "") == other.ids.get(partner)
+        return bool(skill and partner_skill) and path != partner and not has_same_id and partner_by_path.get(skill) != partner_skill
+
     def match(path: str, partner: str | None) -> None:
-        if partner is not None and path not in partner_by_path and partner not in taken:
+        if partner is not None and path not in partner_by_path and partner not in taken and not is_in_two_skills(path, partner):
             partner_by_path[path] = partner
             taken.add(partner)
 
@@ -293,13 +308,26 @@ def paired(one: Version, other: Version) -> dict[str, str]:
         match(path, partner)
     # Two notes with different ids are different notes, even under one name.
     for path, partner in unique_matches(
-            lambda version, path: "" if version.ids.get(path) else kb.comparable(name_of(path))).items():
+            lambda version, path: "" if version.ids.get(path) else kb.comparable(name_of(kb.shown_path(path)))).items():
         match(path, partner)
     follow_folders(partner_by_path)
     for path, partner in similar_notes(one, [path for path in open_files(one, partner_by_path) if one.is_note(path)],
                                        other, [path for path in open_files(other, taken) if other.is_note(path)]):
         match(path, partner)
+    # A skill found under its new name brings the files of its folder along.
+    for path in open_files(one, partner_by_path):
+        partner_skill = partner_by_path.get(skill_around(one, path), "")
+        if kb.is_skill_file(partner_skill):
+            match(path, other.path_like(joined(folder_of(partner_skill), path.split("/", 2)[2])))
     return partner_by_path
+
+
+def skill_around(version: Version, path: str) -> str:
+    """The `SKILL.md` of the skill whose folder holds this other file; "" for any other file."""
+    path_parts = path.split("/")
+    skill_file = "/".join([*path_parts[:2], kb.SKILL_FILE])
+    is_in_skill = len(path_parts) > 2 and path != skill_file and kb.is_skill_file(skill_file) and skill_file in version.files
+    return skill_file if is_in_skill else ""
 
 
 def without_copies(partner_by_content: dict[str, str], same_path_partner_by_path: dict[str, str],
@@ -364,13 +392,20 @@ def moved_folders(one: Version, other: Version, partner_by_path: dict[str, str])
     folder: `other` lacks their path, or gave it to another moved folder. A folder inside a moved one follows it without an
     entry of its own."""
     matched, joined_folders = FolderPairing(one, other, partner_by_path).moves()
-    return without_followers({**joined_folders, **matched})
+    return without_followers({**joined_folders, **matched, **renamed_skill_folders(partner_by_path)})
 
 
 def matched_folders(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, str]:
     """The moved folders that are still the same folder in `other`. A folder whose files joined its parent folder, or a
     larger folder, is gone: its files moved one by one."""
-    return without_followers(FolderPairing(one, other, partner_by_path).moves()[0])
+    matched = FolderPairing(one, other, partner_by_path).moves()[0]
+    return without_followers({**matched, **renamed_skill_folders(partner_by_path)})
+
+
+def renamed_skill_folders(partner_by_path: dict[str, str]) -> dict[str, str]:
+    """The new folder of each skill with another name, whatever files the folder holds: the name of a skill is its folder's."""
+    return {folder_of(path): folder_of(partner) for path, partner in partner_by_path.items()
+            if path != partner and kb.is_skill_file(path) and kb.is_skill_file(partner)}
 
 
 class Overlap(NamedTuple):
@@ -390,10 +425,12 @@ class FolderPairing:
 
     def __init__(self, one: Version, other: Version, partner_by_path: dict[str, str]) -> None:
         self.folders_of_one, self.folders_of_other = folders_with_files(one), folders_with_files(other)
-        # The folder of the procedures keeps its meaning: a note filed there says nothing about its earlier folder.
+        # The folder of the KB skills keeps its meaning: a note filed there says nothing about its earlier folder. The folder
+        # of one skill is the skill's name, and changes with the note.
         n_of_files_by_folders = Counter(
             (folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items()
-            if is_under(folder_of(path), kb.META_TASKS) == is_under(folder_of(partner), kb.META_TASKS))
+            if all(is_under(path, folder) == is_under(partner, folder) for folder in (kb.SKILLS, kb.OLD_SKILLS))
+            and not (path != partner and kb.is_skill_file(path)))
         self.n_of_items_by_folder = n_of_items_by_folder(folder_of(path) for path in partner_by_path)
         self.n_of_items_by_destination = n_of_items_by_folder(map(folder_of, partner_by_path.values()))
         self.n_of_items_in_place_by_folder = Counter(folder_of(subfolder) for subfolder in {

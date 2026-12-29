@@ -2,9 +2,10 @@
 
 `KBRoutes` is a part of the web app's request handler (`webapp.py`). The screen reads the two sides of the KB,
 the user's `mine` and the agent's `ai` (`state`, `note`, `reached`, `search`, `pages`, `file`), sends each change of the
-user to `change` with the name of its operation, and keeps the KB's settings (`excluded`, `ids`, `backup`, `snippets`). The
-connection of a KB, the start of its git repository and of the one on GitHub are in `kb_connection.py` (`known`, `look`,
-`pick-folder`, `connect`, `repository`, `remote`). Standard library only, Python 3.9 or later.
+user to `change` with the name of its operation, reads and writes their comments (`comments`), and keeps the KB's settings
+(`excluded`, `ids`, `backup`, `snippets`). The connection of a KB, the start of its git repository and of the one on GitHub
+are in `kb_connection.py` (`known`, `look`, `pick-folder`, `connect`, `repository`, `remote`). Standard library only, Python
+3.9 or later.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pathlib import Path
 import ai_copy
 import kb as kb_module
 import kb_backup
+import kb_comments
 import kb_connection
 import kb_ids
 import latex_snippets
@@ -59,7 +61,8 @@ class KBRoutes:
         return {"/api/kb/state": self.send_kb_state, "/api/kb/note": self.send_kb_note,
                 "/api/kb/reached": self.send_kb_link_key, "/api/kb/search": self.send_kb_matches,
                 "/api/kb/pages": self.send_kb_pages, "/api/kb/known": self.send_kb_proposals,
-                "/api/kb/file": self.send_kb_file, "/api/kb/snippets": self.send_kb_snippets}
+                "/api/kb/file": self.send_kb_file, "/api/kb/snippets": self.send_kb_snippets,
+                "/api/kb/comments": self.send_kb_comments}
 
     def get_kb(self, path: str, query: str) -> bool:
         """Answer a reading of the KB screen. Returns whether the path is one of its own."""
@@ -128,6 +131,15 @@ class KBRoutes:
     def send_kb_snippets(self, _: dict[str, str]) -> None:
         self.send_json_text(latex_snippets.of_kb(self.open_sides().kb))
 
+    def send_kb_comments(self, _: dict[str, str]) -> None:
+        """The user's comments on the notes, in the form of a page's store. Without a KB there are none."""
+        sides = sides_of_connected_kb()
+        self.send_json_text({"collections": self.commented_notes(sides) if sides else {}})
+
+    @staticmethod
+    def commented_notes(sides: KBSides) -> dict[str, dict]:
+        return kb_comments.read(sides.kb, kb_comments.Notes(sides.kb, sides.version))
+
     def send_kb_file(self, parameters: dict[str, str]) -> None:
         """A file of one side: the one of `key`, or the one that the note at `note` embeds as `target`. An HTML file that
         was a page of kulmine opens as such."""
@@ -195,6 +207,11 @@ class KBRoutes:
         the app."""
         if path == "/api/kb/change":
             return self.changed_kb(self.open_sides(), body)
+        if path == "/api/kb/comments":
+            sides = self.open_sides()
+            kb_comments.write(sides.kb, str(body.get("collection") or ""), body.get("id"), str(body.get("operation") or "set"),
+                              body.get("doc"), kb_comments.Notes(sides.kb, sides.version))
+            return {"collections": self.commented_notes(sides)}
         if path == "/api/kb/ids":
             return kb_ids.give_ids(self.open_sides().kb)
         if path == "/api/kb/snippets":

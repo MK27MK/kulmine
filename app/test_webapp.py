@@ -10,6 +10,7 @@ import tempfile as _tempfile
 _CACHE = _tempfile.TemporaryDirectory()
 _os.environ["KULMINE_CACHE"] = _CACHE.name
 
+import contextlib
 import http.server
 import json
 import os
@@ -227,6 +228,32 @@ class WebApp(AppCase):
         status, response_body = self.post("/api/pages/restore", {"path": "plan/checkout.html"})
         self.assertEqual([entry["path"] for entry in response_body["pages"]], ["plan/checkout.html"])
         self.assertTrue(page.exists())
+
+    def test_a_page_git_ignores_shows_beside_a_page_of_the_same_name(self) -> None:
+        local_page = self.root / ".kulmine" / "local" / "plan" / "checkout.html"
+        local_page.parent.mkdir(parents=True)
+        local_page.write_text("<!doctype html><title>Pay later</title>")
+
+        def title_by_path(response_body: dict) -> dict[str, str]:
+            return {page["path"]: page["title"] for page in response_body["pages"]}
+
+        both = {"@local/plan/checkout.html": "Pay later", "plan/checkout.html": "Ship the new checkout"}
+        listed = json.loads(self.get("/api/pages")[1])
+        self.assertEqual(title_by_path(listed), both)
+        self.assertEqual({page["type"] for page in listed["pages"]}, {"plan"})
+        self.assertIn("Pay later", self.get("/pages/%40local/plan/checkout.html")[1])
+        self.assertEqual(self.get("/pages/@local/../pages/plan/checkout.html")[0], 404)
+        self.post("/api/page-data", {"page": "@local/plan/checkout.html", "collection": "comments", "operation": "set",
+                                     "id": "c1", "doc": {"text": "Why later?"}})
+        self.assertEqual(list(page_data.read(local_page)), ["comments"])
+        self.assertEqual(page_data.read(self.root / ".kulmine/pages/plan/checkout.html"), {})
+        deleted = self.post("/api/pages/delete", {"path": "@local/plan/checkout.html"})[1]
+        self.assertEqual(title_by_path(deleted), {"plan/checkout.html": "Ship the new checkout"})
+        self.assertEqual(title_by_path(self.post("/api/pages/restore", {"path": "@local/plan/checkout.html"})[1]), both)
+        self.assertTrue(local_page.is_file())
+        with mock.patch.object(webapp, "start", return_value=0) as start:
+            webapp.main(["open", str(local_page), "--root", str(self.root), "--no-open"])
+        self.assertEqual(start.call_args.args[1], "pages/@local/plan/checkout.html")
 
     def commented_places(self, side: str) -> list[tuple[str, str]]:
         return [(thread["path"], thread["key"])
@@ -668,7 +695,10 @@ class WebApp(AppCase):
                                     VENV_PYTHON=Path(sys.executable), paused_until=0.0), \
                 mock.patch.object(semantic, "start_server") as start_server, \
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as slow_server:
-            slow_server.bind(str(semantic.socket_path(self.kb)))
+            try:
+                slow_server.bind(str(semantic.socket_path(self.kb)))
+            except PermissionError:
+                self.skipTest("the sandbox of Claude Code blocks Unix sockets")
             slow_server.listen()
             started_at = time.monotonic()
             answers = [semantic.query(self.kb, "sharpe", index=index) for index in ("kb", "ai")]
@@ -937,7 +967,17 @@ class Servers(unittest.TestCase):
         switches = {setting.switch for setting in webapp.settings.SETTINGS}
         self.environment = {name: value for name, value in os.environ.items() if name not in switches}
         self.environment["KULMINE_APP_HOME"] = str(Path(folder.name) / "state")
-        self.addCleanup(lambda: [webapp.stop(server) for server in [self.ping()] if server])
+        self.addCleanup(self.stop_server)
+
+    def stop_server(self) -> None:
+        """Stop the server and wait for the end of its process, which writes in the folder until then."""
+        server = self.ping()
+        if server:
+            webapp.stop(server)
+            with contextlib.suppress(ProcessLookupError):
+                for _ in range(100):
+                    os.kill(server["pid"], 0)
+                    time.sleep(0.05)
 
     def ping(self) -> dict | None:
         with mock.patch.object(webapp, "SERVERS", Path(self.environment["KULMINE_APP_HOME"]) / "servers"):

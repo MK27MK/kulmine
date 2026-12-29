@@ -1,4 +1,4 @@
-"""The map of kulmine against the plugin's files: each file is on it, and each moment and setting it names exists. Run with
+"""The map of kulmine against the plugin's files: each file that acts on the agent is on it, and each moment and setting it names exists. Run with
 `python3 -m unittest`."""
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import architecture  # noqa: E402
+import hook_rules  # noqa: E402
 import settings  # noqa: E402
 
 PLUGIN = architecture.PLUGIN
@@ -23,14 +24,13 @@ PLUGIN = architecture.PLUGIN
 IMPERATIVE_VERBS = frozenset("""
 block check comment deny end greet hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
 """.split())
-FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
+FOLDERS = ("agents", "hooks", "rules", "skills")
 
 
-def plugin_files() -> set[str]:
-    """Each file of the plugin except its tests."""
+def acting_files() -> set[str]:
+    """Each guide, skill, subagent and mod of the plugin, without the tests. The hooks come from `hook_moments`."""
     return {str(file.relative_to(PLUGIN)) for folder in FOLDERS for file in (PLUGIN / folder).rglob("*")
-            if file.is_file() and "__pycache__" not in file.parts and not file.name.startswith((".", "test_"))
-            and ".test." not in file.name}
+            if file.suffix in (".md", ".tsx") and ".test." not in file.name}
 
 
 class Architecture(unittest.TestCase):
@@ -41,7 +41,7 @@ class Architecture(unittest.TestCase):
         self.words = json.loads(architecture.WORDS.read_text(encoding="utf-8"))
         self.map = architecture.snapshot(self.root)
         self.parts = [part for layer in self.map["layers"] for part in layer["parts"]]
-        self.pieces = [piece for part in (*self.parts, self.map["base"]) for piece in part["pieces"]]
+        self.pieces = [piece for part in self.parts for piece in part["pieces"]]
 
     def part(self, key: str) -> dict:
         """The part of the setting `key`, as the project has it now."""
@@ -54,11 +54,11 @@ class Architecture(unittest.TestCase):
         piece = next(piece for piece in self.pieces if piece["file"] == file)
         return {moment["moment"]: moment["tools"] for moment in piece["moments"]}
 
-    def test_every_file_of_the_plugin_is_on_the_map(self) -> None:
+    def test_every_file_that_acts_on_the_agent_is_on_the_map(self) -> None:
         mapped_files = {file for piece in self.pieces for file in piece["files"]}
-        self.assertEqual(plugin_files() - mapped_files, set(), "name these files in a piece of app/architecture.json")
+        self.assertEqual(acting_files() - mapped_files, set(), "name these files in a piece of app/architecture.json")
         pieces_in_words = [piece for layer in self.words["layers"] for part in layer["parts"] for piece in part["pieces"]]
-        named_files = [file for piece in (*pieces_in_words, *self.words["base"]["pieces"]) for file in (piece["file"], *piece.get("files", []))]
+        named_files = [file for piece in pieces_in_words for file in (piece["file"], *piece.get("files", []))]
         self.assertEqual([file for file in named_files if not (PLUGIN / file).is_file()], [])
 
     def test_a_file_is_one_piece_only(self) -> None:
@@ -68,7 +68,7 @@ class Architecture(unittest.TestCase):
     def test_a_hook_that_acts_in_several_moments_says_what_it_does_in_each(self) -> None:
         moment_ids = [moment["id"] for moment in self.map["moments"]]
         pieces_in_words = [piece for layer in self.words["layers"] for part in layer["parts"] for piece in part["pieces"]]
-        for words in (*pieces_in_words, *self.words["base"]["pieces"]):
+        for words in pieces_in_words:
             acts_in = self.moments(words["file"])
             with self.subTest(words["file"]):
                 self.assertLessEqual(set(acts_in), set(moment_ids))
@@ -97,6 +97,7 @@ class Architecture(unittest.TestCase):
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
         self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
         self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
+        self.assertEqual(self.moments("hooks/schedules/require_skill_invocation.py"), {"PreToolUse": ["scheduled tasks"]})
         self.assertEqual(self.moments("hooks/kb/open_cloud_kb.py")["PostToolUse"], ["add_repo", "Bash"])
         self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
@@ -143,7 +144,46 @@ class Architecture(unittest.TestCase):
     def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
         settings.choose(self.root, "kb_notes", "off")
         self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},
-                         {"hooks/kb/search_kb.py": True, "hooks/kb/show_procedures.py": True, "rules/kb.md": True, "app/kb.py": False})
+                         {"hooks/kb/search_kb.py": True, "hooks/kb/show_kb_skills.py": True, "rules/kb.md": True})
+
+    def rules(self) -> dict[str, dict]:
+        """Each rule on the map, by its id, as the project has it now."""
+        rules = [rule for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"] for rule in part["rules"]]
+        self.assertEqual(len({rule["id"] for rule in rules}), len(rules), "name each section of a rules.md in one piece of app/architecture.json")
+        return {rule["id"]: rule for rule in rules}
+
+    def test_every_rule_of_the_hooks_is_on_the_map_once(self) -> None:
+        ids_in_files = {rule_id for rules_file in hook_rules.rules_files() for rule_id in hook_rules.ids_in(str(rules_file.relative_to(PLUGIN)))}
+        self.assertEqual(set(self.rules()), ids_in_files, "name the section in the `rules` of its hook in app/architecture.json")
+
+    def test_a_rule_says_who_checks_it(self) -> None:
+        rules = self.rules()
+        for rule_id, kind, files in (
+                ("CHAT013", "hook", ["hooks/chat/check_final_message.py"]),
+                ("TEXT002", "model", ["hooks/stop/end_turn.py", "hooks/judge/judge_text.py"]),
+                ("NAME007", "hook", ["hooks/writing/check_written_text.py", "hooks/judge/judge_text.py"]),
+                ("KB010", "hook", ["hooks/kb/check_agent_notes.py"]), ("COMMIT002", "guide", [])):
+            with self.subTest(rule_id):
+                self.assertEqual((rules[rule_id]["kind"], [check["file"] for check in rules[rule_id]["checks"]]), (kind, files))
+        self.assertEqual(rules["COMMIT002"]["told_by"], "hooks/git/require_commit.py")
+        self.assertEqual((rules["TEXT014"]["path"], rules["TEXT014"]["section"], rules["TEXT014"]["text"]),
+                         ("hooks/writing/rules.md", "Writing › Sentences", "Don't use em dashes."))
+
+    def test_a_rule_is_off_once_the_project_turned_off_each_of_its_checks(self) -> None:
+        def ids_off() -> set[str]:
+            return {rule_id for rule_id, rule in self.rules().items() if rule["is_off"]}
+        self.assertEqual(ids_off(), set())
+        settings.choose(self.root, "writing_checks", "off")
+        # The model still reads the final message against the writing rules, and code still finds its em dashes.
+        self.assertIn("NAME001", ids_off())
+        self.assertFalse({"TEXT002", "TEXT008", "TEXT014"} & ids_off())
+        self.assertEqual([self.rules()[rule_id]["kind"] for rule_id in ("TEXT008", "TEXT014", "NAME007")], ["model", "hook", "hook"])
+        settings.choose(self.root, "reply_checks", "off")
+        self.assertLessEqual({"TEXT002", "TEXT014", "CHAT005", "CHAT013"}, ids_off())
+        self.assertFalse({"KB019", "PUSH001", "COMMIT002"} & ids_off())
+        for key in ("push_check", "commits"):
+            settings.choose(self.root, key, "off")
+        self.assertLessEqual({"PUSH001", "COMMIT001", "COMMIT002"}, ids_off())
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")
@@ -224,7 +264,7 @@ class HarnessFilesOnTheMap(unittest.TestCase):
         paths = architecture.approvals.context_files(self.root, is_harness=True)
         self.assertIn("rules/context.md", paths)
         whole_map = architecture.snapshot(self.root)
-        parts = [*(part for layer in whole_map["layers"] for part in layer["parts"]), whole_map["base"]]
+        parts = [part for layer in whole_map["layers"] for part in layer["parts"]]
         managed = [path for part in parts for piece in part["pieces"] for path in piece["managed"]]
         self.assertEqual(sorted(managed), paths)
         self.assertEqual(sorted(self.own_pieces()), ["AGENTS.md", "CLAUDE.md"])

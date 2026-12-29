@@ -6,7 +6,7 @@ export const LOADING = '<p class="empty loading" role="status">Loading…</p>';
 export const failureHTML = error => `<div class="empty" role="alert"><p>${rich(error.message)}</p><button type="button" class="btn" data-act="retry">Try again</button></div>`;
 
 /** The button that leads from the open file back to the list, in a narrow window. */
-export const BACK = toolHTML("back", {act: "close", className: "to-list", label: "Back to the list"});
+export const BACK = toolHTML("back", {act: "close", className: "to-list", name: "Back to the list"});
 
 /** Keeps `--head-height` of `pane`, the open file, equal to the height of its title bar: the headings of the text stick under it.
  * The bar grows and shrinks with the window and with its own tools. Returns the function to call after each drawing of the bar. */

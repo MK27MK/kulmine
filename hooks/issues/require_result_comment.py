@@ -30,7 +30,7 @@ from settings import project  # noqa: E402
 
 MOVE_ISSUE = re.compile(r"^mcp__linear-(?P<workspace>[\w-]+)__(save_issue|UpdateIssue)$")
 CLOSED_ISSUE = re.compile(r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s+([A-Z][A-Z0-9]*)-(\d+)\b", re.I)
-REASON = ("kulmine: {issues} lacks a comment from you since its work started. Post the comment with the result first "
+REASON = ("kulmine: ISSUE001 {issues} lacks a comment from you since its work started. Post the comment with the result first "
           "(\"Comments\" in the `issues.md` of `kulmine:config`), then repeat this call.")
 
 

@@ -396,7 +396,8 @@ class KeptBranchTest(ShopTest):
         self.assertEqual(self.shop.remote_branches(), {"main", "cart"})
         self.assertIn("it may have an open pull request", self.verdict(printed, "cart"))
         (self.shop.programs / "gh").unlink()
-        (self.shop.programs / "git").symlink_to(shutil.which("git"))
+        # A link would hide from git the folder with its other programs.
+        self.shop.program("git", f'exec "{shutil.which("git")}" "$@"')
         printed = self.shop.delete_all(PATH=str(self.shop.programs))
         self.assertIn("it may have an open pull request", self.verdict(printed, "cart"))
 
