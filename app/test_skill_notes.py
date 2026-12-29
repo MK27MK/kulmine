@@ -142,9 +142,31 @@ class SkillsOnTheScreen(KBWithSkills):
         self.assertEqual((self.copy / "skills/draw-a-logo/references/grids.md").read_text(), "Grids.")
         self.assertEqual(self.sides.delete(WEBSITE_ID, "ai")["label"], "Deleted create-website from AI KB")
 
+    def test_the_other_files_of_a_skill_are_copied_and_deleted_with_it(self) -> None:
+        folder = "skills/create-website"
+        for file, content in (("build.py", "print()"), ("references/list.md", "One."), ("grid.png", "picture")):
+            self.ai_commit(self.copy, f"{folder}/{file}", content, f"Add {file}")
+        self.ai_commit(self.copy, WEBSITE_SKILL, self.text(WEBSITE_SKILL) + "![[grid.png]]\n", "Show the grid")
+        skill_files = {path for path in self.files(self.copy) if path.startswith(folder)}
+        self.assertEqual(self.sides.copy([WEBSITE_ID], "ai")["label"], "Added create-website to My KB with the 3 other files of its folder")
+        self.assertEqual(self.files(self.kb), skill_files)
+        self.sides.undo()
+        self.assertFalse((self.kb / folder).exists())
+        every_key = [pair.key for pair in self.sides.comparison().pair_by_key.values() if (pair.ai or "").startswith(folder)]
+        self.sides.copy(every_key, "ai")
+        self.assertEqual(self.files(self.kb), skill_files)
+        self.sides.delete(WEBSITE_ID, "ai")
+        self.assertEqual(self.sides.copy([WEBSITE_ID], "ai")["label"], "Deleted create-website from My KB with the 3 other files of its folder")
+        self.assertFalse((self.kb / folder).exists())
+        self.sides.undo()
+        self.assertEqual(self.files(self.kb), skill_files)
+        (self.kb / folder / "build.py").unlink()
+        self.sides.copy([WEBSITE_ID], "mine")
+        self.assertEqual(self.files(self.copy) - {"skills/draw-a-logo", LOGO_SKILL}, skill_files - {f"{folder}/build.py"})
+
     def test_a_note_put_beside_the_skills_is_one(self) -> None:
         self.assertEqual(self.sides.place(FONTS_ID, "ai", folder="skills")["label"],
-                         "Renamed Fonts to fonts and moved it to skills, updated the links in 1 note")
+                         "Made Fonts the skill note fonts, updated the links in 1 note")
         self.assertIn('name: fonts\ndescription: "Use when asked to: Fonts."\nmetadata:\n  author: "user"', self.text("skills/fonts/SKILL.md"))
         self.sides.undo()
         self.assertEqual((self.text("Brand/Fonts.md"), (self.copy / "skills/fonts").exists()), (FONTS, False))
