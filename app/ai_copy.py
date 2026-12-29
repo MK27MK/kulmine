@@ -356,8 +356,10 @@ def repair_links(kb: Path, copy: Path, user: kb_version.Version, agent_path_by_u
     """Lead each broken link of the agent's notes to the note it still reaches in the user's KB: the agent can rename a note and
     leave its own links with the old name. The notes at `left_paths` stay as they are: the user ignored their differences, and
     a new text would show them again."""
-    agent = committed_version(kb, AI_BRANCH)
     user_path_by_agent = {agent_path: path for path, agent_path in agent_path_by_user.items()}
+    if all(path == agent_path for path, agent_path in agent_path_by_user.items()):
+        return
+    agent = committed_version(kb, AI_BRANCH)
     next_version = kb_merge.Merged()
     next_version.files = dict(agent.files)
     for path in set(agent.notes) - left_paths:

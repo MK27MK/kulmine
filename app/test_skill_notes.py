@@ -271,6 +271,16 @@ class SkillsOnTheScreen(KBWithSkills):
         self.ai_commit(self.copy, "skills/build-website/SKILL.md", skill_text, "Rename two notes")
         self.ai_commit(self.copy, "Index.md", self.text("Index.md") + "A new line.\n", "Add a line")
         self.assertIn("create-website", self.text("Index.md"))
+        # The user takes the renames one by one, then the rest.
+        for key in (WEBSITE_ID, FONTS_ID):
+            self.sides.copy([key], "ai")
+        self.sides.copy_all()
+        links = "See [[skills/build-website/SKILL|build-website]], [[Typefaces]] and [[Nothing]].\nA new line.\n"
+        self.assertTrue((self.kb / "Index.md").read_text().endswith(links))
+        for _ in range(3):
+            self.sides.undo()
+        self.ai_commit(self.copy, "Index.md", self.text("Index.md").replace(links, "See [[skills/create-website/SKILL|create-website]], "
+                       "[[Fonts]] and [[Nothing]].\nA new line.\n"), "Go back to the old links")
         [index_key] = [pair.key for pair in self.sides.comparison().pair_by_key.values() if pair.mine == "Index.md"]
         self.sides.leave([index_key])
         self.sides.copy_all()

@@ -615,6 +615,8 @@ class KBSides:
         """Make the other side match `source` on each difference: on the given parts of a note alone, its `name` and its
         `folder` among them, or on everything that differs. A file the source lacks leaves the other side."""
         with self.lock:
+            if source == AI and self.has_agent:
+                self._repair_agent_links()
             comparison, target = self.comparison(), other(source)
             draft = self._draft(comparison, target)
             keys, parts = list(keys), list(parts)
@@ -762,10 +764,6 @@ class KBSides:
             if self.sync_error:
                 raise kb_module.Invalid(self.sync_error)
             comparison = self.comparison()
-            left_paths = {comparison.pair_by_key[key].ai for key in self._left_keys(comparison) if key in comparison.pair_by_key}
-            ai_copy.repair_links(self.kb, self.root_by_side[AI], comparison.version_by_side[MINE], comparison.ai_path_by_mine,
-                                 left_paths)
-            comparison = self.comparison()
             left_keys = self._left_keys(comparison)
             keys = self._keys_of_agent(comparison)
             copying = CopyAll(self.root_by_side, comparison, left_keys, self._agent_paths())
@@ -852,10 +850,21 @@ class KBSides:
                 return False
             try:
                 ai_copy.bring_in(self.kb, copy, ai_copy.user_snapshot(self.kb))
+                self._repair_agent_links()
                 self.sync_error = ""
             except ai_copy.Invalid as error:
                 self.sync_error = str(error)
             return True
+
+    def _repair_agent_links(self) -> None:
+        """Repair the links the agent broke with a rename of its own, while the user's KB still has the old names to tell
+        their notes."""
+        copy = self.root_by_side[AI]
+        if ai_copy.is_notes_only(self.kb) or ai_copy.git(copy, "status", "--porcelain").strip():
+            return
+        comparison = self.comparison()
+        left_paths = {comparison.pair_by_key[key].ai for key in self._left_keys(comparison) if key in comparison.pair_by_key}
+        ai_copy.repair_links(self.kb, copy, comparison.version_by_side[MINE], comparison.ai_path_by_mine, left_paths)
 
     # ---- Search.
     def search(self, query: str) -> list[dict]:
