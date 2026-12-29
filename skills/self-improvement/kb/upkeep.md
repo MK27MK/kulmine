@@ -29,7 +29,8 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 `kulmine kb ai path` brings each note in where the user keeps it, while a session that starts a job receives the notes in `meta-task/` first.
 
 - Look in the user's notes for the ways of working that hold for other jobs too: the steps of a task, a deciding criterion, a rule of thumb, the choices behind a finished work.
-- On a run over every note, choose by path and `summary` the notes to read in full.
+- Take the notes changed since `refs/kulmine/know-how`, the last commit read for know-how, or every note without that reference.
+- Without that reference, choose by path and `summary` the notes to read in full.
 - Pass over the explanation of a concept, a fact on one client or project, an idea nobody has tried and the archives.
 - Put each way of working in the know-how note on its meta-task, by the rules of [notes.md](notes.md).
 - Link there the user's note it comes from.
@@ -38,10 +39,12 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 - Open a note for a meta-task without one when the user's notes hold most of its steps.
 - Move to `meta-task/` a note of the user's that is the procedure of a whole task, instead of writing a second one.
 - Keep the user's words in the moved note.
+- Keep "Know-how" out of the moved note's `summary`: the note stays the user's.
 - Add the steps the moved note lacks.
-- Leave the text of every other note you draw from as it is: it shows the user's knowledge.
+- Leave the passage you draw from in the user's other notes: it shows the user's knowledge.
 - Revise your know-how when a user's note it links to has changed.
 - Bring the resources in the user's notes into the `0-resources` note of their field, by [resources.md](resources.md).
+- End with `git -C <the AI copy> update-ref refs/kulmine/know-how ai`.
 
 ## Notes
 

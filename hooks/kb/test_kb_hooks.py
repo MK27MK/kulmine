@@ -309,6 +309,7 @@ class KbHooks(unittest.TestCase):
                             f"cd '{self.kb}' && git status", "kulmine kb ai path",
                             f"(cd '{self.kb}' && git status) && git commit -am 'Fix the page'",
                             f"git -C '{agent_kb}' update-ref refs/kulmine/maintenance ai",
+                            f"git -C '{agent_kb}' update-ref refs/kulmine/know-how ai",
                             f"git -C '{self.kb}' update-ref refs/kulmine/maintenance ai",
                             f"git -C '{agent_kb}' update-ref -m 'Checked' refs/kulmine/maintenance 1f2e3d4 0a1b2c3",
                             f"git -C '{agent_kb}' update-ref -d refs/kulmine/maintenance",
