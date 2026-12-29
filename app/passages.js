@@ -17,7 +17,8 @@ const KULMINE = ".k-ui, .k-note";
 export const WORKED = `${CONTROLS}, nav, [data-k-reply], .k-news, .k-hint`;
 export const UNREAD = `script, style, template, noscript, ${KULMINE}`;
 // KaTeX repeats each formula in MathML for screen readers.
-const UNSEEN = `${UNREAD}, ${ABSENT}, .katex-mathml`;
+const UNDRAWN = `${UNREAD}, .katex-mathml`;
+const UNSEEN = `${UNDRAWN}, ${ABSENT}`;
 export const BLOCKS = "address, article, aside, blockquote, caption, dd, details, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, "
   + "h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, td, th, tr, ul";
 export const SMALLEST_FIGURE = 64;
@@ -155,9 +156,12 @@ export function selectedPassage() {
   return !passage || passage.anchor.closest(`${KULMINE}, input, textarea, [contenteditable]`) ? null : passage;
 }
 
-// The range from its first to its last word, null without any: a triple click ends at the start of the next element.
+// The range from its first to its last word, null without any: a triple click ends at the start of the next element. A selection of
+// removed words alone is a passage too, also when the browser starts it at the end of the text before them.
 function drawnIn(range) {
-  const nodes = textNodesIn(range).filter(node => partIn(range, node).trim());
+  const hasWords = node => partIn(range, node).trim(), presentNodes = textNodesIn(range).filter(hasWords);
+  const nodes = presentNodes.length ? presentNodes
+    : [...textNodes(range.commonAncestorContainer, UNDRAWN)].filter(node => range.intersectsNode(node) && hasWords(node));
   if (!nodes.length) return null;
   const drawn = range.cloneRange();
   if (nodes[0] !== range.startContainer) drawn.setStart(nodes[0], 0);
@@ -244,7 +248,9 @@ const READINGS = [AS_DRAWN, IN_PAGE_ORDER, WITH_MATHML];
 
 // The pieces of text under `root`, or of its part in `range`, each with the node it comes from.
 function piecesUnder(root, {unseen, isInPageOrder}, range = null) {
-  const pieces = [...textNodes(root, unseen)].filter(node => !range || range.intersectsNode(node)).map(node => [node, partIn(range, node)]);
+  // Inside a removed text the selected words are the ones of that text.
+  const isInRemovedText = range && unseen === UNSEEN && elementAt(root).closest(ABSENT);
+  const pieces = [...textNodes(root, isInRemovedText ? UNDRAWN : unseen)].filter(node => !range || range.intersectsNode(node)).map(node => [node, partIn(range, node)]);
   return isInPageOrder ? inPageOrder(pieces) : pieces;
 }
 const squeezedText = pieces => squeezed(pieces.map(([, piece]) => piece).join(""));
