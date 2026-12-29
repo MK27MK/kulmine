@@ -83,7 +83,7 @@ class RowState(unittest.TestCase):
     def test_the_verifier_off_leaves_the_rest_of_the_row(self) -> None:
         self.environment["KULMINE_VERIFY"] = "off"
         row_state = self.row_state()
-        self.assertIsNone(row_state["verification"])
+        self.assertEqual(row_state["verification"]["choice"], "off")
         self.assertEqual(row_state["nOfComments"], {"pages": 0, "context": 0, "glossary": 0, "sessions": 0})
         self.assertEqual(row_state["nextStep"]["key"], "project")
 

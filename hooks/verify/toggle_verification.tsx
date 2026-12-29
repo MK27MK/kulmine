@@ -1,13 +1,16 @@
 import type { EngineInterface, RenderInput } from 'claude-code'
 
 import type { Verification } from '../../types'
+import { openApp } from '../row/run_kulmine'
 
 // The verifier in kulmine's row above the prompt (`row/show_row.tsx`): the project's choice, and a switch that turns the
 // verifier off in this session and back on. The switch is a file, `$CLAUDE_PLUGIN_DATA/verify/off/<session>`: while it exists,
 // `require_verification.py` is silent, so a turn that changed code ends without `kulmine:verifier`.
+// While the project's choice is off the switch can't turn the verifier on: every session shares that choice, so a press opens
+// its place on the Settings screen.
 
 // The options' names on the Settings screen.
-const LABEL_BY_CHOICE = { auto: 'When needed', always: 'Always' }
+const LABEL_BY_CHOICE = { auto: 'When needed', always: 'Always', off: 'Off' }
 
 const DETAIL_BY_CHOICE = {
   auto: 'a separate agent uses the changes that need it before the turn ends',
@@ -21,7 +24,13 @@ async function switchPath($: EngineInterface) {
   return `${environment.CLAUDE_PLUGIN_DATA}/verify/off/${session}`
 }
 
-async function toggleVerification($: EngineInterface, { choice, isSwitchedOff }: Verification) {
+async function toggleVerification($: EngineInterface, surface: string, { choice, isSwitchedOff }: Verification) {
+  if (choice === 'off') {
+    $.ui.toast("Verifier off in the whole project: see Settings in kulmine's app")
+    // The app runs on this computer alone, out of a phone's reach.
+    if (surface !== 'mobile') await openApp($, '/settings#verification')
+    return
+  }
   const switchFilePath = await switchPath($)
   if (isSwitchedOff) await $.fs.remove(switchFilePath).catch(() => undefined)
   else await $.fs.write(switchFilePath, '')
@@ -40,10 +49,11 @@ export function drawVerification(
   refreshRow: () => Promise<void>,
 ) {
   const { Box, Button, Text } = $.ui.resolve(renderEvent)
-  const isOn = !verification.isSwitchedOff
-  const stateLabel = isOn ? LABEL_BY_CHOICE[verification.choice] : 'Off in this session'
+  const { choice, isSwitchedOff } = verification
+  const isOn = choice !== 'off' && !isSwitchedOff
+  const stateLabel = choice !== 'off' && isSwitchedOff ? 'Off in this session' : LABEL_BY_CHOICE[choice]
   const toggle = async () => {
-    await toggleVerification($, verification)
+    await toggleVerification($, renderEvent.surface, verification)
     await refreshRow()
   }
 
