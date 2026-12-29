@@ -45,7 +45,7 @@ import repository  # noqa: E402
 from call_judge import ask_judge  # noqa: E402
 from code_snapshot import (HARNESS_DIRS, changed_at, changes_since, diff_since, git, is_code, is_in,  # noqa: E402
                            snapshot)
-from settings import OFF, chosen  # noqa: E402
+from settings import chosen  # noqa: E402
 from transcript import AGENT_TASKS, is_writing_tool, writing_calls, written_by_session  # noqa: E402
 from user_requests import judged_messages, latest_requests, read_entries, without_middle  # noqa: E402
 
@@ -63,15 +63,16 @@ LAST_MESSAGE = (
 )
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
-    "deliver it, start one `kulmine:verifier` agent with the user's request as its prompt, word for word, and "
+    "deliver it, run the project's tests unless they passed on this same code, since the verifier leaves them to you. "
+    "Then start one `kulmine:verifier` agent with the user's request as its prompt, word for word, and "
     "nothing about what you changed or how you checked it, and wait for its verdict. Fix every defect it reports "
     f"and start it again; the hook records its verdict, so don't report a pass yourself. {LAST_MESSAGE}"
 )
 FAIL_REASON = (
     "kulmine: the verifier found defects in the current code (round {round} of {max_rounds}):\n\n{report}\n\n"
-    "Fix them, then start `kulmine:verifier` again with the user's request. After round {max_rounds} the turn may "
-    "end: then the page you deliver opens with the defects still open and their screenshots, never with \"done\". "
-    f"{LAST_MESSAGE}"
+    "Fix them, run the tests of the files you fixed, then start `kulmine:verifier` again with the user's request. After "
+    "round {max_rounds} the turn may end: then the page you deliver opens with the defects still open and their "
+    f"screenshots, never with \"done\". {LAST_MESSAGE}"
 )
 MAX_NO_VERDICT_BLOCKS = 2
 NO_VERDICT_REASON = (
@@ -358,13 +359,9 @@ def record_verdict(root: Path, state: dict, event: dict) -> dict | None:
     return None
 
 
-def verification_state() -> dict | None:
-    """The verification of the session, for the row above the prompt (`hooks/row/`), or None while the project's verifier is
-    off."""
-    verification_choice = chosen("verification")
-    if verification_choice == OFF:
-        return None
-    return {"choice": verification_choice, "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
+def verification_state() -> dict:
+    """The verification of the session, for the row above the prompt (`hooks/row/`)."""
+    return {"choice": chosen("verification"), "isSwitchedOff": is_switched_off(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))}
 
 
 def send(hook_output: dict | None) -> None:

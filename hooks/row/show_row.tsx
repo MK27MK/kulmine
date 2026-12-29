@@ -125,6 +125,7 @@ export const register: Register = on => {
         )}
         {drawAnswersButton($, renderEvent, answers)}
         <Box flexGrow={1} />
+        {/* Null in a state that an earlier version of kulmine stored, until the first refresh. */}
         {verification && drawVerification($, renderEvent, verification, isNarrow, refresh)}
       </Box>
     )

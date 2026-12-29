@@ -33,7 +33,7 @@ type CommandEnd = { exitCode: number; stdout: string; stderr?: string }
 // where a pane takes it while the box is empty. The stand-in for the script reads the switch file too, and leaves out the skipped steps.
 const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, commandEnd = { exitCode: 0, stdout: '' } as CommandEnd, laterStep = null as SetupStep | null, selected = '', isPromptFocused = false } = {}) => {
   const clock = mock.clock(on)
-  const isSwitchedOff = row !== null && row !== 'no python3' && row.verification?.isSwitchedOff
+  const isSwitchedOff = row !== null && row !== 'no python3' && row.verification.isSwitchedOff
   const project = { row }
   const seen = { commands: [] as string[], switchFile: isSwitchedOff ? SWITCH_FILE : null, draft, toasts: [] as string[], comments: [] as string[], openPane: '' }
   const skippedKeys = new Set<string>()
@@ -57,7 +57,7 @@ const engine = async ($: any, on: any, row: Project, { draft = '' as string | nu
       }
       return { value: { stderr: '', ...commandEnd } }
     }
-    const verification = project.row?.verification && { ...project.row.verification, isSwitchedOff: seen.switchFile !== null }
+    const verification = project.row && { ...project.row.verification, isSwitchedOff: seen.switchFile !== null }
     const nextStep = [project.row?.nextStep, laterStep].find(step => step && !skippedKeys.has(step.key)) ?? null
     return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, verification, nextStep }) : '', stderr: '' } }
   })
@@ -140,11 +140,17 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`a project without verification keeps the button that opens the app (${surface})`, async ($: any, on: any) => {
-    await engine($, on, { ...ROW, verification: null })
+  test(`a switch turned off for the whole project opens its settings (${surface})`, async ($: any, on: any) => {
+    const { clock, project, seen } = await engine($, on, { ...ROW, verification: { ...VERIFIED, choice: 'off' } })
     const ui = await mount($, surface)
-    expect(await labelOf(ui, 'open-app')).toBe('Open kulmine')
-    expect(await ui.find({ key: 'verification-toggle' })).toBeUndefined()
+    expect(await labelOf(ui, 'verification-toggle')).toMatch(/Off$/)
+    await ui.press({ key: 'verification-toggle' })
+    expect(seen.commands).toEqual(['open settings#verification --open'])
+    expect(seen.toasts).toEqual(["Verifier off in the whole project: see Settings in kulmine's app"])
+    expect(seen.switchFile).toBe(null)
+    project.row = ROW
+    await clock.advance(20_000)
+    expect(await labelOf(ui, 'verification-toggle')).toContain('When needed')
     await ui.unmount()
   })
 
@@ -358,7 +364,7 @@ test('the row follows the comments while the session is open', async ($: any, on
 })
 
 test('a phone gets no button for an app it cannot reach', async ($: any, on: any) => {
-  const { clock, project } = await engine($, on, { ...ROW, nextStep: LINEAR_STEP })
+  const { clock, project, seen } = await engine($, on, { ...ROW, nextStep: LINEAR_STEP })
   const ui = await mount($, 'mobile')
   expect(await ui.find({ key: 'open-app' })).toBeUndefined()
   expect(await ui.find({ key: 'next-step' })).toBeUndefined()
@@ -366,6 +372,11 @@ test('a phone gets no button for an app it cannot reach', async ($: any, on: any
   project.row = { ...ROW, nextStep: PROJECT_STEP }
   await clock.advance(20_000)
   expect(await labelOf(ui, 'next-step')).toBe('Prepare the project')
+  project.row = { ...ROW, verification: { ...VERIFIED, choice: 'off' } }
+  await clock.advance(20_000)
+  await ui.press({ key: 'verification-toggle' })
+  expect(seen.toasts).toHaveLength(1)
+  expect(seen.commands).toEqual([])
   await ui.unmount()
 })
 

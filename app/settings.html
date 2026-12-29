@@ -219,6 +219,12 @@ function showForm() {
   } });
 }
 
+/** Leads to the switch the address names, as the address Claude Code opens for the verifier does. */
+function showNamedSwitch() {
+  const key = location.hash.slice(1);
+  if (settingByKey.has(key)) $(`#setting-${key}-name`).scrollIntoView({ block: "center" });
+}
+
 function closeForm() {
   history.pushState(null, "", location.pathname);
   showForm();
@@ -236,12 +242,13 @@ $("#switches").addEventListener("click", event => {
 $("#switches").addEventListener("change", event => changeSwitch(event.target.name, event.target.value));
 $("#retry").addEventListener("click", load);
 $("#back").addEventListener("click", closeForm);
-addEventListener("popstate", showForm);
+addEventListener("popstate", () => { showForm(); showNamedSwitch(); });
 // Another tab or an editor may change the file meanwhile.
 addEventListener("focus", load);
 watchFailure({ hasFailed: () => !$("#failure").hidden, retry: load });
 await load();
 if (setup) showForm();
+showNamedSwitch();
 </script>
 <script src="/nav.js"></script>
 <script src="/projects.js"></script>

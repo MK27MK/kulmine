@@ -485,7 +485,7 @@
             {
               "file": "hooks/verify/toggle_verification.tsx",
               "name": "Toggle the verifier",
-              "says": "Turns the verifier off for one session from the row above the prompt.",
+              "says": "Shows in the row above the prompt whether the verifier is on, and turns it off for one session.",
               "at": { "Render": "Draws its part of the row above the prompt." }
             }
           ]

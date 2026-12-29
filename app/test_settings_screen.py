@@ -46,6 +46,7 @@ const element = () => ({
   setAttribute(name, text) { this[name] = text; },
   addEventListener(name, handler) { this[`on${name}`] = handler; },
   focus() { document.activeElement = this; },
+  scrollIntoView() { this.isScrolledTo = true; },
 });
 const elements = {}, drawings = [], toasts = [], radios = ["auto", "always", "off"].map(value => ({ value }));
 const controls = () => Object.entries(elements).filter(([selector]) => selector.startsWith("#setting-"));
@@ -151,6 +152,15 @@ class Switches(Screen):
                                        ("the project has another name", today, {**today, "project": "bakery"})):
             with self.subTest(change):
                 self.assertEqual(self.printed([earlier, later], COME_BACK + PRINT_SCREEN), self.printed([later], PRINT_SCREEN))
+
+    def test_an_address_that_names_a_switch_leads_to_it(self) -> None:
+        steps = 'print(controls().filter(([, control]) => control.isScrolledTo).map(([selector]) => selector));'
+        for address, selectors in (("#verification", ["#setting-verification-name"]), ("", []), ("#telemetry", [])):
+            with self.subTest(address):
+                self.assertEqual(self.printed([self.answer()], steps, address=address), [selectors])
+        with self.subTest("a screen already open"):
+            later_steps = 'location.hash = "#verification"; tab.onpopstate();' + steps
+            self.assertEqual(self.printed([self.answer()], later_steps), [["#setting-verification-name"]])
 
     def test_an_answer_with_another_choice_only_moves_its_control(self) -> None:
         """A new drawing would blur the focused control."""

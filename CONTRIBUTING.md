@@ -44,17 +44,19 @@ The layer "Your project" holds the harness files of the open project. `hooks/ins
 
 ## Tests
 
-Each hook, skill script and app module has its tests beside it. In the root, this finds and runs them all:
+Each hook, skill script and app module has its tests beside it. In the root, this runs them all, several at a time:
 
 ```bash
-git ls-files -co --exclude-standard '*/test_*.py' | xargs -n 1 dirname | sort -u | xargs -P 8 -I {} python3 -I -m unittest discover -s {}
+python3 run_tests.py
 ```
 
-For one folder:
+For one folder or file:
 
 ```bash
-python3 -I -m unittest discover -s hooks/verify
+python3 run_tests.py hooks/verify app/test_kb_api.py
 ```
+
+A run skips the files that passed on the same content of the checkout, in any worktree: after a commit or a merge, run it freely. `--again` runs them all.
 
 The tests of the code that draws in Claude Code itself (`*.test.tsx`) run from the root too:
 

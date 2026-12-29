@@ -53,7 +53,7 @@ SETTINGS = (
             "Checks each code change before the turn ends: a separate agent uses the app as you would. \"When needed\" "
             "skips tiny changes and work you asked to leave rough or unchecked.",
             default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
-            hooks=("verify/require_verification.py", "verify/toggle_verification.tsx")),
+            hooks=("verify/require_verification.py",)),
     Setting("reply_checks", VERIFICATION, "Reply checks",
             "Returns a final reply to the agent once if it is too long, unclear or misquotes you.",
             switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),

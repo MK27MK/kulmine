@@ -29,7 +29,9 @@ An issue without changes to the code, such as an RFC, needs none of them.
 
 - Start each server on a free port, with test data in a folder of its own: the other agents may run the same app at the same time.
 - Stop only the processes you started.
-- Run the project's tests before you call the work ready.
+- Run only the tests of the files you change while you work.
+- Run all the project's tests once, on the final code, before the verifier: it leaves them to you.
+- Run them again only after a change to the code.
 - Start `kulmine:verifier` with the issue's title and description and the path of your worktree as the request, unless the project's config has `settings.verification` at `off`.
 
 ## Your report
