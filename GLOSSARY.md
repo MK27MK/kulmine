@@ -17,7 +17,7 @@ The user's own version of the KB: the notes only the user writes.
 _Avoid_: Your KB
 
 **AI KB**:
-The agent's version of the KB: the user's notes with the agent's own changes and additions, for the user to compare with My KB.
+The version of the KB that belongs to AI agents. User's notes with the agent's own changes and additions, for the user to compare with My KB.
 _Avoid_: Agent's KB
 
 **User note**:
@@ -31,7 +31,7 @@ _Avoid_: Meta-task, job, procedure, know-how, map of a job
 
 **Resources note**:
 _Aliases_: `0-resources`
-The one note of a KB field with the tools, guides, finished works, communities and people its professionals rely on.
+The one note of a KB field with the tools, guides, finished works, communities and people most proficient professionals rely on.
 _Avoid_: Practitioners note, link list
 
 **Verification layer**:
