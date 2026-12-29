@@ -14,6 +14,7 @@ Read the file for your case before you act.
 | A better way to do a task | [learning/kb-skill.md](learning/kb-skill.md) |
 | Start or resumption of a task with several phases | [learning/run.md](learning/run.md) |
 | A skill to learn, together or from a bad and a good version | [learning/learning.md](learning/learning.md) |
+| A KB skill to improve by measured rounds | [learning/training.md](learning/training.md) |
 | A note the user would learn from | [kb/knowledge-notes.md](kb/knowledge-notes.md) |
 | Knowledge a KB skill needs | [kb/skill-notes.md](kb/skill-notes.md) |
 | Resources of a field | [kb/resources.md](kb/resources.md) |
