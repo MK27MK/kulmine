@@ -59,7 +59,7 @@ REPORT_PROMPT = re.compile(r"\s*(<(task-notification|agent-message|cross-session
 LAST_MESSAGE = (
     "The user reads only the last message of the turn. After the verdict write your whole reply in it again: the "
     "result, each claim of a document you found false, each number that changed and the user's next "
-    "steps, the one to try the change included."
+    "steps, with the one to try a change you leave them to merge."
 )
 RUN_REASON = (
     "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "

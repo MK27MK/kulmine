@@ -762,7 +762,7 @@
       {
         "file": "hooks/settings.py",
         "name": "Project settings",
-        "says": "Stores the parts each project turned on or off.",
+        "says": "Stores what each project chose for each part.",
         "files": ["hooks/json_layout.py"]
       },
       {
