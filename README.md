@@ -84,7 +84,7 @@ The KB screen is where you write your notes, My KB, and compare them with the ag
 
 - **Ids.** A line `id:` in each note's properties keeps the two versions together when you or the agent rename or move them. `kulmine kb ids`, or a button on the screen, gives one to every note in a single commit you can revert; new notes get theirs by themselves.
 - **Notes.** The editor shows markdown as you write it, with math, callouts, pasted images, embedded PDF and HTML pages, `[[` completion and LaTeX snippets in the format of Obsidian's Latex Suite, taken from its settings the first time. A rename or a move updates the links to the note.
-- **Pages.** The pages of every project sit under the notes. "Keep in My KB" moves the ones that teach a field into a folder of yours, with their comments.
+- **Pages.** The pages of every project sit under the notes. "Move to My KB" moves the ones that teach a field into a folder of yours, with their comments.
 - **Private folders.** You read and write there the folders you exclude, while no session of the agent opens them.
 - **Backup.** While the app is open it commits your notes at the interval you choose, takes the ones you changed on another computer and pushes yours, in place of the Obsidian Git plugin.
 
@@ -108,7 +108,7 @@ claude plugin install kulmine@kulmine
 
 Add `--scope local` for a single project. Update: `claude plugin update kulmine@kulmine`.
 
-In a new session, follow the step above the prompt or type `/kulmine:config`. `kulmine open settings` and `kulmine setup` show every part.
+In a new session, follow the step above the prompt or type `/kulmine:config`. `kulmine open settings` and `kulmine setup` show every part this project can use.
 
 Skills alone, for other agents: `npx skills add MK27MK/kulmine`.
 
@@ -132,7 +132,7 @@ The project's choices are in `.kulmine/config.json` at the root of the repositor
 - `language` takes a language code for the issues (`tracker`), for code, docs, commits and pull requests (`work`), and for the chat and the pages (`chat`). `adaptive` follows your last message.
 - `tracker` names your Linear team and its workspace. After you write the team, `kulmine linear` signs in from a terminal and fills in the workspace, for [a Linear user of the agent's own or for yours](skills/config/linear-configuration.md).
 - `settings` holds each behavior you turned off or tuned.
-- `setup.skipped` holds the parts kulmine no longer proposes.
+- `setup.skipped` holds the project's parts kulmine no longer proposes. The skipped parts of your own, such as the KB, are in `~/.config/kulmine/config.json`.
 
 Three environment variables turn behaviors off in every project: `KULMINE_VERIFY=off` the verifier, `KULMINE_CONTEXT=off` the marks on unreviewed context, `KULMINE_STYLE=off` all the others and the guides. `KULMINE_JUDGE_MODEL` names the model of the model checks, `haiku` by default.
 

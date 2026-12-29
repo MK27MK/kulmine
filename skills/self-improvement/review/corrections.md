@@ -40,7 +40,8 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Answer each comment in one or two sentences, with the change or the reason for none: `kulmine corrections answer <id> "<answer>"`.
 - Give a question its answer alone, and leave the text as it is.
 - Correct the section or the glossary term a comment is on.
-- Leave a page of a project as it is: it records its session's work.
+- Leave a finished page of a project as it is: it records its session's work.
+- Update a page still in use, such as an open interview or a plan under discussion, by `kulmine:pages`.
 - Find the reply a comment on a session is about (`place` is `session <id>`) by its `quote`, the reply or a passage of it, in the transcript `~/.claude/projects/*/<id>.jsonl`.
 - Correct the note a comment on the KB is about (`place` is the note's file, in the user's KB or in your copy of it) in your branch of the KB, also when the comment is on the user's version.
 - Correct a page the user keeps in their KB (`place` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
@@ -57,5 +58,8 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 The comments wait on this computer, out of reach of a cloud routine.
 
 - When the user asks to have their comments answered every day and `list_scheduled_tasks` shows no task that does it, create a local scheduled task with `create_scheduled_task`.
-- Schedule the task once a day, in kulmine's checkout.
+- Create it from a session in kulmine's checkout: the task keeps the session's folder.
+- Set it for once a day.
 - Set the task's prompt to `/kulmine:self-improvement Answer the comments I left in every project.`
+- Ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.
+- Take in a run only these actions: answer the comments, correct the texts they are on, and commit each fix on a branch of its own in the project, in kulmine's checkout or in your branch of the KB.

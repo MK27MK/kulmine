@@ -44,7 +44,7 @@ Every colour comes from the variables at the top of `@app/workspace.css`, each w
 
 ## Motion
 
-- Animate only the changed element, for at most 200 ms.
+- Animate only the changed element, for at most 200 ms. The map of the Architecture screen takes up to 400 ms to turn into another drawing.
 - Drop every animation under `prefers-reduced-motion`.
 
 ## Voice & Content Strategy
