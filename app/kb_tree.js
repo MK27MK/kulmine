@@ -35,10 +35,10 @@ const PRIVATE = "Private: left out of the agent's searches and AI KB";
 export const isNote = path => /\.md$/i.test(path);
 export const isPage = path => /\.html?$/i.test(path);
 export const isImage = path => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path);
-const SKILL_NOTE = /^skills\/([^/]+)\/SKILL\.md$/;
-export const isSkillNote = path => SKILL_NOTE.test(path);
-/** The path that names a file to the user: the folder and the file of a skill note are one note, `skills/create-website.md`. */
-export const shownPath = path => path.replace(SKILL_NOTE, "skills/$1.md");
+const KB_SKILL = /^skills\/([^/]+)\/SKILL\.md$/;
+export const isKbSkill = path => KB_SKILL.test(path);
+/** The path that names a file to the user: the folder and the file of a KB skill are one note, `skills/create-website.md`. */
+export const shownPath = path => path.replace(KB_SKILL, "skills/$1.md");
 export const folderOf = path => folderOnDisk(shownPath(path));
 /** The name the user reads: a note and a page go without their suffix. */
 export const titleOf = path => isNote(path) || isPage(path) ? nameOf(shownPath(path)).replace(/\.[^.]+$/, "") : nameOf(path);

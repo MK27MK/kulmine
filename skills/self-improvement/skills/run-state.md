@@ -1,5 +1,5 @@
 ---
-skill: <the skill note's name>
+skill: <the KB skill's name>
 status: open
 ---
 # <Name of the run>

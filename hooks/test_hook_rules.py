@@ -23,7 +23,7 @@ FENCED_CODE = re.compile(r"^```.*?^```", re.M | re.S)
 REGISTERED_SCRIPT = re.compile(r'run_hook\.py" "([^"]+)"')
 # A script that sends work back prints one of these decisions of Claude Code.
 SENDS_BACK = re.compile(r'"(?:deny|block)"')
-# No check reads this rule: the agent alone follows it (`SKILL_NOTE_JUDGE`).
+# No check reads this rule: the agent alone follows it (`KB_SKILL_JUDGE`).
 UNCHECKED_LEFT_OUT = {"KB004"}
 
 
@@ -72,7 +72,7 @@ class RuleIds(unittest.TestCase):
         for rule_id, limits in {
                 "CHAT008": [check_final_message.MAX_PAGE_CHARS], "CHAT010": [check_final_message.MAX_REPORT_CHARS],
                 "CHAT012": [check_final_message.MAX_ANSWER_CHARS], "CHAT013": [check_final_message.MAX_CODE_LINES],
-                "KB003": [agent_notes.MAX_DESCRIPTION_WORDS], "KB010": [agent_notes.MAX_SKILL_NOTE_WORDS],
+                "KB003": [agent_notes.MAX_DESCRIPTION_WORDS], "KB010": [agent_notes.MAX_KB_SKILL_WORDS],
                 "KB017": [agent_notes.MAX_PHASE_WORDS, agent_notes.MAX_WORDS_OUTSIDE_PHASES],
                 "KB018": [agent_notes.MAX_USE_WORDS]}.items():
             with self.subTest(rule_id):
@@ -81,7 +81,7 @@ class RuleIds(unittest.TestCase):
 
 class Sources(unittest.TestCase):
     def test_a_source_names_a_file_or_a_section_with_its_subsections(self) -> None:
-        whole_file, section = map(hook_rules.ids_in, ("hooks/kb/rules.md", "hooks/kb/rules.md#Skill notes"))
+        whole_file, section = map(hook_rules.ids_in, ("hooks/kb/rules.md", "hooks/kb/rules.md#KB skills"))
         self.assertLess(set(section), set(whole_file))
         self.assertIn("KB011", section)
         self.assertNotIn("KB018", section)

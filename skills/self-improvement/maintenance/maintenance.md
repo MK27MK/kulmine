@@ -15,7 +15,7 @@ After a run project context, harness files and issues match the code, and one pa
 ## Work
 
 - **Texts:** check each claim in docs, decisions and glossary against the code. The commit behind a disagreement shows its fix: an issue for an accident in the code, a correction of the text for the rest.
-- **Guides:** follow the [harness review](../review/harness.md), [upkeep.md](../kb/upkeep.md) with a knowledge base connected, and [corrections.md](../review/corrections.md).
+- **Guides:** follow the [harness review](../instructing-agents/harness.md), [upkeep.md](../kb/upkeep.md) with a knowledge base connected, and [corrections.md](../instructing-agents/corrections.md).
 - **Failed checks:** read the logs `~/.kulmine/*-unresolved.jsonl` and the failed verdicts in `~/.claude/plugins/data/kulmine-*/verify/`, and write a rule only for a mistake several sessions of the last month repeat.
 - **Issues:** correct each state and blocker git contradicts, close duplicate and overtaken issues with the reason, and return to Backlog those in progress but untouched for a month.
 - **Other projects:** move each `CLAUDE.md` `kulmine harness claude-md --everywhere` marks `move`, by the harness review, on a branch `agents-md` of its project left unpushed for the user to merge.

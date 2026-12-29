@@ -1,4 +1,4 @@
-"""The move of the old skill notes to `skills/`, in the Agent Skills format, and their life on the two sides of the knowledge
+"""The move of the old KB skills to `skills/`, in the Agent Skills format, and their life on the two sides of the knowledge
 base (KB) after it. Run with `python3 -m unittest`."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import kb  # noqa: E402
 import kb_merge  # noqa: E402
 import kb_version  # noqa: E402
 import note_text  # noqa: E402
-import skill_notes  # noqa: E402
+import kb_skills  # noqa: E402
 from kb_sides import KBSides  # noqa: E402
 
 LOGO_ID, WEBSITE_ID, FONTS_ID = "53hdy96cwnnz", "utzuhgjuhsdd", "vn5h24wrfqy5"
@@ -29,7 +29,7 @@ LOGO_SKILL, WEBSITE_SKILL = "skills/draw-a-logo/SKILL.md", "skills/create-websit
 
 
 class KBWithSkills(test_ai_copy.KBWithGit):
-    """A KB whose agent's side holds two skill notes, moved from their old folder: one the user wrote, one the agent wrote."""
+    """A KB whose agent's side holds two KB skills, moved from their old folder: one the user wrote, one the agent wrote."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -42,24 +42,24 @@ class KBWithSkills(test_ai_copy.KBWithGit):
         (self.copy / "meta-task").mkdir()
         run_git(self.copy, "mv", "Brand/Logo steps.md", "meta-task/draw a logo.md")
         self.ai_commit(self.copy, "meta-task/create website.md", WEBSITE, "Learn websites")
-        self.move_summary = skill_notes.move_old_notes(self.kb)
+        self.move_summary = kb_skills.move_old_notes(self.kb)
 
     def text(self, note: str) -> str:
         return (self.copy / note).read_text()
 
 
-class SkillNotes(KBWithSkills):
+class KbSkills(KBWithSkills):
     def test_each_old_note_becomes_a_skill_in_one_commit(self) -> None:
-        self.assertEqual({note["was"]: note["path"] for note in self.move_summary["skill_notes"]},
+        self.assertEqual({note["was"]: note["path"] for note in self.move_summary["kb_skills"]},
                          {"meta-task/draw a logo.md": LOGO_SKILL, "meta-task/create website.md": WEBSITE_SKILL})
         self.assertFalse((self.copy / "meta-task").exists())
         self.assertEqual(run_git(self.copy, "status", "--porcelain"), "")
-        self.assertEqual(run_git(self.copy, "log", "-1", "--format=%s").strip(), skill_notes.SUBJECT)
+        self.assertEqual(run_git(self.copy, "log", "-1", "--format=%s").strip(), kb_skills.SUBJECT)
         self.assertEqual(self.text(LOGO_SKILL), '---\nname: draw-a-logo\ndescription: "Use when asked to: draw a logo."\nmetadata:\n'
                          '  author: "user"\n  aliases: "draw a mark, logo wordmark"\n  id: "53hdy96cwnnz"\n  tags: "brand, print"\n---\n'
                          "Start from the outline.\n\nTest it small.\n")
         self.assertNotIn("author", self.text(WEBSITE_SKILL))
-        self.assertEqual(skill_notes.move_old_notes(self.kb)["commit"], "")
+        self.assertEqual(kb_skills.move_old_notes(self.kb)["commit"], "")
 
     def test_the_links_reach_the_moved_notes_under_their_old_names(self) -> None:
         link = "[[skills/draw-a-logo/SKILL"
@@ -88,7 +88,7 @@ class SkillNotes(KBWithSkills):
 
 
 class SkillsOnTheScreen(KBWithSkills):
-    """The changes the user makes to a skill note on the KB screen."""
+    """The changes the user makes to a KB skill on the KB screen."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -166,7 +166,7 @@ class SkillsOnTheScreen(KBWithSkills):
 
     def test_a_note_put_beside_the_skills_is_one(self) -> None:
         self.assertEqual(self.sides.place(FONTS_ID, "ai", folder="skills")["label"],
-                         "Made Fonts the skill note fonts, updated the links in 1 note")
+                         "Made Fonts the KB skill fonts, updated the links in 1 note")
         self.assertIn('name: fonts\ndescription: "Use when asked to: Fonts."\nmetadata:\n  author: "user"', self.text("skills/fonts/SKILL.md"))
         self.sides.undo()
         self.assertEqual((self.text("Brand/Fonts.md"), (self.copy / "skills/fonts").exists()), (FONTS, False))
@@ -346,7 +346,7 @@ class SkillNames(unittest.TestCase):
     def test_two_notes_of_one_name_and_a_taken_name_stay_apart(self) -> None:
         files = ["meta-task/plan.md", "meta-task/web/plan.md", "meta-task/Sell.md", "meta-task/!!.md", "skills/sell/SKILL.md"]
         version = kb_version.Version({path: kb_version.File("100644", path) for path in files}, lambda _: {})
-        self.assertEqual(skill_notes.new_paths(version), {"meta-task/plan.md": "skills/plan/SKILL.md",
+        self.assertEqual(kb_skills.new_paths(version), {"meta-task/plan.md": "skills/plan/SKILL.md",
                                                           "meta-task/web/plan.md": "skills/web-plan/SKILL.md"})
 
 

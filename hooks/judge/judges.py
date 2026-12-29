@@ -13,7 +13,7 @@ Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/wri
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
   rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
   (`hooks/instructions/harness_files.py`).
-- `SKILL_NOTE_JUDGE`: the skill notes the agent writes in its branch of the user's KB, against the rules for the agent's
+- `KB_SKILL_JUDGE`: the KB skills the agent writes in its branch of the user's KB, against the rules for the agent's
   notes (`hooks/kb/rules.md`), whole and after each edit or commit (`hooks/kb/check_agent_notes.py`).
 - `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
   comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
@@ -121,14 +121,14 @@ HARNESS_EDIT_JUDGE = {
     "fix": EDIT_JUDGE["fix"],
 }
 
-# The judge of a whole skill note the agent writes for its own next sessions in its branch of the user's KB.
+# The judge of a whole KB skill the agent writes for its own next sessions in its branch of the user's KB.
 # `hooks/kb/check_agent_notes.py` calls it from code, in place of `EDIT_JUDGE`: the rules for docs ask for definitions
 # and context, and the reader of this note is an agent of the field.
-SKILL_NOTE_JUDGE = {
-    "surface": "the skill notes the agent keeps in the KB for its next sessions",
-    "target": "`note`, the whole text of a skill note: the instructions for one kind of task, with or without phases",
+KB_SKILL_JUDGE = {
+    "surface": "the KB skills the agent keeps for its next sessions",
+    "target": "`note`, the whole text of a KB skill: the instructions for one kind of task, with or without phases",
     "hook": "hooks/kb/check_agent_notes.py",
-    "sources": ["hooks/kb/rules.md#Skill notes"],
+    "sources": ["hooks/kb/rules.md#KB skills"],
     # The judge reads the text below the frontmatter. KB004 is about the description, so it has no check.
     "left_out": ["KB001", "KB002", "KB003", "KB004", "KB005", "KB009", "KB010", "KB011", "KB012", "KB017"],
     "scope": ("Judge the text below the frontmatter, in its own language. A line breaks the rules when it tells the story of "
@@ -156,7 +156,7 @@ PUBLISH_JUDGE = {
     "fix": "rewrite the text, then call the tool again: ...",
 }
 
-JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE, SKILL_NOTE_JUDGE, PUBLISH_JUDGE)
+JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE, KB_SKILL_JUDGE, PUBLISH_JUDGE)
 
 
 def judge_prompt(judge: dict) -> str:

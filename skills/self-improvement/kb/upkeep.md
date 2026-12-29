@@ -1,6 +1,6 @@
 # KB upkeep
 
-A run makes the knowledge base (KB) easier to search and turns the user's ways of working into your skill notes. Work in the folder `kulmine kb ai path` prints, on the notes changed since `refs/kulmine/maintenance` in the KB repository, or on every note without it, and move that ref to `ai` at the end.
+A run makes the knowledge base (KB) easier to search and turns the user's ways of working into your KB skills. Work in the folder `kulmine kb ai path` prints, on the notes changed since `refs/kulmine/maintenance` in the KB repository, or on every note without it, and move that ref to `ai` at the end.
 
 ## Structure
 
@@ -9,9 +9,9 @@ A run makes the knowledge base (KB) easier to search and turns the user's ways o
 - Merge notes that repeat each other, with each fact, opinion and link in the user's words.
 - Leave the user's stubs and links to missing notes: they mark the edge of the user's knowledge.
 
-## Skill notes from the user's notes
+## KB skills from the user's notes
 
-- Put each way of working that holds for other tasks in the skill note for its task by [notes.md](notes.md), with a link to the user's note, unless a primary source contradicts it.
+- Put each way of working that holds for other tasks in the KB skill for its task by [writing.md](../skills/writing.md), with a link to the user's note, unless a primary source contradicts it.
 - Move to `skills/` a note of the user that guides a whole task, with its words, `author: user` and its `id` under `metadata`.
 - Bring the saved resources into the `0-resources` notes ([resources.md](resources.md)).
 

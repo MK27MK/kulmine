@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
 for scripts in (PLUGIN / "hooks", PLUGIN / "hooks" / "stop", PLUGIN / "hooks" / "instructions", PLUGIN / "hooks" / "judge",
-                PLUGIN / "skills" / "self-improvement" / "review" / "scripts"):
+                PLUGIN / "skills" / "self-improvement" / "instructing-agents" / "scripts"):
     sys.path.insert(0, str(scripts))
 import approvals  # noqa: E402
 import end_turn  # noqa: E402

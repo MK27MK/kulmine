@@ -24,7 +24,7 @@ A page is a project file served by kulmine's local web app, worth its effect on 
 
 - Write one self-contained file, with libraries only from cdnjs.
 - Define the tokens `--bg --surface --ink --muted --line --accent`, for the dark theme too: the shared components use them.
-- Design by the skill notes on interface design (`kulmine kb search`, and `--agents` for your own branch) and that field's `0-resources` note.
+- Design by the KB skills on interface design (`kulmine kb search`, and `--agents` for your own branch) and that field's `0-resources` note.
 - Show a common action (save, undo, copy, search, close) as an inline SVG icon, with its name in `aria-label` and in a tooltip with the shortcut.
 - Give a page that edits something undo and redo, as buttons and shortcuts, outside its text fields.
 - Write mathematics in LaTeX, `\(…\)` inline and `\[…\]` on its own line, rendered with KaTeX and its `contrib/auto-render.min.js` from `https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/`, also on each part a script draws later.

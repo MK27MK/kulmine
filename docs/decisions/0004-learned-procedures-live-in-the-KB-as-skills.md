@@ -4,10 +4,10 @@ Answers KMN-147 (Glossary: definitions of user notes and skill notes) and the us
 
 ## Decision
 
-An agent keeps the way to carry out a kind of task as a skill in the open [Agent Skills format](https://agentskills.io/specification), inside the user's knowledge base (KB). The glossary calls it a [skill note](../../GLOSSARY.md).
+An agent keeps the way to carry out a kind of task as a skill in the open [Agent Skills format](https://agentskills.io/specification), inside the user's knowledge base (KB). The glossary calls it a [KB skill](../../GLOSSARY.md).
 
-- Each skill note is a folder in `skills/`, at the top of the KB, with a `SKILL.md`: `skills/create-website/SKILL.md`.
-- Its text links the KB's notes the task needs.
+- Each KB skill is a folder in `skills/`, at the top of the KB, with a `SKILL.md`: `skills/create-website/SKILL.md`.
+- Its text links its skill notes, the KB's notes with the knowledge the task needs.
 - Its `description` holds only the "Use when" sentence, such as "Use when creating or redoing a website."
 - The id, the aliases and the author sit under `metadata`, the format's place for a client's own fields.
 - The words meta-task, job, procedure and know-how no longer name it.
@@ -31,11 +31,11 @@ An agent keeps the way to carry out a kind of task as a skill in the open [Agent
 
 ## Consequences
 
-- kulmine does the part of a client the standard describes: `hooks/kb/show_skill_notes.py` lists the skill notes with their paths when a session starts, and the agent opens one by reading its file. The Skill tool and the `/` menu of Claude Code leave them out.
-- The skills in kulmine's plugin (`skills/` in its repository) are harness files. They serve any kind of work, while a skill note serves one kind of task of one user.
-- Every skill note has the file name `SKILL.md`. A link to one gives its path and a name to show: `[[skills/create-website/SKILL|create website]]`.
+- kulmine does the part of a client the standard describes: `hooks/kb/show_kb_skills.py` lists the KB skills with their paths when a session starts, and the agent opens one by reading its file. The Skill tool and the `/` menu of Claude Code leave them out.
+- The skills in kulmine's plugin (`skills/` in its repository) are harness files. They serve any kind of work, while a KB skill serves one kind of task of one user.
+- Every KB skill has the file name `SKILL.md`. A link to one gives its path and a name to show: `[[skills/create-website/SKILL|create website]]`.
 - The KB screen shows a `SKILL.md` as a note with the skill's name. The skill's folder has a row of its own only when it holds other files.
 - A rename on that screen changes the folder, the `name` field and the links. A delete, or a copy to the other side, takes the whole folder.
-- A skill note stays in `skills/`, the one folder the agent looks in. A note the user moves beside the skills becomes one.
+- A KB skill stays in `skills/`, the one folder the agent looks in. A note the user moves beside the skills becomes one.
 - `kulmine kb ai skills` moves the notes of `meta-task/` in the agent's branch. kulmine reads a KB that still has that folder.
 - The state file of a run, one execution of a task with several phases, sits in the project's `.kulmine/runs/`. kulmine reads the files in `.kulmine/jobs/` too.
