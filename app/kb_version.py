@@ -392,13 +392,20 @@ def moved_folders(one: Version, other: Version, partner_by_path: dict[str, str])
     folder: `other` lacks their path, or gave it to another moved folder. A folder inside a moved one follows it without an
     entry of its own."""
     matched, joined_folders = FolderPairing(one, other, partner_by_path).moves()
-    return without_followers({**joined_folders, **matched})
+    return without_followers({**joined_folders, **matched, **renamed_skill_folders(partner_by_path)})
 
 
 def matched_folders(one: Version, other: Version, partner_by_path: dict[str, str]) -> dict[str, str]:
     """The moved folders that are still the same folder in `other`. A folder whose files joined its parent folder, or a
     larger folder, is gone: its files moved one by one."""
-    return without_followers(FolderPairing(one, other, partner_by_path).moves()[0])
+    matched = FolderPairing(one, other, partner_by_path).moves()[0]
+    return without_followers({**matched, **renamed_skill_folders(partner_by_path)})
+
+
+def renamed_skill_folders(partner_by_path: dict[str, str]) -> dict[str, str]:
+    """The new folder of each skill with another name, whatever files the folder holds: the name of a skill is its folder's."""
+    return {folder_of(path): folder_of(partner) for path, partner in partner_by_path.items()
+            if path != partner and kb.is_skill_file(path) and kb.is_skill_file(partner)}
 
 
 class Overlap(NamedTuple):

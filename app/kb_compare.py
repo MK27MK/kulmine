@@ -48,8 +48,7 @@ class Pair:
     @property
     def is_in_one_folder(self) -> bool:
         """Whether both sides keep the file in a folder with the same path."""
-        return bool(self.mine and self.ai) and \
-            folder_of(kb_module.shown_path(self.mine)) == folder_of(kb_module.shown_path(self.ai))
+        return bool(self.mine and self.ai) and folder_of(self.mine) == folder_of(self.ai)
 
 
 @dataclass(frozen=True)
@@ -81,6 +80,10 @@ class Comparison:
             MINE: base_folder_by_folder(mine, base, base_path_by_mine) if base else {},
             AI: base_folder_by_folder(ai, base, base_path_by_ai) if ai and base else {}}
         self._part_texts: dict[tuple[str, str], dict[str, str]] = {}
+        # The rename of a skill is a difference of its note: the folder's move has the note's key, and stays out of the list.
+        self.skill_moves = [FolderMove(pair.key, folder_of(pair.mine), folder_of(pair.ai), ()) for pair in self.pair_by_key.values()
+                            if pair.mine and pair.ai and pair.mine != pair.ai
+                            and kb_module.is_skill_file(pair.mine) and kb_module.is_skill_file(pair.ai)]
         self.move_by_key = {move.key: move for move in self._moves()}
         self.kinds_by_key = {**{key: self._kinds(pair) for key, pair in self.pair_by_key.items()},
                              **{key: self._place_kinds(move) for key, move in self.move_by_key.items()}}
@@ -108,7 +111,10 @@ class Comparison:
 
     def _moves(self) -> list[FolderMove]:
         moves = []
+        renamed_skill_folders = {move.mine for move in self.skill_moves}
         for folder, ai_folder in self.ai_folder_by_mine.items():
+            if folder in renamed_skill_folders:
+                continue
             pairs_in_folder = tuple(pair for pair in self.pair_by_key.values()
                                     if pair.mine and pair.ai and is_under(folder_of(pair.mine), folder)
                                     and is_under(folder_of(pair.ai), ai_folder))

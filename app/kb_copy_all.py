@@ -34,7 +34,7 @@ class CopyAll:
         self.root_by_side, self.comparison, self.left_keys = root_by_side, comparison, left_keys
         self.mine: Version = comparison.version_by_side[MINE]
         self.ai: Version = comparison.version_by_side[AI]
-        moves = comparison.move_by_key.values()
+        moves = [*comparison.move_by_key.values(), *comparison.skill_moves]
         self.new_folder_by_folder = {move.mine: move.ai for move in moves if move.key not in left_keys}
         self.kept_folder_by_ai = {move.ai: move.mine for move in moves if move.key in left_keys}
         self.final_path_by_mine: dict[str, str] = {}

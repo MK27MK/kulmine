@@ -223,6 +223,28 @@ class SkillsOnTheScreen(KBWithSkills):
         self.assertIn("[[skills/sketch/SKILL|sketch]]", self.text(WEBSITE_SKILL))
 
 
+    def test_a_renamed_skill_with_other_files_is_one_difference_and_moves_whole(self) -> None:
+        folder, new_folder = "skills/create-website", "skills/build-website"
+        for file in ("build.py", "references/list.md"):
+            self.ai_commit(self.copy, f"{folder}/{file}", f"Text of {file}", f"Add {file}")
+        self.sides.copy_all()
+        self.sides.sync()
+        self.rename("build website", key=WEBSITE_ID)
+        moved_files = {path.replace(folder, new_folder) for path in self.files(self.kb) if path.startswith(folder)}
+        comparison = self.sides.comparison()
+        self.assertEqual({key: kinds for key, kinds in comparison.kinds_by_key.items() if kinds}, {WEBSITE_ID: ("name", "index")})
+        for source, root, expected_files in (("ai", self.kb, moved_files),
+                                             ("mine", self.copy, {path.replace(new_folder, folder) for path in moved_files})):
+            self.sides.copy([WEBSITE_ID], source, ["name"])
+            self.assertEqual({path for path in self.files(root) if "website" in path}, expected_files)
+            self.sides.undo()
+        # A file the user adds under the old name follows the skill.
+        (self.kb / folder / "own.txt").write_text("Mine.")
+        self.sides.sync()
+        self.assertEqual((self.copy / new_folder / "own.txt").read_text(), "Mine.")
+        self.sides.copy_all()
+        self.assertEqual({path for path in self.files(self.kb) if "website" in path}, {*moved_files, f"{new_folder}/own.txt"})
+
     def test_files_with_one_name_in_two_skills_stay_with_their_own_skill(self) -> None:
         """The agent deletes one skill and adds another, and both have a `build.py`."""
         for has_ids in (True, False):
