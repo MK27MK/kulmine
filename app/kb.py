@@ -41,8 +41,14 @@ EXCLUDED = Path(".kulmine") / "excluded.json"
 # The folders the lint skips, the archive of closed courses or projects: search still reads them.
 LINT_SKIPPED = Path(".kulmine") / "lint-skipped.json"
 EVAL = Path(".kulmine") / "search-eval.json"
-# The folder of the procedures, at the top of the KB: the hooks read it by this name.
-META_TASKS = "meta-task"
+# The folder of the skill notes, at the top of the KB. Each one is a skill in the open Agent Skills format
+# (agentskills.io/specification): a folder with the skill's name, and in it the note `SKILL.md`.
+SKILLS = "skills"
+SKILL_FILE = "SKILL.md"
+# The folder and the form of the skill notes before they took that format, `meta-task/<name>.md`: kulmine reads a KB that
+# still has them, and `kulmine kb ai skills` (`skill_notes.py`) moves them.
+OLD_SKILLS = "meta-task"
+SKILL_STAYS = f"The agent finds a skill note only in {SKILLS}, so {{name}} stays there."
 # Obsidian's own list of the folders it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
                     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
@@ -242,10 +248,37 @@ def folders_and_name(note: str) -> list[str]:
     return [*note_path.parent.parts, note_path.stem]
 
 
+def is_skill_file(note: str) -> bool:
+    """Whether the path is the one of a skill in the KB, `skills/create-website/SKILL.md`."""
+    parts = Path(note).parts
+    return len(parts) == 3 and parts[0] == SKILLS and parts[2] == SKILL_FILE
+
+
+def is_skill_note(note: str) -> bool:
+    """Whether the note at this path in the KB teaches an agent to carry out one kind of task, in today's form or the old one."""
+    return is_skill_file(note) or note.startswith(f"{OLD_SKILLS}/") and note.endswith(".md")
+
+
+def note_name(note: str) -> str:
+    """The note's name in words: its file's name, or the skill's name for a skill, `create-website` as "create website"."""
+    return Path(note).parts[1].replace("-", " ") if is_skill_file(note) else folders_and_name(note)[-1]
+
+
+def shown_path(note: str) -> str:
+    """The path that names the note to the user: a skill's folder and file are one note, `skills/create-website.md`."""
+    return f"{SKILLS}/{Path(note).parts[1]}.md" if is_skill_file(note) else note
+
+
+def skill_of_link(target: str) -> str:
+    """The name of the skill a link names by its path, `skills/create-website/SKILL`; "" for any other link."""
+    linked_note = target.strip().removesuffix(".md") + ".md"
+    return Path(linked_note).parts[1] if is_skill_file(linked_note) else ""
+
+
 def breadcrumb(kb: Path, note: str) -> list[str]:
-    """The note's folders and name inside the KB, as Obsidian shows them, in Unicode's normalization form C (NFC):
+    """The note's folders and name inside the KB, as the KB screen shows them, in Unicode's normalization form C (NFC):
     the KB's own name stays out, since a top folder can share it."""
-    return folders_and_name(unicodedata.normalize("NFC", note))
+    return folders_and_name(shown_path(unicodedata.normalize("NFC", note)))
 
 
 def shown_note(kb: Path, note: str, exists: bool) -> dict:
@@ -319,7 +352,8 @@ def term_notes(kb: Path, terms: list[dict]) -> list[dict]:
     kb_folders = readable_folders(kb)
 
     def notes_named(names: list[str]) -> list[str]:
-        return [note for name in names for note in notes_by_name.get(comparable(name), [])]
+        # A term names a concept: "Skill" is no `SKILL.md`.
+        return [note for name in names for note in notes_by_name.get(comparable(name), []) if not is_skill_note(note)]
 
     found = []
     for term in terms:
@@ -422,6 +456,8 @@ def save_note(kb: Path, note: str, content: str, base: str | None, moved_from: s
         if Path(path).suffix != ".md" or not path or not inside(kb, kb / path):
             raise Invalid(f"{path} is not a note of the KB.")
     moving = bool(moved_from) and moved_from != note
+    if moving and is_skill_file(moved_from):
+        raise Invalid(SKILL_STAYS.format(name=Path(moved_from).parts[1]))
     source = kb / moved_from if moving else target
     current = source.read_text(encoding="utf-8", errors="replace") if source.exists() else None
     if moving and current is None:
@@ -504,8 +540,15 @@ def short_names(text: str) -> list[str]:
     return [name for name in (match.lower() for match in SHORT_NAME.findall(text)) if len(name) == 2 or name not in STOPWORDS]
 
 
+def short_words(skill_name: str) -> list[str]:
+    """The words of two letters in the name of a skill, stopwords out: its small letters hide the names among them ("ui")."""
+    return [word for word in WORD.findall(comparable(skill_name)) if len(word) == 2 and word not in STOPWORDS]
+
+
 def title_words(note: str) -> list[str]:
-    """The words of the note's name and folders."""
+    """The words of the note's name and folders. The folder of the skill notes says nothing about any of them."""
+    if is_skill_note(note):
+        return [*words(note_name(note)), *short_words(note_name(note))]
     return words(" ".join(folders_and_name(note)))
 
 
@@ -521,16 +564,30 @@ def unquote(value: str) -> str:
     return value.strip("'\"")
 
 
+# An entry of the `metadata` of a skill, indented under its key: `  aliases: "build a website, landing page"`.
+METADATA_ENTRY = re.compile(r"^\s+([\w-]+):\s*(.*)$")
+
+
 def frontmatter(text: str) -> dict[str, object]:
     """The note's frontmatter fields kulmine reads: `summary`, a string, and `aliases`, a list of strings, written
-    inline (`aliases: [a, b]`) or as a YAML list. Other fields and other YAML forms are ignored."""
+    inline (`aliases: [a, b]`) or as a YAML list. A skill keeps them where the Agent Skills format has room for them: its
+    `description` is the summary, and the `aliases` of its `metadata` are one string. Other fields and other YAML forms are
+    ignored."""
     match = FRONTMATTER.match(text)
     fields: dict[str, object] = {}
     if not match:
         return fields
-    key = ""
+    key, skill_fields = "", {}
     for line in match.group(1).splitlines():
+        entry = METADATA_ENTRY.match(line)
+        if entry and key == "metadata":
+            if entry.group(1) == "aliases":
+                fields["aliases"] = [alias.strip() for alias in unquote(entry.group(2)).split(",") if alias.strip()]
+            continue
         item = LIST_ITEM.match(line)
+        if key == "description" and line[:1].isspace():
+            skill_fields[key] = f"{skill_fields[key]} {line.strip()}".strip()
+            continue
         if item and key == "aliases":
             fields.setdefault("aliases", []).append(unquote(item.group(1)))  # type: ignore[union-attr]
             continue
@@ -543,6 +600,12 @@ def frontmatter(text: str) -> dict[str, object]:
         elif key == "aliases":
             inline = value.strip("[]")
             fields["aliases"] = [unquote(alias) for alias in inline.split(",") if alias.strip()]
+        elif key in ("name", "description"):
+            # A long value goes on in the lines below, after `>` or `|`.
+            skill_fields[key] = "" if value in (">", ">-", "|", "|-") else unquote(value)
+    # A web clipper writes a `description` too, never beside a `name`.
+    if len(skill_fields) == 2:
+        fields.setdefault("summary", skill_fields["description"])
     return fields
 
 
@@ -591,8 +654,8 @@ def searchable_text(kb: Path, note: str) -> str:
 
 
 def note_names(note: str, text: str) -> list[str]:
-    """The names of a note with this text: its file's name and its aliases."""
-    return [folders_and_name(note)[-1], *(frontmatter(text).get("aliases") or [])]  # type: ignore[misc]
+    """The names of a note with this text: its own (`note_name`) and its aliases."""
+    return [note_name(note), *(frontmatter(text).get("aliases") or [])]  # type: ignore[misc]
 
 
 def note_words(note: str, text: str) -> list[str]:
@@ -888,8 +951,10 @@ def lint(kb: Path, folder: str = "") -> dict:
     def notes_naming(orphan: str) -> list[str]:
         """The other notes whose text names the orphan by its name or one of its aliases, as a whole phrase."""
         names = list(aliases_by_note.get(orphan, []))
+        if is_skill_note(orphan):
+            names.append(note_name(orphan))
         # A file name several notes share (README, intro) is a folder's convention, not the name of one note.
-        if len(notes_by_name.get(comparable(Path(orphan).stem), [])) == 1:
+        elif len(notes_by_name.get(comparable(Path(orphan).stem), [])) == 1:
             names.append(Path(orphan).stem)
         naming: set[str] = set()
         for name in {comparable(name.strip()) for name in names if len(name.strip()) >= 3}:
@@ -919,7 +984,7 @@ def lint(kb: Path, folder: str = "") -> dict:
     # An alias claimed by two notes, as an alias or as a file name, points the reader and the lint at both.
     notes_by_claimed_name: dict[str, set[str]] = {}
     for note, aliases in aliases_by_note.items():
-        for name in {comparable(name) for name in (Path(note).stem, *aliases)}:
+        for name in {comparable(name) for name in (note_name(note), *aliases)}:
             notes_by_claimed_name.setdefault(name, set()).add(note)
     shared_aliases = {alias: sorted(notes_by_claimed_name[comparable(alias)])
                       for alias in sorted({alias for note in linted_notes for alias in aliases_by_note.get(note, [])},
@@ -969,7 +1034,8 @@ def pick(known_folders: list[str]) -> str:
 
 
 def ai_command(kb: Path, options: argparse.Namespace) -> int:
-    """Run a `kb ai` command: open the AI copy and print its folder, or make its branch equal to GitHub's."""
+    """Run a `kb ai` command: open the AI copy and print its folder, make its branch equal to GitHub's, or move its old skill
+    notes to today's folder and format."""
     import ai_copy  # noqa: PLC0415
 
     try:
@@ -977,6 +1043,10 @@ def ai_command(kb: Path, options: argparse.Namespace) -> int:
             ai_copy.ensure_copy(kb)
             ai_copy.sync(kb, first_push=True)
             print("AI KB is the same here and on GitHub.")
+        elif options.ai_command == "skills":
+            import skill_notes  # noqa: PLC0415
+
+            print(json.dumps(skill_notes.move_old_notes(kb), ensure_ascii=False, indent=2))
         else:
             print(ai_copy.open_copy(kb)["copy"])
     except ai_copy.Invalid as error:
@@ -1038,11 +1108,14 @@ def main(argv: list[str]) -> int:
     commands.add_parser("ids", help="give every note an id, in one commit, so a rename or a move never separates your "
                                     "version of a note from the agent's")
     ai_parser = commands.add_parser("ai", help="the agent's own branch of the KB, in the AI copy (`ai -h`)")
-    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{path,sync}")
+    ai_commands = ai_parser.add_subparsers(dest="ai_command", metavar="{path,sync,skills}")
     ai_commands.add_parser("path", help="bring your latest notes into the agent's branch and print the AI copy's "
                                         "folder, where the agent writes (default)")
     ai_commands.add_parser("sync", help="send the agent's commits to the KB's GitHub repository and bring in the "
                                         "ones made on another computer or in a cloud session")
+    ai_commands.add_parser("skills", help=f"move the notes of {OLD_SKILLS}/ in the agent's branch to {SKILLS}/, in the Agent "
+                                          "Skills format, with the links to them, in one commit, and print as JSON the "
+                                          "descriptions left to write")
     options = parser.parse_args(argv)
     try:
         if options.command == "connect":

@@ -54,6 +54,8 @@ def merged(base: Version, user: Version, agent: Version) -> Merged:
             return path
         if None in trio:
             return joined(folders.path(side, folder_of(path)), name_of(path))
+        if skill_path := merged_skill_path(trio):
+            return skill_path
         return joined(folders.path(*folders.parent(trio)), merged_name(trio))
 
     path_and_trio_pairs = [(merged_path(trio), trio) for trio in trios if is_kept(trio, base, user, agent)]
@@ -92,6 +94,15 @@ def own_words(version: Version, path: str) -> list[str]:
 
 def merged_name(trio: Trio) -> str:
     return name_of(trio.user if name_of(trio.user) != name_of(trio.base) else trio.agent)
+
+
+def merged_skill_path(trio: Trio) -> str:
+    """The path of a skill in the merged version: its folder is its name. "" for a note that is a skill on neither side.
+    The user's rename wins, while a note of the user's that the agent made a skill stays one wherever the user keeps it."""
+    base_is_skill, user_is_skill, agent_is_skill = map(kb.is_skill_file, trio)
+    if not user_is_skill and not agent_is_skill:
+        return ""
+    return trio.user if trio.user != trio.base and (user_is_skill or base_is_skill) else trio.agent
 
 
 class MergedFolders:
@@ -177,7 +188,9 @@ def settled(path_and_trio_pairs: list[tuple[str, Trio]]) -> dict[str, Trio]:
 
 
 def numbered(path: str, number: int) -> str:
-    """The path with a number after the file's name: `Finance/Kelly 2.md`."""
+    """The path with a number after the note's name: `Finance/Kelly 2.md`, `skills/create-website-2/SKILL.md`."""
+    if kb.is_skill_file(path):
+        return joined(f"{folder_of(path)}-{number}", name_of(path))
     stem, dot, suffix = name_of(path).rpartition(".")
     return joined(folder_of(path), f"{stem} {number}{dot}{suffix}" if stem else f"{suffix} {number}")
 
@@ -192,11 +205,14 @@ def with_texts(trio_by_path: dict[str, Trio], versions: tuple[Version, Version, 
                                                        if trio[side] is not None}) for side in (BASE, USER, AGENT)]
 
     def text_of(side: int, path: str) -> str | None:
-        """The note at `path` of the merged version as one side has it, with its links written for the merged one."""
+        """The note at `path` of the merged version as one side has it, with its links and its form as the merged one wants
+        them."""
         own_path = trio_by_path[path][side]
         if own_path is None or not versions[side].is_note(own_path):
             return None
-        return translations[side].of(versions[side].text(own_path), own_path, path)
+        relinked_text = translations[side].of(versions[side].text(own_path), own_path, path)
+        # The user's own name for a note stays out of its description: both sides then have the same one to compare.
+        return note_text.fitted(path, relinked_text, own_path if kb.is_skill_file(own_path) else "")
 
     for path, trio in trio_by_path.items():
         base_file, user_file, agent_file = (

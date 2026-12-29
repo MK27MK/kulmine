@@ -132,7 +132,7 @@ function analyze(source) {
 function wikilinkOf([whole, note, part = "", alias = ""]) {
   const target = note.trim(), names = part.split("#").map(name => name.trim()).filter(Boolean);
   return {target, part: names.join("#"), alias: alias.trim(), embed: whole.startsWith("!"),
-    label: alias.trim() || [target, ...names].filter(Boolean).join(" > ")};
+    label: alias.trim() || [target.replace(/^skills\/([^/]+)\/SKILL$/, "$1"), ...names].filter(Boolean).join(" > ")};
 }
 
 // The note a markdown link leads to, `[text](Folder/Note.md#Heading)`; null for an address of the web.

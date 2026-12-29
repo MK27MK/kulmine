@@ -7,13 +7,13 @@ description: Builds and opens a kulmine HTML page, the format in which the agent
 
 A page is worth its effect on the reader divided by the effort it asks of them. It is a project file served by kulmine's local web app: the file is the context you hand to whoever works next (a new session, a subagent, a reviewer), the web app is where the user opens it.
 
-1. **Place.** `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" path <type> <name>` prints `.kulmine/pages/<type>/<name>.html` and creates its folder. Home shows one shelf per type, so reuse a type (`plan`, `review`, `report`) before you add one. With a tracker in the config (`pages.py config`) the folder is outside git and the page lives in its issue: follow "Pages in issues" in `kulmine:config`; without one, the folder goes into git.
+1. **Place.** `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" path <type> <name>` prints the page's file, `<type>/<name>.html` in a folder of `.kulmine/` that git ignores, and creates that folder. Home shows one shelf per type, so reuse a type (`plan`, `review`, `report`) before you add one. With a tracker in the config (`pages.py config`) the page lives in its issue and the file in `.kulmine/pages/` is a working copy: follow "Pages in issues" in `kulmine:config`. Without one, the page stays in `.kulmine/local/`.
 2. **Cut.** Decide the content before you write it.
    - State the page's one answer to the user's question in a sentence; that sentence opens the page.
    - Keep a block only if the reader needs it to accept or use that answer.
    - Leave out the facts the user's KB and the conversation already establish.
 3. **Write.** The page is one self-contained file: styles, scripts and pictures inline, libraries only from cdnjs. Design the page around its subject and define the tokens `--bg --surface --ink --muted --line --accent` (for the dark theme too): the shared components use them.
-   - Lay out and animate the page by the KB's know-how on interface design. Find it with `kulmine kb search` and with `kulmine kb search --agents`, your own branch, in the language of the KB's notes.
+   - Lay out and animate the page by the KB's skill notes on interface design. Find them with `kulmine kb search` and with `kulmine kb search --agents`, your own branch, in the language of the KB's notes.
    - Take the examples and the tools for the page from the `0-resources` note of that field.
    - An action that most apps show with the same icon (save, undo, redo, delete, copy, search, close, settings) gets that icon as inline SVG instead of the word, with the name in `aria-label` and in a tooltip with its shortcut.
    - A page that edits something (text, a list, a layout, a configuration) has undo and redo, as buttons and on ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y elsewhere); inside a text field the field's own undo wins.

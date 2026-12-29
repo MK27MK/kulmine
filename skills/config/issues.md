@@ -5,7 +5,7 @@ Each piece of work has one issue, where the user finds its expected result, its 
 - Take the tracker from the project's config: `tracker.kind` (`linear`, the only kind) and the team, `tracker.team`.
 - Use the Linear tools the session start names: they reach the project's workspace. When it says the project is not connected, follow [linear-configuration.md](linear-configuration.md).
 
-## The issue before the work
+## Issue before the work
 
 - Find or open the issue first, before you explore the code, plan or write a page.
 - Go by the config of the project you will change, also in a session opened in another one.

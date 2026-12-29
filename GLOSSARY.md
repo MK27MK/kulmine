@@ -20,9 +20,14 @@ _Avoid_: Your KB
 The agent's version of the KB: the user's notes with the agent's own changes and additions, for the user to compare with My KB.
 _Avoid_: Agent's KB
 
-**Meta-task**:
-The procedure for carrying out a task. When the task is to create a website, the meta-task is your way of creating it. Often, there is no single "right" way to perform a meta-task.
-_Avoid_: Subtask
+**User note**:
+A note of the KB the user wrote. It shows the agent the user's knowledge, words and opinions.
+_Avoid_: Knowledge note, personal note
+
+**Skill note**:
+_Aliases_: KB skill
+A skill kept in the KB, in the open Agent Skills format: it teaches an agent to carry out one kind of task, such as creating a website, and links the KB's notes on it. The skills in kulmine's plugin are harness files, not skill notes.
+_Avoid_: Meta-task, job, procedure, know-how, map of a job
 
 **Resources note**:
 _Aliases_: `0-resources`

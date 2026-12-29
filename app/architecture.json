@@ -10,13 +10,13 @@
             {
               "file": "hooks/kb/search_kb.py",
               "name": "Search the KB",
-              "says": "Lists the notes for your message, from My KB and AI KB: the procedure for the job in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
-              "files": ["app/semantic.py", "hooks/kb/procedures.py", "hooks/kb/asked_results.py"]
+              "says": "Lists the notes for your message, from My KB and AI KB: the skill notes for the task in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
+              "files": ["app/semantic.py", "hooks/kb/matching_skill_notes.py", "hooks/kb/asked_results.py"]
             },
             {
-              "file": "hooks/kb/show_procedures.py",
-              "name": "Show procedures",
-              "says": "Tells a new session the procedures in My KB and AI KB with the job of each, so the agent follows the right one when you ask for that job."
+              "file": "hooks/kb/show_skill_notes.py",
+              "name": "Show skill notes",
+              "says": "Tells a new session the skill notes in My KB and AI KB with the tasks each is for, so the agent follows the right one when you ask for that task."
             },
             {
               "file": "rules/kb.md",
@@ -97,7 +97,8 @@
             {
               "file": "app/ai_copy.py",
               "name": "AI KB folder",
-              "says": "Keeps AI KB, a git branch, in a folder beside My KB and brings your latest notes into it."
+              "says": "Keeps AI KB, a git branch, in a folder beside My KB and brings your latest notes into it.",
+              "files": ["app/skill_notes.py"]
             },
             {
               "file": "hooks/kb/sync_ai_branch.py",
@@ -112,7 +113,7 @@
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
-              "says": "Sends back a note in AI KB that is too long, a job's map with an incomplete phase, or a note a model finds useful for one job only.",
+              "says": "Sends back a note in AI KB that is too long, a skill note outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
               "has_model": true,
               "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
@@ -124,12 +125,12 @@
           "pieces": [
             {
               "file": "skills/self-improvement/SKILL.md",
-              "says": "Learns a job with you until the result convinces you, explains a field from your notes and keeps its resources in one note."
+              "says": "Learns a skill with you until the result convinces you, explains a field from your notes and keeps its resources in one note."
             },
             {
-              "file": "hooks/kb/show_open_jobs.py",
-              "name": "Show open jobs",
-              "says": "Tells a new session the jobs under way in the project, so the agent resumes them from the decisions already taken."
+              "file": "hooks/kb/show_open_runs.py",
+              "name": "Show open runs",
+              "says": "Tells a new session the tasks with several phases under way in the project, so the agent resumes them from the decisions already taken."
             },
             {
               "file": "app/terms.js",
@@ -525,8 +526,8 @@
             {
               "file": "hooks/writing/check_written_text.py",
               "name": "Check the names",
-              "says": "Sends back a vague name like `df`, or an em dash.",
-              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py"]
+              "says": "Sends back a vague name like `df`, an em dash, or a heading like \"The orders\".",
+              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py", "hooks/writing/label_faults.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
@@ -695,7 +696,7 @@
             {
               "file": "skills/maintenance/SKILL.md",
               "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md", "hooks/instructions/unmoved_text.py"],
-              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. Turns the ways of working and the resources in your notes into the agent's own notes, in AI KB. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
             },
             {
               "file": "skills/self-improvement/maintenance/scripts/leftovers.py",

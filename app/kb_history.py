@@ -34,7 +34,9 @@ class Write:
 
     def check(self) -> None:
         if text_of(self.file) != self.before:
-            raise kb_module.Changed(f"{self.file.name} changed meanwhile, so kulmine left it as it is.")
+            is_skill = kb_module.is_skill_file("/".join(self.file.parts[-3:]))
+            raise kb_module.Changed(f"{self.file.parent.name if is_skill else self.file.name} changed meanwhile, so kulmine left "
+                                    "it as it is.")
 
     def run(self) -> None:
         if self.after is None:

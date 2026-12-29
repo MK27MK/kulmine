@@ -9,7 +9,8 @@ import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
 import {closeOnEscape, hideTip, hideToast, post, read, toast} from "/shared.js";
-import {LOADING, comparable, failureHTML, folderOf, moveInTree, nameOf, plural} from "/tree.js";
+import {LOADING, comparable, failureHTML, moveInTree, nameOf, plural} from "/tree.js";
+import {folderOf, isSkillNote, shownPath} from "/kb_tree.js";
 
 const POLL_MS = 3000;
 const SEARCH_DELAY_MS = 200;
@@ -284,8 +285,8 @@ function searchFor(query) {
   const words = comparable(query).split(/\s+/).filter(Boolean);
   ui.isSearching = Boolean(words.length);
   ui.matches = !words.length ? [] : model.files.map(entry => ({key: entry.key, side: entry.mine ? "mine" : "ai", path: entry.mine || entry.ai, by: "name", snippet: ""}))
-    .filter(({path}) => words.every(word => comparable(nameOf(path)).includes(word)))
-    .sort((first, second) => nameOf(first.path).length - nameOf(second.path).length).slice(0, 40);
+    .filter(({path}) => words.every(word => comparable(nameOf(shownPath(path))).includes(word)))
+    .sort((first, second) => nameOf(shownPath(first.path)).length - nameOf(shownPath(second.path)).length).slice(0, 40);
   drawList();
   if (!words.length) return;
   searchTimer = setTimeout(async () => {
@@ -345,9 +346,11 @@ function openActions(button) {
   const {menu: kind, entry: key, path, side} = button.dataset;
   menuTarget = {key, path, side};
   const isPrivate = model.state.private.includes(path), isInsidePrivate = model.state.private.some(folder => isUnder(path, folder));
-  const placeRows = [menuRowHTML("rename"), menuRowHTML("move"), menuRowHTML("delete", {name: `Delete from ${NAME[side]}`})];
+  // The agent finds a skill note only among the others, so it stays there.
+  const moveRows = isSkillNote(model.entryByKey.get(key)?.[side] || `${path}/SKILL.md`) ? [] : [menuRowHTML("move")];
+  const placeRows = [menuRowHTML("rename"), ...moveRows, menuRowHTML("delete", {name: `Delete from ${NAME[side]}`})];
   if (kind === "folder" && side === "mine" && (isPrivate || !isInsidePrivate)) {
-    placeRows.splice(2, 0, menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
+    placeRows.splice(-1, 0,menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
   }
   const newRows = kind === "folder" ? [menuRowHTML("add", {name: "New note", act: "new-note-here"}), menuRowHTML("add", {name: "New folder", act: "new-folder"})] : [];
   // The open note of a narrow window covers Undo and Redo, at the top of the list.

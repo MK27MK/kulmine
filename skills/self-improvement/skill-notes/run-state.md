@@ -1,14 +1,14 @@
 ---
-job: meta-task/<the map's name>
+skill: <the skill note's name>
 status: open
 ---
-# <The run's name>
+# <Name of the run>
 
 <The goal in one sentence: the result, and the people it serves.>
 
 ## Phases
 
-<One row for each phase of the map. State: to do, in progress, done, reopened.>
+<One row for each phase of the skill note. State: to do, in progress, done, reopened.>
 
 | Phase | State | Output |
 | --- | --- | --- |

@@ -1,35 +1,35 @@
-# Jobs
+# Run of a skill note
 
-A job is work with several phases, such as creating a website. A meta-task is the procedure for carrying out a task, and the one for a job is a map: a note in `meta-task/`, at the top of the knowledge base (KB), with the phases of the job, the questions and the output of each, and links to the smaller meta-tasks the phase reuses. Each time you carry out the job, one state file in the project records its decisions, so another session or agent resumes it from there.
+The skill note of a task with several phases, such as creating a website, gives the questions and the output of each phase, and links the smaller skill notes the phase reuses. A run is one time you carry out such a task: one state file in the project records its decisions, so another session or agent resumes it from there.
 
 ## Before the first question
 
-- Find the job's map in the list of procedures at the start of the session, or with `kulmine kb search --agents` and the job's name.
-- Read the whole map.
-- Learn a job without a map by [learning.md](learning.md).
+- Find the skill note in the list at the start of the session, or with `kulmine kb search --agents` and the name of the task.
+- Read the whole note.
+- Learn a task without a skill note by [learning.md](learning.md).
 - Give it a state file all the same.
-- Look for the job's state file in the project's `.kulmine/jobs/`.
-- When it is missing, copy [job-state.md](job-state.md) to `.kulmine/jobs/` under the name of the result, like `bakery-website.md`.
+- Look for the run's state file in the project's `.kulmine/runs/`.
+- When it is missing, copy [run-state.md](run-state.md) to `.kulmine/runs/` under the name of the result, like `bakery-website.md`.
 - Write it in the project's language, headings included.
-- Keep `job:` and `status: open` in its frontmatter: a hook lists the open jobs by them at each session start.
+- Keep `skill:` and `status: open` in its frontmatter: a hook lists the open runs by them at each session start.
 - Record each decision already in the project's files, its tracker or the user's notes, with its author and its source as the reason.
 - Record an idea still to compare with others as an open decision.
 - List the open decisions of the first phase to work on.
 - Commit the state file before you ask the user anything.
 
-## During the job
+## During the run
 
-- Read the state file and the map at the start of each session.
+- Read the state file and the skill note at the start of each session.
 - Take the next step from them.
-- Read a smaller meta-task when you enter a phase that links it.
-- Ask the user only the decisions the map or the state file assigns to them, in the phase that needs them, each with your recommendation.
-- Assign a decision the map leaves out to the user only when another answer would change the result they get.
+- Read a smaller skill note when you enter a phase that links it.
+- Ask the user only the decisions the skill note or the state file assigns to them, in the phase that needs them, each with your recommendation.
+- Assign a decision the skill note leaves out to the user only when another answer would change the result they get.
 - Report the decisions you took at the end of the phase, one line each.
 - Treat a decision under "Decisions taken" as settled.
 - Work ahead on the parts an open decision leaves untouched.
 - Go back to an earlier phase when a later one shows a fault in its output.
 
-## The state file
+## State file
 
 - Update it with each decision, in the commit of the work that follows from the decision.
 - Name `user` as the author only of a decision the user stated or accepted, and `agent` for the others.
@@ -44,7 +44,7 @@ A job is work with several phases, such as creating a website. A meta-task is th
 - Keep secrets and customers' private data out of the file.
 - Set `status: done` in its frontmatter once every phase meets its finishing condition.
 
-## The map after each phase
+## Skill note after each phase
 
-- Compare your work with the map: a missing question, a step in the wrong phase, a decision assigned to the wrong person.
-- Update the map by the rules of [notes.md](../kb/notes.md).
+- Compare your work with the skill note: a missing question, a step in the wrong phase, a decision assigned to the wrong person.
+- Update the note by the rules of [notes.md](../kb/notes.md).

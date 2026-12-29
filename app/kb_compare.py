@@ -80,6 +80,10 @@ class Comparison:
             MINE: base_folder_by_folder(mine, base, base_path_by_mine) if base else {},
             AI: base_folder_by_folder(ai, base, base_path_by_ai) if ai and base else {}}
         self._part_texts: dict[tuple[str, str], dict[str, str]] = {}
+        # The rename of a skill is a difference of its note: the folder's move has the note's key, and stays out of the list.
+        self.skill_moves = [FolderMove(pair.key, folder_of(pair.mine), folder_of(pair.ai), ()) for pair in self.pair_by_key.values()
+                            if pair.mine and pair.ai and pair.mine != pair.ai
+                            and kb_module.is_skill_file(pair.mine) and kb_module.is_skill_file(pair.ai)]
         self.move_by_key = {move.key: move for move in self._moves()}
         self.kinds_by_key = {**{key: self._kinds(pair) for key, pair in self.pair_by_key.items()},
                              **{key: self._place_kinds(move) for key, move in self.move_by_key.items()}}
@@ -107,7 +111,10 @@ class Comparison:
 
     def _moves(self) -> list[FolderMove]:
         moves = []
+        renamed_skill_folders = {move.mine for move in self.skill_moves}
         for folder, ai_folder in self.ai_folder_by_mine.items():
+            if folder in renamed_skill_folders:
+                continue
             pairs_in_folder = tuple(pair for pair in self.pair_by_key.values()
                                     if pair.mine and pair.ai and is_under(folder_of(pair.mine), folder)
                                     and is_under(folder_of(pair.ai), ai_folder))
@@ -123,7 +130,10 @@ class Comparison:
                 if pair:
                     return f"@{pair.key}"
                 reached_path = self.version_by_side[side].reached(written, path)
-                return kb_module.comparable(name_of(kb_version.link_name(reached_path or written.strip())))
+                if not reached_path and side == AI and (pair_meant := self._pair_under_old_name(path, written)):
+                    return f"@{pair_meant.key}"
+                shown_path = kb_module.shown_path(reached_path) if reached_path else written.strip()
+                return kb_module.comparable(name_of(kb_version.link_name(shown_path)))
 
             text_with_keys = note_text.rewritten_links(self.version_by_side[side].text(path), key_reached)
             self._part_texts[side, path] = {part: str(note_text.part_of(path, text_with_keys, part)).strip()
@@ -136,11 +146,17 @@ class Comparison:
         pair = self.pair_by_key.get(self.key_by_path_by_side[side].get(reached_path or "", ""))
         return pair if pair and pair.mine and pair.ai else None
 
+    def _pair_under_old_name(self, ai_path: str, written: str) -> Pair | None:
+        """The file a broken link of the agent's note means: the agent renamed it and left the link with the user's name. The
+        repair of the link (`ai_copy.repair_links`) then changes nothing to compare."""
+        mine_path = self.pair_by_key[self.key_by_path_by_side[AI][ai_path]].mine or ai_path
+        return self._shared_pair_reached(MINE, mine_path, written)
+
     def _words(self, side: str, path: str) -> str:
         """The words of a note's body as they read without links: a linked note has the user's name for it."""
         def name_reached(written: str) -> str | None:
             pair = self._shared_pair_reached(side, path, written)
-            return kb_version.link_name(name_of(pair.mine)) if pair else None
+            return kb_version.link_name(name_of(kb_module.shown_path(pair.mine))) if pair else None
 
         renamed_text = note_text.rewritten_links(self.version_by_side[side].text(path), name_reached)
         return note_text.without_links(str(note_text.part_of(path, renamed_text, "body")))
@@ -167,8 +183,9 @@ class Comparison:
     def _place_kinds(self, versions: Pair | FolderMove) -> tuple[str, ...]:
         """`name` for a file or a folder with another name, `folder` for one in another folder. A file whose folder was
         renamed or moved is still in the same folder."""
-        is_renamed = name_of(versions.mine) != name_of(versions.ai)
-        is_moved = self.folder_on(AI, folder_of(versions.mine)) != folder_of(versions.ai)
+        mine_path, ai_path = kb_module.shown_path(versions.mine), kb_module.shown_path(versions.ai)
+        is_renamed = name_of(mine_path) != name_of(ai_path)
+        is_moved = self.folder_on(AI, folder_of(mine_path)) != folder_of(ai_path)
         return tuple(kind for kind, is_different in zip(PLACE_KINDS, (is_renamed, is_moved)) if is_different)
 
     def _note_kinds(self, pair: Pair) -> set[str]:
@@ -207,10 +224,12 @@ class Comparison:
 
     def _author_of_place(self, versions: Pair | FolderMove, base_path: str, kind: str) -> str:
         """The side that renamed the file or the folder, or moved it, since the shared version."""
+        base_path = kb_module.shown_path(base_path)
+        path_by_side = {side: kb_module.shown_path(versions.path(side)) for side in SIDES}
         if kind == "name":
-            changed_sides = [side for side in SIDES if name_of(versions.path(side)) != name_of(base_path)]
+            changed_sides = [side for side, path in path_by_side.items() if name_of(path) != name_of(base_path)]
         else:
-            folder_by_side = {side: folder_of(versions.path(side)) for side in SIDES}
+            folder_by_side = {side: folder_of(path) for side, path in path_by_side.items()}
             # A side that renamed the folder around the file left the file in it.
             changed_sides = [side for side, folder in folder_by_side.items() if folder_of(base_path)
                              != kb_version.place(folder, self.base_folder_by_folder_by_side[side])] \

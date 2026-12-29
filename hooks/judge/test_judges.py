@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import judges  # noqa: E402
 
-ALL_JUDGES = [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.KNOW_HOW_JUDGE, judges.PUBLISH_JUDGE]
+ALL_JUDGES = [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.SKILL_NOTE_JUDGE, judges.PUBLISH_JUDGE]
 
 
 class Judges(unittest.TestCase):
@@ -36,7 +36,7 @@ class Judges(unittest.TestCase):
         self.assertIn("At the top", judges.source_text(judges.PAGE))
 
     def test_the_text_judges_ask_for_quotes(self) -> None:
-        for judge in (judges.EDIT_JUDGE, judges.KNOW_HOW_JUDGE, judges.PUBLISH_JUDGE):
+        for judge in (judges.EDIT_JUDGE, judges.SKILL_NOTE_JUDGE, judges.PUBLISH_JUDGE):
             self.assertIn("`quote`", judges.judge_prompt(judge))
 
     def test_the_text_judges_let_an_issue_id_pass_without_a_definition(self) -> None:

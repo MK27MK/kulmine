@@ -15,7 +15,7 @@ The user is away, and starting this skill is their request for these actions:
 
 Merges, releases and deploys stay with the user.
 
-## The run
+## Run
 
 - Tell whether the project works with pull requests from its latest merges on the default branch.
 - Follow `issues.md` of `kulmine:config` for the tracker and the order of the issues.
@@ -40,7 +40,7 @@ Two agents that change the same lines at the same time leave the user a merge co
 - Start an issue that builds on another one of the run, or changes the same files, once the earlier issue is ready for review.
 - When the earlier issue ends without finished work, start the later one only if it can do without that work.
 
-## The subagent of an issue
+## Subagent of an issue
 
 - Leave its `isolation` unset: it makes its own worktree, on the issue's branch.
 - Give it in its prompt:
@@ -53,7 +53,7 @@ Two agents that change the same lines at the same time leave the user a merge co
 - When it stops again, post the result comment yourself, with the work left.
 - Put its issue back in Todo, where the next run finds it.
 
-## The final message
+## Final message
 
 - Give each issue one line: its ID and title, then its result with the merge command or the pull request, or its question for the user.
 - Give each issue you skipped or never started one line with the reason.
@@ -61,7 +61,7 @@ Two agents that change the same lines at the same time leave the user a merge co
 - Name the pairs of finished branches that conflict, found with `git merge-tree --write-tree <one> <other>`.
 - With no issue to work on, say so in one line.
 
-## The schedule
+## Schedule
 
 When the user wants the skill to run by itself:
 

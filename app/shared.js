@@ -263,7 +263,8 @@ addEventListener("resize", placeToast);
 export async function openAddress(address) {
   const {protocol, hash} = new URL(address, location.href);
   if (protocol !== "file:") return void open(address, "_blank", "noopener");
-  const file = address.slice(0, address.length - hash.length), [, page] = file.split("/.kulmine/pages/");
+  const file = address.slice(0, address.length - hash.length), [, folder, path] = file.match(/\/\.kulmine\/(pages|local)\/(.+)/) ?? [];
+  const page = path && (folder === "local" ? `@local/${path}` : path);
   const response = page && await fetch(`/api/page-data?page=${page}`).catch(() => null);
   if (!response?.ok || (await response.json()).file !== file) throw new Error("The browser blocks a web page from opening a local file.");
   open(`/pages/${page}${hash}`, "_blank", "noopener");

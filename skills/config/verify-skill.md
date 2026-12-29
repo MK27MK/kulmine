@@ -1,4 +1,4 @@
-# The verify skill of a project
+# Verify skill of a project
 
 `.claude/skills/verify/SKILL.md` is the recipe the verifier follows after a code change to use the app as the user would.
 

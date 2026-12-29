@@ -212,7 +212,7 @@ class PartsToSetUp(Screen):
 
     def test_the_next_step_comes_first_then_the_projects_parts_and_the_users(self) -> None:
         markup = self.drawn()
-        places = [markup.index(words) for words in ("3 steps left", "The project's", "Yours")]
+        places = [markup.index(words) for words in ("3 steps left", "Project</h2>", "Personal</h2>")]
         self.assertEqual(places, sorted(places))
         self.assertIn("or type <code>/kulmine:config project</code>", markup)
         self.assertEqual(markup.count('aria-label="To set up"'), len(setup.PARTS))

@@ -13,7 +13,7 @@ Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/wri
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
   rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
   (`hooks/instructions/harness_files.py`).
-- `KNOW_HOW_JUDGE`: the know-how the agent writes in its branch of the user's KB, against the rules for the agent's
+- `SKILL_NOTE_JUDGE`: the skill notes the agent writes in its branch of the user's KB, against the rules for the agent's
   notes (`hooks/kb/rules.md`), whole and after each edit or commit (`hooks/kb/check_agent_notes.py`).
 - `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
   comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
@@ -111,19 +111,19 @@ HARNESS_EDIT_JUDGE = {
     "fix": EDIT_JUDGE["fix"],
 }
 
-# The judge of a whole know-how note the agent writes for its own next sessions in its branch of the user's KB.
+# The judge of a whole skill note the agent writes for its own next sessions in its branch of the user's KB.
 # `hooks/kb/check_agent_notes.py` calls it from code, in place of `EDIT_JUDGE`: the rules for docs ask for definitions
 # and context, and the reader of this note is an agent of the field.
-KNOW_HOW_JUDGE = {
-    "surface": "the know-how the agent keeps for its next sessions",
-    "target": "`note`, the whole text of a note on a meta-task or of the map of a job",
-    "sources": ["hooks/kb/rules.md#Know-how"],
-    "scope": ("Judge the text below the frontmatter, in its own language. Code already checks the folder, the links, the "
-              "length and the labels of a map's phases: leave those out. A line breaks the rules when it tells the story of "
-              "one job (its client, its files, its measurements before and after, its votes or its defects), or when it "
-              "holds only for that job's material without saying so. In a map, a detail outside the phases breaks them when "
-              "it serves one phase alone. These are fine: a step of the procedure, a question a phase asks, a threshold for "
-              "every job, the name of a book, a standard, a tool or a source, a link, an example of a few words, and a "
+SKILL_NOTE_JUDGE = {
+    "surface": "the skill notes the agent keeps in the KB for its next sessions",
+    "target": "`note`, the whole text of a skill note: the instructions for one kind of task, with or without phases",
+    "sources": ["hooks/kb/rules.md#Skill notes"],
+    "scope": ("Judge the text below the frontmatter, in its own language. Code already checks the frontmatter, the links, "
+              "the length and the labels of the phases: leave those out. A line breaks the rules when it tells the story of "
+              "one task (its client, its files, its measurements before and after, its votes or its defects), or when it "
+              "holds only for that task's material without saying so. In a note with phases, a detail outside the phases breaks them when "
+              "it serves one phase alone. These are fine: a step, a question a phase asks, a threshold for "
+              "every task, the name of a book, a standard, a tool or a source, a link, an example of a few words, and a "
               "criterion you would only word better. "
               + LISTED_VIOLATIONS + " Write in `rewrite` the general criterion the quote holds, in the note's language, "
               "or an empty string when it holds none."),
