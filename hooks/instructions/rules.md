@@ -13,6 +13,8 @@ A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a suba
 - `HARNESS007` Leave out the model's default behavior and the work of its built-in tools: an instruction earns its place by changing the model's behavior. (Repetition)
 - `HARNESS008` Leave out of harness files the content of the files written for humans (README, CONTRIBUTING, docs). (Repetition)
 - `HARNESS009` Point to the source of a fact (a file, a command, a doc) instead of copying it: a copy drifts from its source. (Ignored sources, Repetition)
+- `HARNESS017` Write only the instructions the user asked for or an observed error calls for (YAGNI, "you aren't gonna need it"): each extra one dilutes the request and ties the agent's hands. (Verbosity)
+- `HARNESS018` Leave out the user's other projects, unless this one depends on them. (Context overfitting)
 
 ## Wording
 
@@ -23,3 +25,4 @@ A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a suba
 - `HARNESS014` Write each instruction as its own bullet point, in the imperative mood. (Verbosity)
 - `HARNESS015` Keep each instruction atomic: one behavior per bullet. (Verbosity)
 - `HARNESS016` Skip preambles and closing summaries. (Verbosity)
+- `HARNESS019` Prefer omission to prohibition: write "read orders through the `shop` server" without "never through another one", and take coupons out of a skill by deleting its lines on coupons, without adding "don't offer coupons". (Verbosity)
