@@ -39,7 +39,8 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Answer each comment in one or two sentences, with the change or the reason for none: `kulmine corrections answer <id> "<answer>"`.
 - Give a question its answer alone, and leave the text as it is.
 - Correct the section or the glossary term a comment is on.
-- Leave a page of a project as it is: it records its session's work.
+- Leave a finished page of a project as it is: it records its session's work.
+- Update a page still in use, such as an open interview or a plan under discussion, by `kulmine:pages`.
 - Find the reply a comment on a session is about (`place` is `session <id>`) by its `quote`, the reply or a passage of it, in the transcript `~/.claude/projects/*/<id>.jsonl`.
 - Correct a page the user keeps in their KB (`place` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
 - Read a comment on a screen of the app (`place` ends with `app/<screen>.html`) as a correction of kulmine itself, for any user.
