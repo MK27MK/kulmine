@@ -21,7 +21,7 @@ Skip an issue in one of these cases:
 
 Leave its `isolation` unset: it makes its own worktree, on the issue branch. Give it the issue ID and title, the full path of [issue.md](issue.md), the project's use of pull requests (by its latest merges), and the base of its branch: the unmerged branch it builds on, or else the latest default branch, local or remote.
 
-Check its report against the commits and the issue state in Linear. Send an agent that stopped halfway back to finish, once. After a second stop, comment the work left and put the issue back in Todo.
+When an issue stays unfinished, comment the work left on it and put it back in Todo.
 
 ## Final message
 

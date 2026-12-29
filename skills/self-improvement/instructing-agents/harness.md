@@ -2,7 +2,7 @@
 
 kulmine checks each edit of a harness file by itself, against the rules on [harness files](../../../rules/harness-files.md). This review reads the whole set (`kulmine harness` lists it) for the faults visible only across files.
 
-Look for one [error type](corrections.md#error-types) at a time, above all for passages of two files that give the same instruction, in the same or other words, for prose a hook, a test or a type could enforce, and for a procedure the model would follow anyway. Check each path, command and field against the code.
+Keep an instruction only if it is a preference of the user, a fact the agent can't find by itself, such as a command or a format, or a protection of data and people. Delete the others, because each one takes a choice from the agent. Look also for passages of two files that give the same instruction, for prose a hook, a test or a type could enforce, and for paths, commands and fields the code contradicts.
 
 Report on a page (`kulmine:pages`) each fix in one line with its error type, and each fault you left with its issue and the reason.
 

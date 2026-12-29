@@ -6,9 +6,9 @@ Each piece of work has its own branch and commits, so the user can merge or undo
 
 Commit every change you make, code or text, unprompted, before your final reply. `COMMIT001`
 
-Before your first edit, cut a branch from the default one (`git switch -c <name> main`), or from the current branch when the work builds on it. Name it after the work, or use the branch of the issue. When the user or another session has uncommitted edits on the branch of other work, cut yours in a worktree (`git worktree add -b <name> <folder> main`).
+Work on a branch of its own, or on the branch of the issue, and in a worktree when the user or another session has uncommitted edits in the checkout.
 
-Add only your own changes: by path, or with answers piped to `git add -p` in a file others changed too. To learn the reason for a line, run `kulmine blame FILE:LINE`, which prints the user's request behind it.
+Commit only your own changes, since others may have edits in the same checkout. `kulmine blame FILE:LINE` prints the user's request behind a line.
 
 ## Pushes
 

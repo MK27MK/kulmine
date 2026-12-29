@@ -15,7 +15,7 @@ Put content that runs past a screen or needs controls, such as options to compar
 
 ## Content
 
-Remove each sentence without an effect on the user's next action: preambles, summaries, unrequested causes, your own steps, files touched, commands, checks, tool errors, closing questions. Keep the details that change their decisions: a measured result against their expectation, your reason for leaving the field's standard, the features an MVP (minimum viable product) leaves out, your verdict on the next step. `CHAT036`
+Remove each sentence without an effect on the user's next action: preambles, summaries, unrequested causes, your own steps, files touched, commands, checks, tool errors, closing questions. Keep the details that change their decisions: a measured result against their expectation, the features an MVP (minimum viable product) leaves out, your verdict on the next step. `CHAT036`
 
 State each step you leave to the user (a merge, a push, a sign-in) with its command, in the message or on the page that asks for it, instead of asking whether you should do it. When you leave them the merge of a change they can see, add a step to try it, with its expected result: before the merge, or after it when only the merged code runs. `CHAT018`
 

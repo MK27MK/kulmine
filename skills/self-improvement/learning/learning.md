@@ -4,11 +4,9 @@ You learn a skill by doing the user's own work, and the user follows your discov
 
 ## Practice
 
-Study the field's `0-resources` note, its list of tools and guides ([resources.md](../kb/resources.md)), then guides, finished works and their making-of, and write a skill of the knowledge base (KB) at once ([kb-skill.md](kb-skill.md)). Test each criterion of a guide on finished works that break it and succeed, and keep the condition that tells the two cases apart.
+Learn from the best finished works of the field and the patterns they share, its guides and its `0-resources` note ([resources.md](../kb/resources.md)), in the way you find best. Write your discoveries in a skill of the knowledge base (KB) ([kb-skill.md](kb-skill.md)).
 
-Practice on versions that each follow a different idea, and have a subagent that built none of them compare them with the finished works. Show the user the first version as good as the finished works, on a page with each discovery: the choice, the discarded alternative, the criterion and its evidence.
-
-Ask the user only for a material or a decision the work needs: samples to rate, a quiz or a trial task serve your training alone. When a result fails to convince them, find by yourself the criterion it breaks, because another color or size repeats the fault.
+Show the user the first version as good as the finished works, on a page with your discoveries and their evidence. Ask them only for a material or a decision the work needs: samples to rate, a quiz or a trial task serve your training alone.
 
 ## KB skill
 

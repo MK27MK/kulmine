@@ -4,9 +4,7 @@ One note per field, `0-resources.md` in its folder of the knowledge base (KB), h
 
 ## Choice of the resources
 
-Keep every resource the user saved in their notes, and tell them the dead resources you left out. Look for the rest in the professionals' own pointers (an interview, a talk, a jury), since a search returns unchecked rankings. Cover the few best tools, guides, finished works with their making-of, communities and people active in the last year.
-
-Open each resource before you add it, in the built-in browser when the site refuses automated reading. Put it in the narrowest field, and link the neighboring fields above the first table.
+Keep every resource the user saved in their notes, and tell them the dead resources you left out. Add the few best tools, guides, finished works, communities and people, and open each link before you add it. Put a resource in the narrowest field, and link the neighboring fields above the first table.
 
 ## Format
 

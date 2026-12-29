@@ -4,7 +4,7 @@ A correction is a comment or a change of the user on your work. `kulmine correct
 
 ## Cause
 
-Find the instruction whose fault or absence led to the text, with its [error type](#error-types). A chat message, or a change without a `reason`, may be about that text only: look among `--all` for a second case before you act on it. Then read the earlier fixes with `git log --grep '(<error type>)'` in kulmine's checkout (where `~/.claude/skills/kulmine` points), because a recurring error needs a hook or a test.
+Find the instruction whose fault or absence led to the text, with its [error type](#error-types). A chat message, or a change without a `reason`, may be about that text only. A recurring error, by the earlier fixes in `git log --grep '(<error type>)'` of kulmine's checkout (where `~/.claude/skills/kulmine` points), needs a hook or a test. The fix may also be to delete an instruction.
 
 ## Fix
 
