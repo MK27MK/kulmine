@@ -328,7 +328,9 @@ def with_link_name(rest: str, old_target: str, new_target: str, is_in_table: boo
         if not old_skill or skill_name(shown_note) != old_skill:
             return rest
         if new_skill:
-            return f"{heading}|{' > '.join([new_skill.replace('-', ' '), *shown_headings])}]]"
+            # A link that shows the name with its hyphens keeps them.
+            new_shown_note = new_skill if "-" in shown_note else new_skill.replace("-", " ")
+            return f"{heading}|{' > '.join([new_shown_note, *shown_headings])}]]"
         return heading.removesuffix("\\") + "]]"
     if old_skill:
         return rest

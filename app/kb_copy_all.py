@@ -123,7 +123,10 @@ class CopyAll:
     def _writing_steps(self, final_by_path: dict[str, str], new_paths: list[str]) -> Iterator[Step]:
         files = {final_path: File(kb_version.REGULAR_FILE, "") for final_path in (*final_by_path.values(), *new_paths)}
         final_version = Version(files, lambda _: {}, (), kb_version.place(self.mine.attachments, self.new_folder_by_folder))
-        from_ai = Translation(self.ai, final_version, self.final_path_by_ai)
+        # The agent's links to a note the user left as it was reach the user's version of it.
+        kept_path_by_ai = {pair.ai: self.final_path_by_mine[pair.mine] for pair in self.comparison.pair_by_key.values()
+                           if pair.ai and pair.mine in self.final_path_by_mine}
+        from_ai = Translation(self.ai, final_version, {**kept_path_by_ai, **self.final_path_by_ai})
         from_mine = Translation(self.mine, final_version, final_by_path)
         for path, final_path in self.final_path_by_mine.items():
             if path.endswith(".md"):
@@ -138,11 +141,22 @@ class CopyAll:
                 text = self.ai.text(path)
                 if path.endswith(".md"):
                     text = note_text.fitted(final_path, from_ai.of(text, path, final_path), path)
+                    text = self._with_users_links(text, mine_path or path, final_path, from_mine)
             elif mine_path and self.mine.files[mine_path].blob == self.ai.files[path].blob:
                 continue
             else:
                 text = text_of(self.root_by_side[AI] / path) or ""
             yield from self._write(final_path, self._mine_text(mine_path) if mine_path else None, text)
+
+    def _with_users_links(self, text: str, mine_path: str, final_path: str, from_mine: Translation) -> str:
+        """The text of the agent with each broken link led to the note it reaches in the user's KB: the agent can
+        rename a note and leave its own links with the old name."""
+        def renamed(written: str) -> str | None:
+            mine_note = None if from_mine.target.reached(written, final_path) else self.mine.reached(written, mine_path)
+            final_note = from_mine.target_path_by_path.get(mine_note or "")
+            return from_mine.target.link_to(final_note, final_path, written) if final_note else None
+
+        return note_text.rewritten_links(text, renamed)
 
     def _mine_text(self, path: str) -> str:
         """The text the change starts from. A private note follows its links too: its text stays between the disk and

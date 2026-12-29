@@ -245,6 +245,36 @@ class SkillsOnTheScreen(KBWithSkills):
         self.sides.copy_all()
         self.assertEqual({path for path in self.files(self.kb) if "website" in path}, {*moved_files, f"{new_folder}/own.txt"})
 
+    def test_the_links_to_an_ignored_rename_keep_reaching_the_users_note(self) -> None:
+        self.sides.copy_all()
+        index = "See [[skills/create-website/SKILL|create-website]] and [[Fonts]].\n"
+        (self.kb / "Index.md").write_text(index)
+        self.sides.sync()
+        self.rename("build website", key=WEBSITE_ID)
+        self.rename("Typefaces", key=FONTS_ID)
+        self.assertIn("[[skills/build-website/SKILL|build-website]] and [[Typefaces]]", self.text("Index.md"))
+        self.ai_commit(self.copy, "Finance/Quant/Sharpe ratio.md", "Return over risk.", "Edit another note")
+        self.sides.leave([WEBSITE_ID, FONTS_ID])
+        self.sides.copy_all()
+        index_text = (self.kb / "Index.md").read_text()
+        self.assertIn(index.strip(), index_text)
+        self.assertEqual((self.kb / "Finance/Quant/Sharpe ratio.md").read_text().endswith("Return over risk."), True)
+        self.assertTrue((self.kb / WEBSITE_SKILL).is_file() and (self.kb / "Brand/Fonts.md").is_file())
+
+    def test_a_link_the_agent_left_with_the_old_name_follows_the_rename_into_my_kb(self) -> None:
+        self.sides.copy_all()
+        (self.kb / "Index.md").write_text("See [[skills/create-website/SKILL|create-website]], [[Fonts]] and [[Nothing]].\n")
+        self.sides.sync()
+        run_git(self.copy, "mv", "skills/create-website", "skills/build-website")
+        run_git(self.copy, "mv", "Brand/Fonts.md", "Brand/Typefaces.md")
+        skill_text = self.text("skills/build-website/SKILL.md").replace("name: create-website", "name: build-website")
+        self.ai_commit(self.copy, "skills/build-website/SKILL.md", skill_text, "Rename two notes")
+        self.assertIn("create-website", self.text("Index.md"))
+        self.sides.copy_all()
+        self.assertIn("See [[skills/build-website/SKILL|build-website]], [[Typefaces]] and [[Nothing]].", (self.kb / "Index.md").read_text())
+        self.sides.undo()
+        self.assertIn("See [[skills/create-website/SKILL|create-website]], [[Fonts]] and [[Nothing]].", (self.kb / "Index.md").read_text())
+
     def test_files_with_one_name_in_two_skills_stay_with_their_own_skill(self) -> None:
         """The agent deletes one skill and adds another, and both have a `build.py`."""
         for has_ids in (True, False):
@@ -343,7 +373,8 @@ class SkillText(unittest.TestCase):
         for old_link, new_link in (("[[Logo steps]]", "[[skills/b-c/SKILL|Logo steps]]"), ("[[Logo|the mark]]", "[[skills/b-c/SKILL|the mark]]"),
                                    ("[[skills/a/SKILL|a]]", "[[skills/b-c/SKILL|b c]]"), ("[[skills/a/SKILL|its steps]]", "[[skills/b-c/SKILL|its steps]]"),
                                    ("| [[skills/a/SKILL#X\\|a > X]] |", "| [[skills/b-c/SKILL#X\\|b c > X]] |"), ("![[Logo]]", "![[skills/b-c/SKILL]]"),
-                                   ("| `x` [[Logo]] |", "| `x` [[skills/b-c/SKILL\\|Logo]] |")):
+                                   ("[[skills/a-d/SKILL|a-d]]", "[[skills/b-c/SKILL|b-c]]"),
+                                   ("| `x` [[Logo]] |","| `x` [[skills/b-c/SKILL\\|Logo]] |")):
             self.assertEqual(relinked(old_link, "skills/b-c/SKILL"), new_link)
         self.assertEqual(relinked("| [[skills/a/SKILL\\|a]] |", "Brand/Logo"), "| [[Brand/Logo]] |")
         self.assertEqual(note_text.with_shown_names("See [[skills/b-c/SKILL]]."), "See b-c.")
