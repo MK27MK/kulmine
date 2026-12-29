@@ -1,8 +1,8 @@
-# The KB
+# KB upkeep
 
 Each run leaves the knowledge base (KB) easier for an agent to search and free of repetition, in its structure and in its notes, and brings the ways of working in the user's notes into your know-how.
 
-## The work
+## Work
 
 - Run `kulmine kb ai path` to bring the user's latest notes into your branch.
 - Use the folder it prints, the AI copy: your branch's checkout.
@@ -75,7 +75,7 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 - Delete an empty untitled note (`Untitled`, `.`).
 - Leave the other links to missing notes: they mark the edge of the user's knowledge.
 
-## The page
+## Page
 
 - Give each kind of change one line on the page, with the number of notes it touches.
 - Name the user's notes you drew from, each with the note of yours that took its content.

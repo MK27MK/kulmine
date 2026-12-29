@@ -525,8 +525,8 @@
             {
               "file": "hooks/writing/check_written_text.py",
               "name": "Check the names",
-              "says": "Sends back a vague name like `df`, or an em dash.",
-              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py"]
+              "says": "Sends back a vague name like `df`, an em dash, or a heading like \"The orders\".",
+              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py", "hooks/writing/label_faults.py"]
             },
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",

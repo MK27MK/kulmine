@@ -33,7 +33,7 @@ AI_BRANCH = "ai"
 OLD_BRANCH_PREFIX = "ai/"
 RETIRED_BRANCH_PREFIX = "ai-old/"
 SYNC_SUBJECT = "Bring in the user's notes from "
-UNSAVED_SUBJECT = "The user's notes not yet committed"
+UNSAVED_SUBJECT = "User's notes not yet committed"
 IDS_SUBJECT = "Give the new notes their id"
 REWOUND_SUBJECT = "The user undid changes they had taken from the agent"
 # The last snapshot of the user's notes merged into the agent's branch: a ref outside the branches, which no one checks

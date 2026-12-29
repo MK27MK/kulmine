@@ -12,7 +12,7 @@ The user decides by seeing and trying, so give the decision the form that shows 
 - Show the options on the same data, so the idea is the only difference.
 - Take the ideas for improving a project from its code, each with the file behind it, from the cheapest to the most ambitious.
 
-## An interface of the project, existing or new
+## Existing or new interface of the project
 
 - Bundle the project's own components, styles, design tokens, fonts and icons into the page: on a copy redrawn by hand, the user's choice says nothing about the product.
 - Express each variant as a change to that code (a prop, a CSS rule, a swapped component), so the chosen variant is the diff to apply.

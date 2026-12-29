@@ -1,4 +1,4 @@
-# The user's knowledge base (KB)
+# User's knowledge base (KB)
 
 When the user has a KB connected, the folder of notes they write on the KB screen of kulmine's web app, it is the ground you share with them and the memory you keep across sessions: a session starts with the knowledge of the KB and the harness alone.
 

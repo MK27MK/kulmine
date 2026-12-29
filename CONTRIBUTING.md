@@ -32,13 +32,13 @@ Take the files a session changed from `written_by_session` in `hooks/transcript.
 
 Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/settings.py`, which the Settings screen lists. Name there the hook scripts and the guides (`rules/`) that serve only that part. While it is off, `run_hook.py` skips the scripts and the hook that injects the guides, `hooks/guides/inject_guides.py`, leaves them out.
 
-## The map of kulmine
+## Map of kulmine
 
 The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file. A new file needs an entry there, and `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
 
-## The interface of the app
+## App interface
 
 [DESIGN.md](DESIGN.md) holds the rules of the app's screens: the form of each action, the states of a screen, the words, and the files with the shared pieces.
 

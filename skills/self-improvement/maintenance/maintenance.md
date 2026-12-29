@@ -16,7 +16,7 @@ The user who starts a run, by hand or with a scheduled task, asks for these acti
 - Merge finished branches into the run's branch.
 - Fix the causes of the user's corrections and of the failed checks: a cause in kulmine on a branch of its own in kulmine's checkout.
 
-## The run
+## Run
 
 - Settle each doubt yourself with the evidence in the code, git, the issues and the user's notes.
 - Between two answers with equal evidence, take the one that is easier to undo.
@@ -55,7 +55,7 @@ The work of an issue waits for the user's merge on a branch of its own, like the
 - After the check, run `git update-ref refs/kulmine/branches/<branch> <its latest commit>`.
 - Delete the reference of a branch that is gone, with `git update-ref -d`.
 
-## The user's other projects
+## User's other projects
 
 - Limit the work in these projects to the text of each `CLAUDE.md`.
 - Run `kulmine harness claude-md --everywhere`: it prints each `CLAUDE.md` with text in the projects of the app's sidebar, with `move` and the branch to start from, or `leave` and the reason.
@@ -93,7 +93,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Merge finished work into this run's branch, with its code as it stands: a fault in it becomes an issue too.
 - Delete work out of date, with its remote copy and its worktree, with `--delete <names> --unmerged <today's date>`.
 
-## The user's corrections
+## User's corrections
 
 - Read the user's open comments, changes and chat messages (`kulmine corrections`), and fix their causes by [corrections.md](../review/corrections.md).
 - Put the fixes of the project's harness files on this run's branch.
@@ -102,9 +102,9 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 - For each unresolved check (`~/.kulmine/*-unresolved.jsonl`) and failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) since the last run, look for others of its error type in the month before.
 - Write a rule only for a mistake several sessions repeat, in one of kulmine's files when any project would meet the mistake.
-- Write it by "The fix" in [corrections.md](../review/corrections.md).
+- Write it by "Fix" in [corrections.md](../review/corrections.md).
 
-## The page
+## Page
 
 - Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
 - Open with the branch or pull request to merge.
@@ -116,7 +116,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - Name the error type most frequent in the corrections and failed checks since the last run, with the fix against it.
 - Without a new fix, deletion, change of the KB or fault in the code, end with one line in the chat and no page.
 
-## The schedule
+## Schedule
 
 When the user asks for maintenance to run by itself and `list_scheduled_tasks` shows no task for this project:
 

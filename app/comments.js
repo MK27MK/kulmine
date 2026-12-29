@@ -215,7 +215,7 @@ export function startComments({store, button, views = null, findButton = () => b
       <div class="k-cm-about">${quoteHtml(comment.quote)}${toolHTML("delete", {label: `Delete the comment on “${firstWords(comment.quote)}”`})}</div>
       ${thread(comment).map(({id, role, text}) => `${markedAnswerIds.has(id) ? `<span class="k-cm-new" data-answer="${id}">New answer</span>` : ""}
         <div class="k-cm-message ${role === "agent" ? "k-cm-agent k-markdown" : "k-cm-user"}" role="group"
-        aria-label="${role === "agent" ? "The agent" : "You"}">${escapeHtml(text)}</div>`).join("")}
+        aria-label="${role === "agent" ? "Agent" : "You"}">${escapeHtml(text)}</div>`).join("")}
       ${isWaiting(comment) ? '<span class="k-cm-state">Waiting for the agent</span>' : ""}
       <div class="k-cm-row"><textarea data-act="write" rows="1" aria-label="Reply on ${name}" placeholder="Reply…">${escapeHtml(textByComment[comment.id])}</textarea>
         <button type="button" class="k-cm-button k-cm-primary" data-act="send" aria-label="Send the reply on ${name}">Send</button></div></div>`;

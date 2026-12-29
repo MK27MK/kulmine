@@ -95,7 +95,7 @@ function drawLanguages(element, {setup, onDone}) {
   };
   drawStep(element, {title: "Change the languages", text: "The agent writes each text in the language you set here.",
     body: `<div class="fields">${selectHTML("tracker", "Issues")}${selectHTML("work", "Code, docs and commits")}` +
-      `${selectHTML("chat", "Chat and pages", `<option value="adaptive"${chosen.chat === "adaptive" ? " selected" : ""}>The language I write in</option>`)}</div>`,
+      `${selectHTML("chat", "Chat and pages", `<option value="adaptive"${chosen.chat === "adaptive" ? " selected" : ""}>Language I write in</option>`)}</div>`,
     buttons: submitHTML("Save the languages")},
   {send: async picked => onDone(await post("/api/setup/languages", Object.fromEntries(picked)), "Changed the languages")});
 }
@@ -114,7 +114,7 @@ async function drawPrivateWords(element, {onDone, isOpen}) {
   const options = [...known.words.map(word => ({value: word, name: word, details: "On your list", isChecked: true})),
     ...known.suggestions.map(({word, note, is_ticked: isTicked}) => ({value: word, name: word, details: note, isChecked: isTicked}))];
   drawStep(element, {...intro, body: `${options.length ? picksHTML({name: "word", label: "Names", isMultiple: true, options}) : ""}<div class="fields"><label><span>${options.length ? "Other names" : "Names"}, one per line</span>` +
-      `<textarea name="others" rows="3" autocapitalize="off" spellcheck="false" placeholder="A customer&#10;A private project"></textarea></label></div>` +
+      `<textarea name="others" rows="3" autocapitalize="off" spellcheck="false" placeholder="Customer&#10;Private project"></textarea></label></div>` +
       hintHTML("lock", "The list stays on this computer."),
     buttons: submitHTML("Save the names")},
   {send: async picked => {

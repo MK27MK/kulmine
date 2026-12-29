@@ -29,7 +29,7 @@ addStyle(`
   @media (pointer: coarse) { &.k-reason input { height: 44px; font-size: 16px; } &.k-reason button { height: 44px; } }
   @media (prefers-reduced-motion: reduce) { &.k-reason { animation: none; } }`);
 
-const menu = uiElement("form", "k-reason", {"aria-label": "The reason for your change"});
+const menu = uiElement("form", "k-reason", {"aria-label": "Reason for your change"});
 menu.innerHTML = `<input type="text" placeholder="Why? (optional)" aria-label="Why did you change it? Optional" autocomplete="off">
   <kbd>⌘J</kbd><button type="submit">Save</button><p role="status"></p>`;
 const [field, shortcut, saveButton, confirmation] = menu.children;

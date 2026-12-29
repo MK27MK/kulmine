@@ -29,7 +29,7 @@ A job is work with several phases, such as creating a website. A meta-task is th
 - Work ahead on the parts an open decision leaves untouched.
 - Go back to an earlier phase when a later one shows a fault in its output.
 
-## The state file
+## State file
 
 - Update it with each decision, in the commit of the work that follows from the decision.
 - Name `user` as the author only of a decision the user stated or accepted, and `agent` for the others.
@@ -44,7 +44,7 @@ A job is work with several phases, such as creating a website. A meta-task is th
 - Keep secrets and customers' private data out of the file.
 - Set `status: done` in its frontmatter once every phase meets its finishing condition.
 
-## The map after each phase
+## Map after each phase
 
 - Compare your work with the map: a missing question, a step in the wrong phase, a decision assigned to the wrong person.
 - Update the map by the rules of [notes.md](../kb/notes.md).

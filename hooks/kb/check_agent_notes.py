@@ -35,7 +35,7 @@ from transcript import turn_id  # noqa: E402
 MAX_BLOCKS_PER_NOTE = 3
 REASON = ("kulmine: rewrite the notes you just wrote in your branch of the KB, by the rules in {rules}:\n\n{faults}")
 TRIAL = ("kulmine: you wrote the know-how in {notes}. When it closes a learning phase, try it on another job before you "
-         "finish, by \"The know-how\" in {learning_phase}.")
+         "finish, by \"Know-how\" in {learning_phase}.")
 LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "jobs" / "learning.md"
 
 

@@ -49,7 +49,7 @@ bakeries wait for the second paying one, and a queue for the emails waits for a 
 - Write the rule their answers share.
 - Keep the heading `Scale` and the section under 2,000 characters: kulmine hands the section to every agent in place of its own rules on solutions, also to the subagents that start without `CLAUDE.md`.
 
-### An earlier choice of MVP
+### Earlier choice of MVP
 
 A project with `settings.solutions` at `mvp` in the `.kulmine/config.json` of its main checkout has chosen the rules in [mvp.md](mvp.md), which hold until the section exists.
 

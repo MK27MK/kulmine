@@ -1,4 +1,4 @@
-# The self-improvement page
+# Self-improvement page
 
 ## Sources
 

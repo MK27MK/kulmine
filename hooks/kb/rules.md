@@ -1,4 +1,4 @@
-# The agent's notes in the KB
+# Agent's notes in the KB
 
 These rules apply to the notes the agent writes for itself in its own branch of the user's knowledge base (KB): the know-how on a meta-task (the procedure for carrying out a task), in a note whose `summary` opens with "Know-how", and the `0-resources` note (the list of resources) of a field.
 
@@ -12,7 +12,7 @@ The reader is an agent at the start of the next job of the same kind, for anothe
 - Link only notes that exist: write a smaller meta-task before the link to it.
 - Keep a note on one meta-task within 400 words: cut the line changing the fewest choices.
 
-### The map of a job
+### Map of a job
 
 A job with several phases, such as creating a website, has a map: a note with a numbered heading for each phase, in the usual order, like `## 2. Structure`. The number names the phase, and any phase can reopen an earlier one.
 

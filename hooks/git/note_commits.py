@@ -153,7 +153,7 @@ def note(root: Path, commits: list[Commit], author: str) -> None:
             authors = (git(root, "notes", f"--ref={REF}", "show", commit.sha) or "").strip().split("\n\n")
             if author not in authors:
                 git(root, *IDENTITY, "notes", f"--ref={REF}", "append", "-m", author, commit.sha)
-        only_commit = git(root, *IDENTITY, "commit-tree", f"{REF}^{{tree}}", "-m", "The session of each commit")
+        only_commit = git(root, *IDENTITY, "commit-tree", f"{REF}^{{tree}}", "-m", "Session of each commit")
         if only_commit:
             git(root, "update-ref", REF, only_commit.strip())
 

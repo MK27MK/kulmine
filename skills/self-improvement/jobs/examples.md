@@ -1,4 +1,4 @@
-# A procedure from two examples
+# Procedure from two examples
 
 The user shows you the same task done badly and done well. Find the causes of the difference, and write the procedure that leads to the good version at the first attempt.
 
