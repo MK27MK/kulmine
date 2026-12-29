@@ -1,6 +1,6 @@
 {
   "name": "kulmine",
-  "description": "Checks every reply, edit, commit and issue against kulmine's rules and sends faults back to the agent. It counters the habits of AI agents: agreeing with you, adding unrequested work, obeying the last message, deciding for you, grading their own work. Shows long answers as HTML pages. Adds skills for interviews that become specs, lessons that start from your notes, prototypes, research, orchestration, and fixes to the agent's instructions from your corrections.",
+  "description": "Checks every reply against kulmine's rules and sends faults back to the agent. It counters the habits of AI agents: agreeing with you, adding unrequested work, obeying the last message, deciding for you, grading their own work. Shows long answers as HTML pages. Adds skills for interviews that become specs, lessons that start from your notes, prototypes, research, orchestration, and fixes to the agent's instructions from your corrections.",
   "author": {
     "name": "kulmine contributors"
   },

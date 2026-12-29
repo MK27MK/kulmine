@@ -1,8 +1,7 @@
 """Ask a model judge for a verdict from a hook's code, with `claude -p`.
 
 A prompt hook keeps no state between calls, so it judges every attempt from scratch. The hooks that need memory
-(`hooks/stop/end_turn.py`, `hooks/judge/judge_text.py`, `hooks/verify/require_verification.py`) call the judge from code
-instead and keep their own state.
+(`hooks/stop/end_turn.py`, `hooks/verify/require_verification.py`) call the judge from code instead and keep their own state.
 The child `claude` runs with every hook off (`disableAllHooks`, and `KULMINE_HOOKS=off` for `hooks/run_hook.py`), no
 MCP server and no tool. A judge that fails (no `claude`, a timeout, an error, an unreadable answer) returns None: the
 caller lets a text pass and has a code change verified. The judge stays off in cloud sessions (`CLAUDE_CODE_REMOTE`),

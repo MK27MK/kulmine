@@ -29,15 +29,6 @@ class Judges(unittest.TestCase):
             with self.subTest(source):
                 self.assertTrue(ids_in(source))
 
-    def test_the_text_judges_ask_for_quotes(self) -> None:
-        for judge in (judges.EDIT_JUDGE, judges.HARNESS_EDIT_JUDGE):
-            self.assertIn("`quote`", judges.judge_prompt(judge))
-
-    def test_the_text_judges_let_a_known_id_pass_without_a_definition(self) -> None:
-        for judge in (judges.EDIT_JUDGE, judges.HARNESS_EDIT_JUDGE):
-            with self.subTest(judge["surface"]):
-                self.assertIn(judges.KNOWN_IDS_PASS, judges.judge_prompt(judge))
-
     def test_a_judge_reads_the_ids_of_its_rules_and_the_ones_to_leave_out(self) -> None:
         for judge in judges.JUDGES:
             prompt = judges.judge_prompt(judge)

@@ -161,7 +161,8 @@
           "pieces": [
             {
               "file": "skills/pages/SKILL.md",
-              "says": "Builds a page, checks it at phone and desktop width and opens it."
+              "says": "Builds a page, checks it at phone and desktop width and opens it.",
+              "rules": ["skills/pages/SKILL.md"]
             },
             {
               "file": "skills/prototyping/SKILL.md",
@@ -212,7 +213,7 @@
               "name": "Load the guides",
               "says": "Gives the agent the guides it needs before its first step.",
               "at": {
-                "SessionStart": "Loads the guides, the chat rules, the commit rules and your choice on manual steps. In the cloud it adds the writing rules and the `kulmine` command.",
+                "SessionStart": "Loads the guides, the chat, writing and commit rules and your choice on manual steps. In the cloud it adds the `kulmine` command.",
                 "SubagentStart": "Gives every subagent the guides.",
                 "UserPromptSubmit": "Applies a new choice in Settings to an open session from your next message."
               }
@@ -356,12 +357,16 @@
           "setting": "writing_checks",
           "pieces": [
             {
-              "file": "hooks/judge/judge_text.py",
-              "name": "Judge the writing",
-              "says": "Reads the text just written in a file against the writing rules with a model, then checks the fixes with code.",
-              "rules": ["rules/writing.md#Reader", "rules/writing.md#Sentences", "rules/writing.md#Headings and labels", "rules/naming.md", "skills/pages/SKILL.md"],
-              "has_model": true,
-              "files": ["rules/writing.md", "rules/naming.md"]
+              "file": "rules/writing.md",
+              "name": "Writing guide",
+              "says": "Gives the agent the rules for every text, from a chat message to a code comment.",
+              "rules": ["rules/writing.md"]
+            },
+            {
+              "file": "rules/naming.md",
+              "name": "Naming guide",
+              "says": "Gives the agent the rules for the names in its code.",
+              "rules": ["rules/naming.md"]
             },
             {
               "file": "hooks/writing/check_written_text.py",
@@ -370,10 +375,9 @@
               "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py", "hooks/writing/label_faults.py", "hooks/written_pages.py"]
             },
             {
-              "file": "hooks/writing/deny_unchecked_shell_writes.py",
-              "name": "Block unchecked shell writes",
-              "says": "Blocks a shell command that would write a file without these checks.",
-              "rules": ["rules/writing.md#Tools"]
+              "file": "hooks/writing/deny_published_em_dash.py",
+              "name": "Block published em dashes",
+              "says": "Blocks a commit, a pull request or a GitHub issue with an em dash in its text."
             }
           ]
         },

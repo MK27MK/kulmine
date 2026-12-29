@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""The model judges of the rules only a model can check, and the prompts they get.
+"""The model judge of the rules only a model can check, and the prompt it gets.
 
 Code checks the rules it can compute (`hooks/chat/check_final_message.py`, `hooks/writing/check_written_text.py`,
-`hooks/writing/deny_unchecked_shell_writes.py`, `hooks/context/deny_approval_writes.py`); a model judges the rest at the
-point where each text leaves the agent:
-
-- `STOP_JUDGE`: the chat message that ends the turn, against the rules on replies, on disagreement and on writing
-  (`hooks/stop/end_turn.py`).
-- `EDIT_JUDGE`: the text an edit adds to a file, against the rules on writing, on names and on the reader of a page, chosen
-  by the file's type (`hooks/judge/judge_text.py`).
-- `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the rules on
-  writing and on harness files, chosen by the file's path in code (`hooks/instructions/harness_files.py`).
+`hooks/writing/deny_published_em_dash.py`, `hooks/context/deny_approval_writes.py`). A model judges one text,
+the chat message that ends the turn, against the rules on replies, on disagreement and on writing (`STOP_JUDGE`,
+`hooks/stop/end_turn.py`).
 
 No judge is a prompt hook: a prompt hook keeps no state, so it judges every rewrite from scratch and can raise a new
-fault each time without end. The hooks call each judge from code (`call_judge.py`), keep its findings per turn and
-cap the blocks. Each prompt reads the rules files when it is built, so a change to them takes effect at once.
+fault each time without end. The hook calls the judge from code (`call_judge.py`), keeps its findings per turn and
+caps the blocks. The prompt reads the rules files when it is built, so a change to them takes effect at once.
 
 A judge names its rules in `sources` (`hooks/hook_rules.py`), and in `left_out` the ids of the rules other checks cover.
 `hook` is the script calling the judge, and `setting` the setting that turns the judge off without that script. The web app's
@@ -27,11 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "hooks"), str(ROOT / "hooks" / "chat")]
 from check_final_message import MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS  # noqa: E402
-from hook_rules import NAMING, REPLIES, WRITING, source_text  # noqa: E402
+from hook_rules import REPLIES, WRITING, source_text  # noqa: E402
 
 DISAGREEMENT = "rules/judgment.md#Disagreement"
-HARNESS = "rules/harness-files.md"
-PAGE = "skills/pages/SKILL.md#Reader"
 
 FRAME = """You are kulmine's judge. kulmine promises its user that {surface} follows the rules below. Judge only {target}, and only against these rules.
 
@@ -45,9 +37,6 @@ The hook input, as JSON: $ARGUMENTS
 Flag only a violation you can quote word for word and tie to one rule, and propose only rewrites that keep every fact of the text true: a rule never turns a true negative statement into a false positive one. A rule that, by its own words, does not apply to this kind of text is not broken. Return {{"ok": true}} when no rule is broken. Otherwise return {{"ok": false, "reason": "kulmine: {fix}"}}, with the reason listing each violation as the quoted words, the id and the words of the rule they break and the rewrite that follows it, and asking for the rewrite without a mention of this check."""
 
 LEAVE_OUT = " Other checks cover these rules, so leave them out: {ids}."
-LISTED_VIOLATIONS = ("List each violation in `violations`: `quote` copied character for character from the judged "
-                     "text, `rule` the id of the rule it breaks, `rewrite` the text that replaces the quote.")
-KNOWN_IDS_PASS = "An issue ID such as `ABC-12` and the code of a lint rule such as `E501` are known to their readers and need no definition. "
 
 # The judge of the chat message that ends a turn. `hooks/stop/end_turn.py` calls it from code, once per turn, because
 # a prompt hook keeps no state between the attempts of a turn and so finds new faults in every rewrite.
@@ -58,7 +47,7 @@ STOP_JUDGE = {
     "hook": "hooks/stop/end_turn.py",
     "setting": "reply_checks",
     "sources": [REPLIES, DISAGREEMENT, WRITING],
-    "left_out": ["CHAT004", "CHAT008", "CHAT010", "CHAT012", "CHAT013", "SHELL001", "TEXT014"],
+    "left_out": ["CHAT004", "CHAT008", "CHAT010", "CHAT012", "CHAT013", "TEXT014"],
     "scope": ("Code already checks the words of the `>` quotes: leave those out. The message is written in the user's language; "
               "judge it in that language. "
               "Never ask to cut the subject of the user's request: a message about hooks answers a request about hooks. "
@@ -78,45 +67,7 @@ STOP_JUDGE = {
     "fix": "rewrite your last chat message: ...",
 }
 
-# The judge of the text an edit adds to a file. `hooks/judge/judge_text.py` calls it from code, once per file and turn
-# while the file's findings are open.
-EDIT_JUDGE = {
-    "surface": "every file the agent writes",
-    "target": "the text this edit added: `tool_input.new_string` for an Edit, `tool_input.content` for a Write",
-    "hook": "hooks/judge/judge_text.py",
-    "sources": [WRITING, NAMING, PAGE],
-    "left_out": ["CHAT004", "NAME010", "SHELL001", "TEXT014"],
-    "scope": ("Pick the rules by the extension of `tool_input.file_path`: Markdown and HTML against the writing "
-              "rules, and an HTML page also against the rule on the reader of a page, judging its visible text and "
-              "not its markup, scripts or styles; code against the rules on names, and its comments and user-facing "
-              "strings against the writing rules; JSON against the writing rules, judging only the "
-              "values a person reads. For an Edit, judge only the words of `new_string` that `tool_input.old_string` did not have. "
-              "When the hook input has `new_hook_name`, the edit created that file in a folder of agent "
-              "hooks: judge the file's name first, against the rule on hook names. A name whose first word is no "
-              "imperative verb (`formatter.py`, `secrets_guard.sh`, `session_logger.py`) is a violation: `quote` is "
-              "`new_hook_name` and `rewrite` the new file name. A file without code that reads a hook event is a module "
-              "other files import, and keeps its name. "
-              + KNOWN_IDS_PASS + LISTED_VIOLATIONS),
-    "fix": "fix the text you just wrote in <file> with another edit: ...",
-}
-
-# The judge of the text an edit adds to a harness file: `hooks/judge/judge_text.py` picks it over `EDIT_JUDGE` for
-# the paths `hooks/instructions/harness_files.py` recognizes.
-HARNESS_EDIT_JUDGE = {
-    "surface": "every harness file the agent writes, the files that instruct an agent",
-    "target": EDIT_JUDGE["target"],
-    "hook": "hooks/judge/judge_text.py",
-    "sources": [WRITING, HARNESS],
-    "left_out": ["CHAT004", "SHELL001", "TEXT014"],
-    "scope": ("The file at `tool_input.file_path` instructs an agent: judge the added text against the writing rules "
-              "and the rules on harness files. A rule on the place of a text is broken only when the added text itself shows it, "
-              "since you see this edit and not the other files. For an Edit, judge only the words of `new_string` "
-              "that `tool_input.old_string` did not have. "
-              + KNOWN_IDS_PASS + LISTED_VIOLATIONS),
-    "fix": EDIT_JUDGE["fix"],
-}
-
-JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE)
+JUDGES = (STOP_JUDGE,)
 
 
 def judge_prompt(judge: dict) -> str:

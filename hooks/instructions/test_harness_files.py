@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Harness files: which paths instruct an agent, the guide on a session's first edit of one, the model check that reads
-each edit of one, and the commands of the review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
+"""Harness files: which paths instruct an agent, the guide on a session's first edit of one, and the
+commands of the review. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
 
 import json
 import os
@@ -12,7 +12,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent / "judge"))
 import harness_files  # noqa: E402
 
 SCRIPT = HERE / "harness_files.py"
@@ -164,16 +163,6 @@ class Repository(unittest.TestCase):
         (self.root / "docs" / "CLAUDE.md").symlink_to("shop.md")
         self.assertEqual(self.command("claude-md", "--move"), [])
         self.assertEqual(self.read("docs/shop.md"), "- Sell pears.\n")
-
-    def test_an_edit_of_a_harness_file_is_checked_against_the_harness_rules(self):
-        import judge_text
-        import judges
-        for file_path, judge in ((self.root / "CLAUDE.md", judges.HARNESS_EDIT_JUDGE),
-                                 (self.root / "README.md", judges.EDIT_JUDGE)):
-            event = {"hook_event_name": "PostToolUse", "tool_name": "Edit",
-                     "tool_input": {"file_path": str(file_path), "old_string": "", "new_string": "Ship it."}}
-            self.assertIs(judge_text.judged_call(event)[0], judge, file_path.name)
-        self.assertIn("# Harness files", judges.judge_prompt(judges.HARNESS_EDIT_JUDGE))
 
 
 if __name__ == "__main__":
