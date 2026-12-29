@@ -2,7 +2,7 @@
 // the agent's, the search matches and the pages of every project. `KBModel` answers the questions of the tree and of the note
 // about the KB's files; `kb_screen.js` puts the HTML on the screen and follows its clicks.
 import {CHEVRON, escapeHtml, iconHTML, toolHTML} from "/actions.js";
-import {byName, comparable, folderOf, nameOf, plural} from "/tree.js";
+import {byName, comparable, folderOf as folderOnDisk, nameOf, plural} from "/tree.js";
 
 export const NAME = {mine: "My KB", ai: "AI KB"};
 export const otherSide = side => side === "mine" ? "ai" : "mine";
@@ -35,8 +35,13 @@ const PRIVATE = "Private: left out of the agent's searches and AI KB";
 export const isNote = path => /\.md$/i.test(path);
 export const isPage = path => /\.html?$/i.test(path);
 export const isImage = path => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path);
+const SKILL_NOTE = /^skills\/([^/]+)\/SKILL\.md$/;
+export const isSkillNote = path => SKILL_NOTE.test(path);
+/** The path that names a file to the user: the folder and the file of a skill note are one note, `skills/create-website.md`. */
+export const shownPath = path => path.replace(SKILL_NOTE, "skills/$1.md");
+export const folderOf = path => folderOnDisk(shownPath(path));
 /** The name the user reads: a note and a page go without their suffix. */
-export const titleOf = path => isNote(path) || isPage(path) ? nameOf(path).replace(/\.[^.]+$/, "") : nameOf(path);
+export const titleOf = path => isNote(path) || isPage(path) ? nameOf(shownPath(path)).replace(/\.[^.]+$/, "") : nameOf(path);
 export const isUnder = (path, folder) => path === folder || path.startsWith(`${folder}/`);
 
 const iconOf = path => iconHTML(isNote(path) ? "note" : isPage(path) ? "html" : isImage(path) ? "image" : "file");
@@ -77,7 +82,7 @@ export class KBModel {
   /** The name of a file or of a folder on each side, `[on side, on the other]`. Two titles that match show their suffixes. */
   namesOf(entry, side) {
     const paths = [entry[side], entry[otherSide(side)]], titles = paths.map(path => entry.keys ? nameOf(path) : titleOf(path));
-    return titles[0] === titles[1] ? paths.map(nameOf) : titles;
+    return titles[0] === titles[1] ? paths.map(path => nameOf(shownPath(path))) : titles;
   }
 
   /** The folder of a file or of a folder on each side, `[on side, on the other]`, both with the folder names of `side`. */
@@ -240,7 +245,8 @@ function treeHTML(model, ui) {
     more: isGhost ? "" : moreToolHTML("note", {side, key: entry.key, title: titleOf(entry[side]), className: "more"})});
   const nodeHTML = (node, prefix) => {
     const folders = [...node.folders].sort(([first], [second]) => byName(first, second)).map(folder => folderHTML(folder, prefix));
-    const files = node.files.sort((first, second) => byName(nameOf(first.entry[side] || first.entry[there]), nameOf(second.entry[side] || second.entry[there])));
+    const nameOfFile = ({entry}) => nameOf(shownPath(entry[side] || entry[there]));
+    const files = node.files.sort((first, second) => byName(nameOfFile(first), nameOfFile(second)));
     return `<ul class="tree">${folders.join("")}${files.map(fileHTML).join("")}</ul>`;
   };
   return nodeHTML(root, "");

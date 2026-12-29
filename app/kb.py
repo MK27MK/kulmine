@@ -48,6 +48,7 @@ SKILL_FILE = "SKILL.md"
 # The folder and the form of the skill notes before they took that format, `meta-task/<name>.md`: kulmine reads a KB that
 # still has them, and `kulmine kb ai skills` (`skill_notes.py`) moves them.
 OLD_SKILLS = "meta-task"
+SKILL_STAYS = f"The agent finds a skill note only in {SKILLS}, so {{name}} stays there."
 # Obsidian's own list of the folders it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
                     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
@@ -263,10 +264,21 @@ def note_name(note: str) -> str:
     return Path(note).parts[1].replace("-", " ") if is_skill_file(note) else folders_and_name(note)[-1]
 
 
+def shown_path(note: str) -> str:
+    """The path that names the note to the user: a skill's folder and file are one note, `skills/create-website.md`."""
+    return f"{SKILLS}/{Path(note).parts[1]}.md" if is_skill_file(note) else note
+
+
+def skill_of_link(target: str) -> str:
+    """The name of the skill a link names by its path, `skills/create-website/SKILL`; "" for any other link."""
+    linked_note = target.strip().removesuffix(".md") + ".md"
+    return Path(linked_note).parts[1] if is_skill_file(linked_note) else ""
+
+
 def breadcrumb(kb: Path, note: str) -> list[str]:
-    """The note's folders and name inside the KB, as Obsidian shows them, in Unicode's normalization form C (NFC):
+    """The note's folders and name inside the KB, as the KB screen shows them, in Unicode's normalization form C (NFC):
     the KB's own name stays out, since a top folder can share it."""
-    return folders_and_name(unicodedata.normalize("NFC", note))
+    return folders_and_name(shown_path(unicodedata.normalize("NFC", note)))
 
 
 def shown_note(kb: Path, note: str, exists: bool) -> dict:
@@ -444,6 +456,8 @@ def save_note(kb: Path, note: str, content: str, base: str | None, moved_from: s
         if Path(path).suffix != ".md" or not path or not inside(kb, kb / path):
             raise Invalid(f"{path} is not a note of the KB.")
     moving = bool(moved_from) and moved_from != note
+    if moving and is_skill_file(moved_from):
+        raise Invalid(SKILL_STAYS.format(name=Path(moved_from).parts[1]))
     source = kb / moved_from if moving else target
     current = source.read_text(encoding="utf-8", errors="replace") if source.exists() else None
     if moving and current is None:

@@ -143,6 +143,37 @@ def as_skill(path: str, text: str, old_name: str = "") -> str:
     return join_fields(with_metadata(skill_fields, **metadata), body)
 
 
+def as_plain_note(text: str) -> str:
+    """The text of a skill in the form of any other note: its description as `summary`, and the entries of its `metadata` as
+    fields. Its name stays in the file's name."""
+    fields, body = split_fields(text)
+    own_text_by_key = kb.frontmatter(text)
+    metadata_by_key = {key: entry for key, entry in metadata_of(fields).items()
+                       if key not in ("id", "aliases") and (key, entry) != ("author", AUTHOR_USER)}
+    plain_fields = [(key, [f"{key}: {scalar(entry)}"]) for key, entry in metadata_by_key.items()]
+    plain_fields += [field for field in fields if field[0] not in ("name", "description", "metadata")]
+    plain_text = join_fields(plain_fields, body)
+    for part in ("aliases", "summary"):
+        plain_text = with_part("", plain_text, part, own_text_by_key.get(part) or ([] if part == "aliases" else ""))
+    note_id = metadata_of(fields).get("id", "")
+    return with_id("", plain_text, note_id) if note_id else plain_text
+
+
+def fitted(path: str, text: str, old_path: str = "") -> str:
+    """The text of a note that comes to `path` from `old_path`, in the form of its new place: the form of a skill, with the
+    name of its folder, or the one of any other note."""
+    if not kb.is_skill_file(path):
+        return as_plain_note(text) if kb.is_skill_file(old_path) else text
+    skill_text = as_skill(path, text, kb.note_name(old_path) if old_path else "")
+    if old_path and part_of(path, skill_text, "summary") == NAME_DESCRIPTION.format(name=kb.note_name(old_path)) \
+            and kb.is_skill_file(old_path):
+        # The default description follows the rename.
+        skill_text = with_part(path, skill_text, "summary", NAME_DESCRIPTION.format(name=kb.note_name(path)))
+    fields, body = split_fields(skill_text)
+    name_field = ("name", [f"name: {path.split('/')[-2]}"])
+    return skill_text if name_field in fields else join_fields(with_field(fields, *name_field), body)
+
+
 def joined_aliases(aliases: object) -> str:
     """The aliases as the one string `metadata` has room for."""
     return ", ".join(" ".join(str(alias).replace(",", " ").split()) for alias in aliases if str(alias).strip())  # type: ignore[union-attr]
@@ -183,8 +214,8 @@ def with_id(path: str, text: str, note_id: str) -> str:
 
 
 def own_keys(path: str) -> tuple[str, ...]:
-    """The fields of a note with a part of their own, or none to show."""
-    return ("id", "summary", "aliases", "description") if kb.is_skill_file(path) else ("id", "summary", "aliases")
+    """The fields of a note with a part of their own, or none to show: a skill's `name` is the one of its folder."""
+    return ("id", "summary", "aliases", *(("name", "description") if kb.is_skill_file(path) else ()))
 
 
 def part_of(path: str, text: str, part: str) -> object:
@@ -229,10 +260,11 @@ def with_part(path: str, text: str, part: str, value: object) -> str:
     if any(line.strip() == "---" for line in lines) or lines and not FIELD.match(lines[0]):
         raise kb.Invalid("Write each property on its own line, as name: value.")
     kept = [field for field in fields if field[0] in own_keys(path)]
-    changed_fields = [*kept, *split_fields("---\n" + "\n".join(lines) + "\n---\n")[0]] if lines else kept
+    typed_fields = split_fields("---\n" + "\n".join(lines) + "\n---\n")[0] if lines else []
+    changed_fields = [*kept, *typed_fields]
     if kb.is_skill_file(path):
         metadata = metadata_of(fields)
-        changed_fields = with_metadata(sorted(changed_fields, key=lambda field: field[0] != "name"),
+        changed_fields = with_metadata([*kept, *(field for field in typed_fields if field[0] not in own_keys(path))],
                                        aliases=metadata.get("aliases", ""), id=metadata.get("id", ""))
     return join_fields(changed_fields, body)
 
@@ -250,10 +282,18 @@ def words_of_html(text: str) -> str:
 def rewritten_links(text: str, renamed: Callable[[str], str | None]) -> str:
     """The text with each link to a file of the KB naming what `renamed(target)` returns; None leaves the link as it is,
     and so does a link inside code."""
+    words_start = 0
+
     def wikilink(match: re.Match) -> str:
-        target = match.group(2).strip()
+        opening, written, rest = match.groups()
+        target = written.strip()
         name = renamed(target)
-        return match.group(0) if name is None or name == target else f"{match.group(1)}{name}{match.group(3)}"
+        if name is None or name == target:
+            return match.group(0)
+        if opening == "[[" and (kb.skill_of_link(name) or kb.skill_of_link(target)):
+            line = text[text.rfind("\n", 0, words_start + match.start()) + 1:]
+            rest = with_link_name(rest, target, name, is_in_table=line.lstrip(" \t").startswith("|"))
+        return f"{opening}{name}{rest}"
 
     def link_by_address(match: re.Match) -> str:
         written = match["address"].strip("<>")
@@ -271,11 +311,29 @@ def rewritten_links(text: str, renamed: Callable[[str], str | None]) -> str:
     def in_words(words: str) -> str:
         return HTML_LINK.sub(link_by_address, MARKDOWN_LINK.sub(link_by_address, WIKILINK.sub(wikilink, words)))
 
-    pieces, end = [], 0
+    pieces = []
     for code in CODE.finditer(text):
-        pieces += [in_words(text[end:code.start()]), code.group(0)]
-        end = code.end()
-    return "".join([*pieces, in_words(text[end:])])
+        pieces += [in_words(text[words_start:code.start()]), code.group(0)]
+        words_start = code.end()
+    return "".join([*pieces, in_words(text[words_start:])])
+
+
+def with_link_name(rest: str, old_target: str, new_target: str, is_in_table: bool) -> str:
+    """The rest of a link whose note was or becomes a skill, with the name to show: the file of every skill is called `SKILL`.
+    A link that showed the skill's own name follows it to the new one."""
+    old_skill, new_skill = kb.skill_of_link(old_target), kb.skill_of_link(new_target)
+    heading, separator, alias = rest.removesuffix("]]").partition("|")
+    if separator:
+        shown_note, *shown_headings = alias.split(" > ")
+        if not old_skill or skill_name(shown_note) != old_skill:
+            return rest
+        if new_skill:
+            return f"{heading}|{' > '.join([new_skill.replace('-', ' '), *shown_headings])}]]"
+        return heading.removesuffix("\\") + "]]"
+    if old_skill:
+        return rest
+    shown_names = [old_target.split("/")[-1], *filter(None, heading.split("#"))]
+    return f"{heading}{chr(92) if is_in_table else ''}|{' > '.join(shown_names)}]]"
 
 
 def link_targets(text: str) -> list[str]:
@@ -295,7 +353,7 @@ SHOWN_LINK = re.compile(r"!?\[\[([^\]|#^\\\n]+)[^\]|\n]*?(?:\\?\|([^\]\n]*))?\]\
 
 def with_shown_names(text: str) -> str:
     """The text with the shown name of each [[link]] in its place."""
-    return SHOWN_LINK.sub(lambda link: link.group(2) or link.group(1).split("/")[-1], text)
+    return SHOWN_LINK.sub(lambda link: link.group(2) or kb.skill_of_link(link.group(1)) or link.group(1).split("/")[-1], text)
 
 
 def without_links(text: str) -> str:

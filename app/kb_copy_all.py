@@ -17,6 +17,7 @@ from pathlib import Path
 import kb as kb_module
 import kb_merge
 import kb_version
+import note_text
 import page_data
 from kb_compare import AI, MINE, Comparison
 from kb_history import Move, OpenFolder, Step, Write, moves_at_once, text_of
@@ -136,7 +137,7 @@ class CopyAll:
             if self.ai.is_note(path):
                 text = self.ai.text(path)
                 if path.endswith(".md"):
-                    text = from_ai.of(text, path, final_path)
+                    text = note_text.fitted(final_path, from_ai.of(text, path, final_path), path)
             elif mine_path and self.mine.files[mine_path].blob == self.ai.files[path].blob:
                 continue
             else:
