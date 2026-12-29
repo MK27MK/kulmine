@@ -285,14 +285,15 @@ class SkillsOnTheScreen(KBWithSkills):
         self.sides.leave([index_key])
         self.sides.copy_all()
         self.assertNotIn("A new line.", (self.kb / "Index.md").read_text())
-        self.assertIn("skills/create-website", self.text("Index.md"))
-        self.sides.undo()
+        self.assertIn("skills/build-website", self.text("Index.md"))
+        self.assertTrue(next(entry for entry in self.sides.state()["entries"] if entry["key"] == index_key).get("left"))
         self.sides.stop_leaving([index_key])
         self.sides.copy_all()
         self.assertEqual((self.kb / "Index.md").read_text(), self.text("Index.md"))
         self.assertEqual({key: kinds for key, kinds in self.sides.comparison().kinds_by_key.items() if kinds}, {})
         self.assertIn("See [[skills/build-website/SKILL|build-website]], [[Typefaces]] and [[Nothing]].", (self.kb / "Index.md").read_text())
-        self.sides.undo()
+        for _ in ("copy all", "stop ignoring", "copy all"):
+            self.sides.undo()
         self.assertIn("See [[skills/create-website/SKILL|create-website]], [[Fonts]] and [[Nothing]].", (self.kb / "Index.md").read_text())
 
     def test_files_with_one_name_in_two_skills_stay_with_their_own_skill(self) -> None:

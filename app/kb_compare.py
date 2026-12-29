@@ -130,6 +130,8 @@ class Comparison:
                 if pair:
                     return f"@{pair.key}"
                 reached_path = self.version_by_side[side].reached(written, path)
+                if not reached_path and side == AI and (pair_meant := self._pair_under_old_name(path, written)):
+                    return f"@{pair_meant.key}"
                 shown_path = kb_module.shown_path(reached_path) if reached_path else written.strip()
                 return kb_module.comparable(name_of(kb_version.link_name(shown_path)))
 
@@ -143,6 +145,12 @@ class Comparison:
         reached_path = self.version_by_side[side].reached(written, path)
         pair = self.pair_by_key.get(self.key_by_path_by_side[side].get(reached_path or "", ""))
         return pair if pair and pair.mine and pair.ai else None
+
+    def _pair_under_old_name(self, ai_path: str, written: str) -> Pair | None:
+        """The file a broken link of the agent's note means: the agent renamed it and left the link with the user's name. The
+        repair of the link (`ai_copy.repair_links`) then changes nothing to compare."""
+        mine_path = self.pair_by_key[self.key_by_path_by_side[AI][ai_path]].mine or ai_path
+        return self._shared_pair_reached(MINE, mine_path, written)
 
     def _words(self, side: str, path: str) -> str:
         """The words of a note's body as they read without links: a linked note has the user's name for it."""

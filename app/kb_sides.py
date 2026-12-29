@@ -863,8 +863,7 @@ class KBSides:
         if ai_copy.is_notes_only(self.kb) or ai_copy.git(copy, "status", "--porcelain").strip():
             return
         comparison = self.comparison()
-        left_paths = {comparison.pair_by_key[key].ai for key in self._left_keys(comparison) if key in comparison.pair_by_key}
-        ai_copy.repair_links(self.kb, copy, comparison.version_by_side[MINE], comparison.ai_path_by_mine, left_paths)
+        ai_copy.repair_links(self.kb, copy, comparison.version_by_side[MINE], comparison.ai_path_by_mine)
 
     # ---- Search.
     def search(self, query: str) -> list[dict]:
