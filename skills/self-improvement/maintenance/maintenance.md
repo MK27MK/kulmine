@@ -1,6 +1,6 @@
 # Maintenance
 
-After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page asks the user for the decisions only they can take. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
+After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page lists the changes. The user stays out of the run: you take every decision, and the user reviews the result on the branches to merge. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
 
 ## Permissions
 
@@ -12,17 +12,14 @@ The user who starts a run, by hand or with a scheduled task, asks for these acti
 - Delete the branches and worktrees the script lists as finished.
 - Restructure your own branch of the KB.
 - Commit on the branch `agents-md` of the user's other projects.
-- Fix the causes of the user's corrections: a cause in kulmine on a branch of its own in kulmine's checkout.
-
-The user's answers on the pages of the runs add these:
-
-- Delete the branches and files the user gives up.
-- Merge a branch the user wants into the run's branch.
-- Commit the kulmine rules the user accepts on a branch in kulmine's checkout.
+- Delete the unmerged branches whose work is out of date.
+- Merge finished branches into the run's branch.
+- Fix the causes of the user's corrections and of the failed checks: a cause in kulmine on a branch of its own in kulmine's checkout.
 
 ## The run
 
-- Carry out the user's new answers on the earlier pages: `kulmine page data <file> replies`, for each `.kulmine/pages/report/maintenance-*.html`.
+- Settle each doubt yourself with the evidence in the code, git, the issues and the user's notes.
+- Between two answers with equal evidence, take the one that is easier to undo.
 - Check the changes in code, texts and sessions since `refs/kulmine/maintenance`, the last commit checked, or everything without that reference.
 - Fix at once each fault of a text or an issue proven by the code or git, one commit per cause.
 - Work on the last run's branch, brought up to date, or after its merge on a new `maintenance-<date>`, cut from the latest default branch.
@@ -40,7 +37,7 @@ The user's answers on the pages of the runs add these:
 
 - Check each claim in docs, decisions, glossary and other markdown against the code or its source.
 - Look in each of these texts for the common AI errors (`rules/common-errors.md` in kulmine's checkout) and fix them.
-- When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, ask the user otherwise.
+- When a text and the code disagree, read the commit that parted them: correct the text after a deliberate change, open an issue after an accident, and correct the text to the code's behavior otherwise.
 - Do the [harness review](../review/harness.md) on every harness file, on this run's branch and page: kulmine's rules change too, so an unchanged file may repeat one.
 
 ## Branches ready for review
@@ -77,7 +74,9 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 ## Issues
 
 - Correct each state and blocker git contradicts.
-- Ask the user about each issue duplicated, overtaken by events or in progress for a month without a change.
+- Move a duplicated issue to Duplicate, with the relation to the other one.
+- Move an issue overtaken by events to Canceled, with the reason in a comment.
+- Move an issue in progress for a month without a change to Backlog.
 - Give every other issue the title and label [issues.md](../../config/issues.md) asks for, one of the team's existing projects, and the relation to each issue it blocks.
 - Run without an issue of your own: one every two days would bury the user's.
 
@@ -86,13 +85,13 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 - List the finished ones with `python3 "<this file's folder>/scripts/leftovers.py" --root <the project's folder>`, outside the sandbox.
 - Delete them by name, with `--delete`.
 - Keep each branch that deploys or holds a version: the script reads it as merged work.
-- Ask the user about an unfamiliar branch name, and about each file or uncommitted change that alone keeps a finished worktree.
-- Discard a file or change the user gives up, unless it changed since the question: a later run then finds the worktree finished.
-- Put a commit that alone keeps a finished worktree on a branch of its own.
-- Ask the user whether to merge, keep or delete each other branch with commits the default one lacks, once it has stood still for two weeks.
-- Leave alone a branch that came back after its deletion: the user has decided.
-- Merge into this run's branch each branch the user wants merged, with its code as it stands: a fault in it becomes an issue too.
-- Delete a branch the user gives up, with its remote copy and its worktree, with `--delete <names> --unmerged <date of the page that asked>`: a branch that moved since then stays.
+- Keep a branch with an unfamiliar name.
+- Put a commit or an uncommitted change that alone keeps a finished worktree on a branch of its own.
+- Leave a worktree kept by a file outside git, such as local settings or a secret.
+- Judge each other branch with commits the default one lacks, once it has stood still for two weeks: merge finished work, delete work out of date, keep the rest.
+- Leave alone a branch that came back after its deletion: somebody needs it.
+- Merge finished work into this run's branch, with its code as it stands: a fault in it becomes an issue too.
+- Delete work out of date, with its remote copy and its worktree, with `--delete <names> --unmerged <today's date>`.
 
 ## The user's corrections
 
@@ -102,19 +101,20 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 ## Failed checks
 
 - For each unresolved check (`~/.kulmine/*-unresolved.jsonl`) and failed verdict of the verifier (`~/.claude/plugins/data/kulmine-*/verify/`) since the last run, look for others of its error type in the month before.
-- Propose a rule only for a mistake several sessions repeat, with the failures it would have prevented and its file: one of kulmine's when any project would meet the mistake.
-- Write an accepted rule by "The fix" in [corrections.md](../review/corrections.md).
+- Write a rule only for a mistake several sessions repeat, in one of kulmine's files when any project would meet the mistake.
+- Write it by "The fix" in [corrections.md](../review/corrections.md).
 
 ## The page
 
 - Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`, and `--local` to keep it out of git.
-- Open with the questions no fact and no earlier answer settles, the last page's unanswered ones too.
-- Give each question your recommendation and its answers as option buttons: the next run reads the choices from the page.
-- Name the branch or pull request to merge once, then give each fix one line and each deletion its undo command, valid for 30 days.
+- Open with the branch or pull request to merge.
+- Give each change one line, a decision of yours included: it is a change like the others, with its reason in a few words.
+- Leave out questions, and any section that sets your decisions apart.
+- Give each deletion its undo command, valid for 30 days.
 - Name the branch beside each fix made on the branch of an issue.
 - Give each branch `agents-md` of another project that waits for the user its merge command.
 - Name the error type most frequent in the corrections and failed checks since the last run, with the fix against it.
-- Without a new fix, deletion, question, change of the KB or fault in the code, end with one line in the chat and no page.
+- Without a new fix, deletion, change of the KB or fault in the code, end with one line in the chat and no page.
 
 ## The schedule
 
