@@ -17,6 +17,7 @@ These rules apply to every text you write: chat, pages, docs, issues, commit mes
 - `TEXT008` Open an English heading or label with its noun, without an article: "Order history", not "The order history".
 - `TEXT009` Keep the article of a heading or label that is a full sentence ("The order failed") or a proper name ("The Hague").
 - `TEXT010` Give a possessive its noun in a heading or label: "Shop settings", not "The shop's"; "Personal settings", not "Yours".
+- `TEXT024` Drop "the" and the possessive "'s" where the noun alone reads as well, in a sentence too: "shop settings", not "the shop's settings".
 - `TEXT011` State the point instead of staging it.
 - `TEXT012` Don't write "not X but Y" against something nobody claimed.
 - `TEXT013` Don't close a paragraph with a one-liner that repeats it.
@@ -30,8 +31,8 @@ These rules apply to every text you write: chat, pages, docs, issues, commit mes
 - `TEXT018` Link a term that is in the project glossary (`GLOSSARY.md`) instead of redefining it.
 - `TEXT019` Call each thing by the term its field already uses, even a technical one, never by a coined name or a phrase that circles it: "a regression", not "something that used to work and now doesn't"; "idempotent", not "safe to run twice with the same effect".
 - `TEXT020` Keep technical terms in English whatever the language of the text: "output", "cache", "pull request" stay as they are, never translated.
-- `TEXT021` Describe a thing in plain words only when it has no name: an invented label, repeated from page to page, becomes undefined jargon.
-- `TEXT022` Name the subject or the object of the sentence instead of standing in for it with "what", "how", "whoever" or "which": "the error message the user sees", not "what the user sees"; "the mechanism", not "how it works".
+- `TEXT021` Describe a thing in plain words only when it has no name: an invented label, repeated from page to page, becomes undefined jargon, and so does a phrase of common words that is vague on its own.
+- `TEXT022` Name the subject or the object of a sentence, a heading or a label instead of standing in for it with "what", "how", "whoever" or "which", or with a generic noun and a clause that describes it: "the error message the user sees", not "what the user sees"; "the mechanism", not "how it works"; "shipping quotes by carrier", not "the rows each carrier gets from the same order".
 - `TEXT023` Give times in the zone the reader works in (the place or market they deal with), with the system's zone beside it when it differs.
 
 
