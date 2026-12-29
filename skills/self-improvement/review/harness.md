@@ -38,5 +38,6 @@ The hook keeps an agent from writing text into a `CLAUDE.md`; this part moves th
 - Look above all for the faults no single edit shows: one rule in two files (Repetition), the same rule in different words across files (Lack of generality), a rule in a file its cases never pass through, a rule a hook, a test or a type could enforce left as prose (placement), and an example taken from the project itself (Context overfitting).
 - Check each claim of a file about the code (a path, a command, a field) against the code: a stale claim misleads every session.
 - Give the faults with one cause one fix: move the rule up to the file the cases share and delete its copies.
-- Commit each fix on its own on a branch named for the review, with the error type in the commit message, for the user to review and merge.
+- Commit each fix on its own on a branch named for the review, with the error type in the commit message.
+- Merge that branch, or leave the merge to the user, by the rules on manual steps.
 - Report the fixes in a page (`kulmine:pages`), one line per fix with its error type, and the faults you left, with the reason.

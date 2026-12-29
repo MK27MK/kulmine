@@ -13,8 +13,8 @@ A cloud session loads kulmine from `vendor/kulmine` in the project's repository.
 
 - Run the two commands of "Cloud sessions" in [the README](../../README.md) on a branch cut from the project's default one.
 - Commit the workflow file.
-- Give the user the command that merges the branch into the default one.
-- Give the user the command that pushes the default branch: a cloud session takes the code from GitHub.
+- Merge the branch into the default one, or give the user the command, by the rules on manual steps.
+- Push the default branch, or give the user the command, by the same rules: a cloud session takes the code from GitHub.
 - Start the workflow with `gh workflow run kulmine` after the push: its first run registers kulmine's hooks in the project's `.claude/settings.json`.
 
 ## 2. Environment

@@ -12,13 +12,13 @@ Open with one sentence that states the result. When the content runs past a scre
 
 ## In a chat
 
-When the sentence reports finished work (a fix, a change, a commit, an update), it also states the step the user takes next.
+When the sentence reports finished work (a fix, a change, a commit, an update), it also states each step you leave to the user.
 
 - Put two or more steps the user takes, or parallel items the user checks one by one, in a numbered or bulleted list under the opening sentence, one item per line.
 - Keep a list of a few short steps in the chat, without a page.
 - Put a shell command the user may run in its own fenced `bash` block, one command per block, so the app's Run button runs it; inline code in a sentence loses the button.
-- Give the command for each step the user can run themselves (a merge, a push, a deploy), in place of asking whether you should do it.
-- Give a step to try the change next to its merge: the command to run or the action to do in the app, with the result the user should see.
+- Give the command for each step you leave to the user (a merge, a push, a deploy), in place of asking whether you should do it.
+- Give a step to try the change next to a merge you leave to the user: the command to run or the action to do in the app, with the result the user should see.
 - Put that step before the merge when the change runs from its branch, and after it when only the merged code runs.
 - Leave that step out when the change gives the user nothing to run or see, as with a comment or a renamed function.
 - Keep a Claude Code slash command (`/reload-plugins`) inline: the Run button would send it to the shell.
