@@ -16,11 +16,11 @@ where `CLAUDE.md` imports the file, because Claude Code starts some subagents, s
 With the argument `steps`, a second hook on `SessionStart` injects the rules on manual steps, such as merges and pushes
 (`MANUAL_STEPS`), with the section of the project's choice. Only the main session gets them: it reports the work to the user.
 
-With the argument `judged`, a third hook on the first two events injects the rules the model checks hold. The main session
-gets the chat rules (`CHAT`): the Stop hook reads every final reply against them, and an agent that writes the reply
-without having read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), where those checks do
-not run, every agent gets all of them (`JUDGED`) up front instead. Three hooks share the text because Claude Code shows the
-agent only the beginning of a text past 10,000 characters.
+Two more hooks on the first two events inject the rules the model checks hold. With the argument `chat` the main session gets
+the chat rules (`CHAT`): the Stop hook reads every final reply against them, and an agent that writes the reply without having
+read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), where those checks do not run, every
+agent gets the chat rules up front, and with the argument `writing` the ones on texts and names (`WRITING`, `CODING`) too.
+Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
 sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "review" / "scripts"))
 import settings  # noqa: E402
+from hook_rules import CHAT, CODING, COMMITS, WRITING, source_text, without_ids  # noqa: E402
 from repository import checkout  # noqa: E402
 
 RULES = ROOT / "rules"
@@ -51,9 +52,6 @@ MANUAL_STEPS = RULES / "manual-steps.md"
 # The section of `MANUAL_STEPS` for the choices that give the agent merges to make.
 MERGES = "Merges you make"
 COMMENT = re.compile(r"<!--.*?-->", re.S)
-CHAT = ROOT / "hooks" / "chat" / "rules.md"
-COMMITS = ROOT / "hooks" / "git" / "rules.md"
-JUDGED = [CHAT, ROOT / "hooks" / "writing" / "rules.md"]
 # The settings whose switch reaches an open session with the user's next message.
 SWITCHED_KEYS = ("commits", "kb_notes", "manual_steps")
 TURNED_ON = "The user turned {part} on for this project. From this message on, follow the rules below.\n\n{guide}"
@@ -63,8 +61,9 @@ MANUAL_STEPS_CHANGED = ("The user changed who takes the manual steps of this pro
 IS_CLOUD_SESSION = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
-def text(guide: Path) -> str:
-    return guide.read_text(encoding="utf-8").strip()
+def text(guide: Path | str) -> str:
+    """The text of a guide, given by its file, or of some rules of the hooks, given as a source (`hooks/hook_rules.py`)."""
+    return without_ids(source_text(guide)) if isinstance(guide, str) else guide.read_text(encoding="utf-8").strip()
 
 
 def scale_section(folder: Path) -> str:
@@ -180,8 +179,10 @@ def main() -> None:
     except (OSError, ValueError, AttributeError):
         return
     option_by_key = {key: settings.chosen(key, folder) for key in SWITCHED_KEYS}
-    if sys.argv[1:] == ["judged"]:
-        guides = "\n\n".join(map(text, JUDGED if IS_CLOUD_SESSION else [CHAT] if event == "SessionStart" else []))
+    if sys.argv[1:] == ["chat"]:
+        guides = text(CHAT) if IS_CLOUD_SESSION or event == "SessionStart" else ""
+    elif sys.argv[1:] == ["writing"]:
+        guides = "\n\n".join(map(text, (WRITING, CODING))) if IS_CLOUD_SESSION else ""
     elif sys.argv[1:] == ["steps"]:
         guides = steps_rules(option_by_key["manual_steps"])
     elif event == "SubagentStart":

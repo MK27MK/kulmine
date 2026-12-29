@@ -3,9 +3,10 @@
 import {markCurrent} from "/architecture_drawings.js";
 import {hideExplanation, momentWords} from "/architecture_tip.js";
 import {KINDS, breakable, kindOf, markHTML, plainName} from "/architecture_rows.js";
+import {rowOfRule} from "/architecture_rules.js";
 import {$, all, momentOrder, page, pane, stage, state, sum, tip, waitingList} from "/architecture_state.js";
 import {escapeHtml, rich, toolHTML} from "/actions.js";
-import {countWaiting, isWaitingFile, marksHTML} from "/context_part.js";
+import {countWaiting, isWaitingFile, marksHTML, plainText} from "/context_part.js";
 import {Changes, watchReview} from "/changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
@@ -23,8 +24,8 @@ const isPaneOverMap = () => !pane.hidden && pane.getBoundingClientRect().left <=
 const GAP_PX = 16;
 const isSeen = element => element.checkVisibility({visibilityProperty: true});
 
-/** `map` moves the map: `read()` reads it again, `fit()` draws it again around its marks, and `showPiece(id)` shows the row of a
- * piece with its explanation. `hasFailed()` tells that an error stands in its place, and `start()` reads everything again.
+/** `map` moves the map: `read()` reads it again, `fit()` draws it again around its marks, `showPiece(id)` shows the row of a
+ * piece with its explanation, and `showRule(id)` the row of a rule. `hasFailed()` tells that an error stands in its place, and `start()` reads everything again.
  * `views` and `screenStore` are those of `startReviewComments`. */
 export class HarnessFiles {
   constructor({map, views, screenStore}) {
@@ -70,7 +71,6 @@ export class HarnessFiles {
     this.version = version;
     $("#n-waiting").textContent = sum(this.files.map(countWaiting)) || "";
     $("#show").hidden = !this.files.length;
-    for (const button of all("#show button")) button.disabled = false;
     this.map.fit();
     this.drawAbout();
     if (isMapOld) this.mapReading = this.map.read();
@@ -119,6 +119,8 @@ export class HarnessFiles {
     page.classList.toggle("is-only-waiting", this.isOnlyWaiting && this.files.length > 0);
     $("#only-waiting").setAttribute("aria-pressed", this.isOnlyWaiting);
     $("#all-files").setAttribute("aria-pressed", !this.isOnlyWaiting);
+    // The filter is about files, and the list of the rules has none.
+    for (const button of all("#show button")) button.disabled = !this.version || state.view.name === "rules";
     for (const mark of all("[data-piece]", page)) {
       const {managed} = state.placeById.get(mark.dataset.piece).piece, counts = this.countsOf(managed);
       mark.classList.toggle("is-waiting", Boolean(counts) && isWaitingFile(counts));
@@ -132,7 +134,7 @@ export class HarnessFiles {
     const waitingFiles = this.files.filter(file => isWaitingFile(file) || file.path === this.openPath);
     const shownPieceIds = new Set(all(".piece", page).filter(isSeen).map(row => row.dataset.piece));
     const unshownFiles = waitingFiles.filter(({path}) => !shownPieceIds.has(state.placeByPath.get(path)?.piece.id));
-    waitingList.hidden = !this.isOnlyWaiting || !this.files.length || waitingFiles.length > 0 && !unshownFiles.length;
+    waitingList.hidden = state.view.name === "rules" || !this.isOnlyWaiting || !this.files.length || waitingFiles.length > 0 && !unshownFiles.length;
     if (waitingList.hidden) return;
     const focusedPath = waitingList.contains(document.activeElement) ? document.activeElement.dataset.file : "";
     const fileRows = unshownFiles.map(file => {
@@ -197,6 +199,12 @@ export class HarnessFiles {
     await opening;
   }
 
+  /** Brings the rule with this id to the middle of the open file. */
+  revealRule(id) {
+    const idInFile = all(".k-md-code, code", pane).find(({textContent}) => textContent.trim() === id);
+    idInFile?.closest("[data-line]")?.scrollIntoView({block: "center", behavior: "instant"});
+  }
+
   /** The row or the mark of the open file on the map, null when the view on the screen has none. A file that acts in several moments
    * has a mark in each: the one of the moment the user chose comes first. */
   openMark() {
@@ -252,12 +260,12 @@ export class HarnessFiles {
     return [...waitingPaths.slice(openIndex + 1), ...waitingPaths.slice(0, openIndex)][0] || "";
   }
 
-  /** Empties the pane and gives the focus back to a row of the closed file, on the map or in the list, or to the search. */
+  /** Empties the pane and gives the focus back to a row of the closed file, on the map or in a list, or to the search. */
   leavePane(closedPath) {
     pane.innerHTML = "";
-    const closedPiece = state.placeByPath.get(closedPath)?.piece;
+    const closedPiece = state.placeByPath.get(closedPath)?.piece, chosenRow = state.view?.place && rowOfRule(state.view.place);
     const pieceRow = closedPiece && all(".piece", page).find(row => row.dataset.piece === closedPiece.id && row.checkVisibility({visibilityProperty: true}));
-    (pieceRow ?? this.waitingRowOf(closedPath) ?? this.search.field).focus({preventScroll: true});
+    (chosenRow || pieceRow || this.waitingRowOf(closedPath) || this.search.field).focus({preventScroll: true});
   }
 
   /** The words over an open file: the reason Claude Code loads it, the links to its layer and to its moments on the map, and a tab
@@ -274,7 +282,7 @@ export class HarnessFiles {
       `${tabs.length > 1 ? `<nav class="file-tabs" aria-label="Files of ${escapeHtml(plainName(piece))}">${tabs.join("")}</nav>` : ""}</section>`;
   }
 
-  // ---- The search, among the files and among the other pieces of the map.
+  // ---- The search, among the files, the rules of the hooks and the other pieces of the map.
   drawMatches() {
     const {search} = this;
     matchesBox.hidden = !search.query.trim();
@@ -282,7 +290,9 @@ export class HarnessFiles {
     const otherPieces = [...state.placeById.values()].filter(({piece}) => !piece.managed.length && search.isIn(`${plainName(piece)} ${piece.file} ${piece.says}`));
     const pieceRows = otherPieces.map(({piece, layer}) => `<li><div class="line"><button type="button" class="file" data-found="${escapeHtml(piece.id)}">` +
       `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer]?.name ?? state.base.name)}</span></button></div></li>`);
-    matchesBox.innerHTML = search.matchesHTML(this.files, matchGroupHTML("kulmine", pieceRows));
+    const ruleRows = [...state.ruleById.values()].filter(({rule}) => search.isIn(`${rule.id} ${rule.text}`)).map(({rule}) => `<li><div class="line"><button type="button" class="file" data-rule="${rule.id}">` +
+      `${markHTML(rule.kind, rule.is_off)}<span class="name">${rule.id}${smallHTML(plainText(rule.text))}</span></button></div></li>`);
+    matchesBox.innerHTML = search.matchesHTML(this.files, matchGroupHTML("Rules", ruleRows) + matchGroupHTML("kulmine", pieceRows));
   }
 
   /** Closes the matches and gives the focus back to the search. Returns whether they were open. */
@@ -296,8 +306,9 @@ export class HarnessFiles {
   pick(control) {
     if (!control) return;
     matchesBox.hidden = true;
-    const {found, file, key} = control.dataset;
+    const {found, rule, file, key} = control.dataset;
     if (found) this.map.showPiece(found);
+    else if (rule) this.map.showRule(rule);
     else this.open(file, {key});
   }
 

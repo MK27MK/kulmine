@@ -97,7 +97,7 @@ SETTINGS = (
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
             "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", under "
             "\"Personal\" in Settings.",
-            switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
+            switch="KULMINE_STYLE", hooks=("git/install_push_check.py", "git/check_push.py")),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.

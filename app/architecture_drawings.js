@@ -82,6 +82,12 @@ function layOutList() {
   for (const {plan} of state.layers) plan.style.width = plan.style.minHeight = "";
 }
 
+function layOutRules() {
+  // The plans, out of sight, keep the sizes that the plates of a wide window come from.
+  if (isWide()) stage.style.height = "";
+  else layOutList();
+}
+
 // ---- The flow: floors from the side, a column for each moment, and the ways back above them.
 const LANE = 18, STEP = 13, FLOOR = 44;
 // In the story the floors stand apart, with room over each for the words of the acting file.
@@ -180,7 +186,7 @@ function placeBubble({left, top}) {
 export function layOut() {
   index.style.width = "";
   for (const {label, nameLink} of state.layers) label.style.height = nameLink.style.maxWidth = "";
-  ({stack: layOutStack, plan: layOutPlan, list: layOutList, flow: layOutFlow})[state.view.name]();
+  ({stack: layOutStack, plan: layOutPlan, list: layOutList, flow: layOutFlow, rules: layOutRules})[state.view.name]();
 }
 
 // ---- The panel under the flow: the files of a moment, or the moments of a layer.

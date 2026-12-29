@@ -24,27 +24,28 @@ MAX_PHASE_WORDS = 150
 MAX_WORDS_OUTSIDE_PHASES = 200
 N_OF_PHASE_LABELS = 6
 MAX_USE_WORDS = 12
-OLD_FORM = ("The note has the old form of a skill note: run `kulmine kb ai skills`, which moves every old one to "
+# Each fault opens with the id of the rule it breaks.
+OLD_FORM = ("KB001 The note has the old form of a skill note: run `kulmine kb ai skills`, which moves every old one to "
             f"`{kb.SKILLS}/<name>/{kb.SKILL_FILE}`, and write its description.")
-WRONG_PLACE = f"A skill note is `{kb.SKILLS}/<name>/{kb.SKILL_FILE}`, at the top of the KB: move this one there."
-WRONG_NAME = ("The `name` in the frontmatter is \"{name}\": make it the name of the note's folder, \"{folder}\", in small letters, "
+WRONG_PLACE = f"KB001 A skill note is `{kb.SKILLS}/<name>/{kb.SKILL_FILE}`, at the top of the KB: move this one there."
+WRONG_NAME = ("KB002 The `name` in the frontmatter is \"{name}\": make it the name of the note's folder, \"{folder}\", in small letters, "
               "digits and single hyphens, 64 characters at most.")
-WRONG_DESCRIPTION = ("The `description` is \"{description}\": write one sentence of at most {limit} words that opens with \"Use when\" "
+WRONG_DESCRIPTION = ("KB003 The `description` is \"{description}\": write one sentence of at most {limit} words that opens with \"Use when\" "
                      "and says for which tasks to read the note.")
-OTHER_FIELDS = ("The Agent Skills format has no field {fields}: put each under `metadata`, as a string.")
-MISSING_NOTES = "These links lead to no note: {targets}. Write each note first, or remove its link."
-TOO_LONG = ("The note has {n_of_words} words, and a skill note without phases at most {limit}: keep the criteria that "
+OTHER_FIELDS = ("KB005 The Agent Skills format has no field {fields}: put each under `metadata`, as a string.")
+MISSING_NOTES = "KB009 These links lead to no note: {targets}. Write each note first, or remove its link."
+TOO_LONG = ("KB010 The note has {n_of_words} words, and a skill note without phases at most {limit}: keep the criteria that "
             "change the most choices of the next task. A task with several phases gives each a numbered heading, `## 1. <phase>`.")
-TOO_LONG_PHASE = ("The phase \"{phase}\" has {n_of_words} words, and a phase at most {limit}: move the steps it holds to a "
+TOO_LONG_PHASE = ("KB017 The phase \"{phase}\" has {n_of_words} words, and a phase at most {limit}: move the steps it holds to a "
                   "smaller skill note and link it.")
-TOO_LONG_OUTSIDE = ("The note has {n_of_words} words outside its phases, and at most {limit} fit there: move each detail to the "
+TOO_LONG_OUTSIDE = ("KB017 The note has {n_of_words} words outside its phases, and at most {limit} fit there: move each detail to the "
                     "phase that uses it.")
-MISSING_LABELS = ("The phase \"{phase}\" needs six bullets with a bold label: its questions, its output, its finishing "
+MISSING_LABELS = ("KB011 The phase \"{phase}\" needs six bullets with a bold label: its questions, its output, its finishing "
                   "condition, the user's decisions, the skill notes it reuses and the phases it can reopen. It has {n_of_labels}.")
-OTHER_LABELS = ("The phase \"{phase}\" opens with the labels {labels}, and the first phase with {expected_labels}: give every "
+OTHER_LABELS = ("KB012 The phase \"{phase}\" opens with the labels {labels}, and the first phase with {expected_labels}: give every "
                 "phase the same six labels, in the same order.")
-NO_QUESTION = "The first bullet of the phase \"{phase}\" asks no question: write there the questions the phase answers."
-LONG_USES = "{n_of_uses} uses run past {limit} words, the longest first: {resources}."
+NO_QUESTION = "KB011 The first bullet of the phase \"{phase}\" asks no question: write there the questions the phase answers."
+LONG_USES = "KB018 {n_of_uses} uses run past {limit} words, the longest first: {resources}."
 MAX_NAMED_RESOURCES = 5
 SKILL_NAME = re.compile(r"[^\W_A-Z]+(?:-[^\W_A-Z]+)*")
 # The fields of the format (https://agentskills.io/specification).

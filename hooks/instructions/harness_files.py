@@ -37,8 +37,8 @@ MECHANISM_BY_FOLDER = {"rules": "rule", "agents": "subagent", "output-styles": "
 # The folders of copied libraries, whose files belong to another project.
 LIBRARY_FOLDERS = {"vendor", "node_modules"}
 # The part of kulmine that each hook's rules serve, a key of `hooks/settings.py`. The other hooks' rules always hold.
-SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "kb": "kb_notes", "sources": "source_checks",
-                   "writing": "writing_checks"}
+SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "issues": "result_comments", "kb": "kb_notes",
+                   "sources": "source_checks", "verify": "verification", "writing": "writing_checks"}
 STARTED_BY_USER = re.compile(r"^disable-model-invocation: *true *$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 # A comment or a code block, where an import is only text.

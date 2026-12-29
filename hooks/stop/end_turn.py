@@ -45,9 +45,10 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "judge"))
 from call_judge import ask_judge, checks_off_notice  # noqa: E402
+from hook_rules import source_text  # noqa: E402
+from judges import STOP_JUDGE, judge_prompt  # noqa: E402
 from settings import is_on  # noqa: E402
 from transcript import read_turn, shortened, turn_id  # noqa: E402
-from judges import STOP_JUDGE, judge_prompt, source_text  # noqa: E402
 
 VERIFY_SCRIPT = "verify/require_verification.py"
 COMMIT_SCRIPT = "git/require_commit.py"
@@ -199,7 +200,7 @@ def decision(event: dict, state: dict) -> dict | None:
     problems = [answer for answer in (script_answer(script, event_text) for script in MESSAGE_SCRIPTS)
                 if block_reason(answer)]
     can_block = has_blocks_left and state["n_of_message_blocks"] < MAX_MESSAGE_BLOCKS
-    if not is_on("reply_checks", event.get("cwd")):
+    if not is_on(STOP_JUDGE["setting"], event.get("cwd")):
         judge_problem = None
     # Past the limits the judge rechecks its open findings once more, so a fixed rewrite ends the turn clean.
     elif can_block or (state["judge_request"] and not state.get("is_rechecked_past_limits")):

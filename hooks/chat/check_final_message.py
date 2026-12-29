@@ -159,40 +159,40 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
     found = []
     untitled = untitled_issues(text, team) if team else []
     if untitled:
-        found.append(f"cites {', '.join(untitled)} without the title: write the issue's title, as the tracker has it, "
+        found.append(f"cites {', '.join(untitled)} without the title (CHAT004): write the issue's title, as the tracker has it, "
                      "in parentheses after the ID (the title does not count toward the message's length)")
     if "\u2014" in prose_of(EM_DASH_ENTITY.sub("\u2014", text)):
-        found.append("uses an em dash")
+        found.append("uses an em dash (TEXT014)")
     phrases = new_stand_ins(prose_of(text), user_words=own_words(prompt or ""))
     if phrases:
-        found.append(f"has {stand_in_problem(phrases)}")
+        found.append(f"breaks TEXT022 with {stand_in_problem(phrases)}")
     if prose_of(text).count("?") >= 2:
-        found.append("has two or more questions: ask the ones meant for the user in a page with "
+        found.append("has two or more questions (CHAT027): ask the ones meant for the user in a page with "
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
     if prompt:
         typed = own_words(prompt)
         n_of_question_marks = prose_of(typed if unanswered_words is None else own_words(unanswered_words)).count("?")
         if n_of_question_marks >= 2 and not quote_lines(text) and not is_retry and not PAGE_LINK.search(text):
             found.append("answers a message with several questions without quoting each one verbatim with `>` above "
-                         "its answer: if they are one request, send the same message again")
+                         "its answer (CHAT023): if they are one request, send the same message again")
         misquoted = [line for line in quote_lines(text) if not is_quote(line, typed, transcript_path)]
         if misquoted:
-            found.append(f"quotes with `>` words neither the user nor a source wrote: {misquoted[0][:60]!r}")
+            found.append(f"quotes with `>` words neither the user nor a source wrote (CHAT023): {misquoted[0][:60]!r}")
     return found
 
 
 def page_problems(text: str, words: str) -> list[str]:
     """What breaks the page message form: the link plus one sentence with the result."""
     if not words:
-        return ["lacks the sentence with the result"]
+        return ["lacks the sentence with the result (CHAT001)"]
     prose = prose_of(text)
     found = []
     lines = prose.splitlines()
     if any(LIST.match(line) or HEADING.match(line) or TABLE.match(line) for line in lines):
-        found.append("contains a list, a heading or a table")
+        found.append("contains a list, a heading or a table (CHAT009)")
     n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
     if n_of_chars > MAX_PAGE_CHARS:
-        found.append(f"is {n_of_chars} characters long, over the limit of {MAX_PAGE_CHARS}")
+        found.append(f"is {n_of_chars} characters long, over the limit of {MAX_PAGE_CHARS} (CHAT008)")
     return found
 
 
@@ -200,19 +200,19 @@ def problems(text: str, is_report: bool) -> list[str]:
     found = []
     for block in FENCE.finditer(text):
         if len(block[0].strip().splitlines()) - 2 > MAX_CODE_LINES:
-            found.append(f"has a code block longer than {MAX_CODE_LINES} lines")
+            found.append(f"has a code block longer than {MAX_CODE_LINES} lines (CHAT013)")
             break
     prose = prose_of(text)
     lines = prose.splitlines()
     if is_report:
         if any(HEADING.match(line) for line in lines):
-            found.append("contains a heading")
+            found.append("contains a heading (CHAT011)")
         if any(TABLE.match(line) for line in lines):
-            found.append("contains a table")
+            found.append("contains a table (CHAT011)")
     n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
-    limit = MAX_REPORT_CHARS if is_report else MAX_ANSWER_CHARS
+    limit, rule_id = (MAX_REPORT_CHARS, "CHAT010") if is_report else (MAX_ANSWER_CHARS, "CHAT012")
     if n_of_chars > limit:
-        found.append(f"is {n_of_chars} characters long, over the limit of {limit}")
+        found.append(f"is {n_of_chars} characters long, over the limit of {limit} ({rule_id})")
     return found
 
 

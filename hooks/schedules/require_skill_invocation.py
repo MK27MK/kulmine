@@ -17,7 +17,11 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-RULES = Path(__file__).resolve().parent / "rules.md"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hook_rules import text_below_heading  # noqa: E402
+
+RULES = "hooks/schedules/rules.md"
+REASON = "kulmine: TASK001 This prompt is more than the invocation of a skill. Write it by these rules:\n\n{rules}"
 INVOCATION = re.compile(r"/[a-z0-9][\w-]*(?::[\w-]+)?(?:[ \t]+\S[^\n]*)?", re.I)
 
 
@@ -44,11 +48,6 @@ def written_prompts(tool_name: str, tool_input: dict) -> list[str]:
     return [prompt] if isinstance(prompt, str) else []
 
 
-def deny_reason() -> str:
-    bullets = [line[2:] for line in RULES.read_text(encoding="utf-8").splitlines() if line.startswith("- ")]
-    return "kulmine: " + " ".join(bullets)
-
-
 def main() -> None:
     try:
         event = json.load(sys.stdin)
@@ -59,7 +58,7 @@ def main() -> None:
     prompts = written_prompts(str(event.get("tool_name")), event.get("tool_input") or {})
     if not all(is_invocation(prompt) for prompt in prompts):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": deny_reason()}}))
+                                                 "permissionDecisionReason": REASON.format(rules=text_below_heading(RULES))}}))
 
 
 if __name__ == "__main__":

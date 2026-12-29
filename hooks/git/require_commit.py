@@ -27,15 +27,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hook_rules import COMMITS, text_below_heading  # noqa: E402
 from repository import GIT, checkout, git, git_folder, throwaway_folders  # noqa: E402
 from settings import is_on  # noqa: E402
 from transcript import AGENT_TASKS, Call, change_times, writing_calls, written_by_session  # noqa: E402
 
-RULES = Path(__file__).resolve().parent / "rules.md"
 COMMIT = re.compile(GIT + r"commit\b")
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply")
 MAX_FILES = 10
-REASON = ("kulmine: these files changed while this session worked and are uncommitted:\n\n{places}\n\nCommit your changes "
+REASON = ("kulmine: COMMIT001 These files changed while this session worked and are uncommitted:\n\n{places}\n\nCommit your changes "
           "in them by these rules, then write your final reply again:\n\n{rules}")
 
 
@@ -124,9 +124,8 @@ def main() -> None:
     with ThreadPoolExecutor() as pool:  # Git takes most of the time, and a session may work in tens of checkouts.
         places = [*filter(None, pool.map(to_commit, checkouts(recent_calls, cwd)))]
     if places:
-        rules = RULES.read_text(encoding="utf-8").partition("\n\n")[2].strip()
-        print(json.dumps({"decision": "block", "reason": REASON.format(places="\n".join(places), rules=rules)},
-                         ensure_ascii=False))
+        commit_request = REASON.format(places="\n".join(places), rules=text_below_heading(COMMITS))
+        print(json.dumps({"decision": "block", "reason": commit_request}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

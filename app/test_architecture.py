@@ -16,6 +16,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import architecture  # noqa: E402
+import hook_rules  # noqa: E402
 import settings  # noqa: E402
 
 PLUGIN = architecture.PLUGIN
@@ -144,6 +145,45 @@ class Architecture(unittest.TestCase):
         settings.choose(self.root, "kb_notes", "off")
         self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},
                          {"hooks/kb/search_kb.py": True, "hooks/kb/show_skill_notes.py": True, "rules/kb.md": True, "app/kb.py": False})
+
+    def rules(self) -> dict[str, dict]:
+        """Each rule on the map, by its id, as the project has it now."""
+        rules = [rule for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"] for rule in part["rules"]]
+        self.assertEqual(len({rule["id"] for rule in rules}), len(rules), "name each section of a rules.md in one piece of app/architecture.json")
+        return {rule["id"]: rule for rule in rules}
+
+    def test_every_rule_of_the_hooks_is_on_the_map_once(self) -> None:
+        ids_in_files = {rule_id for rules_file in hook_rules.rules_files() for rule_id in hook_rules.ids_in(str(rules_file.relative_to(PLUGIN)))}
+        self.assertEqual(set(self.rules()), ids_in_files, "name the section in the `rules` of its hook in app/architecture.json")
+
+    def test_a_rule_says_who_checks_it(self) -> None:
+        rules = self.rules()
+        for rule_id, kind, files in (
+                ("CHAT013", "hook", ["hooks/chat/check_final_message.py"]),
+                ("TEXT002", "model", ["hooks/stop/end_turn.py", "hooks/judge/judge_text.py"]),
+                ("NAME007", "hook", ["hooks/writing/check_written_text.py", "hooks/judge/judge_text.py"]),
+                ("KB010", "hook", ["hooks/kb/check_agent_notes.py"]), ("COMMIT002", "guide", [])):
+            with self.subTest(rule_id):
+                self.assertEqual((rules[rule_id]["kind"], [check["file"] for check in rules[rule_id]["checks"]]), (kind, files))
+        self.assertEqual(rules["COMMIT002"]["told_by"], "hooks/git/require_commit.py")
+        self.assertEqual((rules["TEXT014"]["path"], rules["TEXT014"]["section"], rules["TEXT014"]["text"]),
+                         ("hooks/writing/rules.md", "Writing › Sentences", "Don't use em dashes."))
+
+    def test_a_rule_is_off_once_the_project_turned_off_each_of_its_checks(self) -> None:
+        def ids_off() -> set[str]:
+            return {rule_id for rule_id, rule in self.rules().items() if rule["is_off"]}
+        self.assertEqual(ids_off(), set())
+        settings.choose(self.root, "writing_checks", "off")
+        # The model still reads the final message against the writing rules, and code still finds its em dashes.
+        self.assertIn("NAME001", ids_off())
+        self.assertFalse({"TEXT002", "TEXT008", "TEXT014"} & ids_off())
+        self.assertEqual([self.rules()[rule_id]["kind"] for rule_id in ("TEXT008", "TEXT014", "NAME007")], ["model", "hook", "hook"])
+        settings.choose(self.root, "reply_checks", "off")
+        self.assertLessEqual({"TEXT002", "TEXT014", "CHAT005", "CHAT013"}, ids_off())
+        self.assertFalse({"KB019", "PUSH001", "COMMIT002"} & ids_off())
+        for key in ("push_check", "commits"):
+            settings.choose(self.root, key, "off")
+        self.assertLessEqual({"PUSH001", "COMMIT001", "COMMIT002"}, ids_off())
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")

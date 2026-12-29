@@ -28,7 +28,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from label_faults import label_faults, problem as label_problem  # noqa: E402
+from hook_rules import text_of  # noqa: E402
+from label_faults import bare_possessive, label_faults, problem as label_problem  # noqa: E402
 from readable_texts import JSON_SUFFIXES, readable_texts  # noqa: E402
 from repository import is_scratch  # noqa: E402
 from transcript import FENCE, read_turn  # noqa: E402
@@ -36,7 +37,6 @@ from stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
 
 PROSE = {".md", ".html"}
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
-RULES = Path(__file__).resolve().parent / "rules.md"
 TARGETS = r"(?P<targets>[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)"
 ASSIGNMENT = re.compile(r"^[ \t]*(?:(?:const|let|var)[ \t]+)?\(?" + TARGETS + r"\)?[ \t]*(?::[^=\n]+)?=(?![=>])", re.M)
 C_LOOP = re.compile(r"\bfor[ \t]*\([ \t]*(?:(?:const|let|var|int|size_t|auto)[ \t]+)?(?P<targets>[A-Za-z_]\w*)[ \t]*=")
@@ -66,9 +66,8 @@ REASON = ("kulmine: the text you just wrote in {name} breaks a rule: {problems}.
 
 
 def forbidden_names() -> set[str]:
-    """The names in backticks in the `Forbidden names` section of `rules.md`."""
-    section = RULES.read_text(encoding="utf-8").split("### Forbidden names", 1)[1].split("\n#", 1)[0]
-    return set(re.findall(r"`(\w+)`", section))
+    """The names in backticks in the text of the rule on forbidden names."""
+    return set(re.findall(r"`(\w+)`", text_of("NAME010")))
 
 
 def bad_names(code: str) -> list[str]:
@@ -103,25 +102,27 @@ def problems(file_path: str, new_text: str, old_text: str = "", user_words: str 
     texts = "\n".join(readable_texts(file_path, new_text, file_text))
     new_text = EM_DASH_ENTITY.sub("\u2014", new_text)
     if suffix in PROSE and "—" in INLINE_CODE.sub("", FENCE.sub("", new_text)) and "—" not in user_words:
-        return ["it uses an em dash (don't use em dashes)"]
+        return ["TEXT014, it uses an em dash (don't use em dashes)"]
     if suffix in CODE_SUFFIXES and "—" in "".join(COMMENT.findall(new_text)) and "—" not in user_words:
-        return ["a comment uses an em dash (don't use em dashes)"]
+        return ["TEXT014, a comment uses an em dash (don't use em dashes)"]
     if "—" in EM_DASH_ENTITY.sub("\u2014", texts) and "—" not in user_words:
-        return ["a text for the user has an em dash (don't use em dashes)"]
+        return ["TEXT014, a text for the user has an em dash (don't use em dashes)"]
     written_prose = new_text if suffix in PROSE else "\n".join(COMMENT.findall(new_text))
     replaced_prose = old_text if suffix in PROSE else "\n".join(COMMENT.findall(old_text))
     phrases = new_stand_ins(written_prose, replaced_prose, user_words) if suffix in PROSE | CODE_SUFFIXES else []
     # The replaced text can start in the middle of a string too: every phrase it holds counts as known.
     phrases += new_stand_ins(texts, QUOTE_MARK.sub("\n", old_text), user_words)
     if phrases:
-        return [stand_in_problem(list(dict.fromkeys(phrases)))]
+        return [f"TEXT022, {stand_in_problem(list(dict.fromkeys(phrases)))}"]
     if labels:
-        return [label_problem(labels)]
+        broken_rules = sorted({"TEXT010" if bare_possessive(label) else "TEXT008" for label in labels})
+        return [f"{', '.join(broken_rules)}, {label_problem(labels)}"]
     if suffix in CODE_SUFFIXES:
         dictated = set(re.findall(r"\w+", user_words))
         names = sorted(set(bad_names(new_text)) - set(bad_names(old_text)) - dictated)
         if names:
-            return [f"variables named {', '.join(f'`{name}`' for name in names)} (a forbidden or one-letter "
+            broken_rules = sorted({"NAME007" if len(name) == 1 else "NAME010" for name in names})
+            return [f"{', '.join(broken_rules)}, variables named {', '.join(f'`{name}`' for name in names)} (a forbidden or one-letter "
                     "name; name what the value contains)"]
     return []
 

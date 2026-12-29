@@ -325,7 +325,8 @@ class RequiredCommit(Repository):
 
     def places(self, **fields: object) -> list[str]:
         """The lines of the request that name the uncommitted files."""
-        return re.findall(r"^- (`.*? on .*)$", self.reason(**fields) or "", re.M)
+        named_files, _, _ = (self.reason(**fields) or "").partition("Commit your changes")
+        return re.findall(r"^- (`.*? on .*)$", named_files, re.M)
 
     def test_files_of_any_kind_left_on_the_default_branch(self) -> None:
         self.write("cart.py")

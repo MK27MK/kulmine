@@ -7,7 +7,7 @@
 import json
 import sys
 
-REASON = ("kulmine: two or more questions for the user go in a page, one question at a time: ask them with "
+REASON = ("kulmine: CHAT027 Two or more questions for the user go in a page, one question at a time: ask them with "
           "`kulmine:interviewing`, or ask only the one question you need now.")
 
 

@@ -27,7 +27,8 @@ for folder in ("kb", "judge", "git", "."):
     sys.path.insert(0, str(HOOKS / folder))
 import agent_notes  # noqa: E402
 from agent_notes import ai_copy, kb  # noqa: E402
-from judge_text import judged_violations, load_state, log_unresolved, save_state, state_path, still_open  # noqa: E402
+from judge_text import (broken_rule, judged_violations, load_state, log_unresolved, save_state, state_path,  # noqa: E402
+                        still_open)
 from judges import SKILL_NOTE_JUDGE  # noqa: E402
 from note_commits import START_DELAY_SECONDS, called_at, created_since, made_by  # noqa: E402
 from repository import checkouts_of, git  # noqa: E402
@@ -61,7 +62,7 @@ def open_faults(markdown: str, kind: str, note: str, copy: Path, record: dict) -
         record["violations"] = still_open(record["violations"], markdown)
     elif record["n_of_blocks"] < MAX_BLOCKS_PER_NOTE:
         record["violations"] = judged_violations(SKILL_NOTE_JUDGE, {"note": markdown}, markdown)
-    return [f"\"{violation['quote']}\" breaks \"{violation['rule']}\": " +
+    return [f"\"{violation['quote']}\" breaks {broken_rule(violation)}: " +
             (f"write \"{violation['rewrite']}\"." if violation["rewrite"].strip() else "cut it.")
             for violation in record["violations"]]
 
