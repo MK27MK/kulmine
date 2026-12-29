@@ -1,43 +1,19 @@
 # Harness review
 
-kulmine hands the agent its rules for harness files on the session's first edit of one, and a model check reads each edit against them. That check sees one edit at a time; this review reads every harness file at once.
+A hook checks each edit of a harness file against `hooks/instructions/rules.md` of kulmine. This review reads all of them (`kulmine harness` lists them) for the faults visible only across files.
 
-The rules: `hooks/instructions/rules.md` in kulmine's checkout (where `~/.claude/skills/kulmine` points). Each names the error type it prevents, a heading of `rules/common-errors.md` there.
-
-`kulmine harness` prints the project's harness files, without the libraries copied into `vendor/`.
+- Look for one error type at a time, above all a rule in two files, prose a hook, a test or a type could enforce, and a procedure the model would follow anyway.
+- Check each path, command and field against the code.
+- Report on a page (`kulmine:pages`) each fix in one line with its error type, and each fault you left with its issue and the reason.
 
 ## Rules kulmine already gives
 
-`kulmine harness given` prints kulmine's own files with the rules this project's sessions get (its guides, the rules of its hooks, its skills), then the rules it writes from the project's configuration and the Scale section of its `PRODUCT.md`, which reaches every session. A project's copy of one of them drifts from it, and every session reads both.
+`kulmine harness given` prints the rules project sessions get from kulmine.
 
-- Read the guides and the hooks' rules, then the skills on the subjects of the project's rules, such as delivery, issues, git and writing.
-- Compare the project's sentences with them one at a time, by the behavior each asks for.
-- Delete a sentence when a session with kulmine would act the same without it.
-- Keep a sentence that differs from kulmine's rule or adds a fact to it: a command, a name, a person who decides, an exception. In its project it overrides kulmine's rule.
-- Cut the repeated half of a sentence that does both only when each half is a rule of its own: a word less in a project's rule changes the rule and saves nothing.
-- Keep the text a skill of kulmine has the project write, such as a path rule or the verify skill.
-- Keep the rules of a skill or a subagent the project ships to other people: they may work without kulmine.
-- Keep in kulmine's own repository the files `given` prints: they are the source.
-- Name in the report, beside each deleted rule, the file of kulmine that holds the same rule.
+- Delete a project rule when a session with kulmine would act the same without it: a different rule, or one with a command, a name or an exception, overrides kulmine's and stays.
+- Keep the texts kulmine skills ask for, such as a path rule or the verify skill, and the rules of a skill or a subagent the project ships.
+- Keep every printed rule in kulmine's own repository: it is the source.
 
 ## CLAUDE.md
 
-The hook keeps an agent from writing text into a `CLAUDE.md`; this part moves the text already there.
-
-- Run `kulmine harness claude-md` to list each `CLAUDE.md` with more than the import of its `AGENTS.md`.
-- Run `kulmine harness claude-md --move` to move the rest of each one into its `AGENTS.md`.
-- Name the files after `--move` to move only those.
-- Merge the moved text into the existing sections of `AGENTS.md`.
-- Correct the relative paths in a text moved out of `.claude/`.
-- Point each reference to the text of `CLAUDE.md` at `AGENTS.md`: `git grep -n 'CLAUDE\.md' -- ':!vendor'` finds them.
-
-## Review
-
-- Read the rules, then every listed file.
-- Look through the files for one error type at a time: a single reading for every type misses faults.
-- Look above all for the faults no single edit shows: one rule in two files (Repetition), the same rule in different words across files (Lack of generality), a rule in a file its cases never pass through, a rule a hook, a test or a type could enforce left as prose (placement), and an example taken from the project itself (Context overfitting).
-- Check each claim of a file about the code (a path, a command, a field) against the code: a stale claim misleads every session.
-- Give the faults with one cause one fix: move the rule up to the file the cases share and delete its copies.
-- Commit each fix on its own on a branch named for the review, with the error type in the commit message.
-- Merge that branch, or leave the merge to the user, by the rules on manual steps.
-- Report the fixes in a page (`kulmine:pages`), one line per fix with its error type, and the faults you left, with the reason.
+`kulmine harness claude-md` lists each `CLAUDE.md` with more than the import of its `AGENTS.md`, and `--move` moves the rest there. Merge the moved text into the sections of `AGENTS.md`, and correct its relative paths and the references to it.

@@ -1,14 +1,20 @@
 // Motion checks on CSS transitions and animations. Run this file once per page load, then:
 //   uiMotion.lint()                         findings from the style sheets
-//   await uiMotion.record(trigger)          the motions a trigger starts, sampled every 16 ms, with findings
+//   await uiMotion.record(trigger)          the motions a trigger starts, sampled every 16 ms, with findings: for each
+//                                           handled key, typing, hover and state change
 //   await uiMotion.pair(open, close)        both records, plus whether the exit is shorter than the entrance
-//   await uiMotion.freeze(trigger, ms)      holds every motion the trigger starts at ms, for a screenshot
+//   await uiMotion.freeze(trigger, ms)      holds every motion the trigger starts at ms, for a screenshot: at 0, 25, 50 and
+//                                           100 % of each entrance and exit, for clipped content, a flash of a wrong
+//                                           state and two leading movements
 //   uiMotion.release()                      lets the frozen motions finish
-//   uiMotion.watch({ frameWidth })          starts the hover test; returns the path [x, y, element, rest s] to hover, in the
-//                                           screenshot frame of width frameWidth
-//   uiMotion.stop()                         flicker, jitter, shifts and inconsistent hover looks along the path
+//   uiMotion.watch({ root, frameWidth })    starts the hover test on a component, after a screenshot at each scroll
+//                                           position; returns the path [x, y, element, rest s] to hover in order with the
+//                                           computer tool, in the screenshot frame of width frameWidth
+//   uiMotion.stop()                         flicker, jitter, shifts, looks (one element with two hover states) and strays
+//                                           (a hover state from a pointer outside the element) along the path
 //   uiMotion.watchDrag(el)                  starts the drag test on a draggable element; drag it with the computer tool's
-//                                           left_click_drag (about two pointer moves: the fastest drag there is)
+//                                           left_click_drag (about two pointer moves: the fastest drag there is), in each
+//                                           direction and past the bounds
 //   uiMotion.stopDrag()                     how far the element fell behind the point where it was grabbed
 // A trigger is a function that changes the state (dispatches a key, clicks, sets a class). Motion driven by
 // requestAnimationFrame in your own code is invisible here: only CSS transitions, CSS animations and WAAPI.

@@ -89,12 +89,15 @@
 </style>
 <script data-kulmine>
 /* kulmine: choices made on a page go back to the agent.
-   - kulmine.put(id, label, value, note?) records a reply entry (empty value = remove it).
-   - kulmine.interview(el, {questions, areas}) runs an interview, one question at a time.
+   - kulmine.put(id, label, value, note?) records a reply entry (empty value = remove it): send only the changes.
+   - kulmine.interview(el, {questions, areas}) runs an interview, one question at a time, with a summary.
+     areas: {key: {label, color}}. A question: {id, area, short, topic, q, why, viz, multi, opts: [{t, d, viz, rec}]},
+     with t the title of an option, d its description, rec true on the recommended one, viz your own inline SVG or HTML.
    - Every element with data-k-id gets option buttons, drawn here: data-k-label (name in the reply), data-k-options
-     (the labels of the buttons: "Merge cart|Keep cart").
-   - <div data-k-reply data-k-title="..."> shows the composed reply, with Save (the page's store in kulmine's web app,
-     read by `kulmine page data`) and Copy. */
+     (the labels of the buttons, each named after its action: "Merge cart|Keep cart"). End a single label with a bar
+     ("Keep it, for now|"), or its commas split it.
+   - <div data-k-reply data-k-title="..."> below the choices, always: it shows the composed reply, with Save (the page's
+     store in kulmine's web app, read by `kulmine page data`) and Copy. */
 (function () {
   "use strict";
   var items = {}, order = [], listeners = [], extra = "";

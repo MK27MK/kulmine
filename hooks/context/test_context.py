@@ -206,7 +206,8 @@ class Hook(unittest.TestCase):
         decision = self.pre("Bash", command="rm .kulmine/approvals.json")
         assert decision is not None
         reason = decision["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertIn("Never approve context yourself", reason)
+        self.assertIn("APPROVAL001", reason)
+        self.assertIn("APPROVAL002", reason)
 
     def test_shell_shortcuts_to_the_approvals_file_are_denied(self) -> None:
         for command in ("cd .kulmine && echo {} > approvals.json", "git checkout -- .kulmine/approvals.json",

@@ -35,7 +35,7 @@ sys.path[:0] = [str(ROOT / "hooks"), str(ROOT / "hooks" / "chat")]
 from check_final_message import MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS  # noqa: E402
 from hook_rules import CHAT, CODING, WRITING, source_text  # noqa: E402
 
-PAGE = f"{CHAT}#In an HTML page"
+PAGE = f"{CHAT}#HTML pages"
 HARNESS = "hooks/instructions/rules.md"
 
 FRAME = """You are kulmine's judge. kulmine promises its user that {surface} follows the rules below. Judge only {target}, and only against these rules.
@@ -66,7 +66,7 @@ STOP_JUDGE = {
     "left_out": ["CHAT004", "CHAT008", "CHAT009", "CHAT010", "CHAT011", "CHAT012", "CHAT013", "TEXT014"],
     "scope": ("Code already checks the words of the `>` quotes: leave those out. The message is written in the user's language; "
               "judge it in that language. "
-              "What the user asked about is never session noise: a message about hooks answers a request about hooks. "
+              "Never ask to cut the subject of the user's request: a message about hooks answers a request about hooks. "
               "An empty `user_request` means the message reports on work that ended while the user typed nothing. "
               f"Every rewrite you propose passes those code checks: a report of finished work is at most "
               f"{MAX_REPORT_CHARS} characters of prose, with the user's steps as a short list when there are several, a message with a page link is the link and one sentence of "
@@ -133,8 +133,7 @@ SKILL_NOTE_JUDGE = {
     "left_out": ["KB001", "KB002", "KB003", "KB004", "KB005", "KB009", "KB010", "KB011", "KB012", "KB017"],
     "scope": ("Judge the text below the frontmatter, in its own language. A line breaks the rules when it tells the story of "
               "one task (its client, its files, its measurements before and after, its votes or its defects), or when it "
-              "holds only for that task's material without saying so. In a note with phases, a detail outside the phases breaks them when "
-              "it serves one phase alone. These are fine: a step, a question a phase asks, a threshold for "
+              "holds only for that task's material without saying so. These are fine: a step, a question a phase asks, a threshold for "
               "every task, the name of a book, a standard, a tool or a source, a link, an example of a few words, and a "
               "criterion you would only word better. "
               + LISTED_VIOLATIONS + " Write in `rewrite` the general criterion the quote holds, in the note's language, "

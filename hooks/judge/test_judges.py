@@ -33,7 +33,7 @@ class Judges(unittest.TestCase):
         for source in {source for judge in judges.JUDGES for source in judge["sources"] if "#" in source}:
             self.assertIn("\n- ", judges.source_text(source), source)
         self.assertNotIn("# Coding", judges.source_text(judges.WRITING))
-        self.assertIn("At the top", judges.source_text(judges.PAGE))
+        self.assertIn("CHAT030", judges.source_text(judges.PAGE))
 
     def test_the_text_judges_ask_for_quotes(self) -> None:
         for judge in (judges.EDIT_JUDGE, judges.SKILL_NOTE_JUDGE, judges.PUBLISH_JUDGE):

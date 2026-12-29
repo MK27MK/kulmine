@@ -8,29 +8,29 @@ status: open
 
 ## Phases
 
-<One row for each phase of the skill note. State: to do, in progress, done, reopened.>
+<State: to do, in progress, done, reopened.>
 
 | Phase | State | Output |
-| --- | --- | --- |
+|---|---|---|
 | 1. <name> | to do | |
 
 ## Decisions taken
 
-<Author: user or agent. Depends on: the IDs of the decisions this decision rests on.>
+<Author: user or agent. Depends on: IDs of other decisions.>
 
 | ID | Phase | Decision | Author | Reason | Depends on |
-| --- | --- | --- | --- | --- | --- |
+|---|---|---|---|---|---|
 
 ## Open decisions
 
 <Decided by: user or agent.>
 
 | ID | Phase | Question | Decided by | Depends on |
-| --- | --- | --- | --- | --- |
+|---|---|---|---|---|
 
 ## Decisions to review
 
-<Decisions already taken that rest on a changed decision. Changed: the ID of the changed decision.>
+<Changed: the ID of the changed decision behind the review.>
 
 | ID | Phase | Decision | Author | Reason | Depends on | Changed |
-| --- | --- | --- | --- | --- | --- | --- |
+|---|---|---|---|---|---|---|
