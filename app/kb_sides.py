@@ -762,6 +762,10 @@ class KBSides:
             if self.sync_error:
                 raise kb_module.Invalid(self.sync_error)
             comparison = self.comparison()
+            left_paths = {comparison.pair_by_key[key].ai for key in self._left_keys(comparison) if key in comparison.pair_by_key}
+            ai_copy.repair_links(self.kb, self.root_by_side[AI], comparison.version_by_side[MINE], comparison.ai_path_by_mine,
+                                 left_paths)
+            comparison = self.comparison()
             left_keys = self._left_keys(comparison)
             keys = self._keys_of_agent(comparison)
             copying = CopyAll(self.root_by_side, comparison, left_keys, self._agent_paths())

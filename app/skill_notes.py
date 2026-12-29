@@ -58,8 +58,6 @@ def move_old_notes(kb: Path) -> dict:
             next_version.text_by_path[new_path] = text
         if f"{kb_module.OLD_SKILLS}/" in text:
             mention.append(new_path)
-    commit = ai_copy.git(kb, "commit-tree", ai_copy.write_tree(kb, next_version), "-p", ai_copy.AI_BRANCH, "-m", SUBJECT).strip()
-    ai_copy.git(copy, "merge", "-q", "--ff-only", commit)
-    return {"commit": commit, "left": left, "mention": mention,
+    return {"commit": ai_copy.commit_version(kb, copy, next_version, SUBJECT), "left": left, "mention": mention,
             "skill_notes": [{"path": new_path, "was": path, "old_summary": kb_module.frontmatter(agent.text(path)).get("summary", "")}
                             for path, new_path in new_path_by_old.items()]}
