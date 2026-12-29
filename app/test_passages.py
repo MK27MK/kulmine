@@ -78,6 +78,19 @@ class Passages(unittest.TestCase):
             Object.assign(report, {symbol: symbol.quote, symbolPlace: passages.findPassages([symbol])[0]?.anchor.closest("p").id});""")
         self.assertEqual(report, {"quote": "S=(R−R_f)/σ", "nth": 1, "place": "second", "isSame": True, "symbol": "σ", "symbolPlace": "second"})
 
+    def test_a_selection_of_removed_words_alone_is_a_passage(self) -> None:
+        report = self.report("<p>The <del class=k-gone><span>cart</span> <span>holds</span></del> <ins>basket keeps</ins> items.</p>", """
+            const paragraph = find("p"), [cart, holds] = [...document.querySelectorAll("del span")].map(word => word.firstChild);
+            const quoteOver = (start, startOffset, end, endOffset) => {
+              getSelection().setBaseAndExtent(start, startOffset, end, endOffset);
+              return passages.describe(passages.selectedPassage()).quote;
+            };
+            report.all = quoteOver(cart, 0, holds, 5);
+            report.part = quoteOver(holds, 0, holds, 4);
+            report.fromTheTextBefore = quoteOver(paragraph.firstChild, 4, holds, 5);
+            report.withPresentWords = quoteOver(paragraph.firstChild, 0, holds, 5);""")
+        self.assertEqual(report, {"all": "cart holds", "part": "hold", "fromTheTextBefore": "cart holds", "withPresentWords": "The"})
+
     def test_each_form_of_a_formula_reads_on_one_line(self) -> None:
         shown_by_mathml = {
             "<mfrac><mn>1</mn><mn>2</mn></mfrac><mi>x</mi>": "1/2 x",

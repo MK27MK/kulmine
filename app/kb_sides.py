@@ -23,6 +23,7 @@ from pathlib import Path
 import ai_copy
 import corrections
 import kb as kb_module
+import kb_comments
 import kb_edits
 import kb_ids
 import kb_merge
@@ -212,6 +213,11 @@ class KBSides:
             self._comparison = (compared, Comparison(mine, ai, self._base_version(base_commit, private_folders)))
         return self._comparison[1]
 
+    def version(self, side: str) -> Version | None:
+        """One side as the disk has it now; None for the agent's while it doesn't exist."""
+        with self.lock:
+            return self.comparison().version_by_side[side]
+
     def _base_commit(self) -> str:
         """The last commit of the user's notes the agent's branch holds."""
         snapshot = ai_copy.commit_id(self.kb, ai_copy.SNAPSHOT_REF)
@@ -319,6 +325,7 @@ class KBSides:
         correction_id = ""
         if change.steps:
             self.history.run(change)
+            kb_comments.follow(self.kb, change.steps)
             correction_id = self._commit_agent_side(change)
         return {**self._answer(change), "correction": correction_id}
 
@@ -337,6 +344,7 @@ class KBSides:
                 if is_offered_again:
                     ai_copy.git(self.kb, "update-ref", ai_copy.SNAPSHOT_REF, shared_commit)
                 raise
+            kb_comments.follow(self.kb, [step.inverse() for step in reversed(change.steps)])
             self._commit_agent_side(change)
             return self._answer(change)
 
@@ -344,6 +352,7 @@ class KBSides:
         with self.lock:
             shared_commit = self._shared_commit(AI)
             change = self.history.redo()
+            kb_comments.follow(self.kb, change.steps)
             change.shared_commit = change.shared_commit and shared_commit
             self._commit_agent_side(change)
             return self._answer(change)

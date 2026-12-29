@@ -42,9 +42,10 @@ function lineNumbersInsideWidgets(state) {
   return lineNumbers;
 }
 
-/** Folds the long stretches of unchanged lines of `merge`, a MergeView, in both its editors. */
+/** Folds the long stretches of unchanged lines of `merge`, a MergeView, in both its editors. Returns the function that unfolds the ones
+ * around a position of one of the editors. */
 export function foldUnchanged(merge) {
-  const {chunks} = merge, views = [merge.a, merge.b], insideNumbers = views.map(({state}) => lineNumbersInsideWidgets(state)), foldsByView = views.map(() => []);
+  const {chunks} = merge, views = [merge.a, merge.b], insideNumbers = views.map(({state}) => lineNumbersInsideWidgets(state)), foldsByView = views.map(() => []), foldFields = [];
   const onUnfold = index => { for (const view of views) view.dispatch({effects: unfold.of(index)}); };
   for (let index = 0; index <= chunks.length; index++) {
     const previous = chunks[index - 1], next = chunks[index];
@@ -72,5 +73,11 @@ export function foldUnchanged(merge) {
     // Of two blocks that begin at the same position the editor draws the one with the higher precedence, and a fold may begin
     // at the hidden name of the note, at a table or at an HTML block.
     view.dispatch({effects: StateEffect.appendConfig.of(Prec.highest(folds))});
+    foldFields.push(folds);
   }
+  return (view, position) => {
+    const indexes = [];
+    view.state.field(foldFields[views.indexOf(view)]).between(position, position, (from, to, {spec}) => { indexes.push(spec.widget.index); });
+    indexes.forEach(onUnfold);
+  };
 }

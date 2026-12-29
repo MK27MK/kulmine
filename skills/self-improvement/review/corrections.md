@@ -42,6 +42,7 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Correct the section or the glossary term a comment is on.
 - Leave a page of a project as it is: it records its session's work.
 - Find the reply a comment on a session is about (`place` is `session <id>`) by its `quote`, the reply or a passage of it, in the transcript `~/.claude/projects/*/<id>.jsonl`.
+- Correct the note a comment on the KB is about (`place` is the note's file, in the user's KB or in your copy of it) in your branch of the KB, also when the comment is on the user's version.
 - Correct a page the user keeps in their KB (`place` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
 - Read a comment on a screen of the app (`place` ends with `app/<screen>.html`) as a correction of kulmine itself, for any user.
 - Look up the part of kulmine a comment on the map of the Architecture screen means in `app/architecture.json`, the source of the map's words.

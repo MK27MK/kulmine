@@ -1,9 +1,6 @@
 /* A file under review, on the Context and the Architecture screens: one column of text, with the approvals at its left and the other
    tools at its right. A ring shows whether the user approved the text beside it, and approves it. */
 :root { --del-fg: light-dark(#b42318, #ff8a80); --del-bg: light-dark(#fde8e7, #3a1614); --ins-fg: light-dark(#067647, #6fdc9a); --ins-bg: light-dark(#e3f6ea, #0f2e1c); }
-/* The comments open at the right of the window, and the open file moves aside to stay in sight. */
-@media (min-width: 860px) { :root:has(> .k-ui-panel) { --comments-room: 400px; } }
-.workspace { padding-right: var(--comments-room, 0px); }
 /* Undo, Redo and Comments join the tools of the open file where it covers the title row (`context_pane.js`). */
 .headtools { flex: none; display: flex; align-items: center; } .headtools .k-tool.is-repeated { display: none; } .workspace.narrow .headtools .k-tool.is-repeated { display: inline-grid; }
 .next-file { max-width: 240px; } .next-file span { overflow: hidden; text-overflow: ellipsis; }

@@ -4,8 +4,9 @@ import {post} from "/shared.js";
 
 const POLL_MS = 4000;
 
-/** The store at `path`, the address the web app knows it by. It reads nothing until `start`. */
-export function createStore(path) {
+/** The store at `path`, the address the web app knows it by. It reads nothing until `start`. `route` is the part of the web app that
+ * keeps the store. */
+export function createStore(path, route = "/api/page-data") {
   const listeners = [];
   let lastCollectionsJson = "";
   let lastSave = Promise.resolve();
@@ -24,7 +25,7 @@ export function createStore(path) {
     save(collection, operation, id, content) {
       n_of_saves += 1;
       n_of_saves_under_way += 1;
-      const saved = lastSave.then(() => post("/api/page-data", {page: path, collection, operation, id, doc: content}))
+      const saved = lastSave.then(() => post(route, {page: path, collection, operation, id, doc: content}))
         .finally(() => { n_of_saves_under_way -= 1; }).then(answer => receive(answer.collections));
       lastSave = saved.catch(() => {});
       return saved;
@@ -49,7 +50,7 @@ export function createStore(path) {
   async function poll() {
     if (n_of_saves_under_way) return;
     const n_of_saves_before = n_of_saves;
-    const response = await fetch(`/api/page-data?page=${encodeURIComponent(path)}`, {cache: "no-store"}).catch(() => null);
+    const response = await fetch(`${route}?page=${encodeURIComponent(path)}`, {cache: "no-store"}).catch(() => null);
     if (!response?.ok) return;
     const {collections, file} = await response.json();
     store.file = file;
