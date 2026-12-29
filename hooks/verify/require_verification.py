@@ -62,21 +62,21 @@ LAST_MESSAGE = (
     "steps, with the one to try a change you leave them to merge."
 )
 RUN_REASON = (
-    "kulmine: this session changed the code ({files}) and no separate verifier has used the result yet. Before you "
+    "kulmine: VERIFY001 This session changed the code ({files}) and no separate verifier has used the result yet. Before you "
     "deliver it, run the project's tests unless they passed on this same code, since the verifier leaves them to you. "
     "Then start one `kulmine:verifier` agent with the user's request as its prompt, word for word, and "
     "nothing about what you changed or how you checked it, and wait for its verdict. Fix every defect it reports "
     f"and start it again; the hook records its verdict, so don't report a pass yourself. {LAST_MESSAGE}"
 )
 FAIL_REASON = (
-    "kulmine: the verifier found defects in the current code (round {round} of {max_rounds}):\n\n{report}\n\n"
+    "kulmine: VERIFY001 The verifier found defects in the current code (round {round} of {max_rounds}):\n\n{report}\n\n"
     "Fix them, run the tests of the files you fixed, then start `kulmine:verifier` again with the user's request. After "
     "round {max_rounds} the turn may end: then the page you deliver opens with the defects still open and their "
     f"screenshots, never with \"done\". {LAST_MESSAGE}"
 )
 MAX_NO_VERDICT_BLOCKS = 2
 NO_VERDICT_REASON = (
-    "kulmine: your report has no verdict line. End it with `Verdict: PASS` if every requested behaviour works and the "
+    "kulmine: VERIFY002 Your report has no verdict line. End it with `Verdict: PASS` if every requested behaviour works and the "
     "change broke nothing, `Verdict: FAIL` otherwise."
 )
 CONTEXT = (

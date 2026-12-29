@@ -21,7 +21,7 @@ PAGE_FOLDERS = {folder.parts for folder in page_data.FOLDER_BY_PREFIX.values()}
 PAGE_TYPES = {"self-improvement", "domain-expansion"}
 TERMS_BLOCK = 'id="kulmine-terms"'
 TERMS_SCRIPT = '<script src="/terms.js"></script>'
-REASON = ("kulmine: {name} has no {missing}. List the page's technical terms from the simplest to the most advanced "
+REASON = ("kulmine: {ids} {name} has no {missing}. List the page's technical terms from the simplest to the most advanced "
           'in `<script type="application/json" id="kulmine-terms">`, each `{{"name", "aliases", "folder", "note"}}`: '
           "`note` is the markdown note you propose, `folder` the KB folder it belongs in. End the body with "
           f"`{TERMS_SCRIPT}`.")
@@ -45,11 +45,12 @@ def main() -> None:
         html = page.read_text(encoding="utf-8")
     except OSError:
         return
-    missing_labels = [label for label, marker in [("`kulmine-terms` block", TERMS_BLOCK),
-                                                  (f"`{TERMS_SCRIPT}`", TERMS_SCRIPT)] if marker not in html]
-    if missing_labels:
-        print(json.dumps({"decision": "block",
-                          "reason": REASON.format(name=page.name, missing=" and no ".join(missing_labels))}))
+    missing_pieces = [(rule_id, label) for rule_id, label, marker in [
+        ("KB020", "`kulmine-terms` block", TERMS_BLOCK), ("KB021", f"`{TERMS_SCRIPT}`", TERMS_SCRIPT)] if marker not in html]
+    if missing_pieces:
+        rule_ids, labels = zip(*missing_pieces)
+        print(json.dumps({"decision": "block", "reason": REASON.format(
+            ids=", ".join(rule_ids), name=page.name, missing=" and no ".join(labels))}))
         return
     names_with_page_math = terms_with_page_math(html)
     if names_with_page_math:
@@ -60,7 +61,7 @@ def main() -> None:
 TERMS_JSON = re.compile(r'<script[^>]*id="kulmine-terms"[^>]*>(.*?)</script>', re.S)
 # A page's own math delimiters, which Obsidian shows as plain text in a note.
 PAGE_MATH = re.compile(r"\\[(\[]")
-MATH_REASON = ("kulmine: in {name}, the `note` of {terms} writes math between `\\(…\\)` or `\\[…\\]`, which Obsidian "
+MATH_REASON = ("kulmine: KB022 In {name}, the `note` of {terms} writes math between `\\(…\\)` or `\\[…\\]`, which Obsidian "
                "leaves as text. Write it as `$…$` inline and `$$…$$` on lines of their own.")
 
 

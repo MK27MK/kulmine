@@ -22,13 +22,13 @@ import ai_copy  # noqa: E402
 import shell  # noqa: E402
 import kb  # noqa: E402
 
-DENY = ("{name} is in the user's branch of the KB, which only the user writes. Write in your own branch "
+DENY = ("kulmine: KB019 {name} is in the user's branch of the KB, which only the user writes. Write in your own branch "
         "instead: `kulmine kb ai path` brings in the user's latest notes and prints the AI copy's folder, where you "
         "index, lint, refactor and add notes freely, one commit per change. A note the user would learn by writing "
         "goes in the `kulmine-terms` block of a page (`kulmine:self-improvement`), where the user edits and saves it.")
 
 
-DENY_HISTORY = ("`{command}` changes the history of the user's branch of the KB, which only the user "
+DENY_HISTORY = ("kulmine: KB019 `{command}` changes the history of the user's branch of the KB, which only the user "
                 "writes. Commit in your own branch instead, in the AI copy (`kulmine kb ai path` prints its folder); "
                 "the user copies a change of yours into the KB from the KB screen.")
 # The git subcommands that move a branch other than the checked-out one.

@@ -28,7 +28,7 @@ CONFIG_NAMES = {"SKILL.md", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json"}
 # Under `.claude/`, these hold work, memory or a list of dev servers, not configuration.
 NOT_CONFIG = ("worktrees", "projects", "plans", "plugins", "launch.json")
 DENY = (
-    "{name} configures Claude Code, and this session has not read Claude Code's documentation. Remembered facts "
+    "kulmine: DOCS001 {name} configures Claude Code, and this session has not read Claude Code's documentation. Remembered facts "
     "about Claude Code go stale, so first read the page that covers this file: fetch it from "
     "https://code.claude.com/docs/llms.txt with WebFetch or with `curl` in Bash, or ask the claude-code-guide agent. "
     "Check every field you will write against it, then retry the edit."

@@ -45,6 +45,7 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Correct a page the user keeps in their KB (`place` starts with `@kb/`) in your branch of the KB, where it is the HTML note with that id.
 - Read a comment on a screen of the app (`place` ends with `app/<screen>.html`) as a correction of kulmine itself, for any user.
 - Look up the part of kulmine a comment on the map of the Architecture screen means in `app/architecture.json`, the source of the map's words.
+- Look up a rule by the id in the comment's quote, such as `TEXT014`, in `hooks/*/rules.md`.
 
 ## Treated corrections
 

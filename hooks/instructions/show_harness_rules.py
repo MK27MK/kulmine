@@ -28,7 +28,7 @@ RULES = HERE / "rules.md"
 STATE = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine") / "harness-guide"
 RULES_REASON = ("kulmine: {name} instructs an agent. Write it against these rules, then retry the edit. This reminder comes "
                 "once a session.\n\n{rules}")
-PLACE_REASON = ("kulmine: a CLAUDE.md holds only the import of its AGENTS.md, so that every agent reads the same text. "
+PLACE_REASON = ("kulmine: HARNESS004, HARNESS005 A CLAUDE.md holds only the import of its AGENTS.md, so that every agent reads the same text. "
                 "{move_step}Write your text in `{agents_file}`, and give `{claude_file}` the one line `{import_line}`.")
 MOVE_STEP = ("First run `kulmine harness claude-md --move {claude_file}`: it moves the text already there, with the user's "
              "approvals and comments. ")

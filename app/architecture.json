@@ -108,12 +108,14 @@
             {
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect My KB",
-              "says": "Blocks the agent's edits to My KB."
+              "says": "Blocks the agent's edits to My KB.",
+              "rules": ["hooks/kb/rules.md#User's branch of the KB"]
             },
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
               "says": "Sends back a note in AI KB that is too long, a skill note outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
+              "rules": ["hooks/kb/rules.md#Agent's notes in the KB"],
               "has_model": true,
               "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
@@ -146,7 +148,8 @@
             {
               "file": "hooks/kb/require_page_terms.py",
               "name": "Require a page's terms",
-              "says": "Sends back a self-improvement page without its terms and their notes."
+              "says": "Sends back a self-improvement page without its terms and their notes.",
+              "rules": ["hooks/kb/rules.md#Terms of a self-improvement page"]
             }
           ]
         },
@@ -158,6 +161,7 @@
               "file": "hooks/instructions/show_harness_rules.py",
               "name": "Show the rules before editing",
               "says": "Shows the agent the rules for harness files before its first edit of one, and sends text for a `CLAUDE.md` to its `AGENTS.md`.",
+              "rules": ["hooks/instructions/rules.md"],
               "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
@@ -377,6 +381,7 @@
               "file": "hooks/context/deny_approval_writes.py",
               "name": "Protect your approvals",
               "says": "Blocks the agent from approving docs for you.",
+              "rules": ["hooks/context/rules.md"],
               "files": ["hooks/context/rules.md"]
             }
           ]
@@ -410,8 +415,8 @@
             {
               "file": "app/architecture.html",
               "name": "Architecture screen",
-              "says": "Draws this map and opens your harness files for you to approve and comment on.",
-              "files": ["app/architecture.py", "app/architecture.json", "app/architecture.css", "app/architecture_screen.js", "app/architecture_state.js", "app/architecture_rows.js", "app/architecture_plates.js", "app/architecture_drawings.js", "app/architecture_motion.js", "app/architecture_tip.js", "app/architecture_files.js"]
+              "says": "Draws this map, lists the hooks' rules by id and opens your harness files for you to approve and comment on.",
+              "files": ["app/architecture.py", "app/architecture.json", "app/architecture.css", "app/architecture_screen.js", "app/architecture_state.js", "app/architecture_rows.js", "app/architecture_rules.js","app/architecture_plates.js", "app/architecture_drawings.js", "app/architecture_motion.js", "app/architecture_tip.js", "app/architecture_files.js"]
             },
             {
               "file": "app/nav.js",
@@ -483,8 +488,9 @@
               "file": "hooks/verify/require_verification.py",
               "name": "Require the verifier",
               "says": "Keeps the turn open until the verifier passes the changed code. A model lets small changes and rough work through.",
+              "rules": ["hooks/verify/rules.md"],
               "has_model": true,
-              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py"],
+              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py", "hooks/verify/rules.md"],
               "at": {
                 "SessionStart": "Records the code at the start of the session.",
                 "UserPromptSubmit": "Records the code at the start of the turn.",
@@ -508,6 +514,7 @@
               "file": "hooks/stop/end_turn.py",
               "name": "End the turn",
               "says": "Runs the last checks and returns their findings together. While the reply checks are on, a model reads the reply too.",
+              "rules": ["hooks/chat/rules.md"],
               "has_model": true,
               "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
             },
@@ -527,6 +534,7 @@
               "file": "hooks/judge/judge_text.py",
               "name": "Judge the writing",
               "says": "Reads each text against the writing rules with a model, then checks the fixes with code.",
+              "rules": ["hooks/writing/rules.md#Writing", "hooks/writing/rules.md#Coding"],
               "has_model": true,
               "at": {
                 "PreToolUse": "Reads a commit, a pull request, an issue or a comment before it goes out.",
@@ -543,7 +551,8 @@
             {
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
               "name": "Block unchecked shell writes",
-              "says": "Blocks a shell command that would write a file without these checks."
+              "says": "Blocks a shell command that would write a file without these checks.",
+              "rules": ["hooks/writing/rules.md#Shell commands"]
             }
           ]
         },
@@ -554,6 +563,7 @@
               "file": "hooks/sources/require_user_sources.py",
               "name": "Require your sources",
               "says": "Checks that the agent opened each source you gave.",
+              "rules": ["hooks/sources/rules.md"],
               "at": {
                 "PreToolUse": "Blocks every edit while a source you gave fails to open.",
                 "Stop": "Asks the agent to open a source it skipped, and to name one that failed."
@@ -569,7 +579,9 @@
             {
               "file": "hooks/docs/require_claude_docs.py",
               "name": "Require the docs",
-              "says": "Blocks edits to Claude Code's configuration until the session has read the docs."
+              "says": "Blocks edits to Claude Code's configuration until the session has read the docs.",
+              "files": ["hooks/docs/rules.md"],
+              "rules": ["hooks/docs/rules.md"]
             },
             {
               "file": "hooks/docs/mark_claude_docs_read.py",
@@ -637,7 +649,9 @@
             {
               "file": "hooks/issues/require_result_comment.py",
               "name": "Require a result comment",
-              "says": "Blocks an issue's move, or the pull request that closes it, while the comment with the result is missing."
+              "says": "Blocks an issue's move, or the pull request that closes it, while the comment with the result is missing.",
+              "files": ["hooks/issues/rules.md"],
+              "rules": ["hooks/issues/rules.md"]
             }
           ]
         },
@@ -648,6 +662,7 @@
               "file": "hooks/git/require_commit.py",
               "name": "Require a commit",
               "says": "Asks the agent once to commit the files it changed.",
+              "rules": ["hooks/git/rules.md#Commits"],
               "files": ["hooks/git/rules.md"]
             }
           ]
@@ -679,6 +694,7 @@
               "file": "hooks/git/check_push.py",
               "name": "Push check",
               "says": "Reads the files, messages and authors of the commits a push would publish, and stops it at personal data.",
+              "rules": ["hooks/git/rules.md#Pushes"],
               "files": ["hooks/git/personal_data.py"]
             },
             {
@@ -696,7 +712,8 @@
               "file": "hooks/schedules/require_skill_invocation.py",
               "files": ["hooks/schedules/rules.md"],
               "name": "Require a skill",
-              "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments."
+              "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments.",
+              "rules": ["hooks/schedules/rules.md"]
             }
           ]
         },
@@ -758,7 +775,7 @@
         "file": "hooks/run_hook.py",
         "name": "Hook starter",
         "says": "Runs each hook on its event. If the install is broken, the session continues.",
-        "files": ["hooks/hooks.json", "hooks/modules.tsx", ".claude-plugin/plugin.json"]
+        "files": ["hooks/hooks.json", "hooks/hook_rules.py", "hooks/modules.tsx", ".claude-plugin/plugin.json"]
       },
       {
         "file": "hooks/settings.py",

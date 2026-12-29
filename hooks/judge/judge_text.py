@@ -46,6 +46,7 @@ sys.path.insert(0, str(HOOKS / "judge"))
 sys.path.insert(0, str(HOOKS / "verify"))
 sys.path.insert(0, str(HOOKS / "instructions"))
 sys.path.insert(0, str(HOOKS / "writing"))
+import hook_rules  # noqa: E402
 from call_judge import ask_judge  # noqa: E402
 from code_snapshot import CODE_SUFFIXES  # noqa: E402
 from harness_files import is_harness_file  # noqa: E402
@@ -220,8 +221,16 @@ def save_state(state_file: Path, state: dict) -> bool:
     return True
 
 
+def broken_rule(violation: dict) -> str:
+    """The rule a violation breaks: the id the judge named, with the rule's text, or the judge's own words without a known id."""
+    named_rule = str(violation["rule"])
+    id_match = hook_rules.ID.search(named_rule)
+    rule_text = hook_rules.text_of(id_match[0]) if id_match else ""
+    return f'{id_match[0]} ("{rule_text}")' if rule_text else f'"{named_rule}"'
+
+
 def listed(violations: list[dict]) -> str:
-    return "\n".join(f"- \"{violation['quote']}\" breaks \"{violation['rule']}\": write \"{violation['rewrite']}\"."
+    return "\n".join(f"- \"{violation['quote']}\" breaks {broken_rule(violation)}: write \"{violation['rewrite']}\"."
                      for violation in violations)
 
 

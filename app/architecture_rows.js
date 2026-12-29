@@ -1,7 +1,7 @@
 // The words and the marks of the Architecture screen: the shape of each kind of file, the name of a piece with its file, and the
 // HTML of a row, a layer's label and a room.
 import {escapeHtml} from "/actions.js";
-import {shortPath} from "/tree.js";
+import {plural, shortPath} from "/tree.js";
 
 // ---- The kinds of files. Each has a colour (`architecture.css`) and a shape, so that a mark is told without its colour.
 const circle = radius => scale => `M${-radius * scale} 0a${radius * scale} ${radius * scale} 0 1 0 ${2 * radius * scale} 0a${radius * scale} ${radius * scale} 0 1 0 ${-2 * radius * scale} 0z`;
@@ -55,7 +55,7 @@ export const labelMarkup = layer => `<section class="layer" id="layer-${layer.sl
   <div class="about"><p>${escapeHtml(layer.summary)}</p><p class="parts">${commaSeparated(layer.parts.map(part => escapeHtml(`${part.name}${part.is_off ? " (off)" : ""}`)))}</p></div></section>`;
 
 // A part with no switch of its own loses a file when another part's switch turns it off.
-function stateMarkup({name, choice, pieces}) {
+export function stateMarkup({name, choice, pieces}) {
   const nOfOff = pieces.filter(piece => piece.is_off).length;
   const switchState = choice ?? (nOfOff ? `${nOfOff} ${nOfOff === 1 ? "file" : "files"} off` : "");
   return switchState ? `<a class="state" href="/settings" aria-label="${escapeHtml(`${name}: ${switchState}. Change in Settings`)}">${escapeHtml(switchState)}</a>` : '<span class="state">Always on</span>';
@@ -63,4 +63,4 @@ function stateMarkup({name, choice, pieces}) {
 /** The room of a part. The parts of the project have no switch in kulmine. */
 export const roomMarkup = (part, isOfProject) => `<section class="room${part.is_off ? " is-off" : ""}">
   <header><h3>${escapeHtml(part.name)}</h3>${isOfProject ? "" : stateMarkup(part)}</header><p>${escapeHtml(part.summary)}</p>
-  <ul>${part.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul></section>`;
+  <ul>${part.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul>${part.rules.length ? `<a class="quiet to-rules" href="#rules/${part.slug}">${plural(part.rules.length, "rule")}</a>` : ""}</section>`;

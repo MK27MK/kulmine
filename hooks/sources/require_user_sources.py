@@ -48,7 +48,7 @@ GITHUB_PAGE = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/(?:pull|i
 # A part of a link that names its page alone: an issue's key, as in `/issue/SHOP-12/`, or the id of a document.
 IDENTIFIER = re.compile(r"(?<=/)[A-Z][A-Z0-9]*-\d+(?=/|$)|(?=\w*(?:\d|[a-z][A-Z]))\w{10,}")
 NO_FILE_LINE = re.compile(r"^.*no such file or directory.*$", re.I | re.M)
-EDIT_REASON = ("kulmine: the user gave {sources}, and it failed to open. If the user wants you to create it, create it "
+EDIT_REASON = ("kulmine: SOURCE002 The user gave {sources}, and it failed to open. If the user wants you to create it, create it "
                "first. Otherwise stop here: tell the user in chat which source failed and why, before any work without "
                "the source.")
 STOP_REASON = "kulmine: {problems}. Then rewrite your last chat message."
@@ -182,11 +182,11 @@ def check(event: dict) -> dict | None:
         and status(link, calls_of(entries[:start]), cwd) != "opened"]
     problems, faults = [], []
     if unnamed:
-        problems.append(f"{listing(unnamed)} failed to open: tell the user which source failed and why")
+        problems.append(f"SOURCE003 {listing(unnamed)} failed to open: tell the user which source failed and why")
         faults.append(f"the reply leaves out that {listing(unnamed)} failed to open")
     if unopened:
         faults.append(f"the agent never opened {listing(unopened)}")
-        problems.append(f"the user gave {listing(unopened)} and you never opened {pronoun(unopened)}: if the user gave "
+        problems.append(f"SOURCE001 The user gave {listing(unopened)} and you never opened {pronoun(unopened)}: if the user gave "
                         f"{pronoun(unopened)} to consult, open {pronoun(unopened)} and use {pronoun(unopened)}; if "
                         f"{pronoun(unopened)} {'is' if len(unopened) == 1 else 'are'} only text of the task (a link to "
                         f"insert, an address to set, an example), send the same message again")
