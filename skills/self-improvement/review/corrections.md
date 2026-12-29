@@ -54,5 +54,8 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 The comments wait on this computer, out of reach of a cloud routine.
 
 - When the user asks to have their comments answered every day and `list_scheduled_tasks` shows no task that does it, create a local scheduled task with `create_scheduled_task`.
-- Schedule the task once a day, in kulmine's checkout.
+- Create it from a session in kulmine's checkout: the task keeps the session's folder.
+- Set it for once a day.
 - Set the task's prompt to `/kulmine:self-improvement Answer the comments I left in every project.`
+- Ask the user to set the task's permission mode to **Auto**: a permission prompt would stop each run until they answer.
+- Take in a run only these actions: answer the comments, correct the texts they are on, and commit each fix on a branch of its own in the project, in kulmine's checkout or in your branch of the KB.
