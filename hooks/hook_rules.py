@@ -1,16 +1,17 @@
-"""The rules of the hooks, each with an id, like the code a linter gives each of its rules.
+"""The rules kulmine checks, each with an id, like the code a linter gives each of its rules.
 
-A rule is one bullet of a hook's `rules.md` and opens with its id: "- `TEXT014` Don't use em dashes." The bullet is the only
-copy of the rule. The id names it everywhere else:
+A rule is a passage of a harness file of kulmine, in `rules/`, `skills/` or `agents/`: a paragraph, a bullet or a table row
+that ends with its id, as in "Don't use em dashes. `TEXT014`". The passage is the only copy of the rule. The id names it
+everywhere else:
 
 - a hook cites it in the feedback for the agent, and that citation tells the web app's list (`app/architecture.py`) that
   code checks the rule;
 - a model judge reads the ids with the rules and names the broken rule by its id (`hooks/judge/judges.py`);
 - the rules an agent gets at the start of a session go without ids: only the feedback needs them.
 
-An id stays with its rule when the rule is reworded or moved, since old feedback and logs cite it. A new rule takes the number
-after the highest one of its group, and the number of a deleted rule stays unused. `hooks/test_hook_rules.py` checks the ids
-against the hooks.
+A passage without an id has no check. An id stays with its rule when the rule is reworded or moved, since old feedback and logs
+cite it. A new rule takes the number after the highest one of its group, and the number of a deleted rule stays unused.
+`hooks/test_hook_rules.py` checks the ids against the hooks.
 """
 
 from __future__ import annotations
@@ -20,17 +21,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ID = re.compile(r"\b[A-Z]{2,}\d{3}\b")
-# The bullet of a rule: its id in backticks, then its text.
-RULE = re.compile(r"^- `(?P<id>[A-Z]{2,}\d{3})` (?P<text>.+)$", re.M)
+# The line of a rule: its text, then its id in backticks, then the bar that closes a table row.
+RULE = re.compile(r"^(?:[-|] )?(?P<text>.+) `(?P<id>[A-Z]{2,}\d{3})`(?: \|)?$", re.M)
+ID_MARK = re.compile(r" `[A-Z]{2,}\d{3}`(?=(?: \|)?$)", re.M)
 # The rules that several scripts read, each as a source (`source_text`).
-CHAT = "hooks/chat/rules.md"
-COMMITS = "hooks/git/rules.md#Commits"
-WRITING = "hooks/writing/rules.md#Writing"
-CODING = "hooks/writing/rules.md#Coding"
+COMMITS = "rules/git.md"
+NAMING = "rules/naming.md"
+REPLIES = "rules/replies.md"
+WRITING = "rules/writing.md"
 
 
 def rules_files() -> list[Path]:
-    return sorted((ROOT / "hooks").glob("*/rules.md"))
+    return sorted(file for folder in ("rules", "skills", "agents") for file in (ROOT / folder).rglob("*.md"))
 
 
 def without_frontmatter(text: str) -> str:
@@ -42,7 +44,7 @@ def without_frontmatter(text: str) -> str:
 
 
 def source_text(source: str) -> str:
-    """The text of `source`, a file of the plugin such as `hooks/git/rules.md`, without frontmatter. After a `#` the source
+    """The text of `source`, a file of the plugin such as `rules/git.md`, without frontmatter. After a `#` the source
     names a heading: the text is its section, up to the next heading of the same or a higher level."""
     path, _, section = source.partition("#")
     text = without_frontmatter((ROOT / path).read_text(encoding="utf-8")).strip()
@@ -58,7 +60,7 @@ def source_text(source: str) -> str:
 
 def text_below_heading(source: str) -> str:
     """The text of `source` (`source_text`) without its first heading, for a hook that hands the agent its rules."""
-    return source_text(source).partition("\n\n")[2].strip()
+    return without_ids(source_text(source)).partition("\n\n")[2].strip()
 
 
 def ids_in(source: str) -> list[str]:
@@ -67,15 +69,20 @@ def ids_in(source: str) -> list[str]:
 
 
 def without_ids(text: str) -> str:
-    return RULE.sub(r"- \g<text>", text)
+    return ID_MARK.sub("", text)
+
+
+def rule_text(rule: re.Match) -> str:
+    """The text of a rule `RULE` found, with the first cell of a table row as its subject: "Code block: 12 lines"."""
+    return rule["text"].replace(" | ", ": ") if rule[0].startswith("| ") else rule["text"]
 
 
 def text_of(rule_id: str) -> str:
-    """The text of a rule, or "" when no hook has it: the user may disable a rule in the web app."""
+    """The text of a rule, or "" when no file has it: the user may disable a rule in the web app."""
     for rules_file in rules_files():
         for rule in RULE.finditer(rules_file.read_text(encoding="utf-8")):
             if rule["id"] == rule_id:
-                return rule["text"]
+                return rule_text(rule)
     return ""
 
 

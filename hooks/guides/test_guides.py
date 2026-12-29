@@ -20,8 +20,8 @@ import hook_rules  # noqa: E402
 from settings import choose  # noqa: E402
 
 # The rules the model checks hold, which a cloud session reads up front.
-JUDGED = (inject_guides.CHAT, inject_guides.WRITING, inject_guides.CODING)
-LONG_TERM, MVP = map(inject_guides.text, (inject_guides.SOLUTIONS, inject_guides.MVP))
+JUDGED = (inject_guides.REPLIES, inject_guides.WRITING, inject_guides.NAMING)
+LONG_TERM, MVP = (inject_guides.text(f"{inject_guides.SOLUTIONS}#{heading}") for heading in (inject_guides.LONG_TERM, inject_guides.MVP))
 HOOKS_BY_EVENT = json.loads((inject_guides.ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
 # Claude Code keeps a longer text of a hook in a file and shows the agent only its first 2,000 characters
 # (https://code.claude.com/docs/en/hooks.md#json-output).
@@ -110,15 +110,15 @@ class GuidesTest(Project):
         sys.path.insert(0, str(inject_guides.ROOT / "hooks" / "judge"))
         import judges
         sources = {source for judge in [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.PUBLISH_JUDGE] for source in judge["sources"]}
-        # The page section is part of the chat rules.
-        self.assertEqual(set(JUDGED), sources - {judges.PAGE})
+        # Every agent reads the guide on judgment, and the skill on pages brings its own rule.
+        self.assertEqual(set(JUDGED), sources - {judges.DISAGREEMENT, judges.PAGE})
 
     def test_an_agent_reads_the_rules_without_their_ids(self) -> None:
         for source in (*JUDGED, inject_guides.COMMITS):
             with self.subTest(source):
                 self.assertTrue(hook_rules.ids_in(source))
                 self.assertEqual(hook_rules.ID.findall(inject_guides.text(source)), [])
-                self.assertEqual(inject_guides.text(source).count("\n- "), hook_rules.source_text(source).count("\n- "))
+                self.assertEqual(inject_guides.text(source).count("\n"), hook_rules.source_text(source).count("\n"))
 
     def test_a_project_that_turned_the_notes_off_gets_no_guide_on_the_kb(self) -> None:
         kb_guide = inject_guides.text(inject_guides.KB)
@@ -190,10 +190,10 @@ class StartTextsTest(Project):
         return texts
 
     def test_each_agent_gets_its_rules_whole(self) -> None:
-        guides = [*(guide for guide in inject_guides.RULES.glob("*.md")
-                    if guide not in (inject_guides.SOLUTIONS, inject_guides.MANUAL_STEPS)), inject_guides.MVP]
-        commits, chat = inject_guides.COMMITS, inject_guides.CHAT
-        for event, is_cloud, rule_files in (("SessionStart", False, [*guides, commits, chat]),
+        guides = [inject_guides.JUDGMENT, inject_guides.KB, *(f"{inject_guides.SOLUTIONS}#{heading}" for heading in (
+            "Request", "Faults", "Design", inject_guides.MVP))]
+        commits, replies = inject_guides.COMMITS, inject_guides.REPLIES
+        for event, is_cloud, rule_files in (("SessionStart", False, [*guides, commits, replies]),
                                             ("SessionStart", True, [*guides, commits, *JUDGED]),
                                             ("SubagentStart", False, guides),
                                             ("SubagentStart", True, [*guides, *JUDGED])):
@@ -238,7 +238,7 @@ class SolutionsTest(Project):
         (self.root / "PRODUCT.md").write_text("# Product\n\n## Vision\n\nScale is for later.\n")
         self.assertIn(LONG_TERM, inject_guides.rules(self.root))
 
-    def test_the_scale_section_of_the_product_file_replaces_the_guide_for_every_agent(self) -> None:
+    def test_the_scale_section_of_the_product_file_replaces_the_choice_for_every_agent(self) -> None:
         self.choose_mvp()
         scale = "## Scale\n\nBuild for one shop.\n\n### Later\n\nLeave room for ten."
         (self.root / "PRODUCT.md").write_text(f"# Product\n\nA shop.\n\n{scale}\n\n## Notes\n\nNone.\n")
@@ -248,6 +248,7 @@ class SolutionsTest(Project):
             for is_main_session in (True, False):
                 guides = inject_guides.rules(folder, is_main_session)
                 self.assertIn(inject_guides.SCALE.format(section=scale), guides)
+                self.assertIn(inject_guides.text(f"{inject_guides.SOLUTIONS}#Design"), guides)
                 for words in (LONG_TERM, MVP, inject_guides.MVP_ORIGIN, "A shop.", "## Notes"):
                     self.assertNotIn(words, guides)
 

@@ -50,7 +50,7 @@ Every colour comes from the variables at the top of `@app/workspace.css`, each w
 
 ## Voice & Content Strategy
 
-The texts follow `@hooks/writing/rules.md`.
+The texts follow `@rules/writing.md`.
 
 - Label a button with its verb and its object, as in "Approve all".
 - Start the description of a part of kulmine with a verb, as in "Checks the agent's work before you see it."

@@ -3,8 +3,8 @@
 
 A harness file, by its path inside its git repository: a `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or `SKILL.md`
 anywhere; a `.md` file in a skill's folder other than its `README.md`; a `.md` file at any depth in `rules/`,
-`agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder; a hook's
-`hooks/<hook>/rules.md`. `mechanism` also names the way each one reaches the agent.
+`agents/`, `output-styles/` or `commands/` at the root or under a `.claude/`, of the root or of a folder. `mechanism` also
+names the way each one reaches the agent.
 
 The harness review (`skills/self-improvement/instructing-agents/harness.md`) uses these commands; each takes `--root DIR` for another repository:
 
@@ -36,9 +36,6 @@ MECHANISM_BY_NAME = {"CLAUDE.md": "instructions", "CLAUDE.local.md": "instructio
 MECHANISM_BY_FOLDER = {"rules": "rule", "agents": "subagent", "output-styles": "output style", "commands": "command"}
 # The folders of copied libraries, whose files belong to another project.
 LIBRARY_FOLDERS = {"vendor", "node_modules"}
-# The part of kulmine that each hook's rules serve, a key of `hooks/settings.py`. The other hooks' rules always hold.
-SETTING_BY_HOOK = {"git": "commits", "instructions": "writing_checks", "issues": "result_comments", "kb": "kb_notes",
-                   "sources": "source_checks", "verify": "verification", "writing": "writing_checks"}
 STARTED_BY_USER = re.compile(r"^disable-model-invocation: *true *$", re.M)
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 # A comment or a code block, where an import is only text.
@@ -56,7 +53,7 @@ def git_root(folder: Path) -> Path:
 
 def mechanism(relative: str) -> str | None:
     """The way the file at `relative`, a path from its repository's root, reaches the agent: "instructions", "rule", "skill",
-    "subagent", "command", "output style" or "hook rules". None for a file that instructs no agent."""
+    "subagent", "command" or "output style". None for a file that instructs no agent."""
     parts = Path(relative).parts
     if not parts or not parts[-1].endswith(".md"):
         return None
@@ -67,9 +64,7 @@ def mechanism(relative: str) -> str | None:
         folders = folders[len(folders) - folders[::-1].index(".claude"):]
     if folders[:1] == ("skills",) and len(folders) >= 2:
         return None if parts[-1] == "README.md" else "skill"
-    if folders and folders[0] in MECHANISM_BY_FOLDER:
-        return MECHANISM_BY_FOLDER[folders[0]]
-    return "hook rules" if len(folders) == 2 and folders[0] == "hooks" and parts[-1] == "rules.md" else None
+    return MECHANISM_BY_FOLDER.get(folders[0]) if folders else None
 
 
 def is_harness_path(relative: str) -> bool:
@@ -98,7 +93,7 @@ def harness_files(root: Path) -> list[str]:
 
 
 def guides_hook():
-    """The hook that injects the guides: it chooses the one on solutions for each project."""
+    """The hook that injects the guides: it reads the project's own rules on solutions."""
     sys.path.insert(0, str(PLUGIN / "hooks" / "guides"))
     import inject_guides  # noqa: PLC0415
 
@@ -111,12 +106,7 @@ def given_files(root: Path) -> list[Path]:
     sys.path.insert(0, str(PLUGIN / "hooks"))
     import settings  # noqa: PLC0415
 
-    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md"))
-              if guide != guides_hook().SOLUTIONS and not settings.is_file_off(f"rules/{guide.name}", root)]
-    if not guides_hook().scale_section(root):
-        guides.append(guides_hook().MVP if guides_hook().has_chosen_mvp(root) else guides_hook().SOLUTIONS)
-    hook_rules = [rules_file for rules_file in sorted((PLUGIN / "hooks").glob("*/rules.md"))
-                  if rules_file.parent.name not in SETTING_BY_HOOK or settings.is_on(SETTING_BY_HOOK[rules_file.parent.name], root)]
+    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md")) if not settings.is_file_off(f"rules/{guide.name}", root)]
     try:
         has_tracker = bool(settings.read_config(root).get("tracker"))
     except settings.Invalid:
@@ -124,17 +114,17 @@ def given_files(root: Path) -> list[Path]:
     skills = [skill for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md"))
               if not STARTED_BY_USER.search(skill.read_text(encoding="utf-8").partition("\n---\n")[0])]
     skill_files = [file for skill in skills for file in sorted(skill.parent.glob("*.md")) if has_tracker or file != ISSUE_RULES]
-    return guides + hook_rules + skill_files
+    return guides + skill_files
 
 
 def given_lines(root: Path) -> list[str]:
     """The rules kulmine writes for each session from the project's configuration, its tracker and its languages, and the
-    Scale section of its `PRODUCT.md`, which every session gets in place of the guide on solutions."""
+    Scale section of its `PRODUCT.md`, which every session gets in place of the last sections of the guide on solutions."""
     sys.path.insert(0, str(PLUGIN / "hooks" / "guides"))
     import inject_languages  # noqa: PLC0415
     import inject_tracker  # noqa: PLC0415
 
-    scale = guides_hook().scale_section(root) and guides_hook().solutions_rules(root, False)[0]
+    scale = guides_hook().scale_section(root) and guides_hook().solutions_rules(root, False)[-1]
     return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root), scale) if line]
 
 

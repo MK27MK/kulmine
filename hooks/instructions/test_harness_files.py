@@ -25,14 +25,14 @@ class HarnessPaths(unittest.TestCase):
                      "skills/checkout/payments.md", ".claude/skills/deploy/SKILL.md", ".claude/rules/tests.md",
                      "rules/behavior.md", "rules/payments/refunds.md", ".claude/rules/api/errors.md",
                      "agents/reviewer.md", ".claude/agents/reviewer.md", "output-styles/terse.md",
-                     ".claude/commands/ship.md", "hooks/chat/rules.md", "clients/till/.claude/rules/tests.md"):
+                     ".claude/commands/ship.md", "clients/till/.claude/rules/tests.md"):
             self.assertTrue(harness_files.is_harness_path(path), path)
 
     def test_each_harness_file_has_the_mechanism_that_brings_it_to_the_agent(self):
         for path, mechanism in {"docs/CLAUDE.md": "instructions", "skills/checkout/payments.md": "skill", ".claude/rules/api/errors.md": "rule",
                                 "clients/till/.claude/skills/verify/SKILL.md": "skill", "agents/reviewer.md": "subagent",
                                 ".claude/commands/ship.md": "command", "output-styles/terse.md": "output style",
-                                "hooks/chat/rules.md": "hook rules", "README.md": None}.items():
+                                "README.md": None}.items():
             self.assertEqual(harness_files.mechanism(path), mechanism, path)
 
     def test_docs_and_code_are_not_harness_files(self):
@@ -137,21 +137,16 @@ class Repository(unittest.TestCase):
 
     def test_the_given_rules_are_the_ones_of_the_parts_the_project_keeps_on(self):
         with_everything = self.given({"tracker": {"kind": "linear", "team": "SHOP"}})
-        for path in ("rules/behavior.md", "rules/kb.md", "hooks/chat/rules.md", "hooks/git/rules.md", "skills/config/issues.md"):
+        for path in ("rules/judgment.md", "rules/kb.md", "rules/replies.md", "rules/git.md", "skills/config/issues.md"):
             self.assertIn(path, with_everything)
         # A skill the user alone starts gives its rules to no other session.
         self.assertNotIn("skills/critique/SKILL.md", with_everything)
         with_less = self.given({"tracker": None, "settings": {"commits": "off", "kb_notes": "off"}})
         self.assertEqual(set(with_everything) - set(with_less),
-                         {"rules/kb.md", "hooks/kb/rules.md", "hooks/git/rules.md", "skills/config/issues.md"})
+                         {"rules/kb.md", "rules/git.md", "skills/config/issues.md"})
 
-    def test_the_given_rules_on_solutions_are_the_ones_the_sessions_get(self):
-        self.assertIn("rules/solutions.md", self.given({}))
-        with_mvp = self.given({"settings": {"solutions": "mvp"}})
-        self.assertIn("skills/config/mvp.md", with_mvp)
-        self.assertNotIn("rules/solutions.md", with_mvp)
+    def test_the_given_rules_hold_the_scale_the_project_chose(self):
         self.write("PRODUCT.md", "# Shop\n\n## Scale\n\nBuild for ten shops.\n")
-        self.assertNotIn("rules/solutions.md", self.given({}))
         self.assertIn("Build for ten shops.", self.command("given"))
 
     def test_an_import_in_a_comment_or_a_code_block_is_text(self):
@@ -168,13 +163,6 @@ class Repository(unittest.TestCase):
         self.assertEqual(self.command("claude-md", "--move"), [])
         self.assertEqual(self.read("docs/shop.md"), "- Sell pears.\n")
 
-    def test_each_hook_with_rules_serves_a_known_part(self):
-        sys.path.insert(0, str(HERE.parent))
-        import settings
-        self.assertLessEqual(set(harness_files.SETTING_BY_HOOK.values()), set(settings.SETTING_BY_KEY))
-        for hook in harness_files.SETTING_BY_HOOK:
-            self.assertTrue((HERE.parent / hook / "rules.md").is_file(), hook)
-
     def test_an_edit_of_a_harness_file_is_checked_against_the_harness_rules(self):
         import judge_text
         import judges
@@ -183,7 +171,7 @@ class Repository(unittest.TestCase):
             event = {"hook_event_name": "PostToolUse", "tool_name": "Edit",
                      "tool_input": {"file_path": str(file_path), "old_string": "", "new_string": "Ship it."}}
             self.assertIs(judge_text.judged_call(event)[0], judge, file_path.name)
-        self.assertIn("## Placement", judges.judge_prompt(judges.HARNESS_EDIT_JUDGE))
+        self.assertIn("# Harness files", judges.judge_prompt(judges.HARNESS_EDIT_JUDGE))
 
 
 if __name__ == "__main__":

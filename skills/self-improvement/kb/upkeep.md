@@ -4,25 +4,19 @@ A run makes the knowledge base (KB) easier to search and turns the user's ways o
 
 ## Structure
 
-- Leave an ordered part unchanged.
-- Give each field one folder and each subject one note, named with the words of a search.
-- Merge notes that repeat each other, with each fact, opinion and link in the user's words.
-- Leave the user's stubs and links to missing notes: they mark the edge of the user's knowledge.
+Give each field one folder and each subject one note, named with the words of a search, and leave an ordered part unchanged. Merge notes that repeat each other, with each fact, opinion and link in the user's words. Leave the user's stubs and links to missing notes: they mark the edge of the user's knowledge.
 
 ## KB skills from the user's notes
 
-- Put each way of working that holds for other tasks in the KB skill for its task by [kb-skill.md](../learning/kb-skill.md), with a link to the user's note, unless a primary source contradicts it.
-- Move to `skills/` a note of the user that guides a whole task, with its words, `author: user` and its `id` under `metadata`.
-- Bring the saved resources into the `0-resources` notes ([resources.md](resources.md)).
+Put each way of working that holds for other tasks in the KB skill for its task by [kb-skill.md](../learning/kb-skill.md), with a link to the user's note, unless a primary source contradicts it. When a note of the user guides a whole task, move it to `skills/` with its words, `author: user` and its `id` under `metadata`.
+
+Bring the saved resources into the `0-resources` notes ([resources.md](resources.md)).
 
 ## Gaps
 
 Fix the gaps `kulmine kb lint --ai` reports. It skips the archives listed in `.kulmine/lint-skipped.json` of your branch, as `{"folders": [...]}`.
 
-- Link an unlinked note from the sentence with its name, unless the name is there a common word with another meaning.
-- Leave a shared alias only on the note it names.
-- Write each missing one-line summary: the search reads it.
-- Keep the standard names `0-TODO`, `0-resources` and `SKILL`, though several notes share them.
+Link an unlinked note from the sentence with its name, unless the name is there a common word with another meaning. Leave a shared alias only on the note it names. Write each missing one-line summary, because the search reads it. Keep the standard names `0-TODO`, `0-resources` and `SKILL`, though several notes share them.
 
 ## Page
 

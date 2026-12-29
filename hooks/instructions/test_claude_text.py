@@ -86,7 +86,7 @@ class EditedClaudeFile(ClaudeTextCase):
     def test_the_first_edit_of_a_session_gets_the_place_and_the_rules_together(self) -> None:
         deny_reason = self.deny_reason("CLAUDE.md", session="s2", content="- Sell pears.\n")
         self.assertIn("AGENTS.md", deny_reason.partition("# Harness files")[0])
-        self.assertIn("## Placement", deny_reason)
+        self.assertIn("## Place", deny_reason)
         self.assertIsNone(self.deny_reason("AGENTS.md", session="s2", content="- Sell pears.\n"))
 
     def test_private_copied_ignored_and_linked_files_stay_out(self) -> None:

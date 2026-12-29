@@ -3,7 +3,7 @@
 
 `PreToolUse` on `Edit|Write|NotebookEdit`:
 
-- The script denies the first edit of a harness file in a session once, with the rules of `rules.md` beside this script as
+- The script denies the first edit of a harness file in a session once, with the guide on harness files (`RULES`) as
   the reason, so the agent writes the file knowing them and retries. The model check of `hooks/judge/judge_text.py` then
   reads every edit of a harness file against the same rules.
 - The script denies each edit that brings text into a `CLAUDE.md`, since the text belongs in its `AGENTS.md`. An edit that
@@ -22,17 +22,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
 import harness_files  # noqa: E402
+from hook_rules import source_text, without_ids  # noqa: E402
 from repository import is_scratch  # noqa: E402
 
-RULES = HERE / "rules.md"
+RULES = "rules/harness-files.md"
 STATE = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine") / "harness-guide"
-RULES_REASON = ("kulmine: {name} instructs an agent. Write it against these rules, then retry the edit. This reminder comes "
+RULES_REASON = ("kulmine: {name} instructs an agent. Write it by this guide, then retry the edit. This reminder comes "
                 "once a session.\n\n{rules}")
-PLACE_REASON = ("kulmine: HARNESS004, HARNESS005 A CLAUDE.md holds only the import of its AGENTS.md, so that every agent reads the same text. "
+PLACE_REASON = ("kulmine: HARNESS004 A CLAUDE.md holds only the import of its AGENTS.md, so that every agent reads the same text. "
                 "{move_step}Write your text in `{agents_file}`, and give `{claude_file}` the one line `{import_line}`.")
 MOVE_STEP = ("First run `kulmine harness claude-md --move {claude_file}`: it moves the text already there, with the user's "
              "approvals and comments. ")
-RULES_BESIDE_PLACE = "\n\nWrite it against these rules. This reminder comes once a session.\n\n{rules}"
+RULES_BESIDE_PLACE = "\n\nWrite it by this guide. This reminder comes once a session.\n\n{rules}"
 
 
 def marker(session: str) -> Path:
@@ -92,7 +93,7 @@ def denial(event: dict) -> dict | None:
     edited_file = cwd / edited_path
     deny_reason = place_reason(edited_file, tool_input, cwd)
     if is_first_edit(str(event.get("session_id") or ""), str(edited_file)):
-        rules = RULES.read_text(encoding="utf-8")
+        rules = without_ids(source_text(RULES))
         deny_reason = (deny_reason + RULES_BESIDE_PLACE.format(rules=rules) if deny_reason
                        else RULES_REASON.format(name=edited_file.name, rules=rules))
     if deny_reason is None:

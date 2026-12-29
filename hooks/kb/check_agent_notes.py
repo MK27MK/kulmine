@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the notes the agent writes for itself in its branch of the KB against `hooks/kb/rules.md`.
+"""Check the notes the agent writes for itself in its branch of the KB against the rules on them (`NOTE_RULES`).
 
 `PostToolUse` on `Edit|Write|Bash`: the note an edit wrote, or the notes in the commits a command made in the AI copy, the
 folder of the agent's branch. The commits also show the notes a script wrote, absent from the command's own words. Only
@@ -37,7 +37,9 @@ MAX_BLOCKS_PER_NOTE = 3
 REASON = ("kulmine: rewrite the notes you just wrote in your branch of the KB, by the rules in {rules}:\n\n{faults}")
 TRIAL = ("kulmine: you wrote {notes}. When a KB skill closes a learning phase, try it on another task before you finish, by "
          "\"KB skill\" in {learning_phase}.")
-LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "learning" / "learning.md"
+SELF_IMPROVEMENT = HOOKS.parent / "skills" / "self-improvement"
+NOTE_RULES = (SELF_IMPROVEMENT / "learning" / "kb-skill.md", SELF_IMPROVEMENT / "kb" / "resources.md")
+LEARNING_PHASE = SELF_IMPROVEMENT / "learning" / "learning.md"
 
 
 def committed_files(event: dict, copy: Path) -> list[Path]:
@@ -95,7 +97,7 @@ def hook_output(faults: dict[str, list[str]], state: dict) -> dict | None:
     note. Updates `state`."""
     listed_faults = "\n".join(f"- `{note}`: {fault}" for note, note_faults in faults.items() for fault in note_faults)
     if listed_faults:
-        return {"decision": "block", "reason": REASON.format(rules=HOOKS / "kb" / "rules.md", faults=listed_faults)}
+        return {"decision": "block", "reason": REASON.format(rules=" and ".join(map(str, NOTE_RULES)), faults=listed_faults)}
     reminded_notes = state.setdefault("reminded_notes", [])
     notes_to_try = [note for note in faults
                     if note not in reminded_notes and Path(note).name != kb.RESOURCES]

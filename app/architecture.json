@@ -47,15 +47,15 @@
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect My KB",
               "says": "Blocks the agent's edits to My KB.",
-              "rules": ["hooks/kb/rules.md#User's branch of the KB"]
+              "rules": ["rules/kb.md"]
             },
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
               "says": "Sends back a note in AI KB that is too long, a KB skill outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
-              "rules": ["hooks/kb/rules.md#Agent's notes in the KB"],
+              "rules": ["skills/self-improvement/learning/kb-skill.md", "skills/self-improvement/kb/resources.md"],
               "has_model": true,
-              "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
+              "files": ["hooks/kb/agent_notes.py"]
             }
           ]
         },
@@ -76,7 +76,7 @@
               "file": "hooks/kb/require_page_terms.py",
               "name": "Require a page's terms",
               "says": "Sends back a self-improvement page without its terms and their notes.",
-              "rules": ["hooks/kb/rules.md#Terms of a self-improvement page"]
+              "rules": ["skills/self-improvement/teaching/page.md"]
             }
           ]
         },
@@ -86,21 +86,16 @@
           "pieces": [
             {
               "file": "hooks/instructions/show_harness_rules.py",
-              "name": "Show the rules before editing",
-              "says": "Shows the agent the rules for harness files before its first edit of one, and sends text for a `CLAUDE.md` to its `AGENTS.md`.",
-              "rules": ["hooks/instructions/rules.md"],
-              "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
+              "name": "Show the guide before editing",
+              "says": "Shows the agent the guide on harness files before its first edit of one, and sends text for a `CLAUDE.md` to its `AGENTS.md`.",
+              "rules": ["rules/harness-files.md"],
+              "files": ["rules/harness-files.md", "hooks/instructions/harness_files.py"]
             },
             {
               "file": "skills/self-improvement/instructing-agents/harness.md",
               "name": "Harness review",
               "at": { "Tool": "The agent reviews all harness files when you ask." },
               "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice."
-            },
-            {
-              "file": "rules/common-errors.md",
-              "name": "Common AI errors",
-              "says": "Lists the errors agents repeat, for every agent to check its work against."
             }
           ]
         },
@@ -211,17 +206,12 @@
             {
               "file": "rules/solutions.md",
               "name": "Solutions",
-              "says": "Asks the agent for solutions that last. A Scale section in PRODUCT.md takes its place."
-            },
-            {
-              "file": "rules/behavior.md",
-              "name": "Behavior",
-              "says": "Tells the agent to follow the field's standard, or to give a reason to diverge."
+              "says": "Asks the agent to build only your request, to fix a fault everywhere it occurs and to follow the field's standard. A Scale section in PRODUCT.md takes the place of its long-term rules."
             },
             {
               "file": "hooks/guides/inject_guides.py",
               "name": "Load the guides",
-              "says": "Gives the agent the rules no hook can check.",
+              "says": "Gives the agent the guides it needs before its first step.",
               "at": {
                 "SessionStart": "Loads the guides, the chat rules, the commit rules and your choice on manual steps. In the cloud it adds the writing rules and the `kulmine` command.",
                 "SubagentStart": "Gives every subagent the guides.",
@@ -262,16 +252,15 @@
               }
             },
             {
-              "file": "rules/context.md",
-              "name": "Context guide",
-              "says": "Tells the agent to check an unreviewed claim against the code or its source."
+              "file": "rules/judgment.md",
+              "name": "Judgment",
+              "says": "Tells the agent to check each claim at its source, to disagree with a reason and to ask you only the decisions that are yours."
             },
             {
               "file": "hooks/context/deny_approval_writes.py",
               "name": "Protect your approvals",
               "says": "Blocks the agent from approving docs for you.",
-              "rules": ["hooks/context/rules.md"],
-              "files": ["hooks/context/rules.md"]
+              "rules": ["rules/judgment.md#Unreviewed texts"]
             }
           ]
         },
@@ -325,9 +314,9 @@
               "file": "hooks/verify/require_verification.py",
               "name": "Require the verifier",
               "says": "Keeps the turn open until the verifier passes the changed code. A model lets small changes and rough work through.",
-              "rules": ["hooks/verify/rules.md"],
+              "rules": ["rules/judgment.md#Verdict on finished work", "agents/verifier.md"],
               "has_model": true,
-              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py", "hooks/verify/rules.md"],
+              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py"],
               "at": {
                 "SessionStart": "Records the code at the start of the session.",
                 "UserPromptSubmit": "Records the code at the start of the turn.",
@@ -351,9 +340,9 @@
               "file": "hooks/stop/end_turn.py",
               "name": "End the turn",
               "says": "Runs the last checks and returns their findings together. While the reply checks are on, a model reads the reply too.",
-              "rules": ["hooks/chat/rules.md"],
+              "rules": ["rules/replies.md", "rules/judgment.md#Disagreement"],
               "has_model": true,
-              "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "hooks/chat/rules.md"]
+              "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "rules/replies.md"]
             },
             {
               "file": "hooks/chat/check_final_message.py",
@@ -371,13 +360,13 @@
               "file": "hooks/judge/judge_text.py",
               "name": "Judge the writing",
               "says": "Reads each text against the writing rules with a model, then checks the fixes with code.",
-              "rules": ["hooks/writing/rules.md#Writing", "hooks/writing/rules.md#Coding"],
+              "rules": ["rules/writing.md#Reader", "rules/writing.md#Sentences", "rules/writing.md#Headings and labels", "rules/naming.md", "skills/pages/SKILL.md"],
               "has_model": true,
               "at": {
                 "PreToolUse": "Reads a commit, a pull request, an issue or a comment before it goes out.",
                 "PostToolUse": "Reads the text just written in a file."
               },
-              "files": ["hooks/writing/rules.md"]
+              "files": ["rules/writing.md", "rules/naming.md"]
             },
             {
               "file": "hooks/writing/check_written_text.py",
@@ -389,7 +378,7 @@
               "file": "hooks/writing/deny_unchecked_shell_writes.py",
               "name": "Block unchecked shell writes",
               "says": "Blocks a shell command that would write a file without these checks.",
-              "rules": ["hooks/writing/rules.md#Shell commands"]
+              "rules": ["rules/writing.md#Tools"]
             }
           ]
         },
@@ -400,12 +389,11 @@
               "file": "hooks/sources/require_user_sources.py",
               "name": "Require your sources",
               "says": "Checks that the agent opened each source you gave.",
-              "rules": ["hooks/sources/rules.md"],
+              "rules": ["rules/judgment.md#Sources"],
               "at": {
                 "PreToolUse": "Blocks every edit while a source you gave fails to open.",
                 "Stop": "Asks the agent to open a source it skipped, and to name one that failed."
-              },
-              "files": ["hooks/sources/rules.md"]
+              }
             }
           ]
         },
@@ -416,9 +404,7 @@
             {
               "file": "hooks/docs/require_claude_docs.py",
               "name": "Require the docs",
-              "says": "Blocks edits to Claude Code's configuration until the session has read the docs.",
-              "files": ["hooks/docs/rules.md"],
-              "rules": ["hooks/docs/rules.md"]
+              "says": "Blocks edits to Claude Code's configuration until the session has read the docs."
             },
             {
               "file": "hooks/docs/mark_claude_docs_read.py",
@@ -476,8 +462,7 @@
               "file": "hooks/issues/require_result_comment.py",
               "name": "Require a result comment",
               "says": "Blocks an issue's move, or the pull request that closes it, while the comment with the result is missing.",
-              "files": ["hooks/issues/rules.md"],
-              "rules": ["hooks/issues/rules.md"]
+              "rules": ["skills/config/issues.md"]
             }
           ]
         },
@@ -488,8 +473,8 @@
               "file": "hooks/git/require_commit.py",
               "name": "Require a commit",
               "says": "Asks the agent once to commit the files it changed.",
-              "rules": ["hooks/git/rules.md#Commits"],
-              "files": ["hooks/git/rules.md"]
+              "rules": ["rules/git.md#Commits"],
+              "files": ["rules/git.md"]
             }
           ]
         },
@@ -510,7 +495,7 @@
               "file": "hooks/git/install_push_check.py",
               "name": "Install the push check",
               "says": "Adds the check for personal data to the repository's `pre-push` hook. Git runs it before each push, and it stops a push that would publish some.",
-              "rules": ["hooks/git/rules.md#Pushes"],
+              "rules": ["rules/git.md#Pushes"],
               "files": ["hooks/git/check_push.py", "hooks/git/personal_data.py"]
             }
           ]
@@ -521,10 +506,9 @@
           "pieces": [
             {
               "file": "hooks/schedules/require_skill_invocation.py",
-              "files": ["hooks/schedules/rules.md"],
               "name": "Require a skill",
               "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments.",
-              "rules": ["hooks/schedules/rules.md"]
+              "rules": ["skills/config/scheduled-tasks.md"]
             }
           ]
         },
@@ -551,8 +535,7 @@
       { "mechanism": "skill", "name": "Skills", "summary": "Explain one kind of task each. The agent reads a skill when a task needs it." },
       { "mechanism": "subagent", "name": "Subagents", "summary": "Work apart from the main agent, each with its own instructions." },
       { "mechanism": "command", "name": "Commands", "summary": "Send a saved prompt by name." },
-      { "mechanism": "output style", "name": "Output styles", "summary": "Shape the agent's replies." },
-      { "mechanism": "hook rules", "name": "Hook rules", "summary": "Tell the agent the rules the project's hooks check." }
+      { "mechanism": "output style", "name": "Output styles", "summary": "Shape the agent's replies." }
     ],
     "loads": {
       "always": { "at": ["SessionStart", "SubagentStart"], "says": "Loads whole when a session starts, and for most subagents." },

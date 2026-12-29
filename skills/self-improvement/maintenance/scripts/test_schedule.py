@@ -29,7 +29,8 @@ class ScheduleTest(unittest.TestCase):
                     self.assertEqual(printed_text, INSTRUCTIONS.read_text(encoding="utf-8"))
 
     def test_the_setup_recognizes_the_prompt(self):
-        prompt = re.search(r"with the prompt `(.+?)`", INSTRUCTIONS.read_text(encoding="utf-8"))[1]
+        text = (PLUGIN / "skills" / "config" / "scheduled-tasks.md").read_text(encoding="utf-8")
+        prompt = re.search(r"^\| Maintenance \|.+?\| `(.+?)` \|", text, re.M)[1]
         self.assertIn(f'MAINTENANCE_INVOCATION = "{prompt}"', (PLUGIN / "app" / "setup.py").read_text(encoding="utf-8"))
 
     def test_a_task_created_before_the_merge_of_the_skills_finds_the_instructions(self):

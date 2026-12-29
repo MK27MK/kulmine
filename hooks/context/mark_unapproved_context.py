@@ -4,7 +4,7 @@
 Context and its review status come from `skills/self-improvement/instructing-agents/scripts/approvals.py`: the sections of the project's
 markdown files and the terms of its glossary, each approved by a person in kulmine's web app or not. For a section with some
 approved elements (a paragraph, a list item, a table row) the hook names the others. The guide that
-unreviewed context is a proposal lives in `rules/context.md`; this hook supplies the data, and
+unreviewed context is a proposal lives in `rules/judgment.md`; this hook supplies the data, and
 `deny_approval_writes.py` keeps the agent from approving.
 
 `SessionStart` and `SubagentStart`: the unreviewed sections of `PRODUCT.md` (`PRODUCT`), whose text reaches the agent without

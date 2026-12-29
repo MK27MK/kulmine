@@ -20,16 +20,16 @@ The environment's setup script, which `kulmine cloud brief` writes from your con
 
 ## Hooks
 
-Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read `hooks/chat/rules.md`, `hooks/writing/rules.md`, `hooks/instructions/rules.md` and `hooks/kb/rules.md` each time they run. Two more questions go to a model: whether a change needs the verifier, in `hooks/verify/require_verification.py`, and whether the user asked for an opinion or an explanation, in `hooks/chat/check_final_message.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py`, `hooks/judge/judge_text.py` and `hooks/kb/check_agent_notes.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.
+Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. The model checks (`hooks/judge/judges.py`) read their rules from `rules/` and from two skills each time they run. Two more questions go to a model: whether a change needs the verifier, in `hooks/verify/require_verification.py`, and whether the user asked for an opinion or an explanation, in `hooks/chat/check_final_message.py`. No model check is a prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py`, `hooks/judge/judge_text.py` and `hooks/kb/check_agent_notes.py` call them with `claude -p`, recheck only the first findings and cap the blocks per turn.
 
-Each bullet of a hook's `rules.md` is one rule and opens with its id, like the code of a lint rule: "- `TEXT014` Don't use em dashes." Hooks and model checks name the broken rule by its id in their feedback, and the app lists the rules from the bullets, under Rules on the Architecture screen. Write a new rule there first, also when only code checks it:
+The rules are in `rules/`, in the skill for one kind of work and in `agents/`, and [rules/harness-files.md](rules/harness-files.md) is the guide to their form and place. A passage a check reads, a paragraph or a table row, ends with its id, like the code of a lint rule: "Don't use em dashes. `TEXT014`". Hooks and model checks name the broken rule by its id in their feedback, and the app lists the rules with an id, under Rules on the Architecture screen. Write a new rule in its file first, also when only code checks it:
 
-- Give it the next number of its group.
+- Give a passage that no check read before the next number of its group.
 - Keep the id when you reword or move the rule, and leave the number of a deleted rule unused: old feedback and logs cite it.
 - Cite the id in the message of the script that checks the rule. From the citation the app knows that code checks it.
 - Add the id to `left_out` in `hooks/judge/judges.py` when a model check reads that file but leaves the rule to the code.
 
-`hooks/hook_rules.py` reads the ids, and `hooks/test_hook_rules.py` finds a rule without an id and a hook that blocks without naming a rule.
+`hooks/hook_rules.py` reads the ids, and `hooks/test_hook_rules.py` finds a misplaced or repeated id and a hook that blocks without naming a rule.
 
 Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it. Never block the end of a turn from a hook of its own: add the check to `hooks/stop/end_turn.py`, which caps the attempts per turn.
 
@@ -43,7 +43,7 @@ Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/
 
 ## Map of kulmine
 
-The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file that acts on the agent: a hook, a guide, a skill, a subagent or a mod. A new one needs an entry there, and so does a new section of a `rules.md`, in the `rules` of its hook: `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
+The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file that acts on the agent: a hook, a guide, a skill, a subagent or a mod. A new one needs an entry there, and so does a new section with an id, in the `rules` of its hook: `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
 

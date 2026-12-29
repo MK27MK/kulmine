@@ -2,8 +2,8 @@
 """Deny every write to the record of the texts a person approved: only a person approves, in kulmine's web app.
 
 `PreToolUse` on `Edit|Write|Bash`: denies a write to `.kulmine/approvals.json` (a file tool, a Bash step that names
-the file and writes, a copy onto it) and a call to the pages' approve endpoints, with the approval rules of `rules.md`
-as the reason. No off switch: the guard keeps an approval a person's.
+the file and writes, a copy onto it) and a call to the pages' approve endpoints, with the rule on approvals of
+`rules/judgment.md` as the reason. No off switch: the guard keeps an approval a person's.
 """
 
 import json
@@ -39,8 +39,8 @@ def writes_approvals(tool_name: str, tool_input: dict) -> bool:
 
 
 def deny_reason() -> str:
-    """The approval rules of `rules.md`, as the reason the agent reads when the write is denied."""
-    return "kulmine: " + " ".join(f"{rule_id} {text_of(rule_id)}" for rule_id in ("APPROVAL001", "APPROVAL002"))
+    """The rule on approvals, as the reason the agent reads when the write is denied."""
+    return f"kulmine: APPROVAL001 {text_of('APPROVAL001')}"
 
 
 def main() -> None:

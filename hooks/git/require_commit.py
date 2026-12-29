@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Hold a turn while files its session changed are uncommitted, since only a commit leads a change back to its session.
 
-`hooks/stop/end_turn.py` runs this check after the verifier. The rules the agent reads are in `rules.md` beside this
-script; `guides/inject_guides.py` gives them to the main session at its start, so it can commit before it writes its
+`hooks/stop/end_turn.py` runs this check after the verifier. The rules the agent reads are in `rules/git.md`;
+`guides/inject_guides.py` gives them to the main session at its start, so it can commit before it writes its
 reply. `commits` in `hooks/settings.py` turns both off.
 
 - **Changes.** A file counts when git shows it as changed and this session, its subagents included, wrote it last

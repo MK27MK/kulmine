@@ -149,7 +149,7 @@ class Architecture(unittest.TestCase):
     def rules(self) -> dict[str, dict]:
         """Each rule on the map, by its id, as the project has it now."""
         rules = [rule for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"] for rule in part["rules"]]
-        self.assertEqual(len({rule["id"] for rule in rules}), len(rules), "name each section of a rules.md in one piece of app/architecture.json")
+        self.assertEqual(len({rule["id"] for rule in rules}), len(rules), "name each section with rules in one piece of app/architecture.json")
         return {rule["id"]: rule for rule in rules}
 
     def test_every_rule_of_the_hooks_is_on_the_map_once(self) -> None:
@@ -162,12 +162,12 @@ class Architecture(unittest.TestCase):
                 ("CHAT013", "hook", ["hooks/chat/check_final_message.py"]),
                 ("TEXT002", "model", ["hooks/stop/end_turn.py", "hooks/judge/judge_text.py"]),
                 ("NAME007", "hook", ["hooks/writing/check_written_text.py", "hooks/judge/judge_text.py"]),
-                ("KB010", "hook", ["hooks/kb/check_agent_notes.py"]), ("COMMIT002", "guide", [])):
+                ("KB010", "hook", ["hooks/kb/check_agent_notes.py"]), ("TASK004", "guide", [])):
             with self.subTest(rule_id):
                 self.assertEqual((rules[rule_id]["kind"], [check["file"] for check in rules[rule_id]["checks"]]), (kind, files))
-        self.assertEqual(rules["COMMIT002"]["told_by"], "hooks/git/require_commit.py")
+        self.assertEqual(rules["TASK004"]["told_by"], "hooks/schedules/require_skill_invocation.py")
         self.assertEqual((rules["TEXT014"]["path"], rules["TEXT014"]["section"], rules["TEXT014"]["text"]),
-                         ("hooks/writing/rules.md", "Writing › Sentences", "Don't use em dashes."))
+                         ("rules/writing.md", "Writing › Sentences", "Don't use em dashes."))
 
     def test_a_rule_is_off_once_the_project_turned_off_each_of_its_checks(self) -> None:
         def ids_off() -> set[str]:
@@ -176,14 +176,14 @@ class Architecture(unittest.TestCase):
         settings.choose(self.root, "writing_checks", "off")
         # The model still reads the final message against the writing rules, and code still finds its em dashes.
         self.assertIn("NAME001", ids_off())
-        self.assertFalse({"TEXT002", "TEXT008", "TEXT014"} & ids_off())
-        self.assertEqual([self.rules()[rule_id]["kind"] for rule_id in ("TEXT008", "TEXT014", "NAME007")], ["model", "hook", "hook"])
+        self.assertFalse({"TEXT002", "TEXT005", "TEXT014"} & ids_off())
+        self.assertEqual([self.rules()[rule_id]["kind"] for rule_id in ("TEXT005", "TEXT014", "NAME007")], ["model", "hook", "hook"])
         settings.choose(self.root, "reply_checks", "off")
         self.assertLessEqual({"TEXT002", "TEXT014", "CHAT005", "CHAT013"}, ids_off())
-        self.assertFalse({"KB019", "PUSH001", "COMMIT002"} & ids_off())
+        self.assertFalse({"KB019", "PUSH001", "COMMIT001"} & ids_off())
         for key in ("push_check", "commits"):
             settings.choose(self.root, key, "off")
-        self.assertLessEqual({"PUSH001", "COMMIT001", "COMMIT002"}, ids_off())
+        self.assertLessEqual({"PUSH001", "COMMIT001"}, ids_off())
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")
@@ -230,12 +230,12 @@ class HarnessFilesOnTheMap(unittest.TestCase):
             ".claude/skills/stock/shelves.md": "# Shelves\n",
             ".claude/skills/close/SKILL.md": "---\nname: close\ndisable-model-invocation: true\n---\n# Close\n",
             ".claude/agents/cashier.md": "---\nname: cashier\n---\nCount.\n", ".claude/commands/open.md": "Open the shop.\n",
-            "hooks/till/rules.md": "# Till\n", "docs/prices.md": "# Prices\n"})
+            "docs/prices.md": "# Prices\n"})
         at_start, on_message, at_work = ["SessionStart", "SubagentStart"], ["UserPromptSubmit"], ["Tool"]
         for path, moments in {
                 "CLAUDE.md": at_start, "AGENTS.md": at_start, "till/CLAUDE.md": at_work, ".claude/rules/tone.md": at_start,
                 ".claude/rules/tests.md": at_work, ".claude/skills/stock/SKILL.md": at_work, ".claude/skills/close/SKILL.md": on_message,
-                ".claude/agents/cashier.md": at_work, ".claude/commands/open.md": [*on_message, *at_work], "hooks/till/rules.md": []}.items():
+                ".claude/agents/cashier.md": at_work, ".claude/commands/open.md": [*on_message, *at_work]}.items():
             self.assertEqual(self.moments(path), moments, path)
         pieces = self.own_pieces()
         self.assertNotIn("docs/prices.md", pieces)
@@ -262,7 +262,7 @@ class HarnessFilesOnTheMap(unittest.TestCase):
     def test_in_a_checkout_of_kulmine_each_harness_file_is_on_the_map_once(self) -> None:
         shutil.copytree(PLUGIN, self.root, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__", ".claude"))
         paths = architecture.approvals.context_files(self.root, is_harness=True)
-        self.assertIn("rules/context.md", paths)
+        self.assertIn("rules/judgment.md", paths)
         whole_map = architecture.snapshot(self.root)
         parts = [part for layer in whole_map["layers"] for part in layer["parts"]]
         managed = [path for part in parts for piece in part["pieces"] for path in piece["managed"]]
@@ -270,11 +270,11 @@ class HarnessFilesOnTheMap(unittest.TestCase):
         self.assertEqual(sorted(self.own_pieces()), ["AGENTS.md", "CLAUDE.md"])
 
     def test_the_map_of_another_project_offers_none_of_kulmines_files(self) -> None:
-        self.write(**{"rules/context.md": "- Mine.\n"})
+        self.write(**{"rules/judgment.md": "- Mine.\n"})
         whole_map = architecture.snapshot(self.root)
         self.assertEqual([piece["managed"] for layer in whole_map["layers"] if not layer["is_project"] for part in layer["parts"]
                           for piece in part["pieces"] if piece["managed"]], [])
-        self.assertEqual(list(self.own_pieces()), ["rules/context.md"])
+        self.assertEqual(list(self.own_pieces()), ["rules/judgment.md"])
 
 
 if __name__ == "__main__":

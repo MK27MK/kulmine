@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
 """The model judges of the rules only a model can check, and the prompts they get.
 
-Each hook keeps the rules it enforces in its own `rules.md`, and the agent meets them only as the hook's feedback.
-Code checks what it can compute (`hooks/chat/check_final_message.py`, `hooks/writing/check_written_text.py`,
-`hooks/writing/deny_unchecked_shell_writes.py`, `hooks/context/deny_approval_writes.py`); a model judges the rest of
-`hooks/chat/rules.md` and `hooks/writing/rules.md` at the point where each text leaves the agent:
+Code checks the rules it can compute (`hooks/chat/check_final_message.py`, `hooks/writing/check_written_text.py`,
+`hooks/writing/deny_unchecked_shell_writes.py`, `hooks/context/deny_approval_writes.py`); a model judges the rest at the
+point where each text leaves the agent:
 
-- `STOP_JUDGE`: the chat message that ends the turn, against the chat rules and the writing rules
+- `STOP_JUDGE`: the chat message that ends the turn, against the rules on replies, on disagreement and on writing
   (`hooks/stop/end_turn.py`).
-- `EDIT_JUDGE`: the text an edit adds to a file, against the writing rules, the coding rules and the chat rules' page
-  section, chosen by the file's type (`hooks/judge/judge_text.py`).
-- `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the writing
-  rules and the rules for instructing agents (`hooks/instructions/rules.md`), chosen by the file's path in code
-  (`hooks/instructions/harness_files.py`).
-- `KB_SKILL_JUDGE`: the KB skills the agent writes in its branch of the user's KB, against the rules for the agent's
-  notes (`hooks/kb/rules.md`), whole and after each edit or commit (`hooks/kb/check_agent_notes.py`).
+- `EDIT_JUDGE`: the text an edit adds to a file, against the rules on writing, on names and on the reader of a page, chosen
+  by the file's type (`hooks/judge/judge_text.py`).
+- `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the rules on
+  writing and on harness files, chosen by the file's path in code (`hooks/instructions/harness_files.py`).
+- `KB_SKILL_JUDGE`: the KB skills the agent writes in its branch of the user's KB, against the guide on them, whole and
+  after each edit or commit (`hooks/kb/check_agent_notes.py`).
 - `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
   comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
@@ -33,10 +31,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "hooks"), str(ROOT / "hooks" / "chat")]
 from check_final_message import MAX_ANSWER_CHARS, MAX_PAGE_CHARS, MAX_REPORT_CHARS  # noqa: E402
-from hook_rules import CHAT, CODING, WRITING, source_text  # noqa: E402
+from hook_rules import NAMING, REPLIES, WRITING, source_text  # noqa: E402
 
-PAGE = f"{CHAT}#HTML pages"
-HARNESS = "hooks/instructions/rules.md"
+DISAGREEMENT = "rules/judgment.md#Disagreement"
+HARNESS = "rules/harness-files.md"
+KB_SKILLS = "skills/self-improvement/learning/kb-skill.md"
+PAGE = "skills/pages/SKILL.md#Reader"
 
 FRAME = """You are kulmine's judge. kulmine promises its user that {surface} follows the rules below. Judge only {target}, and only against these rules.
 
@@ -62,8 +62,8 @@ STOP_JUDGE = {
               "user typed this turn",
     "hook": "hooks/stop/end_turn.py",
     "setting": "reply_checks",
-    "sources": [CHAT, WRITING],
-    "left_out": ["CHAT004", "CHAT008", "CHAT009", "CHAT010", "CHAT011", "CHAT012", "CHAT013", "TEXT014"],
+    "sources": [REPLIES, DISAGREEMENT, WRITING],
+    "left_out": ["CHAT004", "CHAT008", "CHAT010", "CHAT012", "CHAT013", "SHELL001", "TEXT014"],
     "scope": ("Code already checks the words of the `>` quotes: leave those out. The message is written in the user's language; "
               "judge it in that language. "
               "Never ask to cut the subject of the user's request: a message about hooks answers a request about hooks. "
@@ -89,11 +89,11 @@ EDIT_JUDGE = {
     "surface": "every file the agent writes",
     "target": "the text this edit added: `tool_input.new_string` for an Edit, `tool_input.content` for a Write",
     "hook": "hooks/judge/judge_text.py",
-    "sources": [WRITING, CODING, PAGE],
-    "left_out": ["TEXT014", "NAME010"],
+    "sources": [WRITING, NAMING, PAGE],
+    "left_out": ["CHAT004", "NAME010", "SHELL001", "TEXT014"],
     "scope": ("Pick the rules by the extension of `tool_input.file_path`: Markdown and HTML against the writing "
-              "rules, and an HTML page also against the page section of the chat rules, judging its visible text and "
-              "not its markup, scripts or styles; code against the coding rules, and its comments and user-facing "
+              "rules, and an HTML page also against the rule on the reader of a page, judging its visible text and "
+              "not its markup, scripts or styles; code against the rules on names, and its comments and user-facing "
               "strings against the writing rules; JSON against the writing rules, judging only the "
               "values a person reads. For an Edit, judge only the words of `new_string` that `tool_input.old_string` did not have. "
               "When the hook input has `new_hook_name`, the edit created that file in a folder of agent "
@@ -112,9 +112,9 @@ HARNESS_EDIT_JUDGE = {
     "target": EDIT_JUDGE["target"],
     "hook": "hooks/judge/judge_text.py",
     "sources": [WRITING, HARNESS],
-    "left_out": ["TEXT014"],
+    "left_out": ["CHAT004", "SHELL001", "TEXT014"],
     "scope": ("The file at `tool_input.file_path` instructs an agent: judge the added text against the writing rules "
-              "and the harness file rules. A placement rule is broken only when the added text itself shows it, "
+              "and the rules on harness files. A rule on the place of a text is broken only when the added text itself shows it, "
               "since you see this edit and not the other files. For an Edit, judge only the words of `new_string` "
               "that `tool_input.old_string` did not have. "
               + KNOWN_IDS_PASS + LISTED_VIOLATIONS),
@@ -128,9 +128,8 @@ KB_SKILL_JUDGE = {
     "surface": "the KB skills the agent keeps for its next sessions",
     "target": "`note`, the whole text of a KB skill: the instructions for one kind of task, with or without phases",
     "hook": "hooks/kb/check_agent_notes.py",
-    "sources": ["hooks/kb/rules.md#KB skills"],
-    # The judge reads the text below the frontmatter. KB004 is about the description, so it has no check.
-    "left_out": ["KB001", "KB002", "KB003", "KB004", "KB005", "KB009", "KB010", "KB011", "KB012", "KB017"],
+    "sources": [KB_SKILLS],
+    "left_out": ["KB001", "KB003", "KB005", "KB009", "KB010", "KB011", "KB017"],
     "scope": ("Judge the text below the frontmatter, in its own language. A line breaks the rules when it tells the story of "
               "one task (its client, its files, its measurements before and after, its votes or its defects), or when it "
               "holds only for that task's material without saying so. These are fine: a step, a question a phase asks, a threshold for "
@@ -148,7 +147,7 @@ PUBLISH_JUDGE = {
                "or release's title and body, or the comment's or document's text in `tool_input`"),
     "hook": "hooks/judge/judge_text.py",
     "sources": [WRITING],
-    "left_out": [],
+    "left_out": ["CHAT004", "SHELL001"],
     "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. The markers of a commit convention "
               "are identifiers too, known to their readers: a prefix such as `fix(api):`, the label in parentheses "
               "that ends a subject, a trailer such as `Fixes ABC-12`. " + KNOWN_IDS_PASS + "A call that publishes no "

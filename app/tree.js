@@ -28,11 +28,9 @@ export function followHeadHeight(pane) {
 
 export const folderOf = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 export const nameOf = path => path.slice(path.lastIndexOf("/") + 1);
-// The files of several folders have these names.
-const REPEATED_NAMES = ["SKILL.md", "rules.md"];
-/** The name of the file at `path`, after its folder when the name alone is ambiguous or repeats `title`. */
+/** The name of the file at `path`, after its folder when several folders have a file of that name or it repeats `title`. */
 export function shortPath(path, title) {
-  const fileName = nameOf(path), isAmbiguous = REPEATED_NAMES.includes(fileName) || fileName === title;
+  const fileName = nameOf(path), isAmbiguous = fileName === "SKILL.md" || fileName === title;
   return isAmbiguous && folderOf(path) ? `${nameOf(folderOf(path))}/${fileName}` : fileName;
 }
 export const byName =(first, second) => first.localeCompare(second, undefined, {numeric: true, sensitivity: "base"});
