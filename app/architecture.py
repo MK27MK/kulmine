@@ -6,7 +6,8 @@ the part of kulmine they belong to.
 `architecture.json` holds the words. Code computes the rest, so the map can't drift from the plugin: the moments and the
 tools of a hook come from `hooks/hooks.json` and from the scripts `hooks/stop/end_turn.py` runs, the files of a skill from its
 folder, the person or agent that starts a skill from its frontmatter, the parts the project turned off from
-`hooks/settings.py`, and the rules of the hooks from their `rules.md` files, each with the hooks that check it (`rule_checks`).
+`hooks/settings.py`, and the rules with an id from `rules/`, `skills/` and `agents/` (`hooks/hook_rules.py`), each with the hooks
+that check it (`rule_checks`).
 `test_architecture.py` fails when the map misses a file that acts on the agent, or a rule of the plugin.
 """
 
@@ -182,7 +183,7 @@ def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]
             checks_on = [check for check in checks if not check["is_off"]]
             kind = "guide" if not checks else "model" if all(check["has_model"] for check in checks_on or checks) else "hook"
             is_off = not checks_on if checks else settings.is_file_off(hook, root)
-            source_rules.append({"id": rule["id"], "text": rule["text"], "path": path, "section": section.key, "heading": section.heading,
+            source_rules.append({"id": rule["id"], "text": hook_rules.rule_text(rule), "path": path, "section": section.key, "heading": section.heading,
                                  "kind": kind, "checks": checks, "told_by": hook, "is_off": is_off})
     return source_rules
 
@@ -234,15 +235,15 @@ def way_to_load(path: str, mechanism: str, root: Path) -> str:
         return "typed" if file.name == "SKILL.md" and is_started_by_user(file) else "skill"
     if mechanism == "command":
         return "typed" if is_started_by_user(file) else "command"
-    return {"subagent": "subagent", "output style": "style", "hook rules": "unloaded"}[mechanism]
+    return {"subagent": "subagent", "output style": "style"}[mechanism]
 
 
 def project_piece(files: list[str], mechanism: str, root: Path, loads: dict) -> dict:
     """One harness file of the project, or the files of one of its skills, its instructions first."""
     file = files[0]
     path, folder = Path(file), folder_of(file)
-    name = {"instructions": folder or "Whole project", "skill": skill_folder(file).name, "command": f"/{path.stem}",
-            "hook rules": path.parent.name}.get(mechanism, path.stem)
+    name = {"instructions": folder or "Whole project", "skill": skill_folder(file).name, "command": f"/{path.stem}"}.get(
+        mechanism, path.stem)
     load = loads[way_to_load(file, mechanism, root)]
     says = load["says"].format(folder=folder, name=name.lstrip("/"), paths=frontmatter_value(root / file, "paths"))
     description = re.split(r"(?<=[.!?])\s", frontmatter_value(root / file, "description"))[0]

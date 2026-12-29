@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Check the notes the agent writes for itself in its branch of the KB against `hooks/kb/rules.md`.
+"""Check the notes the agent writes for itself in its branch of the KB against the rules on them (`NOTE_RULES`).
 
 `PostToolUse` on `Edit|Write|Bash`: the note an edit wrote, or the notes in the commits a command made in the AI copy, the
 folder of the agent's branch. The commits also show the notes a script wrote, absent from the command's own words. Only
 the agent's own notes count (`agent_notes.kind_of`).
 
 Code checks the place, the frontmatter and the links of a KB skill, and the uses of a `0-resources` note
-(`agent_notes.measured_faults`, with the id of each broken rule: `KB001`, `KB002`, `KB003`, `KB005`, `KB009`, `KB018`).
-The text of a KB skill is free: its results judge it. A version already checked is
-skipped when a commit brings it back. After `MAX_BLOCKS_PER_NOTE` blocks in a turn the note passes, and its open faults
-go to the log of `judge_text.py`.
+(`agent_notes.measured_faults`, with the id of each broken rule: `KB001`, `KB003`, `KB005`, `KB009`, `KB018`).
+The text of a KB skill is free: its results judge it. A version already checked is skipped when a commit brings it
+back. After `MAX_BLOCKS_PER_NOTE` blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`.
 """
 
 from __future__ import annotations
@@ -32,6 +31,8 @@ from transcript import turn_id  # noqa: E402
 
 MAX_BLOCKS_PER_NOTE = 3
 REASON = ("kulmine: rewrite the notes you just wrote in your branch of the KB, by the rules in {rules}:\n\n{faults}")
+SELF_IMPROVEMENT = HOOKS.parent / "skills" / "self-improvement"
+NOTE_RULES = (SELF_IMPROVEMENT / "learning" / "kb-skill.md", SELF_IMPROVEMENT / "kb" / "resources.md")
 
 
 def committed_files(event: dict, copy: Path) -> list[Path]:
@@ -46,7 +47,7 @@ def committed_files(event: dict, copy: Path) -> list[Path]:
 
 
 def faults_by_note(event: dict, copy: Path, state: dict) -> dict[str, list[str]]:
-    """The faults to send back for each note this call wrote. Updates `state`."""
+    """The faults to send back for each note this call wrote, an empty list for a note without any. Updates `state`."""
     is_command = event.get("tool_name") == "Bash"
     files = committed_files(event, copy) if is_command else [Path(str((event.get("tool_input") or {}).get("file_path") or ""))]
     faults_to_send = {}
@@ -77,7 +78,7 @@ def hook_output(faults: dict[str, list[str]]) -> dict | None:
     if not faults:
         return None
     listed_faults = "\n".join(f"- `{note}`: {fault}" for note, note_faults in faults.items() for fault in note_faults)
-    return {"decision": "block", "reason": REASON.format(rules=HOOKS / "kb" / "rules.md", faults=listed_faults)}
+    return {"decision": "block", "reason": REASON.format(rules=" and ".join(map(str, NOTE_RULES)), faults=listed_faults)}
 
 
 def main() -> None:

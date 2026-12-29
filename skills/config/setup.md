@@ -9,26 +9,27 @@
 | `commit` | [App changes](#app-changes) |
 | A question on the parts left | None: name the unfinished parts, `missing` or with open questions, each with its `benefit` |
 
-- Do in one go all unfinished parts of the step. In each `action`, a `request` is your work, a `screen` is the user's.
-- Report the result in one sentence, with the next step and its `benefit`, or the address `kulmine open settings` prints when none is left.
-- Run `kulmine setup skip <key>` only on the user's word.
-- Give the user a `kulmine` command with the full path `command -v kulmine` prints.
+Do in one go all unfinished parts of the step. In each `action`, a `request` is your work, a `screen` is the user's. Report the result in one sentence, with the next step and its `benefit`, or the address `kulmine open settings` prints when none is left.
+
+Run `kulmine setup skip <key>` only on the user's word: it declines a part for them. Give the user a `kulmine` command with the full path `command -v kulmine` prints, since their terminal may lack the short one.
 
 ## Your work
 
-- **`product`, `design`, `security`:** [project-files.md](project-files.md).
-- **`glossary`:** `kulmine:domain-modeling`.
-- **`verify`:** [verify-skill.md](verify-skill.md).
-- **`cloud`:** [cloud-sessions.md](cloud-sessions.md).
-- **`maintenance`:** "Schedule" in [maintenance.md](../self-improvement/maintenance/maintenance.md). Without the tool `create_scheduled_task`, ask the user to type `/kulmine:config maintenance` in the Claude desktop app.
+| Part | Instructions |
+|---|---|
+| `product`, `design`, `security` | [project-files.md](project-files.md) |
+| `glossary` | `kulmine:domain-modeling` |
+| `verify` | [verify-skill.md](verify-skill.md) |
+| `cloud` | [cloud-sessions.md](cloud-sessions.md) |
+| `maintenance` | The row on maintenance in [scheduled-tasks.md](scheduled-tasks.md). Without the tool `create_scheduled_task`, ask the user to type `/kulmine:config maintenance` in the Claude desktop app. |
 
 Write every missing file first, then ask all their open questions together with `kulmine:interviewing`. Commit the files, and give the user the address `kulmine review` prints, to approve them.
 
 ## User's work
 
-- Open the screen with `kulmine open '<screen without its first slash>' --open`, and name the choice or the sign-in to make there.
-- Leave secrets to the screen: one typed in the chat stays in the transcript.
-- After `linear` or `linear_sign_in`, do "Your steps" in [linear-configuration.md](linear-configuration.md).
+Open the screen with `kulmine open '<screen without its first slash>' --open`, and name the choice or the sign-in to make there. Leave secrets to the screen: one typed in the chat stays in the transcript.
+
+After `linear` or `linear_sign_in`, do "Your steps" in [linear-configuration.md](linear-configuration.md).
 
 ## App changes
 

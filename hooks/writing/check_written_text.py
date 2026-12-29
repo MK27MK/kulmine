@@ -9,7 +9,7 @@ pages a command wrote (`hooks/written_pages.py`):
   `stand_ins.py`);
 - the headings and labels of the same files: an opening article ("The run") and a possessive without its noun ("The
   project's", `label_faults.py`), unless the file already had the label;
-- code (`CODE_SUFFIXES`): a variable named with a forbidden name (the `Forbidden names` section of `rules.md`) or a
+- code (`CODE_SUFFIXES`): a variable named with a forbidden name (`NAME010` in `rules/naming.md`) or a
   single letter, as an assignment at the start of a line (tuple targets included), a loop variable or a `with` or
   `except` alias, unless the text the edit replaced already had it.
 
@@ -17,9 +17,8 @@ An em dash, a label or a name the user typed this turn passes: the user dictated
 pass too: they have no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
 it into the project.
 
-The rules live in `rules.md` beside this script; the agent meets them only through this hook and the model checks.
-
-A model checks the rest of the rules (`hooks/judge/judges.py`).
+The rules are in `rules/writing.md` and `rules/naming.md`; outside the cloud the agent meets them only through this hook and
+the model checks (`hooks/judge/judges.py`), which read the rest of the rules.
 """
 
 import json
@@ -117,7 +116,7 @@ def problems(file_path: str, new_text: str, old_text: str = "", user_words: str 
     if phrases:
         return [f"TEXT022, {stand_in_problem(list(dict.fromkeys(phrases)))}"]
     if labels:
-        broken_rules = sorted({"TEXT010" if bare_possessive(label) else "TEXT008" for label in labels})
+        broken_rules = sorted({"TEXT010" if bare_possessive(label) else "TEXT005" for label in labels})
         return [f"{', '.join(broken_rules)}, {label_problem(labels)}"]
     if suffix in CODE_SUFFIXES:
         dictated = set(re.findall(r"\w+", user_words))

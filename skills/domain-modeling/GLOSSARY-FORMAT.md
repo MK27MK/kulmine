@@ -13,11 +13,9 @@ A request for payment sent to a customer after delivery.
 _Avoid_: Bill, payment request
 ```
 
-- Pick the best of several words for a concept, and list the others under `_Avoid_`.
-- List under `_Aliases_` the short forms and spellings the project uses freely for the term.
-- Give each name to one term only.
-- Define the term in one or two sentences, by its nature.
-- Include only terms specific to the project: a timeout is general programming.
+Pick the best of several words for a concept, and list the others under `_Avoid_`. List under `_Aliases_` the short forms and spellings the project uses freely for the term. Give each name to one term only.
+
+Define the term in one or two sentences, by its nature. Include only terms specific to the project: a timeout is general programming.
 
 ## Several contexts
 

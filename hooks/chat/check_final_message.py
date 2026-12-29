@@ -167,7 +167,7 @@ def always_problems(text: str, prompt: str, is_retry: bool = False, team: str | 
     if phrases:
         found.append(f"breaks TEXT022 with {stand_in_problem(phrases)}")
     if prose_of(text).count("?") >= 2:
-        found.append("has two or more questions (CHAT027): ask the ones meant for the user in a page with "
+        found.append("has two or more questions (CHAT002): ask the ones meant for the user in a page with "
                      "`kulmine:interviewing`, and state the point of a rhetorical one instead of asking it")
     if prompt:
         typed = own_words(prompt)
@@ -189,7 +189,7 @@ def page_problems(text: str, words: str) -> list[str]:
     found = []
     lines = prose.splitlines()
     if any(LIST.match(line) or HEADING.match(line) or TABLE.match(line) for line in lines):
-        found.append("contains a list, a heading or a table (CHAT009)")
+        found.append("contains a list, a heading or a table (CHAT008)")
     n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
     if n_of_chars > MAX_PAGE_CHARS:
         found.append(f"is {n_of_chars} characters long, over the limit of {MAX_PAGE_CHARS} (CHAT008)")
@@ -206,9 +206,9 @@ def problems(text: str, is_report: bool) -> list[str]:
     lines = prose.splitlines()
     if is_report:
         if any(HEADING.match(line) for line in lines):
-            found.append("contains a heading (CHAT011)")
+            found.append("contains a heading (CHAT010)")
         if any(TABLE.match(line) for line in lines):
-            found.append("contains a table (CHAT011)")
+            found.append("contains a table (CHAT010)")
     n_of_chars = len(re.sub(r"\s+", " ", prose).strip())
     limit, rule_id = (MAX_REPORT_CHARS, "CHAT010") if is_report else (MAX_ANSWER_CHARS, "CHAT012")
     if n_of_chars > limit:

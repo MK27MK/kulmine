@@ -1,4 +1,5 @@
-"""The notes the agent writes for itself in its branch of the KB, and the limits of `hooks/kb/rules.md` code can measure.
+"""The notes the agent writes for itself in its branch of the KB, and the limits code can measure,
+from `learning/kb-skill.md` and `kb/resources.md` of the self-improvement skill.
 
 Two kinds of note are the agent's own: the KB skill, which teaches an agent to carry out one kind of task, and the
 `0-resources` note, the list of a field's resources. Every other note of the branch is the user's, or a change the
@@ -24,7 +25,7 @@ MAX_USE_WORDS = 12
 OLD_FORM = ("KB001 The note has the old form of a KB skill: run `kulmine kb ai skills`, which moves every old one to "
             f"`{kb.SKILLS}/<name>/{kb.SKILL_FILE}`, and write its description.")
 WRONG_PLACE = f"KB001 A KB skill is `{kb.SKILLS}/<name>/{kb.SKILL_FILE}`, at the top of the KB: move this one there."
-WRONG_NAME = ("KB002 The `name` in the frontmatter is \"{name}\": make it the name of the note's folder, \"{folder}\", in small letters, "
+WRONG_NAME = ("KB001 The `name` in the frontmatter is \"{name}\": make it the name of the note's folder, \"{folder}\", in small letters, "
               "digits and single hyphens, 64 characters at most.")
 WRONG_DESCRIPTION = ("KB003 The `description` is \"{description}\": write one sentence of at most {limit} words that opens with \"Use when\" "
                      "and says for which tasks to read the note.")

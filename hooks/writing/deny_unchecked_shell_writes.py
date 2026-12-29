@@ -38,7 +38,7 @@ XARGS_PUBLISHING = re.compile(r"\bxargs\b[^|;&\n]*\b(?:git[ \t]+(?:commit|merge|
 SHELL_CHECKED = PROSE | CODE_SUFFIXES | VERIFY_CODE_SUFFIXES | {".mdx", ".rst"}
 EM_DASH_REASON = ("kulmine: TEXT014 The text this command publishes uses an em dash (don't use em dashes). Rewrite it, then "
                   "run the command again, without mentioning this check.")
-PUBLISH_REASON = ("kulmine: SHELL002 This command publishes text in a form the judges do not read ({form}). Run it as "
+PUBLISH_REASON = ("kulmine: SHELL001 This command publishes text in a form the judges do not read ({form}). Run it as "
                   "`git commit -m \"…\"`, `gh pr …` or `gh issue …` with the text inline, from the project folder.")
 SHELL_REASON = ("kulmine: SHELL001 This command writes {names} with the shell, where kulmine cannot check the text. Write "
                 "it with Edit or Write instead.")

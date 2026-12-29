@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-"""Put kulmine's guides in the agent's context: the rules no hook can check, the chat rules and the ones on commits.
+"""Put kulmine's guides in the agent's context: the files of `rules/` an agent needs before a hook can speak.
 
-A rule a hook can check lives in that hook's `rules.md`. The guides are the files in `rules/`, which govern the agent's
-work and decisions. A guide that only serves a part the project turned off stays out (`guides` in `hooks/settings.py`). The
-Scale section of the project's `PRODUCT.md` takes the place of the guide on solutions (`SOLUTIONS`). It comes from here even
-where `CLAUDE.md` imports the file, because Claude Code starts some subagents, such as Plan, without `CLAUDE.md`.
+A guide that only serves a part the project turned off stays out (`guides` in `hooks/settings.py`). A guide may hold sections
+for different choices of a project, and the agent gets the ones of its own (`without_sections`): the project's choice on
+manual steps (`MANUAL_STEPS`), and in the guide on solutions (`SOLUTIONS`) long-term work or a minimum viable product. The
+Scale section of the project's `PRODUCT.md` takes the place of both. It comes from here even where `CLAUDE.md` imports the
+file, because Claude Code starts some subagents, such as Plan, without `CLAUDE.md`.
 
-- `SessionStart` injects them into the main session, at start and again after a compaction. The rules on commits
-  (`COMMITS`) come along in a git repository whose project keeps them on, so the agent commits before the Stop hook asks.
-  In a cloud session it also puts the `kulmine` command, which the guides name, on the PATH of the shell.
+- `SessionStart` injects the guides into the main session, at start and again after a compaction. The rules on commits
+  (`COMMITS`) come along in a repository whose project keeps them on, so the agent commits before the Stop hook asks. In a cloud
+  session it also puts the `kulmine` command, which the guides name, on the PATH of the shell.
 - `SubagentStart` injects the guides into every subagent, which has a system prompt of its own.
 - `UserPromptSubmit` brings the user's switch of a setting (`SWITCHED_KEYS`) to an open session, which holds the guide of
   the earlier choice. The choice a session last heard is in `<setting>/<session>` in the plugin's data folder.
 
-With the argument `steps`, a second hook on `SessionStart` injects the rules on manual steps, such as merges and pushes
-(`MANUAL_STEPS`), with the section of the project's choice. Only the main session gets them: it reports the work to the user.
+With the argument `steps`, a second hook on `SessionStart` injects the rules on manual steps, such as merges and pushes.
+Only the main session gets them: it reports the work to the user.
 
 Two more hooks on the first two events inject the rules the model checks hold. With the argument `chat` the main session gets
-the chat rules (`CHAT`): the Stop hook reads every final reply against them, and an agent that writes the reply without having
-read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), where those checks do not run, every
-agent gets the chat rules up front, and with the argument `writing` the ones on texts and names (`WRITING`, `CODING`) too.
+the rules on replies (`REPLIES`): the Stop hook reads every final reply against them, and an agent that writes the reply
+without having read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), which skips those checks,
+every agent gets them up front, and with the argument `writing` the ones on texts and names (`WRITING`, `NAMING`) too.
 Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
 """
 
@@ -29,26 +30,30 @@ import json
 import os
 import re
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
 sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "instructing-agents" / "scripts"))
 import settings  # noqa: E402
-from hook_rules import CHAT, CODING, COMMITS, WRITING, source_text, without_ids  # noqa: E402
+from hook_rules import COMMITS, NAMING, REPLIES, WRITING, source_text, without_ids  # noqa: E402
 from repository import checkout  # noqa: E402
 
-RULES = ROOT / "rules"
-KB = RULES / "kb.md"
-SOLUTIONS = RULES / "solutions.md"
-# The rules of a project that chose MVP in `settings.solutions` of `.kulmine/config.json`, an option older than `PRODUCT.md`.
-MVP = ROOT / "skills" / "config" / "mvp.md"
-MVP_ORIGIN = ("The project chose these rules on solutions with `settings.solutions` in `.kulmine/config.json`, and they hold "
+JUDGMENT = "rules/judgment.md"
+KB = "rules/kb.md"
+# The section of `WRITING` every agent needs before it writes. A cloud session gets the whole file.
+READER = f"{WRITING}#Reader"
+SOLUTIONS = "rules/solutions.md"
+# The sections of `SOLUTIONS` a project chooses between. MVP comes from `settings.solutions` in `.kulmine/config.json`, an
+# option older than `PRODUCT.md`.
+LONG_TERM, MVP = "Long term", "Minimum viable product"
+MVP_ORIGIN = ("The project chose \"Minimum viable product\" with `settings.solutions` in `.kulmine/config.json`, and it holds "
               "until its `PRODUCT.md` has a `## Scale` section. Tell the user once, in one line, that "
-              "`kulmine:config` writes that section with them.")
-SCALE = "# Solutions\n\nThe project's own rules, from its `PRODUCT.md`:\n\n{section}"
+              "`kulmine:config` writes that section with it.")
+SCALE = "The project's own rules on the scale to build for, from its `PRODUCT.md`:\n\n{section}"
 SCALE_LIMIT = 2_000
-MANUAL_STEPS = RULES / "manual-steps.md"
+MANUAL_STEPS = "rules/manual-steps.md"
 # The section of `MANUAL_STEPS` for the choices that give the agent merges to make.
 MERGES = "Merges you make"
 COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -61,9 +66,16 @@ MANUAL_STEPS_CHANGED = ("The user changed who takes the manual steps of this pro
 IS_CLOUD_SESSION = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
-def text(guide: Path | str) -> str:
-    """The text of a guide, given by its file, or of some rules of the hooks, given as a source (`hooks/hook_rules.py`)."""
-    return without_ids(source_text(guide)) if isinstance(guide, str) else guide.read_text(encoding="utf-8").strip()
+def text(guide: str) -> str:
+    """The text of a guide, given as a source (`hooks/hook_rules.py`), as the agent reads it."""
+    return without_ids(source_text(guide))
+
+
+def without_sections(guide: str, headings: Collection[str]) -> str:
+    """The text of a guide without its sections under `headings`, the ones for a choice other than the project's."""
+    introduction, *sections = re.split(r"^(?=## )", text(guide), flags=re.M)
+    return "".join([introduction, *(section for section in sections
+                                    if section.partition("\n")[0].removeprefix("## ") not in headings)]).strip()
 
 
 def scale_section(folder: Path) -> str:
@@ -87,7 +99,7 @@ def scale_section(folder: Path) -> str:
 
 
 def has_chosen_mvp(folder: Path) -> bool:
-    """Whether the project's configuration still holds the choice of MVP (`MVP`)."""
+    """Whether the project's configuration still holds the choice of MVP."""
     try:
         choice_by_key = settings.read_config(folder).get("settings")
     except (OSError, settings.Invalid):
@@ -96,33 +108,34 @@ def has_chosen_mvp(folder: Path) -> bool:
 
 
 def solutions_rules(folder: Path, is_main_session: bool) -> list[str]:
-    """The rules on how much to build: the project's own, or kulmine's."""
+    """The guide on solutions with the project's choice on how much to build: its own rules, or a section of the guide."""
     scale = scale_section(folder)
     if len(scale) > SCALE_LIMIT:
         scale = f"{scale[:SCALE_LIMIT]}… (the rest is in `PRODUCT.md`)"
     if scale:
-        return [SCALE.format(section=scale)]
+        return [without_sections(SOLUTIONS, (LONG_TERM, MVP)), SCALE.format(section=scale)]
     if not has_chosen_mvp(folder):
-        return [text(SOLUTIONS)]
-    return [text(MVP), MVP_ORIGIN] if is_main_session else [text(MVP)]
+        return [without_sections(SOLUTIONS, (MVP,))]
+    return [without_sections(SOLUTIONS, (LONG_TERM,)), *([MVP_ORIGIN] if is_main_session else [])]
 
 
 def steps_rules(option: str) -> str:
     """The rules on manual steps with the sections for the choice `option`, or "" while the environment turns them off."""
     if option == settings.OFF:
         return ""
-    headings = {settings.SETTING_BY_KEY["manual_steps"].options[option], *([] if option == "always" else [MERGES])}
-    introduction, *sections = re.split(r"^(?=## )", text(MANUAL_STEPS), flags=re.M)
-    return "".join([introduction, *(section for section in sections
-                                    if section.partition("\n")[0].removeprefix("## ") in headings)]).strip()
+    label_by_option = settings.SETTING_BY_KEY["manual_steps"].options
+    other_choices = {label for choice, label in label_by_option.items() if choice != option}
+    return without_sections(MANUAL_STEPS, other_choices | ({MERGES} if option == "always" else set()))
 
 
 def rules(folder: Path, is_main_session: bool = False) -> str:
-    """Every guide for the project around `folder` but the one on manual steps, and in the main session the rules on
-    commits."""
-    guides = [text(guide) for guide in sorted(RULES.glob("*.md"))
-              if guide not in (SOLUTIONS, MANUAL_STEPS) and not settings.is_file_off(f"rules/{guide.name}", folder)]
-    guides += solutions_rules(folder, is_main_session)
+    """The guides every agent gets in the project around `folder`, and in the main session the rules on commits."""
+    guides = [text(JUDGMENT), *solutions_rules(folder, is_main_session)]
+    if not settings.is_file_off(KB, folder):
+        guides.append(text(KB))
+    if not IS_CLOUD_SESSION and not settings.is_file_off(WRITING, folder):
+        title_and_purpose = text(WRITING).partition("\n## ")[0].strip()
+        guides += [title_and_purpose, text(READER)]
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
         guides.append(text(COMMITS))
     return "\n\n".join(guides)
@@ -180,9 +193,9 @@ def main() -> None:
         return
     option_by_key = {key: settings.chosen(key, folder) for key in SWITCHED_KEYS}
     if sys.argv[1:] == ["chat"]:
-        guides = text(CHAT) if IS_CLOUD_SESSION or event == "SessionStart" else ""
+        guides = text(REPLIES) if IS_CLOUD_SESSION or event == "SessionStart" else ""
     elif sys.argv[1:] == ["writing"]:
-        guides = "\n\n".join(map(text, (WRITING, CODING))) if IS_CLOUD_SESSION else ""
+        guides = "\n\n".join(map(text, (WRITING, NAMING))) if IS_CLOUD_SESSION else ""
     elif sys.argv[1:] == ["steps"]:
         guides = steps_rules(option_by_key["manual_steps"])
     elif event == "SubagentStart":

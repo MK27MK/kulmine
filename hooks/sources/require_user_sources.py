@@ -16,7 +16,7 @@ returned an error, or a shell command that prints it found no such file. Chosen 
   adds hold no sources. After the agent's answer to the user, a report of another session or a finished background
   task starts it again: its next messages are checked only against the words the user typed meanwhile.
 
-The rules live in `rules.md` beside this script; the agent meets them only through this hook.
+The rule is in `rules/judgment.md`, which every agent reads at its start.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ GITHUB_PAGE = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/(?:pull|i
 # A part of a link that names its page alone: an issue's key, as in `/issue/SHOP-12/`, or the id of a document.
 IDENTIFIER = re.compile(r"(?<=/)[A-Z][A-Z0-9]*-\d+(?=/|$)|(?=\w*(?:\d|[a-z][A-Z]))\w{10,}")
 NO_FILE_LINE = re.compile(r"^.*no such file or directory.*$", re.I | re.M)
-EDIT_REASON = ("kulmine: SOURCE002 The user gave {sources}, and it failed to open. If the user wants you to create it, create it "
+EDIT_REASON = ("kulmine: SOURCE001 The user gave {sources}, and it failed to open. If the user wants you to create it, create it "
                "first. Otherwise stop here: tell the user in chat which source failed and why, before any work without "
                "the source.")
 STOP_REASON = "kulmine: {problems}. Then rewrite your last chat message."
@@ -182,7 +182,7 @@ def check(event: dict) -> dict | None:
         and status(link, calls_of(entries[:start]), cwd) != "opened"]
     problems, faults = [], []
     if unnamed:
-        problems.append(f"SOURCE003 {listing(unnamed)} failed to open: tell the user which source failed and why")
+        problems.append(f"SOURCE001 {listing(unnamed)} failed to open: tell the user which source failed and why")
         faults.append(f"the reply leaves out that {listing(unnamed)} failed to open")
     if unopened:
         faults.append(f"the agent never opened {listing(unopened)}")

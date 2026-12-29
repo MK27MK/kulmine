@@ -5,8 +5,8 @@
 the Claude desktop app, and `RemoteTrigger`, which writes the tasks that run in the cloud. A prompt passes when it is one line
 that starts with a skill's name (`/shop:tidy orders`). An update that leaves the prompt alone passes too.
 
-Code can't tell an argument from an instruction added on the same line, so the rules in `rules.md`, the reason the agent
-reads, draw that line.
+Code can't tell an argument from an instruction added on the same line, so the rules on scheduled tasks (`RULES`), the
+reason the agent reads, draw that line.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from hook_rules import text_below_heading  # noqa: E402
 
-RULES = "hooks/schedules/rules.md"
+RULES = "skills/config/scheduled-tasks.md"
 REASON = "kulmine: TASK001 This prompt is more than the invocation of a skill. Write it by these rules:\n\n{rules}"
 INVOCATION = re.compile(r"/[a-z0-9][\w-]*(?::[\w-]+)?(?:[ \t]+\S[^\n]*)?", re.I)
 

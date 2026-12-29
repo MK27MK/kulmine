@@ -62,7 +62,8 @@ SETTINGS = (
             "rules.",
             switch="KULMINE_STYLE",
             hooks=("writing/check_written_text.py", "writing/deny_unchecked_shell_writes.py", "judge/judge_text.py",
-                   "instructions/show_harness_rules.py")),
+                   "instructions/show_harness_rules.py"),
+            guides=("harness-files.md", "naming.md", "writing.md")),
     Setting("source_checks", VERIFICATION, "Source checks",
             "Stops the agent when a link or a file you gave doesn't open.",
             switch="KULMINE_STYLE", hooks=("sources/require_user_sources.py",)),
@@ -88,7 +89,7 @@ SETTINGS = (
     Setting("commits", GIT, "Commits",
             "Asks the agent to commit its changes before the turn ends, on a new branch when you are on the default one. "
             "To stop the commits for a session, tell the agent not to commit.",
-            switch="KULMINE_STYLE", hooks=("git/require_commit.py",)),
+            switch="KULMINE_STYLE", hooks=("git/require_commit.py",), guides=("git.md",)),
     Setting("commit_notes", GIT, "Note on each commit",
             "Adds a git note with the session and the agent to each commit an agent makes on this computer. Ask Claude why a line "
             "of code exists, and it traces the line to your request.",
@@ -102,8 +103,8 @@ SETTINGS = (
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.
 FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/guides/inject_guides.py", "hooks/guides/inject_languages.py",
-                                     "hooks/guides/inject_tracker.py", "rules/behavior.md", "rules/common-errors.md",
-                                     "rules/context.md", "rules/solutions.md")}
+                                     "hooks/guides/inject_tracker.py", "rules/judgment.md", "rules/replies.md",
+                                     "rules/solutions.md")}
 
 
 class Invalid(ValueError):

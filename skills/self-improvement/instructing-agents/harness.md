@@ -1,18 +1,14 @@
 # Harness review
 
-A hook checks each edit of a harness file against `hooks/instructions/rules.md` of kulmine. This review reads all of them (`kulmine harness` lists them) for the faults visible only across files.
+kulmine checks each edit of a harness file by itself, against the rules on [harness files](../../../rules/harness-files.md). This review reads the whole set (`kulmine harness` lists it) for the faults visible only across files.
 
-- Look for one error type at a time, above all a rule in two files, prose a hook, a test or a type could enforce, and a procedure the model would follow anyway.
-- Check each path, command and field against the code.
-- Report on a page (`kulmine:pages`) each fix in one line with its error type, and each fault you left with its issue and the reason.
+Look for one [error type](corrections.md#error-types) at a time, above all for passages of two files that give the same instruction, in the same or other words, for prose a hook, a test or a type could enforce, and for a procedure the model would follow anyway. Check each path, command and field against the code.
+
+Report on a page (`kulmine:pages`) each fix in one line with its error type, and each fault you left with its issue and the reason.
 
 ## Rules kulmine already gives
 
-`kulmine harness given` prints the rules project sessions get from kulmine.
-
-- Delete a project rule when a session with kulmine would act the same without it: a different rule, or one with a command, a name or an exception, overrides kulmine's and stays.
-- Keep the texts kulmine skills ask for, such as a path rule or the verify skill, and the rules of a skill or a subagent the project ships.
-- Keep every printed rule in kulmine's own repository: it is the source.
+`kulmine harness given` prints the rules project sessions get from kulmine. Delete a project rule when a session with kulmine would act the same without it. A different rule, or one with a command, a name or an exception, overrides kulmine's and stays. Keep the texts kulmine skills ask for, such as a path rule or the verify skill, and the rules of a skill or a subagent the project ships. In kulmine's own repository keep every printed rule: it is the source.
 
 ## CLAUDE.md
 

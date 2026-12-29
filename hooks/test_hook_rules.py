@@ -19,12 +19,9 @@ import end_turn  # noqa: E402
 import hook_rules  # noqa: E402
 import judges  # noqa: E402
 
-FENCED_CODE = re.compile(r"^```.*?^```", re.M | re.S)
 REGISTERED_SCRIPT = re.compile(r'run_hook\.py" "([^"]+)"')
 # A script that sends work back prints one of these decisions of Claude Code.
 SENDS_BACK = re.compile(r'"(?:deny|block)"')
-# No check reads this rule: the agent alone follows it (`KB_SKILL_JUDGE`).
-UNCHECKED_LEFT_OUT = {"KB004"}
 
 
 def every_id() -> list[str]:
@@ -41,12 +38,12 @@ def ids_cited_by_code() -> set[str]:
 
 
 class RuleIds(unittest.TestCase):
-    def test_every_rule_has_an_id_of_its_own(self) -> None:
+    def test_each_id_closes_the_passage_of_its_rule_and_no_other(self) -> None:
         for rules_file in hook_rules.rules_files():
-            rules_without_code = FENCED_CODE.sub("", rules_file.read_text(encoding="utf-8"))
-            for bullet in re.findall(r"^\s*[-*+] .*", rules_without_code, re.M):
-                with self.subTest(rules_file.parent.name, bullet=bullet):
-                    self.assertRegex(bullet, hook_rules.RULE, "open the bullet with the number after the highest one of its group")
+            with self.subTest(str(rules_file.relative_to(hook_rules.ROOT))):
+                text = rules_file.read_text(encoding="utf-8")
+                self.assertEqual(hook_rules.ID.findall(text), [rule["id"] for rule in hook_rules.RULE.finditer(text)],
+                                 "write the id in backticks at the end of its paragraph, bullet or table row")
         self.assertEqual([rule_id for rule_id, n_of_rules in Counter(every_id()).items() if n_of_rules > 1], [])
 
     def test_code_cites_only_ids_of_rules(self) -> None:
@@ -61,12 +58,12 @@ class RuleIds(unittest.TestCase):
         for script_name in registered - judge_hooks:
             if SENDS_BACK.search((HOOKS / script_name).read_text(encoding="utf-8")):
                 with self.subTest(script_name):
-                    self.assertTrue(hook_rules.cited_ids(HOOKS / script_name),"write the broken rule in the hook's rules.md and cite its id")
+                    self.assertTrue(hook_rules.cited_ids(HOOKS / script_name), "give the broken rule an id and cite it")
 
     def test_code_checks_the_rules_a_judge_leaves_out(self) -> None:
         for judge in judges.JUDGES:
             with self.subTest(judge["surface"]):
-                self.assertLessEqual(set(judge["left_out"]) - ids_cited_by_code(), UNCHECKED_LEFT_OUT)
+                self.assertLessEqual(set(judge["left_out"]), ids_cited_by_code())
 
     def test_the_limits_in_the_rules_are_those_of_the_code(self) -> None:
         for rule_id, limits in {
@@ -80,16 +77,25 @@ class RuleIds(unittest.TestCase):
 
 class Sources(unittest.TestCase):
     def test_a_source_names_a_file_or_a_section_with_its_subsections(self) -> None:
-        whole_file, section = map(hook_rules.ids_in, ("hooks/kb/rules.md", "hooks/kb/rules.md#KB skills"))
+        whole_file, section = map(hook_rules.ids_in, ("rules/writing.md", "rules/writing.md#Sentences"))
         self.assertLess(set(section), set(whole_file))
-        self.assertIn("KB009", section)
-        self.assertNotIn("KB018", section)
-        self.assertEqual(hook_rules.source_text("hooks/kb/rules.md#No such section"), "")
+        self.assertIn("TEXT014", section)
+        self.assertNotIn("TEXT001", section)
+        self.assertEqual(hook_rules.source_text("rules/writing.md#No such section"), "")
 
     def test_the_text_of_a_rule_comes_without_its_id(self) -> None:
         self.assertEqual(hook_rules.text_of("TEXT014"), "Don't use em dashes.")
         self.assertEqual(hook_rules.text_of("TEXT999"), "")
-        self.assertNotRegex(hook_rules.without_ids(hook_rules.source_text(hook_rules.CHAT)), hook_rules.ID)
+        self.assertNotRegex(hook_rules.without_ids(hook_rules.source_text(hook_rules.REPLIES)), hook_rules.ID)
+
+    def test_the_text_of_each_rule_reads_whole_outside_its_file(self) -> None:
+        for rule_id in every_id():
+            with self.subTest(rule_id):
+                self.assertNotRegex(hook_rules.text_of(rule_id), r":$|\]\(", "keep the list of a rule in its sentence")
+
+    def test_a_row_of_a_table_is_a_rule_and_keeps_its_bars_without_the_id(self) -> None:
+        self.assertEqual(hook_rules.text_of("CHAT013"), "Code block: 12 lines")
+        self.assertIn("\n| Code block | 12 lines |", hook_rules.without_ids(hook_rules.source_text(hook_rules.REPLIES)))
 
 
 if __name__ == "__main__":

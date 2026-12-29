@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep the session from delivering code that a separate verifier has not used and passed.
 
-The author of a change promotes it when it judges it (Self-grading in `rules/common-errors.md`), so the verdict
+The author of a change promotes it when it judges it ("Verdict on finished work" in `rules/judgment.md`), so the verdict
 belongs to the plugin's `kulmine:verifier` subagent, which runs the app and never sees the diff. Code decides when a
 verdict is needed and records it, chosen by `hook_event_name`:
 

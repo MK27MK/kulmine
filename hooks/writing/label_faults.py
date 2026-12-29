@@ -5,7 +5,7 @@ Markdown; the headings, buttons, form labels and table headers of HTML, with its
 JSON the same HTML, and a string whose key or variable names a label (`title: "…"`, `TITLE = "…"`).
 
 Code sees the shape of a label, not its grammar, so it sends back only a sure noun phrase. The model judge has the same rule,
-from the writing rules in `rules.md`, and decides the rest:
+from `rules/writing.md`, and decides the rest:
 
 - a label that may hold a verb passes: "The build failed", "The tests pass" (`is_noun_phrase`);
 - a proper name keeps its article: "The Hague", "A Tale of Two Cities" (`is_proper_name`);
