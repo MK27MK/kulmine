@@ -148,7 +148,8 @@ class Version:
         if written and self.reached(written, linking_path) == path:
             return written
         name = link_name(path)
-        is_bare = "/" not in written
+        # Every skill's file is called `SKILL.md`: its bare name says nothing.
+        is_bare = "/" not in written and not kb.is_skill_file(path)
         return name_of(name) if is_bare and self.reached(name_of(name), linking_path) == path else name
 
 
@@ -390,10 +391,10 @@ class FolderPairing:
 
     def __init__(self, one: Version, other: Version, partner_by_path: dict[str, str]) -> None:
         self.folders_of_one, self.folders_of_other = folders_with_files(one), folders_with_files(other)
-        # The folder of the procedures keeps its meaning: a note filed there says nothing about its earlier folder.
+        # The folder of the skill notes keeps its meaning: a note filed there says nothing about its earlier folder.
         n_of_files_by_folders = Counter(
             (folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items()
-            if is_under(folder_of(path), kb.META_TASKS) == is_under(folder_of(partner), kb.META_TASKS))
+            if all(is_under(path, folder) == is_under(partner, folder) for folder in (kb.SKILLS, kb.OLD_SKILLS)))
         self.n_of_items_by_folder = n_of_items_by_folder(folder_of(path) for path in partner_by_path)
         self.n_of_items_by_destination = n_of_items_by_folder(map(folder_of, partner_by_path.values()))
         self.n_of_items_in_place_by_folder = Counter(folder_of(subfolder) for subfolder in {

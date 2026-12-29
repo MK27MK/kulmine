@@ -5,7 +5,7 @@ A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a suba
 ## Placement
 
 - Put a behavior in the highest mechanism able to decide when it applies: a type, a test, a lint, a hook, a path rule, a skill, an always-loaded file. Code decides computable facts; a model decides the meaning of a sentence. (Lack of generality)
-- With a knowledge base (KB) connected, put the know-how of a kind of work (its choices and their criteria) in the KB (`kulmine:self-improvement`), never in a skill for that work: a skill per job holds a second copy of the KB. (Repetition)
+- With a knowledge base (KB) connected, put the way to carry out a kind of work (its choices and their criteria) in a skill note, a skill kept in the KB (`kulmine:self-improvement`), never in a skill of a project or a plugin: that would be a second copy. (Repetition)
 - Write a rule once, at the level covering every case of it: when two files would carry the same rule in different words, move it up to the file both pass through. (Lack of generality, Repetition)
 - Write the text meant for a `CLAUDE.md` in the `AGENTS.md` beside it: other agents read `AGENTS.md` alone. (Lack of generality)
 - Give a `CLAUDE.md` only the line that imports its `AGENTS.md`. (Repetition)

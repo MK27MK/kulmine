@@ -73,6 +73,8 @@
                                         folder, where the agent writes freely
   kulmine kb ai sync                    sends the agent's commits to the KB's GitHub repository and brings in the
                                         ones made on another computer or in a cloud session
+  kulmine kb ai skills                  moves the notes of meta-task/ in the agent's branch to skills/, in the Agent
+                                        Skills format, and prints the descriptions left to write
 
   kulmine harness [list] [--root DIR]   prints the harness files of the repository you are in, the files that
                                         instruct an agent (CLAUDE.md, AGENTS.md, skills, rules, subagents), one per
