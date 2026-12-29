@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve kulmine's web app for a project: the home page with the project's pages, the review of the project context, its
+"""Serve kulmine's web app for a project: the Pages screen, the review of the project context, its
 glossary and markdown files, at `/context`, the user's knowledge base (KB) at `/kb` beside the agent's version of it, the
 layers of kulmine and the moments of a session in which each part acts, with the project's harness files to manage each at
 its place, at `/architecture` and the parts the project turns on and off at `/settings`. A dock at the bottom of each
@@ -67,13 +67,13 @@ TITLE = page_data.TITLE
 CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
-SCREENS = {"/": HERE / "home.html", "/context": HERE / "context.html", "/kb": HERE / "kb.html",
+SCREENS = {"/": HERE / "pages.html", "/context": HERE / "context.html", "/kb": HERE / "kb.html",
            "/architecture": HERE / "architecture.html", "/settings": HERE / "settings.html"}
 # Screens that joined another one or changed name.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow"}
 SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
-           "/context_pane.js", "/context_tree.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
+           "/context_pane.js", "/context_tree.js", "/file_tree.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_plates.js",
            "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
@@ -84,7 +84,7 @@ SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js"
 STYLES = ("/workspace.css", "/context.css", "/architecture.css")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown
-# inside another, like a thumbnail on the home page, loads none of them.
+# inside another, like a thumbnail on the Pages screen, loads none of them.
 TOOLS_TAG = b"""<script>if (window.self === window.top) {
   const root = document.documentElement;
   root.style.paddingTop = `calc(${getComputedStyle(root).paddingTop} + 48px)`;
@@ -172,12 +172,12 @@ def marked_pages(root: Path) -> list[dict]:
 
 
 def trash_folder(root: Path) -> Path:
-    """Where the pages deleted from the home page wait for an undo: in the app's home, out of the project and its git."""
+    """Where the pages deleted from the Pages screen wait for an undo: in the app's home, out of the project and its git."""
     return page_data.HOME / "trash" / hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
 
 
 def rename_page(page: Path, title: str) -> None:
-    """Give the page a new `<title>`, the name the home page shows, and keep its date so it keeps its place."""
+    """Give the page a new `<title>`, the name the Pages screen shows, and keep its date so it keeps its place."""
     title = " ".join(title.split())
     if not title:
         raise ValueError("Type a name.")
@@ -357,7 +357,7 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
         self.json(200, kb.snapshot())
 
     def change_page(self) -> None:
-        """Renames, deletes or restores a page of the home page: `{path, title}`, answered with the project's pages and
+        """Renames, deletes or restores a page of the Pages screen: `{path, title}`, answered with the project's pages and
         the id of the correction the change makes."""
         body = self.posted(HEADER)
         if body is None:
@@ -566,7 +566,7 @@ def failed(reason: str, is_for_person: bool) -> int:
     return 1 if is_for_person or sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "kulmine", "context": "Context", "kb": "KB", "architecture": "Architecture", "settings": "Settings"}
+SCREEN_NAMES = {"": "Pages", "context": "Context", "kb": "KB", "architecture": "Architecture", "settings": "Settings"}
 # The screens that joined another one, by the name they had.
 SCREEN_BY_OLD_NAME = {"review": "context", "glossary": "context#GLOSSARY.md", "vault": "kb", "flow": "architecture#flow"}
 
@@ -646,7 +646,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("screen", nargs="?", default="",
                         help="the screen to open: context (the review of the project's docs), glossary (its first "
                              "entry), kb, architecture (kulmine's layers and the project's harness files), settings, or "
-                             "the file of a page in .kulmine/pages (default: the home page). A name after `#` opens a "
+                             "the file of a page in .kulmine/pages (default: the Pages screen). A name after `#` opens a "
                              "form of the settings, as in 'settings#linear'")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")

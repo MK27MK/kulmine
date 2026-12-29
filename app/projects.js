@@ -127,7 +127,7 @@
   document.addEventListener("visibilitychange", refreshProjects);
 
   // ---- Opening, adding and removing a project.
-  // A project opens on its home page, also from a screen of one of its worktrees.
+  // A project opens on the Pages screen, also from a screen of one of its worktrees.
   async function openProject(projectRoot) {
     const {post, toast} = await import("/shared.js");
     const openButton = [...projectList.children].find(row => row.dataset.root === projectRoot)?.querySelector(".project");

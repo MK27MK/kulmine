@@ -257,7 +257,7 @@ final class Browser: NSObject {
         NSApp.activate()
     }
 
-    /// Shows a project in the main window. The home page of a project already open shows the screen the user left there.
+    /// Shows a project in the main window. The Pages screen of a project already open shows the screen the user left there.
     private func show(_ url: URL, root: String) {
         guard let port = url.port else { return }
         rootByPort[port] = root

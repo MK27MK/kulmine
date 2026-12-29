@@ -3,7 +3,7 @@
 // their files by name, in place of the stack and the plans.
 import {FROM_THE_SIDE, SKEW, corners, endOfName, fromAnAngle, placeOn, planWidth, rectangle} from "/architecture_plates.js";
 import {kindOf, markHTML, markPath, nameAndFile, pieceMarkup, toolWords} from "/architecture_rows.js";
-import {$, all, clamp, drawing, foot, index, isWide, momentOrder, session, stage, state, sum, waitingList} from "/architecture_state.js";
+import {$, all, clamp, drawing, foot, index, isWide, momentOrder, session, stage, state, sum} from "/architecture_state.js";
 import {escapeHtml, rich} from "/actions.js";
 
 // ---- The stack. A plate rises by LIFT when its layer is pointed at.
@@ -22,9 +22,8 @@ function layOutStack() {
   const {layers} = state, width = stage.clientWidth, namesWidth = Math.min(400, Math.round(width * .38));
   const breadth = width - namesWidth - 48, centerX = width - breadth / 2, nameMiddle = 14;
   index.style.width = `${namesWidth}px`;
-  // The plates stand as far apart as the window allows, and never closer than the words beside them. `waitingList` over the stack
-  // moves it down and leaves its shape.
-  const closest = Math.max(...layers.map(({label}) => label.offsetHeight)) + 22, stageTop = stage.offsetTop - waitingList.offsetHeight;
+  // The plates stand as far apart as the window allows, and never closer than the words beside them.
+  const closest = Math.max(...layers.map(({label}) => label.offsetHeight)) + 22, stageTop = stage.offsetTop;
   const freeHeight = innerHeight - stageTop - foot.offsetHeight - 24;
   const heightOf = pitch => (layers.length - 1) * pitch + breadth * steepest(breadth, pitch) + 28;
   let pitch = Math.max(144, closest);

@@ -6,7 +6,7 @@
                                         is a terminal, opens it, in the desktop app when that app is installed,
                                         otherwise in the browser (--no-open: only print the address; --open: open
                                         it from a script too).
-                                        Its screens: the home page with the project's pages, context (the review of
+                                        Its screens: the Pages screen, context (the review of
                                         the docs, the decisions and the glossary), kb (My KB, your notes, beside AI
                                         KB, the agent's notes), architecture (the harness files, to review on the
                                         map of kulmine's layers and of the moments of a session),

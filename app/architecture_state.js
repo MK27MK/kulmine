@@ -8,7 +8,7 @@ export const clamp = (least, number, most) => Math.max(least, Math.min(number, m
 const slug = text => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 export const page = $("#map"), stage = $("#stage"), drawing = $("#drawing"), index = $("#index"), plans = $("#plans"), session = $("#session"),
-  foot = $("#foot"), tip = $("#tip"), pane = $("#pane"), waitingList = $("#waiting-files");
+  foot = $("#foot"), tip = $("#tip"), pane = $("#pane"), list = $("#list");
 /** A time or a length of the style sheet, by the name of its variable. */
 export const styled = name => getComputedStyle(stage).getPropertyValue(name).trim();
 

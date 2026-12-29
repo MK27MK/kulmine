@@ -3,31 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>kulmine</title>
+<title>Pages</title>
 <link rel="stylesheet" href="/workspace.css">
 <style>
 html { scroll-padding-bottom: var(--dock-room); }
 main { max-width: 1216px; margin: 0 auto; padding: 32px 24px; }
 /* The icon of the last tool ends at the edge of the cards. */
 main > header { display: flex; align-items: center; margin: 0 -10px 24px 0; }
-h1 { flex: 1; font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0; overflow-wrap: anywhere; } h1:focus { outline: none; }
+h1 { flex: 1; font: 600 32px/40px var(--sans); letter-spacing: -.01em; margin: 0; overflow-wrap: anywhere; } h1:focus { outline: none; } h1 small { display: block; font: 400 14px/20px var(--sans); letter-spacing: normal; color: var(--muted); }
 h2 { font: 600 14px/20px var(--sans); margin: 0; }
 .empty { padding: 48px 0 0; text-align: left; }
 
 #failure { padding: 48px 0; text-align: center; } #failure p { margin: 0 0 16px; color: var(--muted); overflow-wrap: anywhere; } .is-failed > :not(header, #failure) { display: none; }
 
-/* ---- One tile for each section of the app: how much waits there, and where to start. */
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
-.tile { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; text-decoration: none; text-align: left; cursor: pointer; }
-.tile :is(strong, .big, .unit, .next) { display: block; } .tile strong { font-weight: 600; }
-/* The room of a filled tile, so the pages stay in place when the counts arrive. */
-.tile:has(.state:empty) { min-height: 158px; }
-.big { margin-top: 4px; font: 600 32px/40px var(--sans); letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.unit { margin-top: 4px; color: var(--muted); } .next { margin-top: 8px; overflow-wrap: anywhere; }
-.tile.is-quiet { background: none; } .is-quiet h2 { color: var(--muted); }
-
 /* ---- The filter by page type. */
-.types { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 40px; }
+.types { display: flex; flex-wrap: wrap; gap: 8px; }
 .types button { position: relative; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
 .types .count { top: 0; color: inherit; }
 .types [aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
@@ -36,7 +26,7 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 
 /* ---- The pages, as cards. The preview is the page itself at half its size. */
 .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 24px; } .pages:empty { display: none; }
-.types[hidden] + .pages { margin-top: 40px; }
+.types[hidden] + .pages { margin-top: 0; }
 .card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
 /* The whole card opens the page: the link's box covers the card, under the card's own tools. */
 .open { color: inherit; text-decoration: none; } .open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
@@ -52,21 +42,19 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 .rename { position: relative; z-index: 2; margin: 9px 9px -3px; padding: 2px 6px; border: 1px solid var(--field); border-radius: 4px; background: var(--bg); font: 600 14px/20px var(--sans); }
 
 @media (hover: hover) and (pointer: fine) {
-  .tile, .card, .types button { transition: border-color var(--fast), color var(--fast); } .tools { opacity: 0; transition: opacity var(--fast); }
-  .tile:hover, .card:hover, .types button:hover:not([aria-pressed="true"]) { border-color: var(--faint); } .types button:hover:not([aria-pressed="true"]) { color: var(--fg); }
+  .card, .types button { transition: border-color var(--fast), color var(--fast); } .tools { opacity: 0; transition: opacity var(--fast); }
+  .card:hover, .types button:hover:not([aria-pressed="true"]) { border-color: var(--faint); } .types button:hover:not([aria-pressed="true"]) { color: var(--fg); }
   .card:is(:hover, :has(:focus-visible)) .tools { opacity: 1; }
 }
 @media (pointer: coarse) { .types { gap: 12px 8px; } .types button::after { inset: -7px -1px; } .rename { font-size: 16px; } }
 @media (forced-colors: active) { .types [aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
-@media (prefers-reduced-motion: reduce) { .tile, .card, .types button, .tools { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card, .types button, .tools { transition: none; } }
 
 @media (max-width: 760px) { .pages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* ---- On a phone a tile gives its number inside the sentence, and the pages are the rows of one list. */
+/* ---- On a phone the pages are the rows of one list. */
 @media (max-width: 600px) {
   main { padding: 16px; } main > header { margin-bottom: 16px; }
-  .summary { gap: 8px; } .tile:has(.state:empty) { min-height: 98px; }
-  .tile :is(.big, .unit) { display: inline; font: inherit; letter-spacing: normal; color: var(--muted); } .next { margin-top: 4px; }
-  .types { margin-top: 24px; } .pages, .types[hidden] + .pages { margin-top: 16px; }
+  .pages { margin-top: 16px; }
   .pages { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
   .card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 12px 4px 12px 16px; border: 0; border-radius: 0; box-shadow: 0 -1px var(--line); }
   .card:has(.open:focus-visible) { outline-offset: -2px; } .preview { display: none; }
@@ -77,17 +65,11 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 </head>
 <body>
 <main>
-  <header><h1 id="project" tabindex="-1">kulmine</h1>
+  <header><h1 tabindex="-1">Pages<small id="project">&nbsp;</small></h1>
+    <button type="button" class="btn" id="later" aria-expanded="false" hidden>For later<span class="count"></span></button>
     <button type="button" id="undo" data-tool="undo" disabled></button>
     <button type="button" id="redo" data-tool="redo" disabled></button></header>
   <div id="failure" role="alert" hidden><p id="reason"></p><button type="button" class="btn" id="retry">Try again</button></div>
-  <div class="summary">
-    <a class="tile" id="context" href="/context"><h2>Context</h2><span class="state"></span></a>
-    <a class="tile" id="architecture" href="/architecture"><h2>Architecture</h2><span class="state"></span></a>
-    <a class="tile" id="kb" href="/kb"><h2><abbr title="Knowledge base: your notes and the agent's">KB</abbr></h2><span class="state"></span></a>
-    <a class="tile" id="setup" href="/settings" hidden><h2>Setup</h2><span class="state"></span></a>
-    <button type="button" class="tile" id="later" aria-expanded="false" hidden><strong>For later</strong> <span class="state"></span></button>
-  </div>
   <div class="types" id="types" role="group" aria-label="Page type" hidden></div>
   <div class="pages" id="pages"></div>
   <p class="empty" id="no-pages" role="status">Loading…</p>
@@ -95,73 +77,16 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 <script type="module">
 import { escapeHtml, rich, toolHTML } from "/actions.js";
 import { Changes, watchFailure } from "/changes.js";
-import { GLOSSARY, countWaiting } from "/context_part.js";
-import { DEFAULT_KINDS, KBModel, titleOf } from "/kb_tree.js";
 import { openFinder, saveMark } from "/later.js";
 import { hideToast, post, read } from "/shared.js";
-import { byName, plural, shortPath } from "/tree.js";
 const $ = (selector, element = document) => element.querySelector(selector);
 const main = $("main"), heading = $("h1"), grid = $("#pages");
 
-// ---- The tiles. One with nothing left to do keeps a line of text alone.
-/** Shows on a tile the number of things to do, `count` with its `unit`, and the `next` step, linked to `href`. */
-function showWork(tile, { count, unit, next = "", href }) {
-  tile.classList.remove("is-quiet");
-  if (href) tile.href = href;
-  $(".state", tile).innerHTML = `<span class="big">${count}</span> <span class="unit">${unit}</span> ${next && `<span class="next">${escapeHtml(next)}</span>`}`;
-}
-function showNoWork(tile, state, next = "") {
-  tile.classList.add("is-quiet");
-  tile.href = tile.pathname;
-  $(".state", tile).innerHTML = `<span class="unit">${escapeHtml(state)}</span> ${next && `<span class="next">${escapeHtml(next)}</span>`}`;
-}
-
-const depthOf = ({ path }) => path.split("/").length;
-/** The first file to review: a file with changes since the user's approval comes first, then the nearest to the project's root. */
-const firstToReview = files => files.filter(countWaiting).sort((first, second) =>
-  Boolean(second.changed) - Boolean(first.changed) || depthOf(first) - depthOf(second) || byName(first.path, second.path))[0];
-
-function showFilesToReview(tile, files, { addressOf, stateWithoutFiles }) {
-  const file = firstToReview(files);
-  if (!file) return showNoWork(tile, files.length ? "All approved" : stateWithoutFiles);
-  const n_of_terms = files.filter(({ path }) => path === GLOSSARY).reduce((total, glossary) => total + countWaiting(glossary), 0);
-  const count = files.reduce((total, reviewedFile) => total + countWaiting(reviewedFile), 0), ending = count === 1 ? "" : "s";
-  const kinds = [count > n_of_terms && `section${ending}`, n_of_terms && `term${ending}`].filter(Boolean);
-  showWork(tile, { count, unit: `${kinds.join(" and ")} to review`, href: addressOf(encodeURIComponent(file.path)),
-    next: `Start with ${file.path === GLOSSARY ? "the glossary" : shortPath(file.path)}` });
-}
-
-function showReview({ project, files }) {
-  heading.textContent = project;
-  document.title = `${project} | kulmine`;
-  showFilesToReview($("#context"), files.filter(file => !file.is_harness), { addressOf: path => `/context#${path}`, stateWithoutFiles: "No docs yet" });
-  showFilesToReview($("#architecture"), files.filter(file => file.is_harness), { addressOf: path => `/architecture?file=${path}`, stateWithoutFiles: "No harness files yet" });
-}
-
-function showKB(kbState) {
-  const tile = $("#kb");
-  if (!kbState.kb) return showNoWork(tile, "No KB connected", "Connect a KB");
-  const model = new KBModel(kbState);
-  if (!kbState.has_agent) return showNoWork(tile, `${plural(model.files.length, "note")} in My KB`);
-  const isShown = entry => model.differs(entry, DEFAULT_KINDS), count = model.differences.filter(isShown).length;
-  if (!count) return showNoWork(tile, "My KB and AI KB match");
-  // The agent's changes wait for the user; the user's own are only news for the agent.
-  const entry = [...model.agentDifferences, ...model.differences].find(isShown);
-  showWork(tile, { count, unit: `difference${count === 1 ? "" : "s"} between My KB and AI KB`, next: `Start with ${titleOf(entry.mine || entry.ai)}`,
-    href: `/kb#${encodeURIComponent(entry.key)}` });
-}
-
-/** The steps that set up kulmine: the tile shows only while one is left. */
-function showSetup({ next }) {
-  $("#setup").hidden = !next;
-  if (next) showWork($("#setup"), { count: next.n_of_steps_left, unit: next.n_of_steps_left === 1 ? "step left" : "steps left", next: `Start with ${next.name}` });
-}
-
-/** The passages the user marked for later on the pages: the tile shows only while there are any. */
+/** The passages the user marked for later on the pages: the button shows only while there are any. */
 function showMarks({ pages: markedPages }) {
   const count = markedPages.reduce((total, page) => total + Object.keys(page.marks).length, 0);
   $("#later").hidden = !count;
-  showWork($("#later"), { count, unit: count === 1 ? "passage to read" : "passages to read" });
+  $("#later .count").textContent = count;
 }
 const refreshMarks = () => read("/api/marks").then(showMarks).catch(() => { /* The next reading of the project shows them. */ });
 $("#later").addEventListener("click", () => openFinder({
@@ -324,18 +249,13 @@ function showFailure(reason) {
 }
 $("#retry").addEventListener("click", load);
 
-/** Reads the KB. An unreadable KB tells the reason on its own tile, and the pages stay in sight. */
-async function readKB() {
-  try { showKB(await read("/api/kb/state")); } catch (error) {
-    if (!error.answer) throw error;
-    showNoWork($("#kb"), error.message);
-  }
-}
-
 async function load() {
-  // Each part shows as soon as it is read.
-  const readings = [readKB(), read("/api/review/files").then(showReview), read("/api/setup").then(showSetup), read("/api/marks").then(showMarks),
-    read("/api/pages").then(answer => { pages = answer.pages; showPages(); })];
+  const readings = [read("/api/marks").then(showMarks), read("/api/pages").then(answer => {
+    pages = answer.pages;
+    $("#project").textContent = answer.project;
+    document.title = `Pages | ${answer.project}`;
+    showPages();
+  })];
   try {
     await Promise.all(readings);
     showFailure("");

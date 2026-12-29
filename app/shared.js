@@ -1,4 +1,4 @@
-// The pieces kulmine's scripts share on every page and on the home page: styles that hold inside any page, a request to
+// The pieces kulmine's scripts share on every page and on the Pages screen: styles that hold inside any page, a request to
 // the web app, one side panel, one toast, one tooltip and one order in which Esc closes them. The icons and the names of the
 // actions are in actions.js.
 import {ACTIONS, drawTools, escapeHtml, iconHTML, iconUrl, rich, toolHTML} from "/actions.js";

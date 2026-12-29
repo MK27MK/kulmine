@@ -1,4 +1,4 @@
-// Undo and Redo of the user's changes on Home, Context, Architecture and Settings, with the question about the reason of each
+// Undo and Redo of the user's changes on Pages, Context, Architecture and Settings, with the question about the reason of each
 // change, and the watch that shows the agent's changes to the files under review as they happen.
 import {askReason} from "/reason_menu.js";
 import {isInTextField, read, tellFailure, toast} from "/shared.js";

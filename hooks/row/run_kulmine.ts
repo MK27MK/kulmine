@@ -26,7 +26,7 @@ export async function runSessionComments($: EngineInterface, commandWords: strin
   return runScript($, 'The comment', 'app/session_comments.py', commandWords, stdin)
 }
 
-// Opens the web app in the user's browser, on `screen` or on its home page. The command starts the app when it is not running.
+// Opens the web app in the user's browser, on `screen` or on the Pages screen. The command starts the app when it is not running.
 export async function openApp($: EngineInterface, screen = '') {
   await runKulmine($, ['open', ...(screen ? [screen.replace(/^\//, '')] : []), '--open'])
 }

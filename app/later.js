@@ -1,7 +1,7 @@
 // Marks for later: the passages the user leaves to read another time, on any page of the project.
 // A mark is a document of its page's store, in the collection `later`: the description passages.js makes of the passage
 // ({kind, quote, section, nth}) and `at`, the ISO time of the mark.
-// The finder lists the marks of every page in the side panel, on each page and on the home page. A mark opens at its
+// The finder lists the marks of every page in the side panel, on each page and on the Pages screen. A mark opens at its
 // passage, with a bar at the bottom of the window that steps through all of them.
 import {ACTIONS, iconHTML, rich, toolHTML} from "/actions.js";
 import {addStyle, attach, closeOnEscape, closePanel, escapeHtml, openPanel, post, read as readFromApp, takenAt, tellFailure, toast, uiElement} from "/shared.js";
@@ -55,10 +55,10 @@ addStyle(`
   ::highlight(k-later) { background-color: color-mix(in srgb, currentColor 14%, transparent); }`);
 
 // ---- The marks of the project.
-// The pages with marks, in the order of the home page: {path, title, marks}. A mark is {id, path, saved, state} with the
+// The pages with marks, in the order of the Pages screen: {path, title, marks}. A mark is {id, path, saved, state} with the
 // fields of its document `saved`; `state` is "gone" or "away" for a mark whose passage does not show.
 let pages = [];
-// The page the user is on, with its marks as they stand on it; null on the home page.
+// The page the user is on, with its marks as they stand on it; null on the Pages screen.
 let here = null;
 const htmlByPage = new Map();
 
@@ -401,7 +401,7 @@ export function startMarks({store, button}) {
     if (isInsidePage || clocks.some(({place}) => place.isPinned)) drawClocks();
   }, {passive: true, capture: true});
 
-  // The address of a mark opened from another page, or from the home page, ends with its id, or with "first" or "last".
+  // The address of a mark opened from another page, or from the Pages screen, ends with its id, or with "first" or "last".
   const address = new URL(location.href);
   const wanted = address.searchParams.get("later");
   if (wanted) {

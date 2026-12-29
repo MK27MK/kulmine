@@ -8,7 +8,7 @@
   --enter: cubic-bezier(0.32, 0.72, 0, 1); --move: cubic-bezier(0.77, 0, 0.175, 1);
   /* The names of the layers beside an open one, and the words of the foot under them. */
   --key-width: 224px;
-  --map-width: 1120px; --pane-width: 640px;
+  --map-width: 1120px;
 }
 /* A turning plate is wider than a small window for a moment: the page stays still under it. */
 body { overflow-x: clip; }
@@ -17,7 +17,7 @@ body { overflow-x: clip; }
 :is(#map, #tip) p { text-wrap: pretty; }
 :is(#map, #tip) code { font: 12px/20px var(--mono); overflow-wrap: anywhere; }
 :is(#map, #tip) b { color: var(--fg); font-weight: 500; }
-h1 { font: 600 32px/40px var(--sans); letter-spacing: -.01em; } h1:focus { outline: none; }
+h1:focus { outline: none; }
 :where(#map) h2 { font: 600 20px/28px var(--sans); }
 :where(#map) h3 { font: 600 16px/24px var(--sans); }
 :where(#map) ul { margin: 0; padding: 0; list-style: none; }
@@ -29,17 +29,10 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 :is(a.state, a.quiet) { position: relative; }
 :is(a.state, a.quiet)::after { content: ""; position: absolute; inset: -12px -1px; }
 
-/* ---- The header: one row with the title, the tools and the icons, or the tools under the other two where the map is small. */
+/* ---- The header of the map. */
 .top { position: relative; z-index: 25; display: grid; gap: 8px; }
-.bar { container: header / inline-size; }
-.bar, .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.icons { display: flex; margin-right: -10px; }
-.bar h1 { flex: 1 0 auto; }
-/* The width that decides the rows of the header stays the same while the user types, though a field with text has a smaller padding. */
-.search { position: relative; flex: 1 1 232px; min-width: 232px; }
-/* The matches lie over the map, and the map stays in place while the user types. */
-#matches { position: absolute; z-index: 1; right: 0; top: calc(100% + 8px); width: min(440px, 100vw - 32px); max-height: min(560px, 70vh); display: grid; gap: 16px; padding: 8px; overflow: auto;
-  overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bar h2 { flex: 1 0 auto; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--muted); font-size: 13px; line-height: 20px; }
 .legend li { position: relative; display: flex; gap: 6px; }
 .lead { color: var(--muted); }
@@ -60,11 +53,7 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .layer h2 .to-review { flex: none; }
 .to-review .marks { gap: 8px; }
 
-/* ---- "To review" lists by name the files with something left, and fades the marks of the others on the map. */
-#waiting-files { max-width: 608px; padding-top: 16px; }
-#waiting-files ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 0 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-#waiting-files .file[aria-current="true"] { background: var(--soft); }
-#waiting-files .empty { padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+/* ---- "To review" fades the marks of the other files on the map. */
 .is-only-waiting :is(.plate-mark, .flow-mark, .piece .kind-mark) { opacity: .3; }
 .is-only-waiting :is(.plate-mark.is-waiting, .flow-mark.is-waiting, .piece.is-waiting .kind-mark) { opacity: 1; }
 .is-only-waiting .piece:not(.is-waiting) .title { color: var(--muted); }
@@ -325,34 +314,23 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 #tip dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; margin: 8px 0 0; }
 #tip :is(dt, dd) { margin: 0; color: var(--muted); }
 
-/* ---- The open file lies over the right side of the map. The header keeps all its controls in the free width at its left, in more
-   rows where they need them, and the drawing moves aside when the file would lie over its own piece. A window with less than
-   400 px beside the file, the 208 px of the projects and the 400 px of the comments left out, gives the file the whole room, and
-   the header of the file takes Undo, Redo and Comments. */
-#pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; width: var(--pane-width); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgb(0 0 0 / .08); overscroll-behavior: contain; }
+/* ---- The tree at the left (`workspace.css`), and at its right the map or the open file. The page scrolls the map, so the tree and
+   the open file stay fixed over it. A narrow window shows one of the three. */
+.workspace { display: block; height: auto; overflow: visible; overflow-x: clip; --tree-width: min(var(--side-width, 320px), 50vw); }
+.workspace:is(.has-file, .narrow:not(.has-open)) { overflow: hidden; }
+#side { position: fixed; z-index: 28; top: 0; bottom: 0; left: var(--projects-width, 0px); width: var(--tree-width); background: var(--bg); }
+#overview { padding-left: var(--tree-width); }
+#pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; left: calc(var(--projects-width, 0px) + var(--tree-width)); overscroll-behavior: contain; }
+.narrow #side { right: var(--comments-room, 0px); width: auto; } .narrow #overview { padding-left: 0; } .narrow #pane { left: var(--projects-width, 0px); }
+.narrow #map { padding-bottom: var(--dock-room); }
 #pane:focus { outline: none; }
 #pane .panehead { padding-left: 8px; }
-.has-file :is(.top, #waiting-files) { margin-right: max(0px, var(--pane-width) + var(--comments-room, 0px) - max(0px, (100vw - var(--projects-width, 0px) - var(--map-width)) / 2)); }
 .about-file { display: grid; gap: 4px; color: var(--muted); font: 13px/20px var(--sans); }
 .about-file p { display: flex; gap: 8px; margin: 0; text-wrap: pretty; }
 .about-file .places { flex-wrap: wrap; gap: 0 16px; padding-left: 20px; } .places a { position: relative; } .places a::after { content: ""; position: absolute; inset: -2px 0; }
-.about-file .file-tabs { margin-top: 8px; }
 .about-file code { font: 12px/20px var(--mono); overflow-wrap: anywhere; }
-/* A piece of the map with several files to manage has one tab for each. */
-.file-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-.file-tabs [aria-current="true"] { border-color: var(--fg); color: var(--fg); }
-@container header (max-width: 960px) { .toolbar { order: 1; flex: 1 0 100%; } }
-@media (max-width: 1039px) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } body.has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
-  #pane .headtools .k-tool.is-repeated { display: inline-grid; } }
-@media (max-width: 1247px) { :root[data-projects="beside"] { #pane { left: var(--projects-width); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
-  #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
-@media (max-width: 1439px) { :root:has(> .k-ui-panel) { #pane { left: var(--projects-width, 0px); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
-  #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
-@media (max-width: 1647px) { :root[data-projects="beside"]:has(> .k-ui-panel) { #pane { left: var(--projects-width); width: auto; border-left: 0; } .has-file { overflow: hidden; } .has-file :is(.top, #waiting-files) { margin-right: 0; }
-  #pane .headtools .k-tool.is-repeated { display: inline-grid; } } }
-
 /* The drawings keep their colours where the system replaces those of the page, and an outline stands for a background. */
 .drawing, .kind-mark { forced-color-adjust: none; }
-@media (forced-colors: active) { :is(.moment, .piece, #waiting-files .file)[aria-current], .piece[aria-expanded="true"] { outline: 2px solid; outline-offset: -2px; } }
+@media (forced-colors: active) { :is(.moment, .piece)[aria-current], .piece[aria-expanded="true"] { outline: 2px solid; outline-offset: -2px; } }
 @media (pointer: coarse) { .stage[data-view="plan"] .index .all { line-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .stage { transition: none; --clock: 0ms !important; --fade: 0ms !important; } }

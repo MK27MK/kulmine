@@ -1,15 +1,16 @@
 // The Context screen: the project's glossary and its docs and decisions on the left, the open one on the right
 // (`context_glossary.js` for the glossary, `context_file.js` for a file). This file keeps the user's choices, draws the list and
 // reads the project again when it changes. The files that instruct the agent are on the Architecture screen.
-import {CHEVRON, escapeHtml, iconHTML} from "/actions.js";
-import {GLOSSARY, commentsMarkHTML, countWaiting, isWaitingFile, marksHTML, partOfId} from "/context_part.js";
+import {iconHTML} from "/actions.js";
+import {GLOSSARY, countWaiting, isWaitingFile, marksHTML, partOfId} from "/context_part.js";
 import {Changes, watchReview} from "/changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
 import {GlossaryPane} from "/context_glossary.js";
 import {Search, fileRowHTML} from "/context_search.js";
+import {fileTreeHTML, redrawList} from "/file_tree.js";
 import {hideTip, read, toast} from "/shared.js";
-import {byName, failureHTML, folderOf} from "/tree.js";
+import {byName, failureHTML} from "/tree.js";
 
 const CHOICES_KEY = "kulmine.context.choices";
 
@@ -27,53 +28,15 @@ const ui = {isOnlyWaiting: savedChoices.isOnlyWaiting ?? true, isOpenByFolder: s
 const keepChoices = () => localStorage.setItem(CHOICES_KEY, JSON.stringify(ui));
 
 // ---- The list.
-function folderNode() { return {folders: new Map(), files: []}; }
-
-function treeHTML(shownFiles) {
-  const root = folderNode();
-  for (const file of shownFiles) {
-    let folder = root;
-    for (const name of folderOf(file.path).split("/").filter(Boolean)) {
-      if (!folder.folders.has(name)) folder.folders.set(name, folderNode());
-      folder = folder.folders.get(name);
-    }
-    folder.files.push(file);
-  }
-  const filesIn = folder => [...folder.files, ...[...folder.folders.values()].flatMap(filesIn)];
-
-  const folderHTML = ([name, folder], prefix) => {
-    let label = name, path = prefix + name;
-    // A folder that holds one folder alone shares its row.
-    while (!folder.files.length && folder.folders.size === 1) {
-      const [[nextName, nextFolder]] = folder.folders;
-      label += `/${nextName}`;
-      path += `/${nextName}`;
-      folder = nextFolder;
-    }
-    const filesInside = filesIn(folder), [n_of_waiting, n_of_comments] = [countWaiting, file => file.comments].map(countIn => filesInside.reduce((total, file) => total + countIn(file), 0));
-    // Until the user opens or closes it, a folder is open when it holds something to review, a comment or the open file.
-    const isOpen = ui.isOpenByFolder[path] ?? filesInside.some(file => isWaitingFile(file) || file.path === openPath);
-    return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${CHEVRON}` +
-      `<span class="name">${escapeHtml(label)}</span>${isOpen ? "" : commentsMarkHTML(n_of_comments)}${n_of_waiting ? `<span class="count">${n_of_waiting}</span>` : ""}</button></div>` +
-      `${isOpen ? nodeHTML(folder, `${path}/`) : ""}</li>`;
-  };
-  const nodeHTML = (folder, prefix) => `<ul class="tree">${[...folder.folders].sort(([firstName], [secondName]) => byName(firstName, secondName)).map(child => folderHTML(child, prefix)).join("")}` +
-    `${folder.files.sort((firstFile, secondFile) => byName(firstFile.path, secondFile.path)).map(file => fileRowHTML(file.path, {marks: marksHTML(file), isOpen: file.path === openPath})).join("")}</ul>`;
-  return nodeHTML(root, "");
-}
-
 function drawList() {
-  const {scrollTop} = listPane, focused = listPane.contains(document.activeElement) ? JSON.stringify({...document.activeElement.dataset}) : "";
   const glossary = files.find(({path}) => path === GLOSSARY), markdownFiles = files.filter(({path}) => path !== GLOSSARY);
   const isShown = file => !ui.isOnlyWaiting || isWaitingFile(file) || file.path === openPath, shownFiles = markdownFiles.filter(isShown);
   // The glossary keeps its row also before its first term, which creates the file.
   const glossaryRow = glossary && !isShown(glossary) ? ""
     : `<ul class="tree">${fileRowHTML(GLOSSARY, {icon: iconHTML("glossary"), label: "Glossary", marks: glossary ? marksHTML(glossary) : "", isOpen: openPath === GLOSSARY})}</ul>`;
-  const fileRows = shownFiles.length ? treeHTML(shownFiles) : markdownFiles.length ? "" : '<p class="empty">No docs yet.</p>';
-  listPane.innerHTML = search.query.trim() ? search.matchesHTML(files)
-    : glossaryRow + (fileRows && `<div class="group"><h3>Files</h3>${fileRows}</div>`) || '<p class="empty">Nothing to review.</p>';
-  listPane.scrollTop = scrollTop;
-  if (focused) [...listPane.querySelectorAll("button")].find(({dataset}) => JSON.stringify({...dataset}) === focused)?.focus({preventScroll: true});
+  const fileRows = shownFiles.length ? fileTreeHTML(shownFiles, {openPath, isOpenByFolder: ui.isOpenByFolder}) : markdownFiles.length ? "" : '<p class="empty">No docs yet.</p>';
+  redrawList(listPane, search.query.trim() ? search.matchesHTML(files)
+    : glossaryRow + (fileRows && `<div class="group"><h3>Files</h3>${fileRows}</div>`) || '<p class="empty">Nothing to review.</p>');
   $("#n-waiting").textContent = files.reduce((total, file) => total + countWaiting(file), 0) || "";
   $("#only-waiting").setAttribute("aria-pressed", ui.isOnlyWaiting);
   $("#all-files").setAttribute("aria-pressed", !ui.isOnlyWaiting);

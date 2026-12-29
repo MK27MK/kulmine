@@ -12,7 +12,7 @@ import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
 import {createStore} from "/page_store.js";
 import {isInTextField, read, toast} from "/shared.js";
-import {failureHTML} from "/tree.js";
+import {BACK, failureHTML} from "/tree.js";
 
 let lastInput = "pointer";
 const isByKeyboard = () => lastInput === "keyboard";
@@ -80,7 +80,7 @@ function place() {
 }
 
 const isSeen = element => element.isConnected && element.checkVisibility({visibilityProperty: true});
-let settledAt = 0, layersScroll = 0, roomTimer = 0;
+let settledAt = 0, layersScroll = 0;
 function show(next, isInstant) {
   const {layers, view} = state, before = placesNow(), wasTold = view.step >= 0, isTold = next.step >= 0, focusBefore = document.activeElement, wasFocused = page.contains(focusBefore);
   const isOtherDrawing = view.name !== next.name || next.name === "plan", isTransition = isOtherDrawing || wasTold !== isTold;
@@ -106,9 +106,6 @@ function show(next, isInstant) {
     (isTold ? $('.controls [data-turn="1"]', session) : wasTold ? $("[data-story]", session) : openLink?.href && isSeen(openLink) ? openLink : $('#views [aria-pressed="true"]')).focus({preventScroll: true});
   }
   if (isTold) (isWide() ? $(".bubble", session) : $(".moment[aria-current]", session)).scrollIntoView({block: "nearest", behavior: isInstant ? "instant" : "smooth"});
-  clearTimeout(roomTimer);
-  if (isInstant || !isTransition) harnessFiles.makeRoom();
-  else roomTimer = setTimeout(() => harnessFiles.makeRoom(), parseFloat(styled("--clock")));
   if (isInstant) return;
   if (isTransition) {
     settledAt = performance.now() + parseFloat(styled("--clock"));
@@ -126,7 +123,6 @@ function settle() {
   if (isWide()) traceAll();
   draw();
   place();
-  harnessFiles.makeRoom();
   // An open explanation follows its row, or closes with it.
   if (explained.anchor?.isConnected) explain(explained.anchor, {isPinned: explained.isPinned});
   else hideExplanation();
@@ -219,9 +215,8 @@ document.addEventListener("keydown", event => {
     commentTool.focus();
   } else if (event.key === "Escape") {
     if (tip.contains(event.target)) explained.anchor.focus();
-    if (harnessFiles.leaveMatches()) return;
     if (explained.isPinned || explained.anchor && !harnessFiles.openPath) hideExplanation();
-    else if (harnessFiles.openPath) harnessFiles.open("");
+    else if (harnessFiles.openPath) harnessFiles.closeFile();
     else visit(state.view.step >= 0 ? "#flow" : "#layers");
   } else if (state.view.name === "flow" && page.contains(event.target) && ["ArrowLeft", "ArrowRight"].includes(event.key)) turnTo(event.key === "ArrowRight" ? 1 : -1);
 }, true);
@@ -265,7 +260,7 @@ document.addEventListener("click", event => {
   }
   if (piece) pressPiece(piece);
   // A match of the search has just opened the explanation of its piece.
-  else if (!target.closest("#tip, #matches")) hideExplanation();
+  else if (!target.closest("#tip, #list")) hideExplanation();
 });
 
 // ---- The map comes from the app, and again when the user returns to this tab: a choice in Settings may have changed it.
@@ -296,6 +291,7 @@ function sessionMarkup() {
 /** Writes the page of a new map, and gives each layer its elements. */
 function build() {
   const {base, layers, moments} = state, lead = leadMarkup();
+  $("#project").textContent = state.project;
   document.title = `Architecture | ${state.project}`;
   $("#lead").innerHTML = lead;
   $("#lead").hidden = !lead;
@@ -338,7 +334,7 @@ const readMap = () => read("/api/architecture").then(drawMap, () => {});
 
 /** Shows the row of a piece on the map, in the view on the screen or in the piece's layer, with its explanation. */
 async function showPiece(id) {
-  await harnessFiles.uncoverMap();
+  await harnessFiles.showMap();
   const rowOf = () => all(".piece", page).find(row => row.dataset.piece === id && isSeen(row));
   if (!rowOf()) visit(`#${state.layers[state.placeById.get(id).layer]?.slug ?? "layers"}`, true);
   const row = rowOf();
@@ -350,7 +346,7 @@ async function showPiece(id) {
 async function openCommented(address) {
   const part = partOfId(address);
   if (part) return harnessFiles.open(part.path, {key: part.key});
-  await harnessFiles.uncoverMap();
+  await harnessFiles.showMap();
   if (address !== addressNow()) visit(address, true);
   reveal();
 }
@@ -361,6 +357,7 @@ const harnessFiles = new HarnessFiles({screenStore, map: {read: readMap, fit: se
 const pathInAddress = () => new URLSearchParams(location.search).get("file") ?? "";
 addEventListener("popstate", async () => {
   if (!state.view) return;
+  harnessFiles.placeMap(Boolean(location.hash));
   show(viewAt(location.hash), isByKeyboard() || isStill.matches);
   reveal();
   if (pathInAddress() !== harnessFiles.openPath) await harnessFiles.open(pathInAddress(), {historyMethod: ""});
@@ -375,7 +372,7 @@ new ResizeObserver(() => {
 }).observe(stage);
 addEventListener("resize", () => {
   if (state.view?.name === "stack") settle();
-  else harnessFiles.makeRoom();
+  harnessFiles.coverMap();
 });
 addEventListener("focus", () => { if (state.view) readMap(); });
 
@@ -401,8 +398,12 @@ async function start() {
   if (isRetry) $("h1").focus();
   screenStore.start();
   harnessFiles.comments.refresh().catch(error => toast(error.message));
+  harnessFiles.placeMap(Boolean(location.hash));
   if (path) await harnessFiles.open(path, {historyMethod: ""});
+  else if (!location.hash) await harnessFiles.openFirst();
   reveal();
 }
+$("#back").innerHTML = BACK;
+$("#back").addEventListener("click", () => harnessFiles.showList());
 $("#error").addEventListener("click", ({target}) => { if (target.closest("button")) start(); });
 start();

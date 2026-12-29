@@ -5,7 +5,7 @@
 // Hovering or tapping a term shows its note in the page's preview (note_preview.js), where the user reads, edits and
 // saves it.
 (() => {
-  // A page shown inside another (a thumbnail on the home page) links no terms.
+  // A page shown inside another (a thumbnail on the Pages screen) links no terms.
   if (window.self !== window.top) return;
   const source = document.getElementById("kulmine-terms");
   if (!source) return;

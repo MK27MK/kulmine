@@ -88,7 +88,7 @@ class AppCase(unittest.TestCase):
 
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
-        for screen, title in [("/", "kulmine"), ("/context", "Context"), ("/glossary", "Context"), ("/kb", "KB"),
+        for screen, title in [("/", "Pages"), ("/context", "Context"), ("/glossary", "Context"), ("/kb", "KB"),
                               ("/architecture", "Architecture"), ("/settings", "Settings"), ("/review", "Context"),
                               ("/vault", "KB"), ("/flow", "Architecture")]:
             status, page = self.get(screen)
@@ -119,7 +119,7 @@ class WebApp(AppCase):
             with mock.patch.object(webapp, "loaded_version", return_value="newer"):
                 self.assertIsNone(version())
 
-    def test_the_home_page_lists_the_project_pages_and_serves_them(self) -> None:
+    def test_the_pages_screen_lists_the_project_pages_and_serves_them(self) -> None:
         pages = json.loads(self.get("/api/pages")[1])["pages"]
         self.assertEqual([(p["path"], p["type"], p["title"]) for p in pages],
                          [("plan/checkout.html", "plan", "Ship the new checkout")])
@@ -210,7 +210,7 @@ class WebApp(AppCase):
             webapp.main(["open", "settings#linear", "--root", str(self.root), "--no-open"])
         self.assertEqual(start.call_args.args[1], "settings#linear")
 
-    def test_the_home_page_renames_deletes_and_restores_a_page(self) -> None:
+    def test_the_pages_screen_renames_deletes_and_restores_a_page(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         modified_seconds = page.stat().st_mtime
         status, response_body = self.post("/api/pages/rename", {"path": "plan/checkout.html", "title": "Checkout <v2>"})
