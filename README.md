@@ -82,7 +82,7 @@ The KB screen is where you write your notes, My KB, and compare them with the ag
 
 - **Ids.** A line `id:` in each note's properties keeps the two versions together when you or the agent rename or move them. `kulmine kb ids`, or a button on the screen, gives one to every note in a single commit you can revert; new notes get theirs by themselves.
 - **Notes.** The editor shows markdown as you write it, with math, callouts, pasted images, embedded PDF and HTML pages, `[[` completion and LaTeX snippets in the format of Obsidian's Latex Suite, taken from its settings the first time. A rename or a move updates the links to the note.
-- **Pages.** The pages of every project sit under the notes. "Keep in My KB" moves the ones that teach a field into a folder of yours, with their comments.
+- **Pages.** The pages of every project sit under the notes. "Move to My KB" moves the ones that teach a field into a folder of yours, with their comments.
 - **Private folders.** You read and write there the folders you exclude, while no session of the agent opens them.
 - **Backup.** While the app is open it commits your notes at the interval you choose, takes the ones you changed on another computer and pushes yours, in place of the Obsidian Git plugin.
 
