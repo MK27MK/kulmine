@@ -41,6 +41,7 @@
 
 /* ---- The header of the open file. */
 #pane { container: pane / inline-size; }
+.steps { flex: none; display: flex; margin-left: -10px; } .narrow .steps { margin-left: -8px; }
 .panehead h2 { flex: 1 1 200px; margin: 0; font: 600 16px/20px var(--sans); overflow-wrap: anywhere; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
 .panehead textarea { display: block; width: calc(100% + 8px); margin: -3px 0 -3px -8px; padding: 2px 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; }
 .panehead:has(.decisions) { flex-wrap: wrap; } .decisions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -98,7 +99,8 @@
   /* The decisions stay in reach above the dock, on a bar that hides the text behind both. */
   #pane > .paper:has(> .decisions) { flex: 1 0 auto; display: flex; flex-direction: column; }
   .paper > .decisions { position: sticky; bottom: calc(-1 * var(--dock-room)); z-index: 3; margin: auto -24px calc(-1 * var(--dock-room)); padding: 8px 24px var(--dock-room); background: var(--surface); border-top: 1px solid var(--line); } .narrow .paper > .decisions { margin-inline: -16px; padding-inline: 16px; } .paper > .decisions .btn { flex: 1 1 auto; padding: 0 8px; } }
-.narrow .panehead > .seg ~ .k-tool:last-child { margin-left: auto; }
+/* The arrows leave a phone less room for the name: a long name wraps, and the tools stay beside it. */
+.narrow .panehead h2 { flex-basis: 96px; } .narrow .panehead > .seg ~ .k-tool:last-child { margin-left: auto; }
 
 /* The panels of the editor: the search in the note and the names that complete a link. */
 .cm-panels { background: var(--surface) !important; color: var(--fg) !important; border-color: var(--line) !important; }

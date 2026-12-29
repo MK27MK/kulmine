@@ -5,6 +5,7 @@ import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
+import * as steps from "/kb_steps.js";
 import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
@@ -87,7 +88,8 @@ const hashOf = selected => !selected ? "" : selected.page ? `#page=${encodeURICo
   : selected.isSettings ? "#settings" : `#${encodeURIComponent(selected.key)}`;
 
 function selectedIn(hash) {
-  const address = decodeURIComponent(hash.replace(/^#/, ""));
+  let address = "";
+  try { address = decodeURIComponent(hash.replace(/^#/, "")); } catch { /* A typed address with a stray percent sign opens no file. */ }
   if (!address || ["kb", "vault"].includes(address)) return null;
   if (address === "settings") return {isSettings: true};
   if (address.startsWith("page=")) return {page: address.slice(5)};
@@ -97,6 +99,8 @@ function selectedIn(hash) {
 }
 
 const entryAt = path => model.files.find(({mine}) => mine === path) || model.files.find(({ai}) => ai === path);
+
+steps.readFilesWith(hash => model ? hashOf(selectedIn(hash)) : "");
 
 function keepLastFile() {
   if (ui.selected?.isSettings) return;
@@ -108,7 +112,7 @@ function keepLastFile() {
 function takeKey(key) {
   ui.selected = {key};
   if (openNote) openNote = key;
-  history.replaceState(null, "", hashOf(ui.selected));
+  steps.rename(hashOf(ui.selected));
   keepLastFile();
   pane.follow(key);
 }
@@ -120,7 +124,7 @@ const pane = new NotePane(notePane, {
 async function select(selected, {view = null, part = "", isPushed = true, isTitleFocused = false} = {}) {
   hideTip();
   const isSameFile = selected?.key && selected.key === ui.selected?.key, previousKey = ui.selected?.key;
-  if (isPushed && !isSameFile) history.pushState(null, "", hashOf(selected) || location.pathname);
+  if (isPushed && !isSameFile) steps.open(hashOf(selected));
   ui.selected = selected;
   keepLastFile();
   document.body.classList.toggle("has-open", Boolean(selected));
@@ -167,7 +171,7 @@ async function drawPane({view = null, part = ""} = {}) {
   }
   if (!entry || entry.keys) {
     openNote = null;
-    showInPane(entry ? folderPaneHTML(model, entry, ui.kinds) : '<p class="empty">Select a note.</p>');
+    showInPane(entry ? folderPaneHTML(model, entry, ui.kinds) : `${paneHeadHTML({title: ""})}<p class="empty">Select a note.</p>`);
     return;
   }
   const path = entry.mine || entry.ai;
@@ -209,6 +213,7 @@ async function refresh({isRedrawn = false} = {}) {
     ? model.moves.find(({mine, ai}) => mine === previousEntry.mine || ai === previousEntry.ai) : entryAt(previousEntry.ai || previousEntry.mine));
   if (entryInSamePlace) takeKey(entryInSamePlace.key);
   draw();
+  steps.updateSteps(notePane);
   // A narrow window shows the open file over the list: a note or a folder that is gone gives the list back.
   if (ui.selected?.key && !model.entryByKey.has(ui.selected.key)) return select(null, {isPushed: false});
   if (!openNote) {
@@ -456,6 +461,8 @@ const HANDLERS = {
   },
   // The open file.
   "close": () => select(null),
+  "stepBack": () => takeStep("stepBack"),
+  "stepForward": () => takeStep("stepForward"),
   "menu": openActions,
   "view": ({dataset}) => pane.flush().then(() => drawPane({view: dataset.view})),
   "decide": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source}),
@@ -506,6 +513,11 @@ const HANDLERS = {
     return togglePrivate(path);
   },
 };
+
+function takeStep(action) {
+  const fileHash = steps.step(action);
+  if (fileHash) return select(selectedIn(fileHash), {isPushed: false});
+}
 
 function stepInHistory(operation) {
   closeMenu({isFocusReturned: true});
@@ -650,7 +662,18 @@ addEventListener("keydown", event => {
 });
 
 // ---- The window.
-addEventListener("popstate", () => { if (model) select(selectedIn(location.hash), {isPushed: false}); });
+addEventListener("popstate", () => {
+  if (!model) return;
+  steps.arrive();
+  select(selectedIn(location.hash), {isPushed: false});
+});
+// The browser can show this screen again as the user left it, after they read other files in a later visit.
+addEventListener("pageshow", () => {
+  if (!model) return;
+  steps.arrive();
+  steps.updateSteps(notePane);
+});
+addEventListener("pagehide", steps.leave);
 addEventListener("beforeunload", event => { if (pane.isPending) { pane.flush(); event.preventDefault(); } });
 
 // ---- The start.
@@ -708,16 +731,17 @@ async function start() {
     editorReady = Promise.race([editorLoading, new Promise(resolve => { setTimeout(resolve, EDITOR_WAIT_MS); })]);
     // An editor that arrives late takes the place of the plain text.
     editorLoading.then(([isLoaded]) => { if (isLoaded && $(".no-network", notePane)) redrawNote(); });
-    if (!location.hash && ui.lastHash) history.replaceState(null, "", ui.lastHash);
+    if (!location.hash && ui.lastHash) history.replaceState(history.state, "", ui.lastHash);
     ui.selected = selectedIn(location.hash);
     draw();
     // A wide window opens the first note of the list, as Context opens its first file, or the first renamed or moved folder.
     const firstRow = listPane.querySelector(".tree [data-act][data-entry]:not([data-menu])");
     if (!ui.selected && firstRow && !document.body.classList.contains("narrow")) {
       ui.selected = {key: firstRow.dataset.entry};
-      history.replaceState(null, "", hashOf(ui.selected));
+      history.replaceState(history.state, "", hashOf(ui.selected));
       drawList();
     }
+    steps.arrive();
     document.body.classList.toggle("has-open", Boolean(ui.selected));
     projects = (await read("/api/kb/pages")).projects;
     drawList();

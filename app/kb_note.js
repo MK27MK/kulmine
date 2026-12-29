@@ -1,6 +1,7 @@
 // The open file of the knowledge base (KB) screen: one version of it, the user's or the agent's, or the comparison of the two.
 // The user edits every part of a note here (name, summary, aliases, other properties, body), and each part saves itself.
 import {CHEVRON, drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
+import {stepsHTML} from "/kb_steps.js";
 import {NAME, PLACE_KINDS, isImage, isNote, isPage, keepFocus, moreToolHTML, otherSide, rowHTML, singleStory, titleOf} from "/kb_tree.js";
 import {differences, mergeLines} from "/note_changes.js";
 import {create, plainLines} from "/note_lines.js";
@@ -210,7 +211,7 @@ export class NotePane {
   /** Shows the name of a file while the pane reads it, so that no control of the file before it stays on the screen. */
   showLoading(path) {
     this.close();
-    this.element.innerHTML = paneHeadHTML({title: titleOf(path), folder: folderOf(path)}) + LOADING;
+    keepFocus(this.element, () => { this.element.innerHTML = paneHeadHTML({title: titleOf(path), folder: folderOf(path)}) + LOADING; });
   }
 
   showFailure(path, error) {
@@ -689,8 +690,8 @@ function drawWhenChanged(element, html) {
   drawTools(element);
 }
 
-/** The content of a pane's header: the folder, the name and the tools. With a `titleSide` the user edits the name of that side. */
-const headContentHTML = ({title, folder = "", titleSide = "", tools = ""}) => `${BACK}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${titleSide
+/** The content of a pane's header: the arrows, the folder, the name and the tools. With a `titleSide` the user edits the name of that side. */
+const headContentHTML = ({title, folder = "", titleSide = "", tools = ""}) => `${BACK}${stepsHTML()}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${titleSide
   ? `<textarea rows="1" data-title="${titleSide}" spellcheck="false" aria-label="Name">${escapeHtml(title)}</textarea>` : escapeHtml(title)}</h2>${tools}`;
 
 export const paneHeadHTML = head => `<header class="panehead">${headContentHTML(head)}</header>`;
