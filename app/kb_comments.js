@@ -7,7 +7,7 @@ import {NAME, otherSide} from "/kb_tree.js";
 import {drawnRanges, sourceRange} from "/note_lines.js";
 import {closestPlace, placeOf, wordsAt} from "/note_passages.js";
 import {createStore} from "/page_store.js";
-import {isPointIn, selectedPassage} from "/passages.js";
+import {isPointIn} from "/passages.js";
 import {startSelectionToolbar} from "/selection_toolbar.js";
 import {addStyle, closePanel, openAddress, read, toast} from "/shared.js";
 
@@ -35,7 +35,7 @@ function createNoteStore() {
 
 // ---- The comparison in one column. `pane.drawnParts` lists its lines, each `{element, shiftBySide, passage}`: `shiftBySide` holds the
 // sides with that line, and the characters between its place in the text it was drawn from and its place on that side.
-/** The words the user has selected there, `{side, quote, nth}`, null for none. The words of one version alone give its side, and the ones
+/** The words the user has selected there, `{side, quote, nth}`, null for none. The words AI KB replaced at one point count as a whole. The words of one version alone give its side, and the ones
  * of both belong to My KB. */
 function selectedWords(pane, range) {
   const touchedParts = pane.drawnParts.filter(({element}) => range.intersectsNode(element)), placesBySide = {mine: [], ai: []};
@@ -45,14 +45,9 @@ function selectedWords(pane, range) {
   }
   const isOnlyIn = side => touchedParts.some(({shiftBySide}) => side in shiftBySide && !(otherSide(side) in shiftBySide));
   const side = placesBySide.ai.length && isOnlyIn("ai") ? "ai" : "mine", places = placesBySide[side];
-  if (places.length) {
-    const words = wordsAt(pane.note[side].body, Math.min(...places.map(({from}) => from)), Math.max(...places.map(({to}) => to)));
-    return words && {side, ...words};
-  }
-  // The removed words inside a changed line are a copy without a place.
-  const removedWords = range.toString().trim(), lines = touchedParts[0]?.passage?.mine, {body} = pane.note.mine;
-  const from = removedWords && lines ? body.indexOf(removedWords, body.split("\n").slice(0, lines[0]).join("\n").length) : -1;
-  return from < 0 ? null : {side: "mine", ...wordsAt(body, from, from + removedWords.length)};
+  if (!places.length) return null;
+  const words = wordsAt(pane.note[side].body, Math.min(...places.map(({from}) => from)), Math.max(...places.map(({to}) => to)));
+  return words && {side, ...words};
 }
 
 /** The drawn text of a passage there, as ranges. */
@@ -163,13 +158,15 @@ export function startNoteComments({pane, button, model, select, differs}) {
   }
 
   function findSelected() {
-    const {anchorNode, isCollapsed} = getSelection();
+    const selection = getSelection(), {anchorNode, isCollapsed} = selection;
     // The agent never reads a private note, so it would never see the comment.
     if (!pane.note || pane.entry.private || !anchorNode || isCollapsed) return null;
     const shown = pane.shownEditors.find(({editor}) => editor.contentDOM.contains(anchorNode));
     if (shown) return selectedInEditor(shown);
-    const passage = pane.drawnParts.length && pane.element.contains(anchorNode) ? selectedPassage() : null, words = passage && selectedWords(pane, passage.range);
-    return words && {...passage, ...words};
+    // `selectedPassage` of passages.js skips the removed words, which here are text of My KB.
+    const range = selection.getRangeAt(0), words = pane.element.contains(anchorNode) ? selectedWords(pane, range) : null;
+    const anchor = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
+    return words && {kind: "selection", anchor, elements: [anchor], range, ...words};
   }
 
   const toolbar = startSelectionToolbar({

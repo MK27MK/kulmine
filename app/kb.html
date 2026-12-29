@@ -123,7 +123,8 @@
 .snippets { width: 100%; height: 360px; padding: 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--bg); resize: vertical; white-space: pre; tab-size: 2; }
 
 /* ---- Menus and drags. */
-#menu { position: fixed; z-index: 30; min-width: 200px; max-width: min(360px, calc(100vw - 16px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); padding: 4px; }
+/* Above the panel of the comments, whose layer is in shared.js. */
+#menu { position: fixed; z-index: 10065; min-width: 200px; max-width: min(360px, calc(100vw - 16px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); padding: 4px; }
 #menu.picking { width: 320px; height: 336px; border-color: transparent; background: transparent; box-shadow: none; }
 #menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; background: transparent; border-radius: 8px; text-align: left; } #menu [role="menuitem"]:is(:hover, :focus-visible) { background: var(--soft); } #menu [role="menuitem"]:focus-visible { outline-offset: -2px; } #menu [role="menuitem"] .icon { color: var(--muted); }
 #menu form { display: grid; gap: 12px; padding: 12px; } #menu label { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); } #menu form input { width: 100%; color: var(--fg); font-size: 14px; } #menu form .btn { justify-self: end; }

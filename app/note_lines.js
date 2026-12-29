@@ -42,6 +42,12 @@ function placeAround(node) {
   return null;
 }
 
+/** The place `{from, to}` in the source of `length` characters of a text node, or of the element drawn around it; null without one. */
+export function placeOfText(node, at, length) {
+  const offset = placeByNode.get(node);
+  return placeAround(node) ?? (typeof offset === "number" ? {from: offset + at, to: offset + at + length} : offset ?? null);
+}
+
 function* presentTexts(root, isAbsentIncluded = false) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) if (isAbsentIncluded || !walker.currentNode.parentElement.closest(ABSENT)) yield walker.currentNode;

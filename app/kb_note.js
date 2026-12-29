@@ -617,7 +617,10 @@ export class NotePane {
     const [mineLines, aiLines] = [mineText.elementsBetween(mine), aiText.elementsBetween(ai)];
     const hasText = lines => lines.some(line => !line.matches(".k-md-blank"));
     element.append(...mergeLines(mineLines, aiLines));
-    this.drawnParts.push(...[...element.children].map(line => ({element: line, shiftBySide: aiLines.includes(line) ? {ai: 0} : {mine: 0}, passage})));
+    this.drawnParts.push(...[...element.children].flatMap(line => {
+      const partOf = (drawn, side) => ({element: drawn, shiftBySide: {[side]: 0}, passage});
+      return aiLines.includes(line) ? [partOf(line, "ai"), ...[...line.querySelectorAll(".k-gone")].map(removed => partOf(removed, "mine"))] : [partOf(line, "mine")];
+    }));
     element.insertAdjacentHTML("beforeend", `<div class="difference-tools">${copyToolsHTML("passage", !hasText(mineLines) ? "mine" : !hasText(aiLines) ? "ai" : "",
       {act: "copy-passage", attributes: {"data-index": index}})}</div>`);
     return element;

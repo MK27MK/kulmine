@@ -135,7 +135,8 @@ class Comments(TwoSides):
 SCREEN = """<!doctype html><meta charset="utf-8"><title>Note</title><div id="lines"></div><pre id="report"></pre>
 <script type="module">
 import {closestPlace, placeOf, wordsAt} from "/note_passages.js";
-import {create, drawnRanges, keepPlace, placedText, sourceRange} from "/note_lines.js";
+import {mergeLines} from "/note_changes.js";
+import {create, drawnRanges, keepPlace, placedText, plainLines, sourceRange} from "/note_lines.js";
 const report = {};
 STEPS
 document.querySelector("#report").textContent = JSON.stringify(report);
@@ -186,6 +187,17 @@ class Passages(unittest.TestCase):
             report.old = [String(old), sourceRange(old, removed), sourceRange(old, removed, {isAbsentIncluded: true})];""")
         self.assertEqual(report, {"drawn": ["tio ", "S=r", " gr"], "outside": [], "source": {"from": 12, "to": 15},
                                   "old": ["old", None, {"from": 3, "to": 6}]})
+
+    def test_the_replaced_words_of_a_changed_line_keep_their_place(self) -> None:
+        report = self.report("""
+            const before = "Divide the excess by the risk.", now = "Divide the excess by its risk.";
+            document.querySelector("#lines").append(...mergeLines(plainLines(before), plainLines(now)));
+            const removed = document.querySelector("del"), range = document.createRange();
+            range.selectNodeContents(removed);
+            report.removed = removed.textContent;
+            report.place = sourceRange(range, removed, {isAbsentIncluded: true});
+            report.asPresent = sourceRange(range, document.querySelector("#lines"));""")
+        self.assertEqual(report, {"removed": "the", "place": {"from": 21, "to": 24}, "asPresent": None})
 
 
 if __name__ == "__main__":

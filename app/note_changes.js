@@ -1,7 +1,7 @@
 // The changes between two versions of a note, marked in the drawn page: the added words, the removed words beside
 // them, and whole lines where little of the old text remains. It works on the drawn elements, so a table, a list and a code
 // block keep their look, and the marks never touch the markdown.
-import {create, splitText} from "/note_lines.js";
+import {create, keepPlace, placeOfText, splitText} from "/note_lines.js";
 
 // A number with its separators, an address and a word with an apostrophe are one word each.
 const WORDS = /\s+|[\p{L}\p{N}_]+(?:[.,:/'’-][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu;
@@ -149,6 +149,9 @@ function markWords(before, now) {
     for (const word of wordsNow.slice(cameFrom, cameTo).reverse()) follower = markAdded(word);
     if (!goneText.trim()) continue;
     const removed = Object.assign(create("del", "k-gone"), {textContent: goneText});
+    // The removed words keep their place in the version they come from.
+    const [firstPlace, lastPlace] = [wordsBefore[goneFrom], wordsBefore[goneTo - 1]].map(({node, at, word}) => placeOfText(node, at, word.length));
+    if (firstPlace && lastPlace) keepPlace(removed, {from: firstPlace.from, to: lastPlace.to});
     if (follower) follower.before(removed);
     else now.append(removed);
   }
