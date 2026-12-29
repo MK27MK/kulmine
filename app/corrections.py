@@ -113,6 +113,21 @@ def answer_page_comment(scope: Scope, comment_id: str, text: str) -> bool:
     return False
 
 
+def note_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
+    import kb_comments  # noqa: PLC0415
+
+    for comment in kb_comments.threads_for_agent():
+        if is_every_one or comment["thread"][-1]["role"] != "agent":
+            yield {"id": comment["id"], "at": comment["at"], "project": "", "place": comment["file"], "quote": comment["quote"],
+                   "occurrence": comment.get("nth", 0) + 1, "thread": comment["thread"]}
+
+
+def answer_note_comment(scope: Scope, comment_id: str, text: str) -> bool:
+    import kb_comments  # noqa: PLC0415
+
+    return kb_comments.answer(comment_id, text)
+
+
 def context_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     import approvals  # noqa: PLC0415
 
@@ -241,6 +256,8 @@ def chat_messages(scope: Scope, is_every_one: bool) -> Iterator[dict]:
 # The prefix of a correction's id names its source.
 SOURCES = {
     "page": Source("a comment on a page, or on a screen of the app", page_comments, answer_page_comment),
+    "note": Source("a comment on a note of My KB, the user's version of the KB, or of AI KB, the agent's", note_comments,
+                   answer_note_comment),
     "context": Source("a comment on a section of the project's markdown files", context_comments, answer_context_comment),
     "glossary": Source("a comment on a term of the glossary", glossary_comments, answer_glossary_comment),
     "session": Source("a comment on the agent's reply in a session", session_comments, answer_session_comment),

@@ -194,7 +194,7 @@ const startOf = ({anchor, range}) => {
 export const byPlaceOnPage = (first, second) => startOf(first).compareBoundaryPoints(Range.START_TO_START, startOf(second));
 
 // ---- The words of a passage, and the way back to it.
-const QUOTE_LENGTH = 600;
+export const QUOTE_LENGTH = 600;
 
 function* textNodes(root, unseen = UNSEEN) {
   if (root.nodeType === Node.TEXT_NODE) return yield root;
@@ -336,9 +336,9 @@ export function findPassages(descriptions) {
   });
 }
 
-// The candidates a description stands for: those with its words, wherever they moved, else with the same words around other
-// numbers, else with most of the words.
-function closestTo({kind, quote, section}, candidates) {
+/** The candidates a description stands for, each with its `kind`, its `quote` and its `section`: those with its words, wherever they
+ * moved, else with the same words around other numbers, else with most of the words. */
+export function closestTo({kind, quote, section}, candidates) {
   const preferring = (passages, isBetter) => passages.some(isBetter) ? passages.filter(isBetter) : passages;
   const inPlace = passages => preferring(preferring(passages, passage => passage.kind === kind), passage => passage.section === section);
   // The quote of an older mark holds the symbols of a formula as KaTeX draws them.

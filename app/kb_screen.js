@@ -3,6 +3,7 @@
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
 import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
+import {startNoteComments} from "/kb_comments.js";
 import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import * as steps from "/kb_steps.js";
@@ -118,8 +119,9 @@ function takeKey(key) {
 }
 
 const pane = new NotePane(notePane, {
-  model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(),
+  model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(), onDrawn: () => comments.refresh(),
 });
+const comments = startNoteComments({pane, button: $("#comments"), model: () => model, select, differs: entry => model.differs(entry, ui.kinds)});
 
 async function select(selected, {view = null, part = "", isPushed = true, isTitleFocused = false} = {}) {
   hideTip();
@@ -355,9 +357,10 @@ function openActions(button) {
     placeRows.splice(2, 0, menuRowHTML("private", {name: isPrivate ? "Let the agent read it" : "Make private"}));
   }
   const newRows = kind === "folder" ? [menuRowHTML("add", {name: "New note", act: "new-note-here"}), menuRowHTML("add", {name: "New folder", act: "new-folder"})] : [];
-  // The open note of a narrow window covers Undo and Redo, at the top of the list.
+  // The open note of a narrow window covers Undo, Redo and Comments, at the top of the list.
   const isListCovered = notePane.contains(button) && document.body.classList.contains("narrow");
   const historyRows = isListCovered ? ["undo", "redo"].filter(operation => model.state[operation]).map(operation => menuRowHTML(operation)) : [];
+  if (isListCovered) historyRows.push(menuRowHTML("comments", {name: $("#comments").getAttribute("aria-label")}));
   openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...historyRows, ...newRows, ...placeRows].join("")}</div>`);
 }
 
@@ -494,6 +497,10 @@ const HANDLERS = {
   },
   "undo": () => stepInHistory("undo"),
   "redo": () => stepInHistory("redo"),
+  "comments": () => {
+    closeMenu({isFocusReturned: true});
+    $("#comments").click();
+  },
   "new-note-here": () => {
     const {side, path} = targetOfMenu();
     closeMenu({isFocusReturned: true});
@@ -532,7 +539,8 @@ HANDLERS["new-note"] = () => {
 let isClickSpent = false;
 
 document.addEventListener("click", ({target}) => {
-  const control = target.closest("[data-act]");
+  // The panel and the toolbar of the comments have tools of the same names, such as Delete, with a handler of their own.
+  const control = target.closest(".k-ui") ? null : target.closest("[data-act]");
   if (isClickSpent || control?.getAttribute("aria-disabled") === "true") return;
   if (!menu.hidden && !menu.contains(target)) {
     const isOpener = control === menuOpener;
@@ -741,6 +749,7 @@ async function start() {
       history.replaceState(history.state, "", hashOf(ui.selected));
       drawList();
     }
+    comments.start();
     steps.arrive();
     document.body.classList.toggle("has-open", Boolean(ui.selected));
     projects = (await read("/api/kb/pages")).projects;

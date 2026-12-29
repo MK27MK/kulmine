@@ -133,9 +133,9 @@ def read(page: Path) -> dict:
     return stored.get("collections") or {}
 
 
-def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) -> str:
-    """Apply `operation` to one document and return its id: `add` makes a new id, `set` replaces, `update` merges, `delete`
-    removes, `take_back` removes a comment or a reply until the agent answers it."""
+def apply(collections: dict, collection: str, doc_id: str | None, operation: str, doc) -> str:
+    """Apply `operation` to one document of `collections` and return its id: `add` makes a new id, `set` replaces, `update`
+    merges, `delete` removes, `take_back` removes a comment or a reply until the agent answers it."""
     if operation not in OPERATIONS:
         raise Invalid(f"The operation must be one of {', '.join(OPERATIONS)}.")
     if not collection or not isinstance(collection, str) or "/" in collection:
@@ -146,17 +146,23 @@ def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) 
         doc_id = uuid.uuid4().hex[:20]
     if not doc_id or not isinstance(doc_id, str):
         raise Invalid("The document needs an id.")
+    documents_by_id = collections.setdefault(collection, {})
+    if operation == "take_back" and is_answered(collections, collection, doc_id):
+        raise Invalid(f"The agent has already answered, so your {'comment' if collection == 'comments' else 'reply'} stays.")
+    if operation in ("delete", "take_back"):
+        documents_by_id.pop(doc_id, None)
+    elif operation == "update":
+        documents_by_id[doc_id] = {**documents_by_id.get(doc_id, {}), **doc}
+    else:
+        documents_by_id[doc_id] = doc
+    return doc_id
+
+
+def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) -> str:
+    """Run an operation of `apply` on the store of the page and return the document's id."""
     with _lock:
         collections = read(page)
-        documents_by_id = collections.setdefault(collection, {})
-        if operation == "take_back" and is_answered(collections, collection, doc_id):
-            raise Invalid(f"The agent has already answered, so your {'comment' if collection == 'comments' else 'reply'} stays.")
-        if operation in ("delete", "take_back"):
-            documents_by_id.pop(doc_id, None)
-        elif operation == "update":
-            documents_by_id[doc_id] = {**documents_by_id.get(doc_id, {}), **doc}
-        else:
-            documents_by_id[doc_id] = doc
+        doc_id = apply(collections, collection, doc_id, operation, doc)
         target = file_of(page)
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_suffix(".tmp")

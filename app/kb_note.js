@@ -27,7 +27,7 @@ const isSame = (first, second) => JSON.stringify(first) === JSON.stringify(secon
 let library = null;
 const libraryLoading = (async () => {
   const noteEditor = await import("/note_editor.js"), {editorPackage} = noteEditor;
-  const packages = await Promise.all([import("/note_document.js"), import("/note_folds.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"),
+  const packages = await Promise.all([import("/note_document.js"), import("/note_folds.js"), import("/note_comments.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"),
     editorPackage("@codemirror/search@6.7.3")]);
   library = Object.assign({}, noteEditor, ...packages);
 })().catch(() => {});
@@ -152,7 +152,8 @@ const viewOf = ({kinds}, {mine, ai}, view) => !mine ? "ai" : !ai || !kinds ? "mi
 const COPY_BUTTONS = '[data-act="copy-passage"], [data-act="copy-part"], [data-act="decide"]';
 
 /** The pane of the open file. `screen` gives `model()`, `kinds()`, `snippets()`, and follows the user: `follow(link, side,
- * path, isByKey)`, `change(operation, parameters)`, `onSaved()`, and `redraw()` when the pane needs another layout. */
+ * path, isByKey)`, `change(operation, parameters)`, `onSaved()`, `onDrawn()` after each drawing of the text, and `redraw()` when the
+ * pane needs another layout. */
 export class NotePane {
   constructor(element, screen) {
     Object.assign(this, {element, screen, parts: [], editors: {}, merge: null, note: null, entry: null, view: "mine", isStacked: false,
@@ -160,6 +161,10 @@ export class NotePane {
       unsavedParts: new Set(),
       // The passages of the comparison in one column, each with its lines on both sides.
       passages: [], marking: 0, passageToFocus: null,
+      // The lines of that comparison, for the comments (`kb_comments.js`).
+      drawnParts: [],
+      // Unfolds the unchanged lines around a position of an editor of the comparison side by side.
+      unfoldAt: () => {},
       // The key of the note whose unchanged lines stay in view: a passage the user has copied would fold away with them.
       unfoldedKey: "", keepHeadHeight: followHeadHeight(element)});
     element.tabIndex = -1;
@@ -204,7 +209,32 @@ export class NotePane {
     this.merge?.destroy();
     this.editors.alone?.destroy();
     cancelAnimationFrame(this.marking);
-    Object.assign(this, {parts: [], editors: {}, merge: null, note: null, passages: [], marking: 0});
+    Object.assign(this, {parts: [], editors: {}, merge: null, note: null, passages: [], drawnParts: [], unfoldAt: () => {}, marking: 0});
+  }
+
+  // ---- The comments.
+  /** The editors on the screen, each `{side, editor}`. */
+  get shownEditors() {
+    const {alone, mine, ai} = this.editors;
+    return alone ? [{side: this.view, editor: alone}] : mine ? [{side: "mine", editor: mine}, {side: "ai", editor: ai}] : [];
+  }
+
+  // The names of the editor's library, which arrives after this file.
+  get showComments() { return library.showComments; }
+
+  commentAt(editor, position) { return library.commentAt(editor, position); }
+
+  /** Whether the open file has the same layout in a pane `width` pixels wide. */
+  keepsLayoutAt(width) { return !this.merge || width >= NARROWEST_SIDE_BY_SIDE_PX; }
+
+  /** Brings a position of an editor to the middle of the pane. The lines above it get their real height once drawn, so it goes there
+   * again after the first time. */
+  async scrollTo(editor, position) {
+    this.unfoldAt(editor, position);
+    for (let n_of_tries = 2; n_of_tries && editor.dom.isConnected; n_of_tries--) {
+      editor.dispatch({effects: library.EditorView.scrollIntoView(position, {y: "center"})});
+      await new Promise(resolve => { requestAnimationFrame(() => setTimeout(resolve)); });
+    }
   }
 
   // ---- Drawing.
@@ -244,6 +274,7 @@ export class NotePane {
       if (this.isStacked) paper.insertAdjacentHTML("beforeend", this.decisionsHTML());
     });
     if (isWriting) this.focusBody();
+    this.screen.onDrawn();
     // After a copy, the focus goes to the next difference, or to the note once its versions match.
     if (isCopying && !document.activeElement.matches(COPY_BUTTONS)) {
       this.element.focus({preventScroll: true});
@@ -265,7 +296,9 @@ export class NotePane {
     this.drawColumns();
     for (const part of this.parts) part.receive(note[part.side][part.part]);
     this.showCopies();
-    if (isMoved) for (const view of Object.values(this.editors)) view.dispatch({effects: library.refreshImages.of(null)});
+    if (!isMoved) return;
+    for (const view of Object.values(this.editors)) view.dispatch({effects: library.refreshImages.of(null)});
+    this.screen.onDrawn();
   }
 
   /** Draws the header and the line about the file, when they changed. A name the user is typing stays. */
@@ -426,7 +459,7 @@ export class NotePane {
           return name;
         } catch (error) { toast(error.message); return ""; }
       },
-      snippets: [this.isNameRepeated() ? hideRepeatedName(() => titleOf(pathOf())) : [], screen.snippets(),
+      snippets: [library.commentTint, this.isNameRepeated() ? hideRepeatedName(() => titleOf(pathOf())) : [], screen.snippets(),
         autocompletion({override: [completeLink(screen.model, side)], icons: false}), search({top: true}), EditorState.phrases.of(SEARCH_PHRASES), closeBrackets(),
         EditorState.languageData.of(() => [{closeBrackets: {brackets: ["(", "[", "{"]}}]), keymap.of([...completionKeymap, ...closeBracketsKeymap, ...searchKeymap])],
     };
@@ -484,7 +517,7 @@ export class NotePane {
     const [mineOptions, aiOptions] = SIDES.map(side => ({doc: note[side].body, extensions: [noteExtensions(this.editorOptions(side)), markLater]}));
     this.merge = new MergeView({parent, a: mineOptions, b: aiOptions, gutter: false, revertControls: "b-to-a",
       renderRevertControl: () => { this.markLater(); return create("div", "passage"); }});
-    if (!isEqual && !this.unfoldedKey) foldUnchanged(this.merge);
+    if (!isEqual && !this.unfoldedKey) this.unfoldAt = foldUnchanged(this.merge);
     this.editors = {mine: this.merge.a, ai: this.merge.b};
     this.openedTexts = new Set();
     this.merge.dom.addEventListener("toggle", ({target}) => this.toggleBesides(target), true);
@@ -552,29 +585,39 @@ export class NotePane {
     });
     const {box, content} = createNoteBox(), changes = differences(mineText.blocks.map(({text}) => text), aiText.blocks.map(({text}) => text));
     this.passages = changes.map(({before, after}) => ({mine: mineText.linesOf(before), ai: aiText.linesOf(after)}));
-    let nextBlock = 0;
+    this.drawnParts = [];
+    let nextBlock = 0, nextBlockOfAi = 0;
     const appendUnchanged = (blockRange, ends) => {
       const elements = mineText.elementsOf(blockRange);
+      for (const [index, block] of mineText.blocks.slice(...blockRange).entries()) {
+        const shift = aiText.offsetOf(aiText.blocks[nextBlockOfAi + index].from) - mineText.offsetOf(block.from);
+        this.drawnParts.push({element: block.element, shiftBySide: {mine: 0, ai: shift}});
+      }
       content.append(...(this.unfoldedKey ? elements : unchangedElements(elements, ends)));
     };
-    for (const [index, {before: [mineFrom, mineTo]}] of changes.entries()) {
+    for (const [index, {before: [mineFrom, mineTo], after: [, aiTo]}] of changes.entries()) {
       appendUnchanged([nextBlock, mineFrom], {isFirst: !index});
       content.append(this.passageElement(index, mineText, aiText));
-      nextBlock = mineTo;
+      [nextBlock, nextBlockOfAi] = [mineTo, aiTo];
     }
     appendUnchanged([nextBlock, mineText.blocks.length], {isFirst: !changes.length, isLast: true});
     parent.className = "one-column";
     parent.innerHTML = (library ? "" : NO_NETWORK) + (changes.length ? `<p class="legend"><del class="k-gone">Only in ${NAME.mine}</del> <ins class="k-came">Only in ${NAME.ai}</ins></p>` : "");
     parent.append(box);
     // A formula shows as written until its library is here.
-    if (!window.katex && SIDES.some(side => hasMath(note[side].body))) loadKatex().then(() => { if (parent.isConnected && window.katex) this.drawInOneColumn(parent); }).catch(() => {});
+    if (!window.katex && SIDES.some(side => hasMath(note[side].body))) loadKatex().then(() => {
+      if (!parent.isConnected || !window.katex) return;
+      this.drawInOneColumn(parent);
+      this.screen.onDrawn();
+    }).catch(() => {});
   }
 
   passageElement(index, mineText, aiText) {
-    const {mine, ai} = this.passages[index], element = create("section", "difference");
+    const passage = this.passages[index], {mine, ai} = passage, element = create("section", "difference");
     const [mineLines, aiLines] = [mineText.elementsBetween(mine), aiText.elementsBetween(ai)];
     const hasText = lines => lines.some(line => !line.matches(".k-md-blank"));
     element.append(...mergeLines(mineLines, aiLines));
+    this.drawnParts.push(...[...element.children].map(line => ({element: line, shiftBySide: aiLines.includes(line) ? {ai: 0} : {mine: 0}, passage})));
     element.insertAdjacentHTML("beforeend", `<div class="difference-tools">${copyToolsHTML("passage", !hasText(mineLines) ? "mine" : !hasText(aiLines) ? "ai" : "",
       {act: "copy-passage", attributes: {"data-index": index}})}</div>`);
     return element;
@@ -641,12 +684,17 @@ class DrawnText {
   constructor(body, elements, n_of_hidden_lines) {
     const lines = body.split("\n");
     this.n_of_lines = lines.length;
+    this.lineOffsets = [0];
+    for (const line of lines) this.lineOffsets.push(this.lineOffsets.at(-1) + line.length + 1);
     this.elements = elements.map(element => {
       const from = Number(element.dataset.line) - 1, to = Number(element.dataset.last ?? element.dataset.line);
       return {element, from, to, text: lines.slice(from, to).join("\n").trimEnd()};
     }).filter(({from}) => from >= n_of_hidden_lines);
     this.blocks = this.elements.filter(({text}) => text);
   }
+
+  /** The position in the text of the start of a line. */
+  offsetOf(line) { return this.lineOffsets[line]; }
 
   /** The lines of a range of blocks, with the blank lines around them. */
   linesOf([first, end]) { return [this.blocks[first - 1]?.to ?? this.elements[0]?.from ?? 0, this.blocks[end]?.from ?? this.n_of_lines]; }

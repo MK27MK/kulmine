@@ -42,16 +42,17 @@ function placeAround(node) {
   return null;
 }
 
-function* presentTexts(root) {
+function* presentTexts(root, isAbsentIncluded = false) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) if (!walker.currentNode.parentElement.closest(ABSENT)) yield walker.currentNode;
+  while (walker.nextNode()) if (isAbsentIncluded || !walker.currentNode.parentElement.closest(ABSENT)) yield walker.currentNode;
 }
 
 /** The positions `{from, to}` in the source of the text a range covers inside `root`, null when the range covers none of it. A
- * formula, a link to a note or a row of a table counts as a whole. */
-export function sourceRange(range, root) {
+ * formula, a link to a note or a row of a table counts as a whole. `isAbsentIncluded` counts the texts of `ABSENT` too, for a removed
+ * line drawn from its own version. */
+export function sourceRange(range, root, {isAbsentIncluded = false} = {}) {
   const placedNodes = [];
-  for (const node of presentTexts(root)) {
+  for (const node of presentTexts(root, isAbsentIncluded)) {
     if (!range.intersectsNode(node)) continue;
     const start = node === range.startContainer ? range.startOffset : 0, end = node === range.endContainer ? range.endOffset : node.length;
     if (end <= start) continue;
@@ -60,6 +61,22 @@ export function sourceRange(range, root) {
     else if (offset !== undefined) placedNodes.push({from: offset + start, to: offset + end});
   }
   return placedNodes.length ? {from: Math.min(...placedNodes.map(({from}) => from)), to: Math.max(...placedNodes.map(({to}) => to))} : null;
+}
+
+/** The way there: the text drawn inside `root` from the positions `{from, to}` of the source, as ranges, with the same option. */
+export function drawnRanges(root, {from, to}, {isAbsentIncluded = false} = {}) {
+  const ranges = [];
+  for (const node of presentTexts(root, isAbsentIncluded)) {
+    const place = placeAround(node), offset = placeByNode.get(node);
+    if (!place && offset === undefined) continue;
+    const start = place ? 0 : Math.max(0, from - offset), end = place ? node.length : Math.min(node.length, to - offset);
+    if (end <= start || place && (place.to <= from || to <= place.from)) continue;
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, end);
+    ranges.push(range);
+  }
+  return ranges;
 }
 
 const PAIRED_MARKS = ["**", "__", "~~", "==", "*", "_", "`"];

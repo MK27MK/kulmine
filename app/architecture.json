@@ -38,7 +38,7 @@
               "file": "app/kb.html",
               "name": "My KB and AI KB",
               "says": "Shows the two KBs in one tree, with the two versions of each note side by side.",
-              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_steps.js", "app/note_folds.js", "app/kb_settings.js"]
+              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_steps.js", "app/kb_comments.js", "app/note_comments.js", "app/note_passages.js", "app/note_folds.js", "app/kb_settings.js"]
             },
             {
               "file": "app/kb_connection.py",
@@ -179,7 +179,7 @@
             {
               "file": "app/comments.js",
               "name": "Comments",
-              "says": "Lets you comment on any passage of a page, a file or this map."
+              "says": "Lets you comment on any passage of a page, a note, a file or this map."
             },
             {
               "file": "hooks/row/comment_on_reply.tsx",
@@ -197,7 +197,7 @@
               "file": "app/corrections.py",
               "name": "Collection of your corrections",
               "says": "Lists your comments for the agent to answer, and your changes and chat messages for maintenance to act on.",
-              "files": ["app/kb_edits.py"]
+              "files": ["app/kb_edits.py", "app/kb_comments.py"]
             }
           ]
         }
