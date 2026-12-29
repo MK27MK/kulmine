@@ -6,11 +6,13 @@
 - prose (`.md`, `.html`), the comments of code, and the texts a person reads in JSON files, in the strings of code and in
   HTML attributes (`readable_texts.py`): an em dash, and a free relative clause in place of a noun ("what the user knows",
   `stand_ins.py`);
+- the headings and labels of the same files: an opening article ("The run") and a possessive without its noun ("The
+  project's", `label_faults.py`), unless the file already had the label;
 - code (`CODE_SUFFIXES`): a variable named with a forbidden name (the `Forbidden names` section of `rules.md`) or a
   single letter, as an assignment at the start of a line (tuple targets included), a loop variable or a `with` or
   `except` alias, unless the text the edit replaced already had it.
 
-An em dash or a name the user typed this turn passes: the user dictated it. Throwaway code and JSON (`is_scratch`)
+An em dash, a label or a name the user typed this turn passes: the user dictated it. Throwaway code and JSON (`is_scratch`)
 pass too: they have no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
 it into the project.
 
@@ -26,6 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from label_faults import label_faults, problem as label_problem  # noqa: E402
 from readable_texts import JSON_SUFFIXES, readable_texts  # noqa: E402
 from repository import is_scratch  # noqa: E402
 from transcript import FENCE, read_turn  # noqa: E402
@@ -78,10 +81,25 @@ def bad_names(code: str) -> list[str]:
     return sorted({name for name in names if name in forbidden or (len(name) == 1 and name != "_")})
 
 
-def problems(file_path: str, new_text: str, old_text: str = "", user_words: str = "", file_text: str = "") -> list[str]:
-    """The rules the new text breaks, leaving out the em dashes and names the user typed: dictated words are theirs. `file_text`
-    is the whole file after the edit, to tell the strings from the code where the edit starts inside one."""
+def text_before_edit(tool_input: dict, tool_response: object, file_text: str) -> str:
+    """The text of the file before the edit. Claude Code gives it in `originalFile`, except for many `Edit` calls, whose
+    replaced text goes back in its place here."""
+    original_text = tool_response.get("originalFile") if isinstance(tool_response, dict) else None
+    if isinstance(original_text, str):
+        return original_text
+    if "content" in tool_input:
+        return ""
+    new_text = str(tool_input.get("new_string") or "")
+    return file_text.replace(new_text, str(tool_input.get("old_string") or ""), -1 if new_text and tool_input.get("replace_all") else 1)
+
+
+def problems(file_path: str, new_text: str, old_text: str = "", user_words: str = "", file_text: str = "",
+             earlier_file_text: str = "") -> list[str]:
+    """The rules the new text breaks, leaving out the em dashes, labels and names the user typed: dictated words are theirs.
+    `file_text` is the whole file after the edit, to tell the strings from the code where the edit starts inside one, and
+    `earlier_file_text` the file before it, to tell the labels the edit wrote."""
     suffix = Path(file_path).suffix.lower()
+    labels = label_faults(file_path, *((file_text, earlier_file_text) if file_text else (new_text, old_text)), user_words)
     texts = "\n".join(readable_texts(file_path, new_text, file_text))
     new_text = EM_DASH_ENTITY.sub("\u2014", new_text)
     if suffix in PROSE and "—" in INLINE_CODE.sub("", FENCE.sub("", new_text)) and "—" not in user_words:
@@ -97,6 +115,8 @@ def problems(file_path: str, new_text: str, old_text: str = "", user_words: str 
     phrases += new_stand_ins(texts, QUOTE_MARK.sub("\n", old_text), user_words)
     if phrases:
         return [stand_in_problem(list(dict.fromkeys(phrases)))]
+    if labels:
+        return [label_problem(labels)]
     if suffix in CODE_SUFFIXES:
         dictated = set(re.findall(r"\w+", user_words))
         names = sorted(set(bad_names(new_text)) - set(bad_names(old_text)) - dictated)
@@ -122,7 +142,8 @@ def main() -> None:
         file_text = ""
     new_text = str(tool_input.get("new_string") or tool_input.get("content") or "")
     user_words = read_turn(event.get("transcript_path")).words
-    found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words, file_text)
+    earlier_file_text = text_before_edit(tool_input, event.get("tool_response"), file_text)
+    found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words, file_text, earlier_file_text)
     if found:
         reason = REASON.format(name=Path(file_path).name, problems="; ".join(found))
         print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))

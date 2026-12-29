@@ -35,7 +35,7 @@ function connectionHTML({folders, new_folder: newFolder, has_folder_window: hasF
     body: picksHTML({name: "folder", label: "Folder", options: [
       ...folders.map(({path, name, n_of_notes}, place) => ({value: path, name, isChecked: !place,
         details: `${connectedName && !place ? "Connected now. " : ""}${path}, ${plural(n_of_notes, "note")}`})),
-      {value: OTHER_FOLDER, name: folders.length ? "Another folder" : "A folder of markdown notes", isChecked: !folders.length, extraHTML: pathField},
+      {value: OTHER_FOLDER, name: folders.length ? "Another folder" : "Folder of markdown notes", isChecked: !folders.length, extraHTML: pathField},
       {value: NEW_FOLDER, name: "I have no notes yet", details: `Create the empty folder ${newFolder}`}]}) + "<div data-private-folders></div>",
     buttons: submitHTML("Connect the notes") + (connectedName ? quietHTML("Cancel", "cancel") : "")});
 }

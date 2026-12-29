@@ -229,6 +229,32 @@ class WebApp(AppCase):
         self.assertEqual([entry["path"] for entry in response_body["pages"]], ["plan/checkout.html"])
         self.assertTrue(page.exists())
 
+    def test_a_page_git_ignores_shows_beside_a_page_of_the_same_name(self) -> None:
+        local_page = self.root / ".kulmine" / "local" / "plan" / "checkout.html"
+        local_page.parent.mkdir(parents=True)
+        local_page.write_text("<!doctype html><title>Pay later</title>")
+
+        def title_by_path(response_body: dict) -> dict[str, str]:
+            return {page["path"]: page["title"] for page in response_body["pages"]}
+
+        both = {"@local/plan/checkout.html": "Pay later", "plan/checkout.html": "Ship the new checkout"}
+        listed = json.loads(self.get("/api/pages")[1])
+        self.assertEqual(title_by_path(listed), both)
+        self.assertEqual({page["type"] for page in listed["pages"]}, {"plan"})
+        self.assertIn("Pay later", self.get("/pages/%40local/plan/checkout.html")[1])
+        self.assertEqual(self.get("/pages/@local/../pages/plan/checkout.html")[0], 404)
+        self.post("/api/page-data", {"page": "@local/plan/checkout.html", "collection": "comments", "operation": "set",
+                                     "id": "c1", "doc": {"text": "Why later?"}})
+        self.assertEqual(list(page_data.read(local_page)), ["comments"])
+        self.assertEqual(page_data.read(self.root / ".kulmine/pages/plan/checkout.html"), {})
+        deleted = self.post("/api/pages/delete", {"path": "@local/plan/checkout.html"})[1]
+        self.assertEqual(title_by_path(deleted), {"plan/checkout.html": "Ship the new checkout"})
+        self.assertEqual(title_by_path(self.post("/api/pages/restore", {"path": "@local/plan/checkout.html"})[1]), both)
+        self.assertTrue(local_page.is_file())
+        with mock.patch.object(webapp, "start", return_value=0) as start:
+            webapp.main(["open", str(local_page), "--root", str(self.root), "--no-open"])
+        self.assertEqual(start.call_args.args[1], "pages/@local/plan/checkout.html")
+
     def commented_places(self, side: str) -> list[tuple[str, str]]:
         return [(thread["path"], thread["key"])
                 for thread in json.loads(self.get(f"/api/review/comments?side={side}")[1])["threads"]]

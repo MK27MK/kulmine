@@ -14,6 +14,9 @@ These rules apply to every text you write: chat, pages, docs, issues, commit mes
 - Name a section heading's content with a noun phrase: "Cache invalidation", not "How we decide when the cache is stale".
 - Make a title that reports a result (a page's h1, a chart's title, a finding's heading) state the result itself.
 - Write a heading or label as one phrase in natural word order, never as a noun with a qualifier tacked on after a comma: "Your goals in your own words", not "Your goals, in your own words"; "I applied your choices", not "Your choices, applied".
+- Open an English heading or label with its noun, without an article: "Order history", not "The order history".
+- Keep the article of a heading or label that is a full sentence ("The order failed") or a proper name ("The Hague").
+- Give a possessive its noun in a heading or label: "Shop settings", not "The shop's"; "Personal settings", not "Yours".
 - State the point instead of staging it.
 - Don't write "not X but Y" against something nobody claimed.
 - Don't close a paragraph with a one-liner that repeats it.

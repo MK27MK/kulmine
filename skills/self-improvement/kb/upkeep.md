@@ -1,8 +1,8 @@
-# The KB
+# KB upkeep
 
-Each run leaves the knowledge base (KB) easier for an agent to search and free of repetition, in its structure and in its notes.
+Each run leaves the knowledge base (KB) easier for an agent to search and free of repetition, in its structure and in its notes, and brings the ways of working in the user's notes into your know-how.
 
-## The work
+## Work
 
 - Run `kulmine kb ai path` to bring the user's latest notes into your branch.
 - Use the folder it prints, the AI copy: your branch's checkout.
@@ -23,6 +23,28 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 - Name each note and folder with the words of a search on its subject.
 - Give each field one folder.
 - Update the links to each note you move, rename or merge.
+
+## Know-how in the user's notes
+
+`kulmine kb ai path` brings each note in where the user keeps it, while a session that starts a job receives the notes in `meta-task/` first.
+
+- Look in the user's notes for the ways of working that hold for other jobs too: the steps of a task, a deciding criterion, a rule of thumb, the choices behind a finished work.
+- Take the notes changed since `refs/kulmine/know-how`, the last commit read for know-how, or every note without that reference.
+- Without that reference, choose by path and `summary` the notes to read in full.
+- Pass over the explanation of a concept, a fact on one client or project, an idea nobody has tried and the archives.
+- Put each way of working in the know-how note on its meta-task, by the rules of [notes.md](notes.md).
+- Link there the user's note it comes from.
+- Leave out a way of working your know-how already holds.
+- Leave out a way of working a primary source contradicts.
+- Open a note for a meta-task without one when the user's notes hold most of its steps.
+- Move to `meta-task/` a note of the user's that is the procedure of a whole task, instead of writing a second one.
+- Keep the user's words in the moved note.
+- Keep "Know-how" out of the moved note's `summary`: the note stays the user's.
+- Add the steps the moved note lacks.
+- Leave the passage you draw from in the user's other notes: it shows the user's knowledge.
+- Revise your know-how when a user's note it links to has changed.
+- Bring the resources in the user's notes into the `0-resources` note of their field, by [resources.md](resources.md).
+- End with `git -C <the AI copy> update-ref refs/kulmine/know-how ai`.
 
 ## Notes
 
@@ -53,8 +75,10 @@ Each run leaves the knowledge base (KB) easier for an agent to search and free o
 - Delete an empty untitled note (`Untitled`, `.`).
 - Leave the other links to missing notes: they mark the edge of the user's knowledge.
 
-## The page
+## Page
 
 - Give each kind of change one line on the page, with the number of notes it touches.
+- Name the user's notes you drew from, each with the note of yours that took its content.
+- Name each way of working you left out because a primary source contradicts it, with the source.
 - Link the KB screen, `/kb`, below those lines.
 - Name its button, **Copy all to My KB**: one click brings in every change, and Undo takes them all back.

@@ -1,4 +1,4 @@
-# The `0-resources` note
+# `0-resources` note
 
 One note per field holds the resources its professionals use, and it is the single place the user and you consult during the work: `0-resources.md` in the field's folder of the knowledge base (KB), beside `0-TODO.md`, the note of the field's open tasks.
 

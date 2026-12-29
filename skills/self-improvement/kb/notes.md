@@ -20,7 +20,7 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 - Link the user's notes the know-how builds on.
 - Link each step to the primary source behind it.
 
-## The user's notes
+## User's notes
 
 - Follow the view or decision a note records when you choose for the user.
 - Name the note you followed.
@@ -30,7 +30,7 @@ The knowledge base (KB) holds two kinds of notes: your know-how, written in your
 - Propose a note for each decision, rule of thumb or way of doing the job a session settles.
 - Put each proposed note in the `kulmine-terms` block of a page, under a name the page shows: the user makes it theirs by editing and saving it.
 
-## The `kulmine-terms` block
+## `kulmine-terms` block
 
 List the page's technical terms from the simplest to the most advanced in `<script type="application/json" id="kulmine-terms">`, each `{"name", "aliases", "folder", "note"}`:
 

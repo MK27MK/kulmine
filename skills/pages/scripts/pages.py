@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Prepare a kulmine page: create the file in its place and copy the shared component into it.
 
-    pages.py path <type> <name> [--root DIR]   print .kulmine/pages/<type>/<name>.html and create the folder;
-                  [--local]                    with --local, git ignores the page
+    pages.py path <type> <name> [--root DIR]   print the page's file, <type>/<name>.html in .kulmine/pages/, or in
+                                               .kulmine/local/ in a project without a tracker, and create its
+                                               folder, which git ignores; a page that exists keeps its place
     pages.py config [--root DIR]               print the project configuration (.kulmine/config.json) as JSON,
                                                with defaults: {"language": {"tracker": "en", "work": "en",
                                                "chat": "adaptive"}, "tracker": null}
@@ -81,24 +82,22 @@ def languages(setting, file: Path) -> dict:
     return {**LANGUAGES, **setting}
 
 
-def page_path(root: Path, kind: str, name: str, is_local: bool = False) -> Path:
-    pages = root / ".kulmine" / "pages"
-    path = pages / slug(kind) / f"{slug(name)}.html"
+def page_path(root: Path, kind: str, name: str) -> Path:
+    """The file of the page, with its folder created. A page that exists in the other folder stays there, since its address
+    and its comments go by its file."""
+    pages, local_pages = root / ".kulmine" / "pages", root / ".kulmine" / "local"
+    has_tracker = bool(config(root)["tracker"])
+    page = Path(slug(kind), f"{slug(name)}.html")
+    folder, other_folder = (pages, local_pages) if has_tracker else (local_pages, pages)
+    if (other_folder / page).is_file() and not (folder / page).is_file():
+        folder = other_folder
+    path = folder / page
     path.parent.mkdir(parents=True, exist_ok=True)
-    if config(root)["tracker"]:
-        # With a tracker the page lives in the issue: this is only the working copy, kept out of git.
-        (pages / ".gitignore").write_text("*\n", encoding="utf-8")
-    elif is_local:
-        hide_from_git(path)
+    # With a tracker the page lives in the issue, and the file is its working copy. Without one, `.kulmine/pages/` holds the
+    # pages of earlier versions of kulmine, which the project may have in git.
+    if has_tracker or folder == local_pages:
+        (folder / ".gitignore").write_text("*\n", encoding="utf-8")
     return path
-
-
-def hide_from_git(page: Path) -> None:
-    """List the page in the `.gitignore` of its folder, which hides itself too."""
-    ignore_file = page.with_name(".gitignore")
-    patterns = ignore_file.read_text(encoding="utf-8").splitlines() if ignore_file.is_file() else ["/.gitignore"]
-    if f"/{page.name}" not in patterns:
-        ignore_file.write_text("\n".join([*patterns, f"/{page.name}"]) + "\n", encoding="utf-8")
 
 
 def inline(html: str, component: str) -> str:
@@ -332,7 +331,6 @@ def main(argv: list[str]) -> int:
     path_command.add_argument("kind")
     path_command.add_argument("name")
     path_command.add_argument("--root", default=".")
-    path_command.add_argument("--local", action="store_true", help="have git ignore the page")
     commands.add_parser("config").add_argument("--root", default=".")
     commands.add_parser("inline").add_argument("file")
     commands.add_parser("stamp").add_argument("file")
@@ -340,7 +338,7 @@ def main(argv: list[str]) -> int:
 
     try:
         if args.command == "path":
-            print(page_path(Path(args.root), args.kind, args.name, args.local))
+            print(page_path(Path(args.root), args.kind, args.name))
             return 0
         if args.command == "config":
             print(json.dumps(config(Path(args.root)), ensure_ascii=False))

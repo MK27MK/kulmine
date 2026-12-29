@@ -4,15 +4,15 @@ The claude.ai Linear connector, and any OAuth sign-in to `https://mcp.linear.app
 
 The credential decides whose name Linear shows on the agent's work:
 
-| | The agent's own user (default) | The user (`--me`) |
+| | Agent's own user (default) | User (`--me`) |
 |---|---|---|
 | Credential | An OAuth app with client credentials | A personal API key |
 | Author of issues, comments and status changes | The app, with its name and icon | The user |
 | Paid seat (a billable user license in Linear) | None | None beyond the user's own |
 | Who can create it | A workspace admin | A member, unless an admin forbids it |
-| Teams it reaches | The public ones; an admin changes them on the app's page | The user's |
+| Teams it reaches | The public ones; an admin changes them on the app's page | The user's teams |
 
-## The user's steps
+## User's steps
 
 The user creates the credential, pastes it and picks the team in a form of the Settings screen, which links to Linear's page for each kind of credential. Open the form for the user:
 
@@ -25,7 +25,7 @@ Forms and command check that the credential reaches the team and keep it in `~/.
 
 ## Your steps
 
-- Commit the three project files by "The app's changes" in [setup.md](setup.md), unless git ignores them.
+- Commit the three project files by "App changes" in [setup.md](setup.md), unless git ignores them.
 - After a switch of identity, ask the user to run `kulmine linear` in the workspace's other projects too.
 - Merge the new `.mcp.json` into the open branches: the helper in an older one reads only a personal key.
 - Ask the user to restart the session, after the other steps of a setup: the `mcp__linear-<workspace>__*` tools load when a session starts.

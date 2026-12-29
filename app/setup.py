@@ -551,7 +551,7 @@ def set_skipped(project: Project, names: Iterable[str], is_skipped: bool) -> lis
 # The command.
 
 MARK_BY_STATUS = {READY: "✓", WRITTEN: "◐", MISSING: "○", SKIPPED: "–", NOT_NEEDED: "·"}
-TITLE_BY_OWNER = {PROJECT: "The project's, for everyone who works on it", USER: "Yours, on this computer"}
+TITLE_BY_OWNER = {PROJECT: "Project (for everyone who works on it)", USER: "Personal (on this computer)"}
 
 
 def counted(count: int, noun: str) -> str:

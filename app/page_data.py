@@ -8,8 +8,9 @@ the page reads and writes through `/api/page-data` and the agent through this co
 what the user writes there never reaches git.
 
 A page the user keeps in their knowledge base (KB) becomes a note there. Its store goes by the note's id, so comments
-and replies follow the note through every rename. Three kinds of address lead to a page: `plan/checkout.html` in the
-project's folder, `@<project>/plan/checkout.html` in another project's, `@kb/<id>.html` in the KB.
+and replies follow the note through every rename. The address of a page is `plan/checkout.html` in the project's
+`.kulmine/pages/`, `@local/plan/checkout.html` in its `.kulmine/local/`, either one after `@<project>/` in another project,
+and `@kb/<id>.html` in the KB.
 
 A screen of the app that takes comments has a store too, `@screen/<name>`, shared by every project because the screen
 shows kulmine itself. The store goes by that address, so comments survive an update that moves kulmine's files.
@@ -19,8 +20,8 @@ shows kulmine itself. The store goes by that address, so comments survive an upd
     page_data.py put FILE COLLECTION ID JSON  write a document as the agent; ID `-` makes a new one, JSON `null`
                                              deletes it
 
-FILE is the page's file, in `.kulmine/pages/` of a project or in the KB, or the screen's file. The comments that wait for
-the agent are part of the user's corrections (`corrections.py`), and their answers too.
+FILE is the page's file, in `.kulmine/pages/` or `.kulmine/local/` of a project or in the KB, or the screen's file. The
+comments that wait for the agent are part of the user's corrections (`corrections.py`), and their answers too.
 Standard library only, Python 3.9 or later.
 """
 
@@ -47,6 +48,10 @@ except ImportError:  # Windows has no file locks of this kind: there two program
 HOME = Path(os.environ.get("KULMINE_APP_HOME")
             or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "kulmine-app")
 PAGES = Path(".kulmine") / "pages"
+# The pages of a project without a tracker, which git ignores (`page_path` in `skills/pages/scripts/pages.py`).
+LOCAL_PAGES = Path(".kulmine") / "local"
+# The folders of a project's pages, by the start of their addresses. The last one matches every address.
+FOLDER_BY_PREFIX = {"@local/": LOCAL_PAGES, "": PAGES}
 KB_ADDRESS = re.compile(r"@kb/([\w-]+)\.html")
 PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
 # The screens of the app that take comments, by the address of their store.
@@ -88,8 +93,13 @@ def changed_json(name: str, completed: Callable[[dict], dict] = dict) -> Iterato
         store_json(name, content)
 
 
-def is_project_page(page: Path) -> bool:
-    return str(PAGES) in str(page.parent)
+def project_of_page(page: str) -> str:
+    """The root of the project that holds the page at this absolute path; "" for a file outside the pages of a project."""
+    for folder in FOLDER_BY_PREFIX.values():
+        root, separator, _ = page.partition(f"/{folder}/")
+        if separator:
+            return root
+    return ""
 
 
 def store_file(identity: str) -> Path:
@@ -102,7 +112,7 @@ def file_of(page: Path) -> Path:
     for address, screen in SCREEN_BY_ADDRESS.items():
         if page == screen:
             return store_file(address)
-    note_id = "" if is_project_page(page) else id_in(page)
+    note_id = "" if project_of_page(str(page)) else id_in(page)
     return store_file(f"id:{note_id}" if note_id else str(page))
 
 
@@ -224,10 +234,10 @@ def projects() -> list[Path]:
             page = str(json.loads(store.read_text(encoding="utf-8")).get("page") or "")
         except (OSError, ValueError):
             continue
-        root, separator, _ = page.partition(f"/{PAGES}/")
-        if separator:
+        if root := project_of_page(page):
             roots.add(root)
-    return sorted((Path(root) for root in roots if (Path(root) / PAGES).is_dir()), key=lambda root: root.name.casefold())
+    return sorted((Path(root) for root in roots if any((Path(root) / folder).is_dir() for folder in FOLDER_BY_PREFIX.values())),
+                  key=lambda root: root.name.casefold())
 
 
 def title_of(page: Path) -> str:
@@ -267,6 +277,24 @@ def kept_pages() -> list[Path]:
     return [page.resolve() for page in pages if id_in(page) in kept_ids]
 
 
+def address_of(root: Path, page: Path) -> str | None:
+    """The address of the page of the project at `root` with this resolved path, or None for a file outside its pages."""
+    for prefix, folder in FOLDER_BY_PREFIX.items():
+        pages_folder = (root / folder).resolve()
+        if page.is_relative_to(pages_folder):
+            return prefix + page.relative_to(pages_folder).as_posix()
+    return None
+
+
+def place_of(root: Path, address: str) -> Path | None:
+    """Where the page at this address of the project belongs, even with no file there; None for an address that leads out of
+    the project's pages."""
+    prefix, folder = next((prefix, folder) for prefix, folder in FOLDER_BY_PREFIX.items() if address.startswith(prefix))
+    pages_folder = (root / folder).resolve()
+    page = (pages_folder / address.removeprefix(prefix)).resolve()
+    return page if page.is_relative_to(pages_folder) else None
+
+
 def page_file(root: Path, address: str) -> Path | None:
     """The page at this address of the web app, or None if there is none."""
     if kept := KB_ADDRESS.fullmatch(address):
@@ -276,11 +304,8 @@ def page_file(root: Path, address: str) -> Path | None:
         address = elsewhere[2]
         if root is None:
             return None
-    folder = (root / PAGES).resolve()
-    page = (folder / address).resolve()
-    if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(folder):
-        return None
-    return page
+    page = place_of(root, address)
+    return page if page and page.suffix == ".html" and page.is_file() else None
 
 
 def stored_at(root: Path, address: str) -> Path | None:

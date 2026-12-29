@@ -5,7 +5,7 @@ You implement one issue of the project's Todo column, while other agents impleme
 - Follow [issues.md](../config/issues.md) for the issue's states, branch and comments.
 - Leave the other issues, their branches and their worktrees alone.
 
-## The branch
+## Branch
 
 - Work in a worktree under `.claude/worktrees/`: the user may have the main checkout open.
 - Cut the issue's branch from the base your prompt names.
@@ -13,7 +13,7 @@ You implement one issue of the project's Todo column, while other agents impleme
 - Commit unfinished work too, before you stop.
 - Remove the worktree at the end, after the checks.
 
-## The work
+## Work
 
 - Settle an open point with the most sensible default.
 - Name each choice you made in the result comment.
@@ -23,7 +23,7 @@ You implement one issue of the project's Todo column, while other agents impleme
 - Answer an RFC with a page of the options and your recommendation.
 - Ask for the RFC's decision in a block comment.
 
-## The checks
+## Checks
 
 An issue without changes to the code, such as an RFC, needs none of them.
 

@@ -1,10 +1,10 @@
-# The learning phase
+# Learning phase
 
 The phase starts when the user asks to learn a job together and ends when its result convinces them. You learn the job by doing it, and the user follows your discoveries on the work itself.
 
 Each task of the job has a meta-task: the procedure for carrying it out. Several procedures can be good, so learn a meta-task through its choices and the deciding criterion of each choice. A job with several phases has a map of them and a state file: [job.md](job.md).
 
-## The result first
+## Result first
 
 - Learn on the user's own work, so that you show only versions they could use.
 - Learn every meta-task yourself: a user who has to learn them all too becomes the bottleneck.
@@ -25,7 +25,7 @@ Each task of the job has a meta-task: the procedure for carrying it out. Several
 - Have a subagent judge the finished version the same way.
 - Show the user the first version as good as the finished works.
 
-## The user's part
+## User's part
 
 - Show your discoveries on the page that shows the result (`kulmine:pages`), so the user understands the choices behind it.
 - Give each discovery the choice it decided, the discarded alternative, the criterion, and its evidence beside it: a finished work, a measurement, the two versions.
@@ -33,7 +33,7 @@ Each task of the job has a meta-task: the procedure for carrying it out. Several
 - Answer the user's comments on a discovery as part of the work.
 - Change each choice the user overturns.
 
-## A result that fails to convince
+## Unconvincing result
 
 - Find the cause yourself by comparing the rejected version with the finished works.
 - Name the task the rejected version fails.
@@ -41,7 +41,7 @@ Each task of the job has a meta-task: the procedure for carrying it out. Several
 - Build the next version from that criterion: the rejected version in another color or size repeats its fault.
 - Have the subagent confirm that the new version meets the criterion before the user sees it.
 
-## The know-how
+## Know-how
 
 - Write a criterion in the KB once a primary source or finished works for other clients prove it too ([notes.md](../kb/notes.md)).
 - Try the note before you close the phase: three subagents with the note and three without it plan a job of the same kind for another client.

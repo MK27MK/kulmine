@@ -43,29 +43,38 @@ class PathTest(unittest.TestCase):
     def test_path_is_slugged_and_created(self):
         with tempfile.TemporaryDirectory() as d:
             p = pages.page_path(Path(d), "Interview", "Export annotations!")
-            self.assertEqual(p, Path(d) / ".kulmine/pages/interview/export-annotations.html")
+            self.assertEqual(p, Path(d) / ".kulmine/local/interview/export-annotations.html")
             self.assertTrue(p.parent.is_dir())
-            self.assertFalse((Path(d) / ".kulmine/pages/.gitignore").exists())
 
     def test_tracker_ignores_working_copies(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / ".kulmine").mkdir()
             (Path(d) / ".kulmine/config.json").write_text('{"tracker": {"kind": "linear", "team": "ENG"}}')
-            pages.page_path(Path(d), "plan", "x")
+            page = pages.page_path(Path(d), "plan", "x")
+            self.assertEqual(page, Path(d) / ".kulmine/pages/plan/x.html")
             self.assertEqual((Path(d) / ".kulmine/pages/.gitignore").read_text(), "*\n")
 
-    def test_git_ignores_the_local_pages_alone(self):
+    def test_git_ignores_a_new_page_without_a_tracker_and_keeps_the_pages_it_tracks(self):
         with tempfile.TemporaryDirectory() as folder:
             shop = Path(folder)
             subprocess.run(["git", "init", "-q", folder], check=True)
-            for day in ("friday", "sunday", "sunday"):
-                pages.page_path(shop, "report", f"maintenance {day}", is_local=True).write_text("<p>Three fixes</p>")
+            tracked_page = shop / ".kulmine/pages/plan/checkout.html"
+            tracked_page.parent.mkdir(parents=True)
+            tracked_page.write_text("<p>Pay by card</p>")
             pages.page_path(shop, "report", "sales").write_text("<p>Five teapots</p>")
+            self.assertEqual(pages.page_path(shop, "plan", "checkout"), tracked_page)
             status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=shop, check=True,
                                     capture_output=True, text=True).stdout
-            self.assertEqual(status, "?? .kulmine/pages/report/sales.html\n")
-            self.assertEqual((shop / ".kulmine/pages/report/.gitignore").read_text(),
-                             "/.gitignore\n/maintenance-friday.html\n/maintenance-sunday.html\n")
+            self.assertEqual(status, "?? .kulmine/pages/plan/checkout.html\n")
+
+    def test_a_page_keeps_its_place_when_the_project_gets_a_tracker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            shop = Path(folder)
+            page = pages.page_path(shop, "plan", "checkout")
+            page.write_text("<p>Pay by card</p>")
+            (shop / ".kulmine/config.json").write_text('{"tracker": {"kind": "linear", "team": "SHOP"}}')
+            self.assertEqual(pages.page_path(shop, "plan", "checkout"), page)
+            self.assertEqual(pages.page_path(shop, "plan", "refunds"), shop / ".kulmine/pages/plan/refunds.html")
 
 
 class ConfigTest(unittest.TestCase):

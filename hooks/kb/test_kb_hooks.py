@@ -309,6 +309,7 @@ class KbHooks(unittest.TestCase):
                             f"cd '{self.kb}' && git status", "kulmine kb ai path",
                             f"(cd '{self.kb}' && git status) && git commit -am 'Fix the page'",
                             f"git -C '{agent_kb}' update-ref refs/kulmine/maintenance ai",
+                            f"git -C '{agent_kb}' update-ref refs/kulmine/know-how ai",
                             f"git -C '{self.kb}' update-ref refs/kulmine/maintenance ai",
                             f"git -C '{agent_kb}' update-ref -m 'Checked' refs/kulmine/maintenance 1f2e3d4 0a1b2c3",
                             f"git -C '{agent_kb}' update-ref -d refs/kulmine/maintenance",
@@ -359,6 +360,10 @@ class KbHooks(unittest.TestCase):
         reason = json.loads(self.run_hook("require_page_terms.py", payload))["reason"]
         self.assertIn("Beta", reason)
         self.assertNotIn("Kelly", reason)
+        local_page = self.base / ".kulmine" / "local" / "self-improvement" / "state.html"
+        local_page.parent.mkdir(parents=True)
+        local_page.write_text("<h1>State</h1>")
+        self.assertIn("kulmine-terms", self.run_hook("require_page_terms.py", {"tool_input": {"file_path": str(local_page)}}))
         other = self.base / ".kulmine" / "pages" / "plan" / "x.html"
         other.parent.mkdir(parents=True)
         other.write_text("<h1>Plan</h1>")

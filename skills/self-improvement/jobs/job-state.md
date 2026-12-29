@@ -2,7 +2,7 @@
 job: meta-task/<the map's name>
 status: open
 ---
-# <The run's name>
+# <Name of the run>
 
 <The goal in one sentence: the result, and the people it serves.>
 
