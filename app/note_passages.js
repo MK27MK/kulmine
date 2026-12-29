@@ -5,7 +5,7 @@ import {QUOTE_LENGTH, closestTo} from "/passages.js";
 const escapeForPattern = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Every place `{from, to}` of a quote in the markdown, whatever the spaces and the line breaks between its words. */
-function placesOf(source, quote) {
+export function placesOf(source, quote) {
   const words = quote.split(/\s+/).filter(Boolean), places = [];
   if (!words.length) return places;
   const pattern = new RegExp(words.map(escapeForPattern).join("\\s+"), "g");

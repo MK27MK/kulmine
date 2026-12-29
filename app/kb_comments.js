@@ -5,7 +5,7 @@ import {toolHTML} from "/actions.js";
 import {startComments} from "/comments.js";
 import {NAME, otherSide} from "/kb_tree.js";
 import {drawnRanges, sourceRange} from "/note_lines.js";
-import {closestPlace, placeOf, wordsAt} from "/note_passages.js";
+import {closestPlace, placeOf, placesOf, wordsAt} from "/note_passages.js";
 import {createStore} from "/page_store.js";
 import {isPointIn} from "/passages.js";
 import {startSelectionToolbar} from "/selection_toolbar.js";
@@ -35,7 +35,7 @@ function createNoteStore() {
 
 // ---- The comparison in one column. `pane.drawnParts` lists its lines, each `{element, shiftBySide, passage}`: `shiftBySide` holds the
 // sides with that line, and the characters between its place in the text it was drawn from and its place on that side.
-/** The words the user has selected there, `{side, quote, nth}`, null for none. The words AI KB replaced at one point count as a whole. The words of one version alone give its side, and the ones
+/** The words the user has selected there, `{side, quote, nth}`, null for none. The words of one version alone give its side, and the ones
  * of both belong to My KB. */
 function selectedWords(pane, range) {
   const touchedParts = pane.drawnParts.filter(({element}) => range.intersectsNode(element)), placesBySide = {mine: [], ai: []};
@@ -46,6 +46,10 @@ function selectedWords(pane, range) {
   const isOnlyIn = side => touchedParts.some(({shiftBySide}) => side in shiftBySide && !(otherSide(side) in shiftBySide));
   const side = placesBySide.ai.length && isOnlyIn("ai") ? "ai" : "mine", places = placesBySide[side];
   if (!places.length) return null;
+  // A selection over some removed words and the ones beside them, which stand in the line of AI KB, is a passage of My KB as written.
+  const removedPlaces = isOnlyIn("mine") ? placesBySide.mine : [];
+  const wholePlace = removedPlaces.length && placesOf(pane.note.mine.body, range.toString()).find(({from, to}) => removedPlaces.some(removed => from < removed.to && removed.from < to));
+  if (wholePlace) return {side: "mine", ...wordsAt(pane.note.mine.body, wholePlace.from, wholePlace.to)};
   const words = wordsAt(pane.note[side].body, Math.min(...places.map(({from}) => from)), Math.max(...places.map(({to}) => to)));
   return words && {side, ...words};
 }

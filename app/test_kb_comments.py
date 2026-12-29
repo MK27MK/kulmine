@@ -101,7 +101,7 @@ class Comments(TwoSides):
         self.change("delete", key=self.key(SHARPE), side=MINE)
         self.assertEqual({comment_id: (comment["is_gone"], comment["is_closed"]) for comment_id, comment in self.comments().items()},
                          {unanswered: (True, True), answered: (True, False)})
-        self.assertEqual([correction["id"] for correction in self.waiting()], [f"note:{answered}"])
+        self.assertEqual([(correction["id"], correction["is_deleted"]) for correction in self.waiting()], [(f"note:{answered}", True)])
         self.change("undo")
         self.assertEqual([comment["is_gone"] for comment in self.comments().values()], [False, False])
         self.assertEqual(len(self.waiting()), 2)
@@ -190,14 +190,16 @@ class Passages(unittest.TestCase):
 
     def test_the_replaced_words_of_a_changed_line_keep_their_place(self) -> None:
         report = self.report("""
-            const before = "Divide the excess by the risk.", now = "Divide the excess by its risk.";
+            const before = "Divide the excess by the whole risk.", now = "Divide the excess by its risk.";
             document.querySelector("#lines").append(...mergeLines(plainLines(before), plainLines(now)));
             const removed = document.querySelector("del"), range = document.createRange();
             range.selectNodeContents(removed);
+            range.setStart(removed.lastChild.previousSibling, 0);
+            report.words = range.toString();
             report.removed = removed.textContent;
             report.place = sourceRange(range, removed, {isAbsentIncluded: true});
             report.asPresent = sourceRange(range, document.querySelector("#lines"));""")
-        self.assertEqual(report, {"removed": "the", "place": {"from": 21, "to": 24}, "asPresent": None})
+        self.assertEqual(report, {"removed": "the whole", "words": " whole", "place": {"from": 24, "to": 30}, "asPresent": None})
 
 
 if __name__ == "__main__":

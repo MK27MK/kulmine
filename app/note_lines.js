@@ -42,10 +42,12 @@ function placeAround(node) {
   return null;
 }
 
-/** The place `{from, to}` in the source of `length` characters of a text node, or of the element drawn around it; null without one. */
-export function placeOfText(node, at, length) {
-  const offset = placeByNode.get(node);
-  return placeAround(node) ?? (typeof offset === "number" ? {from: offset + at, to: offset + at + length} : offset ?? null);
+/** The place in the source of the character `at` of a text node, `{from}`, or of the element drawn in place of its markdown,
+ * `{from, to, isWhole}`; null without one. */
+export function placeOfText(node, at) {
+  const place = placeAround(node) ?? placeByNode.get(node);
+  if (place === undefined) return null;
+  return typeof place === "number" ? {from: place + at} : {...place, isWhole: true};
 }
 
 function* presentTexts(root, isAbsentIncluded = false) {

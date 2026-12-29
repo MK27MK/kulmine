@@ -119,7 +119,8 @@ def note_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     for comment in kb_comments.threads_for_agent():
         if is_every_one or comment["thread"][-1]["role"] != "agent":
             yield {"id": comment["id"], "at": comment["at"], "project": "", "place": comment["file"], "quote": comment["quote"],
-                   "occurrence": comment.get("nth", 0) + 1, "thread": comment["thread"]}
+                   "occurrence": comment.get("nth", 0) + 1, "thread": comment["thread"],
+                   **({"is_deleted": True} if comment["is_gone"] else {})}
 
 
 def answer_note_comment(scope: Scope, comment_id: str, text: str) -> bool:
