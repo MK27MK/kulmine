@@ -18,7 +18,6 @@ export const KINDS = {
   skill: {name: "Skill", effect: "a method to follow", shape: polygon([0, -5], [5.25, 4], [-5.25, 4])},
   subagent: {name: "Subagent", effect: "a separate agent", shape: polygon([0, 5], [5.25, -4], [-5.25, -4])},
   module: {name: "Mod", effect: "changes Claude Code's interface", shape: star},
-  program: {name: "Program", effect: "a command or a screen", shape: polygon([-5.5, -2.5], [5.5, -2.5], [5.5, 2.5], [-5.5, 2.5])},
 };
 export const kindOf = piece => piece.has_model ? "model" : piece.kind;
 /** The outline of a mark for the `d` of a path, with a hole in it for a file that is off. */

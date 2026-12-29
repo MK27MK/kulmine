@@ -22,57 +22,6 @@
               "file": "rules/kb.md",
               "name": "KB guide",
               "says": "Tells the agent to start from your notes and use your words."
-            },
-            {
-              "file": "app/kb.py",
-              "name": "kulmine kb",
-              "says": "Connects a KB, searches it and lists its gaps, such as links to missing notes. It skips private folders."
-            }
-          ]
-        },
-        {
-          "name": "KB screen",
-          "summary": "Lets you write your notes and compare them with the agent's.",
-          "pieces": [
-            {
-              "file": "app/kb.html",
-              "name": "My KB and AI KB",
-              "says": "Shows the two KBs in one tree, with the two versions of each note side by side.",
-              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_steps.js", "app/kb_comments.js", "app/note_comments.js", "app/note_passages.js", "app/note_folds.js", "app/kb_settings.js"]
-            },
-            {
-              "file": "app/kb_connection.py",
-              "name": "KB connection",
-              "says": "Connects your notes folder with the private folders you mark, and puts the notes under git and on GitHub."
-            },
-            {
-              "file": "app/kb_ids.py",
-              "name": "Note ids",
-              "says": "Gives every note an id that survives a move or a rename.",
-              "files": ["app/note_text.py"]
-            },
-            {
-              "file": "app/kb_compare.py",
-              "name": "Comparison of the two KBs",
-              "says": "Pairs the two versions of each note and lists their differences in text, name, folder, links and properties.",
-              "files": ["app/kb_version.py"]
-            },
-            {
-              "file": "app/kb_sides.py",
-              "name": "KB changes",
-              "says": "Writes, moves, copies and deletes notes in either KB, updates the links to them and undoes each change.",
-              "files": ["app/kb_copy_all.py", "app/kb_history.py", "app/kb_merge.py"]
-            },
-            {
-              "file": "app/kb_backup.py",
-              "name": "KB backup",
-              "says": "Commits your notes at the interval you choose and syncs them with GitHub."
-            },
-            {
-              "file": "app/latex_snippets.js",
-              "name": "LaTeX snippets",
-              "says": "Expands the shorthands you type in a note into LaTeX, starting from your Obsidian snippets when you have them.",
-              "files": ["app/latex_snippets.py", "app/latex_default_snippets.js"]
             }
           ]
         },
@@ -88,17 +37,6 @@
                 "SessionStart": "Opens the KB in the cloud, or asks the agent to attach its repository.",
                 "PostToolUse": "Opens the KB in the cloud once the agent has attached its repository, and lists the notes about the message you sent before."
               }
-            },
-            {
-              "file": "app/cloud_kb.py",
-              "name": "Clone the KB in the cloud",
-              "says": "Clones the KB from GitHub beside the project in a cloud session, without attachments and private folders."
-            },
-            {
-              "file": "app/ai_copy.py",
-              "name": "AI KB folder",
-              "says": "Keeps AI KB, a git branch, in a folder beside My KB and brings your latest notes into it.",
-              "files": ["app/kb_skills.py"]
             },
             {
               "file": "hooks/kb/sync_ai_branch.py",
@@ -133,17 +71,6 @@
               "file": "hooks/kb/show_open_runs.py",
               "name": "Show open runs",
               "says": "Tells a new session the tasks with several phases under way in the project, so the agent resumes them from the decisions already taken."
-            },
-            {
-              "file": "app/terms.js",
-              "name": "Linked terms",
-              "says": "Links each term on a page to its note, which you read and edit there.",
-              "files": ["app/note_preview.js", "app/note_editor.js", "app/note_links.js", "app/folder_picker.js"]
-            },
-            {
-              "file": "app/page_markdown.js",
-              "name": "Notes from pages",
-              "says": "Saves any passage of a page as a note in My KB."
             },
             {
               "file": "hooks/kb/require_page_terms.py",
@@ -182,27 +109,11 @@
           "summary": "Fixes the instruction behind each mistake you comment on or correct.",
           "pieces": [
             {
-              "file": "app/comments.js",
-              "name": "Comments",
-              "says": "Lets you comment on any passage of a page, a note, a file or this map."
-            },
-            {
               "file": "hooks/row/comment_on_reply.tsx",
               "name": "Comment on a reply",
               "says": "Lets you comment on a reply of the agent from the row above the prompt while its turn goes on, and shows you the answer there.",
               "files": ["hooks/row/read_answers.tsx", "app/session_comments.py"],
               "at": { "Render": "Draws the field for your comment and the agent's answer under the row." }
-            },
-            {
-              "file": "app/reason_menu.js",
-              "name": "Reason for a change",
-              "says": "Asks you why after you change the agent's work. The answer is optional."
-            },
-            {
-              "file": "app/corrections.py",
-              "name": "Collection of your corrections",
-              "says": "Lists your comments for the agent to answer, and your changes and chat messages for maintenance to act on.",
-              "files": ["app/kb_edits.py", "app/kb_comments.py"]
             }
           ]
         }
@@ -269,22 +180,6 @@
             {
               "file": "skills/handoff/SKILL.md",
               "says": "Writes a very short brief for the session that continues the work."
-            },
-            {
-              "file": "app/page_data.py",
-              "name": "kulmine page",
-              "says": "Stores your marks on each page, and your answers and comments for the agent to read."
-            },
-            {
-              "file": "app/page_tools.js",
-              "name": "Page tools",
-              "says": "Lets you comment on a passage, mark it for later or save it as a note.",
-              "files": ["app/passages.js", "app/formula_text.js", "app/selection_toolbar.js", "app/page_store.js", "app/shared.js"]
-            },
-            {
-              "file": "app/later.js",
-              "name": "Marked passages",
-              "says": "Lists the passages you marked for later on every page and steps through them."
             }
           ]
         },
@@ -357,12 +252,6 @@
               "says": "Opens a file for you to approve, compare and comment on, by section, paragraph or list item."
             },
             {
-              "file": "app/context.html",
-              "name": "Context screen",
-              "says": "Shows the project's docs, decisions and glossary as formatted documents, for you to approve by section, paragraph or list item.",
-              "files": ["app/context.css", "app/context_screen.js", "app/context_pane.js", "app/context_file.js", "app/context_tree.js", "app/context_gutter.js", "app/context_glossary.js", "app/context_part.js", "app/note_document.js", "app/note_drawing.js", "app/note_html.js", "app/note_changes.js", "app/note_lines.js", "app/context_search.js", "app/context_comments.js"]
-            },
-            {
               "file": "hooks/context/mark_unapproved_context.py",
               "name": "Mark unreviewed sections",
               "says": "Lists the unreviewed context for the agent, so it checks that context first.",
@@ -401,67 +290,15 @@
           "summary": "Holds the project's pages, context, KB and settings in one app on your computer.",
           "pieces": [
             {
-              "file": "app/webapp.py",
-              "name": "kulmine open",
-              "says": "Serves the app from your computer and stops after 30 minutes unused.",
-              "files": ["app/home.html"]
-            },
-            {
-              "file": "app/settings.html",
-              "name": "Settings screen",
-              "says": "Lists the parts to set up with the next step on top, opens a form for each choice of yours, and turns the automatic parts on and off.",
-              "files": ["app/setup_api.py", "app/setup_list.js", "app/setup_forms.js", "app/forms.js"]
-            },
-            {
-              "file": "app/architecture.html",
-              "name": "Architecture screen",
-              "says": "Draws this map, lists the hooks' rules by id and opens your harness files for you to approve and comment on.",
-              "files": ["app/architecture.py", "app/architecture.json", "app/architecture.css", "app/architecture_screen.js", "app/architecture_state.js", "app/architecture_rows.js", "app/architecture_rules.js","app/architecture_plates.js", "app/architecture_drawings.js", "app/architecture_motion.js", "app/architecture_tip.js", "app/architecture_files.js"]
-            },
-            {
-              "file": "app/nav.js",
-              "name": "Dock",
-              "says": "Links the sections of the app in a bar at the bottom of every screen."
-            },
-            {
-              "file": "app/projects.js",
-              "name": "Projects sidebar",
-              "says": "Takes you from one project to another, and adds and removes them.",
-              "files": ["app/projects.py"]
-            },
-            {
-              "file": "app/desktop.py",
-              "name": "kulmine app",
-              "says": "Gives the web app a window of its own on macOS, with your projects beside it and each page in a tab.",
-              "files": ["app/desktop/main.swift", "app/desktop/Windows.swift", "app/desktop/Kulmine.swift", "app/desktop/Updater.swift", "app/desktop/icon.icns"]
-            },
-            {
-              "file": "app/workspace.css",
-              "name": "Workspace",
-              "says": "Gives every screen the same look, and each action the same icon and name.",
-              "files": ["app/workspace.js", "app/tree.js", "app/actions.js", "app/changes.js", "app/updates.js"]
-            },
-            {
-              "file": "app/setup.py",
-              "name": "kulmine setup",
-              "says": "Shows the parts you can set up, the state of each and the next one."
-            },
-            {
               "file": "skills/config/SKILL.md",
               "files": ["commands/setup.md"],
               "says": "Sets up the parts with you, one step at a time, and leads the agent to the rules on issues, on the project files and on cloud sessions."
             },
             {
-              "file": "bin/kulmine",
-              "name": "kulmine",
-              "says": "Runs every kulmine command, for you and for the agent.",
-              "at": { "Tool": "The agent runs the commands with Bash." }
-            },
-            {
               "file": "hooks/row/show_row.tsx",
               "name": "Show kulmine's row",
               "says": "Adds a row above the prompt: a button that opens the app, the next step of the setup, and a button that asks the agent to answer your comments.",
-              "files": ["hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
+              "files": ["hooks/modules.tsx", "hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
               "at": { "Render": "Draws the row above the prompt." }
             },
             {
@@ -624,22 +461,11 @@
               }
             },
             {
-              "file": "skills/config/scripts/linear.py",
-              "name": "kulmine linear",
-              "says": "Connects the project to its own Linear workspace.",
-              "at": { "Tool": "The agent reads and writes the issues with this server's tools." }
-            },
-            {
               "file": "skills/config/cloud-sessions.md",
               "files": ["commands/cloud-sessions.md"],
               "name": "Cloud sessions",
               "at": { "Tool": "The agent follows it when you ask for cloud sessions." },
               "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB."
-            },
-            {
-              "file": "skills/config/scripts/cloud.py",
-              "name": "kulmine cloud",
-              "says": "Walks you through the form for the Linear credential and writes the instructions for the cloud sessions that set up and check the environment."
             }
           ]
         },
@@ -674,11 +500,6 @@
               "file": "hooks/git/note_commits.py",
               "name": "Record each commit's session",
               "says": "Records the session and the subagent behind each commit in a git note."
-            },
-            {
-              "file": "hooks/git/blame.py",
-              "name": "kulmine blame",
-              "says": "Traces a line of code to its commit, its session and your request."
             }
           ]
         },
@@ -688,19 +509,9 @@
             {
               "file": "hooks/git/install_push_check.py",
               "name": "Install the push check",
-              "says": "Adds the check for personal data to the repository's `pre-push` hook, which git runs before each push."
-            },
-            {
-              "file": "hooks/git/check_push.py",
-              "name": "Push check",
-              "says": "Reads the files, messages and authors of the commits a push would publish, and stops it at personal data.",
+              "says": "Adds the check for personal data to the repository's `pre-push` hook. Git runs it before each push, and it stops a push that would publish some.",
               "rules": ["hooks/git/rules.md#Pushes"],
-              "files": ["hooks/git/personal_data.py"]
-            },
-            {
-              "file": "hooks/git/privacy.py",
-              "name": "kulmine privacy",
-              "says": "Keeps your list of private names, and lets a false alarm through."
+              "files": ["hooks/git/check_push.py", "hooks/git/personal_data.py"]
             }
           ]
         },
@@ -725,16 +536,6 @@
               "file": "skills/maintenance/SKILL.md",
               "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md", "hooks/instructions/unmoved_text.py"],
               "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. Turns the ways of working and the resources in your notes into the agent's own notes, in AI KB. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
-            },
-            {
-              "file": "skills/self-improvement/maintenance/scripts/leftovers.py",
-              "name": "Branch cleanup",
-              "says": "Deletes merged branches with their worktrees, here and on GitHub, after a week without use, and unmerged ones the agent judges out of date after two weeks. Prints a restore command for each."
-            },
-            {
-              "file": "skills/self-improvement/instructing-agents/scripts/user_messages.py",
-              "name": "Your chat messages",
-              "says": "Collects your chat messages since the last run, each with the reply it answers."
             }
           ]
         }
@@ -766,45 +567,6 @@
       "subagent": { "at": ["Tool"], "says": "The agent starts a subagent with these instructions." },
       "style": { "at": ["SessionStart"], "says": "Shapes every reply once you choose it." }
     }
-  },
-  "base": {
-    "name": "Shared code",
-    "summary": "Runs the hooks and reads the session for every layer.",
-    "pieces": [
-      {
-        "file": "hooks/run_hook.py",
-        "name": "Hook starter",
-        "says": "Runs each hook on its event. If the install is broken, the session continues.",
-        "files": ["hooks/hooks.json", "hooks/hook_rules.py", "hooks/modules.tsx", ".claude-plugin/plugin.json"]
-      },
-      {
-        "file": "hooks/settings.py",
-        "name": "Project settings",
-        "says": "Stores what each project chose for each part.",
-        "files": ["hooks/json_layout.py"]
-      },
-      {
-        "file": "hooks/transcript.py",
-        "name": "Turn reader",
-        "says": "Reads the session so far: your messages, the agent's tool calls and the files they changed."
-      },
-      {
-        "file": "hooks/repository.py",
-        "name": "Repository reader",
-        "says": "Finds the checkout around a folder, its main checkout, and the folders a command works in."
-      },
-      {
-        "file": "hooks/shell.py",
-        "name": "Command reader",
-        "says": "Finds the files a shell command reads and writes."
-      },
-      {
-        "file": "hooks/vendor/vendor.py",
-        "name": "Cloud copy",
-        "says": "Copies kulmine into the project for cloud sessions, which load no plugins.",
-        "files": ["hooks/vendor/consumer-workflow.yml"]
-      }
-    ]
   },
   "moments": [
     { "id": "SessionStart", "name": "Session starts", "when": "a session starts", "says": "A session opens, resumes or starts again from its summary." },

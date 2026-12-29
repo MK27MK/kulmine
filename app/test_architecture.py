@@ -1,4 +1,4 @@
-"""The map of kulmine against the plugin's files: each file is on it, and each moment and setting it names exists. Run with
+"""The map of kulmine against the plugin's files: each file that acts on the agent is on it, and each moment and setting it names exists. Run with
 `python3 -m unittest`."""
 
 from __future__ import annotations
@@ -24,14 +24,13 @@ PLUGIN = architecture.PLUGIN
 IMPERATIVE_VERBS = frozenset("""
 block check comment deny end greet hide inject install judge limit load mark name note open pass protect record require search show suggest sync toggle
 """.split())
-FOLDERS = ("agents", "app", "bin", "hooks", "rules", "skills")
+FOLDERS = ("agents", "hooks", "rules", "skills")
 
 
-def plugin_files() -> set[str]:
-    """Each file of the plugin except its tests."""
+def acting_files() -> set[str]:
+    """Each guide, skill, subagent and mod of the plugin, without the tests. The hooks come from `hook_moments`."""
     return {str(file.relative_to(PLUGIN)) for folder in FOLDERS for file in (PLUGIN / folder).rglob("*")
-            if file.is_file() and "__pycache__" not in file.parts and not file.name.startswith((".", "test_"))
-            and ".test." not in file.name}
+            if file.suffix in (".md", ".tsx") and ".test." not in file.name}
 
 
 class Architecture(unittest.TestCase):
@@ -42,7 +41,7 @@ class Architecture(unittest.TestCase):
         self.words = json.loads(architecture.WORDS.read_text(encoding="utf-8"))
         self.map = architecture.snapshot(self.root)
         self.parts = [part for layer in self.map["layers"] for part in layer["parts"]]
-        self.pieces = [piece for part in (*self.parts, self.map["base"]) for piece in part["pieces"]]
+        self.pieces = [piece for part in self.parts for piece in part["pieces"]]
 
     def part(self, key: str) -> dict:
         """The part of the setting `key`, as the project has it now."""
@@ -55,11 +54,11 @@ class Architecture(unittest.TestCase):
         piece = next(piece for piece in self.pieces if piece["file"] == file)
         return {moment["moment"]: moment["tools"] for moment in piece["moments"]}
 
-    def test_every_file_of_the_plugin_is_on_the_map(self) -> None:
+    def test_every_file_that_acts_on_the_agent_is_on_the_map(self) -> None:
         mapped_files = {file for piece in self.pieces for file in piece["files"]}
-        self.assertEqual(plugin_files() - mapped_files, set(), "name these files in a piece of app/architecture.json")
+        self.assertEqual(acting_files() - mapped_files, set(), "name these files in a piece of app/architecture.json")
         pieces_in_words = [piece for layer in self.words["layers"] for part in layer["parts"] for piece in part["pieces"]]
-        named_files = [file for piece in (*pieces_in_words, *self.words["base"]["pieces"]) for file in (piece["file"], *piece.get("files", []))]
+        named_files = [file for piece in pieces_in_words for file in (piece["file"], *piece.get("files", []))]
         self.assertEqual([file for file in named_files if not (PLUGIN / file).is_file()], [])
 
     def test_a_file_is_one_piece_only(self) -> None:
@@ -69,7 +68,7 @@ class Architecture(unittest.TestCase):
     def test_a_hook_that_acts_in_several_moments_says_what_it_does_in_each(self) -> None:
         moment_ids = [moment["id"] for moment in self.map["moments"]]
         pieces_in_words = [piece for layer in self.words["layers"] for part in layer["parts"] for piece in part["pieces"]]
-        for words in (*pieces_in_words, *self.words["base"]["pieces"]):
+        for words in pieces_in_words:
             acts_in = self.moments(words["file"])
             with self.subTest(words["file"]):
                 self.assertLessEqual(set(acts_in), set(moment_ids))
@@ -145,7 +144,7 @@ class Architecture(unittest.TestCase):
     def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
         settings.choose(self.root, "kb_notes", "off")
         self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},
-                         {"hooks/kb/search_kb.py": True, "hooks/kb/show_kb_skills.py": True, "rules/kb.md": True, "app/kb.py": False})
+                         {"hooks/kb/search_kb.py": True, "hooks/kb/show_kb_skills.py": True, "rules/kb.md": True})
 
     def rules(self) -> dict[str, dict]:
         """Each rule on the map, by its id, as the project has it now."""
@@ -265,7 +264,7 @@ class HarnessFilesOnTheMap(unittest.TestCase):
         paths = architecture.approvals.context_files(self.root, is_harness=True)
         self.assertIn("rules/context.md", paths)
         whole_map = architecture.snapshot(self.root)
-        parts = [*(part for layer in whole_map["layers"] for part in layer["parts"]), whole_map["base"]]
+        parts = [part for layer in whole_map["layers"] for part in layer["parts"]]
         managed = [path for part in parts for piece in part["pieces"] for path in piece["managed"]]
         self.assertEqual(sorted(managed), paths)
         self.assertEqual(sorted(self.own_pieces()), ["AGENTS.md", "CLAUDE.md"])

@@ -7,7 +7,7 @@ the part of kulmine they belong to.
 tools of a hook come from `hooks/hooks.json` and from the scripts `hooks/stop/end_turn.py` runs, the files of a skill from its
 folder, the person or agent that starts a skill from its frontmatter, the parts the project turned off from
 `hooks/settings.py`, and the rules of the hooks from their `rules.md` files, each with the hooks that check it (`rule_checks`).
-`test_architecture.py` fails when the map misses a file or a rule of the plugin.
+`test_architecture.py` fails when the map misses a file that acts on the agent, or a rule of the plugin.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
     elif file.endswith(".tsx"):
         kind = "module"
     else:
-        kind = "hook" if file in tools_by_moment_by_file else "program"
+        kind = "hook"
     return {"file": file, "name": name or Path(file).name, "kind": kind, "has_model": words.get("has_model", False),
             "says": words["says"], "files": files, "is_off": settings.is_file_off(file, root),
             "moments": [{"moment": moment, "tools": tools, "says": words.get("at", {}).get(moment, words["says"])}
@@ -270,8 +270,7 @@ def project_layer(paths: list[str], words: dict, root: Path) -> dict | None:
 
 
 def snapshot(root: Path) -> dict:
-    """The whole map, as the project around `root` has it: its layers, the files under every layer, the moments of a
-    session, the ways back from one moment to an earlier one, and the story of one turn. In each piece `managed` names the
+    """The whole map, as the project around `root` has it: its layers, the moments of a session, the ways back from one moment to an earlier one, and the story of one turn. In each piece `managed` names the
     project's harness files behind it."""
     words = json.loads(WORDS.read_text(encoding="utf-8"))
     tools_by_moment_by_file = hook_moments()
@@ -281,16 +280,14 @@ def snapshot(root: Path) -> dict:
     layers = [{"name": layer["name"], "summary": layer["summary"], "is_project": False,
                "parts": [described_part(part, tools_by_moment_by_file, checks_by_rule, root) for part in layer["parts"]]}
               for layer in words["layers"]]
-    base = {**words["base"], "pieces": described_pieces(words["base"]["pieces"], tools_by_moment_by_file, root)}
     paths = approvals.context_files(root, is_harness=True)
     is_own_map = is_kulmine(root)
-    for part in (*(part for layer in layers for part in layer["parts"]), base):
-        for piece in part["pieces"]:
-            piece["moments"].sort(key=lambda acting: moment_ids.index(acting["moment"]))
-            piece["managed"] = [file for file in piece["files"] if is_own_map and file in paths]
-            paths = [path for path in paths if path not in piece["managed"]]
+    for piece in (piece for layer in layers for part in layer["parts"] for piece in part["pieces"]):
+        piece["moments"].sort(key=lambda acting: moment_ids.index(acting["moment"]))
+        piece["managed"] = [file for file in piece["files"] if is_own_map and file in paths]
+        paths = [path for path in paths if path not in piece["managed"]]
     if (own_layer := project_layer(paths, words["project"], root)) is not None:
         layers.insert(0, own_layer)
-    return {"layers": layers, "base": base,
+    return {"layers": layers,
             "moments": [{**moment, "event": moment["id"] if moment["id"] in events else None} for moment in words["moments"]],
             "returns": words["returns"], "story": words["story"]}

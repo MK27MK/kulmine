@@ -1,6 +1,6 @@
 // The transition between two drawings of the Architecture screen: the plates move by the stage's clock, and their names and the rest
 // of the page move along.
-import {$, all, clamp, drawing, foot, index, isWide, session, stage, state, styled} from "/architecture_state.js";
+import {$, all, clamp, drawing, index, isWide, session, stage, state, styled} from "/architecture_state.js";
 
 export const isStill = matchMedia("(prefers-reduced-motion: reduce)");
 const animations = [];
@@ -17,7 +17,7 @@ function fade(element, start, end) {
 /** The positions of the moving parts on the screen, for `travel` and `goOn` after the next layout. */
 export function placesNow() {
   const origin = stage.getBoundingClientRect();
-  return {view: state.view, top: origin.top, foot: foot.getBoundingClientRect().top - origin.top, floors: state.layers.map(({slab}) => slab?.top),
+  return {view: state.view, top: origin.top, floors: state.layers.map(({slab}) => slab?.top),
     marker: $(".marker.is-current", drawing)?.style.transform, names: state.layers.map(({nameLink}) => {
       const {left, top, width, height} = nameLink.getBoundingClientRect(), {fontSize, visibility} = getComputedStyle(nameLink);
       return {isShown: width > 0 && visibility === "visible", left: left - origin.left, middle: top + height / 2 - origin.top,
@@ -35,9 +35,8 @@ export function travel(before) {
   }
   const after = placesNow(), isSameDrawing = before.view.name === "flow" && view.name === "flow";
   // From far down a long plan the page comes from one window away at most.
-  const [stageMoved, footMoved] = [before.top - after.top, before.top + before.foot - after.top - after.foot].map(distance => clamp(-innerHeight, distance, innerHeight));
+  const stageMoved = clamp(-innerHeight, before.top - after.top, innerHeight);
   if (stageMoved) move(stage, `translateY(${stageMoved}px)`);
-  if (footMoved) move(foot, `translateY(${footMoved}px)`);
   layers.forEach(({label, nameLink}, order) => {
     const nameBefore = before.names[order], nameAfter = after.names[order];
     if (!nameAfter.size) return;

@@ -7,7 +7,7 @@ import {goOn, isStill, placesNow, stopAnimations, travel} from "/architecture_mo
 import {setPose, traceAll} from "/architecture_plates.js";
 import {KINDS, labelMarkup, markHTML, namedPiece, roomMarkup} from "/architecture_rows.js";
 import {fillRules, layerOfPlace, markRule, revealPlace, rowOfRule} from "/architecture_rules.js";
-import {$, all, drawing, foot, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
+import {$, all, drawing, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
 import {explain, explainLater, explained, hideExplanation} from "/architecture_tip.js";
 import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
@@ -310,7 +310,7 @@ function leadMarkup() {
 
 const legendRow = (kind, name, effect, attributes = "", isOff = false) => `<li ${attributes} data-tip="${effect}">${markHTML(kind, isOff)}${name}<span class="unseen">, ${effect}</span></li>`;
 $("#legend").innerHTML = Object.entries(KINDS).map(([kind, {name, effect}]) => legendRow(kind, name, effect, `data-shows="${kind}"`)).join("")
-  + legendRow("program", "Off", "off in this project", 'id="off-mark" hidden', true);
+  + legendRow("hook", "Off", "off in this project", 'id="off-mark" hidden', true);
 
 const turnTools = thing => toolHTML("previous", {name: `Previous ${thing}`, attributes: {"data-turn": "-1"}}) + toolHTML("next", {name: `Next ${thing}`, attributes: {"data-turn": "1"}});
 function sessionMarkup() {
@@ -328,7 +328,7 @@ function sessionMarkup() {
 
 /** Writes the page of a new map, and gives each layer its elements. */
 function build() {
-  const {base, layers, moments} = state, lead = leadMarkup();
+  const {layers, moments} = state, lead = leadMarkup();
   document.title = `Architecture | ${state.project}`;
   fillRules();
   $("#lead").innerHTML = lead;
@@ -340,7 +340,6 @@ function build() {
     <g class="leaders"></g><g class="session"></g>${layers.map(() => `<g class="room-names"></g>`).join("")}<g class="hits">${layers.map(() => "<g><path/><g></g></g>").join("")}</g>`;
   session.style.setProperty("--moments", moments.length);
   session.innerHTML = sessionMarkup();
-  $("#base").innerHTML = `<div><h2>${escapeHtml(base.name)}</h2><p>${escapeHtml(base.summary)}</p></div><ul>${base.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul>`;
   $("#off-mark").hidden = ![...state.placeById.values()].some(({piece}) => piece.is_off);
   const [labels, planSections, frames, plates, roomNames, hits] = [[".layer", index], [".plan"], [".frame"], [".plate"], [".room-names"], [".hits > g > path"]].map(([selector, root]) => all(selector, root));
   layers.forEach((layer, order) => {
@@ -349,7 +348,7 @@ function build() {
     Object.assign(layer, {label: labels[order], nameLink: $(".layer-name", labels[order]), plan: planSections[order], rooms: all(".room", planSections[order]), frame: frames[drawnOrder],
       plate: plates[drawnOrder], roomNames: roomNames[order], hit: hits[drawnOrder]});
   });
-  stage.hidden = foot.hidden = false;
+  stage.hidden = false;
 }
 
 let lastMapJson = "";

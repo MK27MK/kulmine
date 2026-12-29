@@ -3,7 +3,7 @@
 // their files by name, in place of the stack and the plans.
 import {FROM_THE_SIDE, SKEW, corners, endOfName, fromAnAngle, placeOn, planWidth, rectangle} from "/architecture_plates.js";
 import {kindOf, markHTML, markPath, nameAndFile, pieceMarkup, toolWords} from "/architecture_rows.js";
-import {$, all, clamp, drawing, foot, index, isWide, momentOrder, session, stage, state, sum, waitingList} from "/architecture_state.js";
+import {$, all, clamp, drawing, index, isWide, momentOrder, session, stage, state, sum, waitingList} from "/architecture_state.js";
 import {escapeHtml, rich} from "/actions.js";
 
 // ---- The stack. A plate rises by LIFT when its layer is pointed at.
@@ -25,7 +25,7 @@ function layOutStack() {
   // The plates stand as far apart as the window allows, and never closer than the words beside them. `waitingList` over the stack
   // moves it down and leaves its shape.
   const closest = Math.max(...layers.map(({label}) => label.offsetHeight)) + 22, stageTop = stage.offsetTop - waitingList.offsetHeight;
-  const freeHeight = innerHeight - stageTop - foot.offsetHeight - 24;
+  const freeHeight = innerHeight - stageTop - 24;
   const heightOf = pitch => (layers.length - 1) * pitch + breadth * steepest(breadth, pitch) + 28;
   let pitch = Math.max(144, closest);
   while (pitch > closest && heightOf(pitch) > freeHeight) pitch -= 1;
@@ -41,8 +41,8 @@ function layOutStack() {
     layer.pose = fromAnAngle(centerX, first + order * pitch, breadth, tilt, 4);
     layer.label.style.height = `${pitch}px`;
     const {pose, traced, hit} = layer, [left, , right, front] = corners(pose), isLast = order === layers.length - 1;
-    // The plates stand one over the other, on the files under every layer.
-    const guides = [left, front, right].map(([across, top]) => `M${across} ${top}V${isLast ? height : top + pitch}`).join("");
+    // The plates stand one over the other.
+    const guides = isLast ? "" : [left, front, right].map(([across, top]) => `M${across} ${top}V${top + pitch}`).join("");
     layer.frame.innerHTML = `<path class="leader" d="M${endOfName(layer) + 16} ${left[1]}H${left[0]}"/><path class="guide" d="${guides}"/>`;
     hit.setAttribute("d", `M${corners(pose).map(corner => corner.join(" ")).join("L")}z`);
     hit.nextElementSibling.innerHTML = traced.marks.map(({left, top, id}) =>
