@@ -80,7 +80,7 @@ SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js"
            "/kb_tree.js", "/kb_note.js", "/kb_steps.js", "/kb_settings.js", "/latex_snippets.js", "/page_tools.js", "/shared.js",
            "/passages.js", "/formula_text.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js",
-           "/note_drawing.js", "/note_html.js", "/note_folds.js", "/forms.js", "/setup_list.js", "/setup_forms.js")
+           "/note_drawing.js", "/note_html.js", "/note_links.js", "/note_folds.js", "/forms.js", "/setup_list.js", "/setup_forms.js")
 STYLES = ("/workspace.css", "/context.css", "/architecture.css")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
 # keeps the room of their bar above the body from the start, so that the page never moves under the reader. A page shown

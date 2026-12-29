@@ -135,7 +135,7 @@
               "file": "app/terms.js",
               "name": "Linked terms",
               "says": "Links each term on a page to its note, which you read and edit there.",
-              "files": ["app/note_preview.js", "app/note_editor.js", "app/folder_picker.js"]
+              "files": ["app/note_preview.js", "app/note_editor.js", "app/note_links.js", "app/folder_picker.js"]
             },
             {
               "file": "app/page_markdown.js",
