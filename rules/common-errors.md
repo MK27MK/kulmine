@@ -1,6 +1,6 @@
 # Common AI errors
 
-Check your work against these nine errors, which AI agents repeat in any kind of work.
+Check your work against these nine errors, common in any kind of work.
 
 ## Repetition
 

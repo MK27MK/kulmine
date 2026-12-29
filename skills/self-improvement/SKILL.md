@@ -1,6 +1,6 @@
 ---
 name: self-improvement
-description: Use when a question asks for a definition, a reason, a comparison of methods or a field's tools, guides and people, even when you know the answer; before the first question of a task with several phases, such as a website; to learn something together; when a session settles a lasting decision or a better way to do a task; when the user left comments or edits on your work; to review, approve or tidy docs, harness files (CLAUDE.md, AGENTS.md, skills, rules) or the knowledge base; and, only when the user or a scheduled task asks, for project maintenance.
+description: Use when a question asks for a definition, a reason, a comparison of methods or a field's tools, guides and people, even when you know the answer; before the first question of a task with several phases, such as a website; to learn something together; when a session settles a lasting decision or a better way to do a task; when the user left comments or edits on your work; to review, approve or tidy docs, harness files (CLAUDE.md, AGENTS.md, skills, rules) or the knowledge base; and for project maintenance, only on request.
 allowed-tools: Bash(kulmine review *)
 ---
 

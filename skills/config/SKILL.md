@@ -1,6 +1,6 @@
 ---
 name: config
-description: Use when editing code of a project with an issue tracker (Linear), a one-line fix included; when opening, searching, picking, starting or closing a piece of work, or asked for the next task ("What should I do now?"); when a page goes into an issue or comes back from it; when setting up, fixing or declining kulmine or a part of it (knowledge base, Linear, cloud sessions, settings); when writing PRODUCT.md, DESIGN.md or SECURITY.md, or hearing the project's vision, users, priorities, scope, scale, look or threats ("keep this one an MVP").
+description: Use when editing code of a project with an issue tracker (Linear), a one-line fix included; when opening, searching, picking or closing a piece of work, or asked for the next task; when a page goes into an issue or comes back from it; when setting up, fixing or declining a part of kulmine (knowledge base, Linear, cloud sessions, settings); when writing PRODUCT.md, DESIGN.md or SECURITY.md, or hearing the project's vision, users, priorities, scope, scale, look or threats ("keep this one an MVP").
 argument-hint: "[part | step | commit]"
 allowed-tools: Bash(kulmine setup *) Bash(kulmine open *) Bash(kulmine review *)
 ---
