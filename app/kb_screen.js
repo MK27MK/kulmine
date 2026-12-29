@@ -4,7 +4,7 @@
 import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {startNoteComments} from "/kb_comments.js";
-import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
+import {NotePane, fileAt, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import * as steps from "/kb_steps.js";
 import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
@@ -345,12 +345,26 @@ async function runChange(operation, parameters) {
   return answer;
 }
 
+/** Opens the file a link of a note on `side` leads to, on the same side unless its versions differ. */
+const openLinked = (key, side, part) => select({key}, {view: model.entryByKey.get(key)?.kinds ? null : side, part});
+
+/** Opens the file an HTML note links. The note runs apart from the app and may send anything: only the address of a file counts. */
+addEventListener("message", ({data, source}) => {
+  const tile = source && tiles.all.find(({pane}) => pane.hasFrame(source)), file = tile && fileAt(String(data?.linkedFile ?? ""));
+  if (!file || !model) return;
+  const {side, path, part} = file, onSide = model.files.filter(entry => entry[side]);
+  const entry = onSide.find(candidate => candidate[side] === path) || onSide.find(candidate => comparable(candidate[side]) === comparable(path));
+  if (!entry) return toast(`${NAME[side]} has no file “${path}”.`);
+  tiles.activate(tile);
+  openLinked(entry.key, side, part);
+});
+
 /** Opens the note a link leads to. As in Obsidian, a link to a missing note creates it. */
 async function follow({target, part}, side, path) {
   if (!target) return select({key: ui.selected.key}, {view: side, part});
   const reached = await read(`/api/kb/reached?${new URLSearchParams({side, note: path, target})}`).catch(error => { toast(error.message); return null; });
   if (!reached) return;
-  if (reached.key) return select({key: reached.key}, {view: model.entryByKey.get(reached.key)?.kinds ? null : side, part});
+  if (reached.key) return openLinked(reached.key, side, part);
   const folder = target.includes("/") ? folderOf(target) : folderOf(path);
   const answer = await change("create", {side, folder, name: nameOf(target)});
   if (answer) await select({key: answer.note}, {view: side});

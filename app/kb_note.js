@@ -39,6 +39,12 @@ export const loadEditor = () => libraryLoading.then(() => Boolean(library));
 /** The address of a file of one side: the one of `key`, or the one that the note at `note` embeds as `target`. */
 export const fileAddress = parameters => `/api/kb/file?${new URLSearchParams(parameters)}`;
 
+/** The file at an address that an HTML note links, `/kb/files/<side>/<path>#<part>`; null for any other address. */
+export function fileAt(address) {
+  const [, side, path, part = ""] = /^\/kb\/files\/(mine|ai)\/([^#]+)(?:#(.*))?$/.exec(address) || [];
+  try { return path ? {side, path: decodeURIComponent(path), part: decodeURIComponent(part)} : null; } catch { return null; }
+}
+
 /** One part of one side's note, saved by itself once the user stops typing. `show(content)` puts on the screen a content that
  * comes from the KB. */
 class Part {
@@ -329,7 +335,7 @@ export class NotePane {
 
   drawOne(content, side, part) {
     const {path, properties} = this.note[side];
-    if (!isNote(path)) return this.drawFile(content, side);
+    if (!isNote(path)) return this.drawFile(content, side, part);
     content.className = "one";
     content.innerHTML = `<div class="properties">${this.fieldHTML("summary", side)}${this.fieldHTML("aliases", side)}${properties ? this.fieldHTML("properties", side) : ""}</div>` +
       `<div class="body" data-body="${side}"></div>`;
@@ -500,15 +506,19 @@ export class NotePane {
     }
   }
 
+  /** Whether `frameWindow` is the window of an HTML note open here. */
+  hasFrame(frameWindow) { return [...this.element.querySelectorAll("iframe")].some(({contentWindow}) => contentWindow === frameWindow); }
+
   addressOf(side) {
     return fileAddress({side, key: this.entry.key});
   }
 
-  drawFile(parent, side) {
+  /** Shows a file that is no markdown note. `part` is the id of the element of an HTML note to start from. */
+  drawFile(parent, side, part = "") {
     const {path} = this.note[side], address = escapeHtml(this.addressOf(side)), title = escapeHtml(titleOf(path));
     if (isImage(path)) parent.innerHTML = `${inKbHTML(side)}<img class="picture" src="${address}" alt="${title}">`;
     else if (isPage(path) || /\.pdf$/i.test(path)) {
-      parent.innerHTML = `${inKbHTML(side)}<iframe class="frame" title="${title}" src="${address}"></iframe>`;
+      parent.innerHTML = `${inKbHTML(side)}<iframe class="frame" title="${title}" src="${address}${part && `#${encodeURIComponent(part)}`}"></iframe>`;
       this.element.querySelector(".paper").classList.add("has-frame");
     } else parent.innerHTML = `${inKbHTML(side)}<p class="lead">No preview for this file. Open it in a new tab.</p>`;
   }

@@ -4,8 +4,10 @@
 the user's `mine` and the agent's `ai` (`state`, `note`, `reached`, `search`, `pages`, `file`), sends each change of the
 user to `change` with the name of its operation, reads and writes their comments (`comments`), and keeps the KB's settings
 (`excluded`, `ids`, `backup`, `snippets`). The connection of a KB, the start of its git repository and of the one on GitHub
-are in `kb_connection.py` (`known`, `look`, `pick-folder`, `connect`, `repository`, `remote`). Standard library only, Python
-3.9 or later.
+are in `kb_connection.py` (`known`, `look`, `pick-folder`, `connect`, `repository`, `remote`).
+
+An HTML note opens under `/kb/files/`, at an address with its folders, so that its stylesheet, its images and its links reach
+the files beside it. Standard library only, Python 3.9 or later.
 """
 
 from __future__ import annotations
@@ -34,6 +36,22 @@ MIME_TYPE_BY_SUFFIX = {**kb_module.MIME_TYPE_BY_SUFFIX, ".pdf": "application/pdf
 # A page from the web runs its own scripts, apart from the app's address: it reaches neither the KB nor the API.
 SANDBOX_BY_TYPE = {"text/html": "sandbox allow-scripts allow-popups", "application/pdf": "",
                    "image/svg+xml": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+# `/kb/files/<side>/<path in the KB>`.
+FILES_PREFIX = "/kb/files/"
+# The files an HTML note loads from the folders of the KB, beside the ones the screen shows.
+MIME_TYPE_OF_ASSET_BY_SUFFIX = {**MIME_TYPE_BY_SUFFIX, ".css": "text/css"}
+# The sandbox hides the note's address from the screen around it. The note sends the screen each click on a link to another file
+# of the KB, and the screen opens that file with its own name and tools.
+LINKS_TAG = b"""<script>if (window.parent !== window) addEventListener("click", event => {
+  const link = event.target.closest?.("a[href]");
+  if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (link.hasAttribute("download") || !["", "_self"].includes(link.getAttribute("target") ?? "")) return;
+  let address;
+  try { address = new URL(link.getAttribute("href"), document.baseURI); } catch { return; }
+  if (address.origin !== location.origin || !address.pathname.startsWith("/kb/files/") || address.pathname === location.pathname) return;
+  event.preventDefault();
+  parent.postMessage({linkedFile: address.pathname + address.hash}, location.origin);
+});</script>"""
 
 _sides_by_kb: dict[Path, KBSides] = {}
 _sides_lock = threading.Lock()
@@ -67,6 +85,9 @@ class KBRoutes:
     def get_kb(self, path: str, query: str) -> bool:
         """Answer a reading of the KB screen. Returns whether the path is one of its own."""
         route = self.kb_routes().get(path)
+        if path.startswith(FILES_PREFIX):
+            def route(_: dict[str, str]) -> None:
+                self.send_kb_file_at(path.removeprefix(FILES_PREFIX))
         if route is None:
             return False
         try:
@@ -141,8 +162,8 @@ class KBRoutes:
         return kb_comments.read(sides.kb, kb_comments.Notes(sides.kb, sides.version))
 
     def send_kb_file(self, parameters: dict[str, str]) -> None:
-        """A file of one side: the one of `key`, or the one that the note at `note` embeds as `target`. An HTML file that
-        was a page of kulmine opens as such."""
+        """A file of one side: the one of `key`, or the one that the note at `note` embeds as `target`. An HTML file opens
+        at its address under `FILES_PREFIX`."""
         side = parameters.get("side") or MINE
         if side not in SIDES:
             raise kb_module.Invalid(f"{side} is not a side of the KB.")
@@ -161,15 +182,35 @@ class KBRoutes:
         if path is None or media_type is None:
             # A note often embeds a file the KB lacks: 204 lets the editor show its link without a console error.
             return self.send(204, b"", "text/plain")
-        if note_text.is_html(path) and side == MINE:
-            key = comparison.key_by_path_by_side[side][path]
-            if key in page_data.stored_json("kept-pages.json"):
-                return self.redirect(f"/pages/@kb/{key}.html")
+        if note_text.is_html(path):
+            return self.redirect(f"{FILES_PREFIX}{side}/{urllib.parse.quote(path, errors='surrogateescape')}")
         self.send_sandboxed_file(sides.root_by_side[side] / path, media_type)
 
-    def send_sandboxed_file(self, file: Path, media_type: str) -> None:
-        """Send a file someone else may have written, with the given media type and out of reach of the app's address."""
-        content = file.read_bytes()
+    def send_kb_file_at(self, address: str) -> None:
+        """The file at `<side>/<path>`, for an HTML note and the files it loads. A markdown note opens on the KB screen, and an
+        HTML file that was a page of kulmine opens as such."""
+        side, _, asked_path = urllib.parse.unquote(address, errors="surrogateescape").partition("/")
+        sides = self.open_sides()
+        comparison = sides.comparison()
+        version = comparison.version_by_side.get(side)
+        path = version.path_like(asked_path) if version else None
+        # A file of the KB may be a symbolic link to one outside it.
+        if path is None or not kb_module.inside(sides.root_by_side[side], sides.root_by_side[side] / path):
+            return self.send(404, b"not found", "text/plain")
+        key = comparison.key_by_path_by_side[side][path]
+        if path.casefold().endswith(".md"):
+            return self.redirect(f"/kb#{urllib.parse.quote(key, safe='', errors='surrogateescape')}")
+        if note_text.is_html(path) and side == MINE and key in page_data.stored_json("kept-pages.json"):
+            return self.redirect(f"/pages/@kb/{key}.html")
+        media_type = MIME_TYPE_OF_ASSET_BY_SUFFIX.get(Path(path).suffix.casefold())
+        if media_type is None:
+            return self.send(404, b"not found", "text/plain")
+        self.send_sandboxed_file(sides.root_by_side[side] / path, media_type, LINKS_TAG if note_text.is_html(path) else b"")
+
+    def send_sandboxed_file(self, file: Path, media_type: str, addition: bytes = b"") -> None:
+        """Send a file someone else may have written, with the given media type and out of reach of the app's address.
+        `addition` goes after its content."""
+        content = file.read_bytes() + addition
         self.send_response(200)
         self.send_header("Content-Type", media_type)
         self.send_header("Content-Length", str(len(content)))

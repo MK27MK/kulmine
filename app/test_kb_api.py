@@ -75,8 +75,43 @@ class Routes(TwoSides):
         (self.kb / "Finance/Shout.html").write_text(SHOUT)
         with self.response("/api/kb/file?note=Finance/Volatility.md&target=Shout.html") as response:
             self.assertEqual(response.headers["Content-Security-Policy"], "sandbox allow-scripts allow-popups")
-            self.assertEqual(response.read().decode(), SHOUT)
+            self.assertTrue(response.read().decode().startswith(SHOUT))
         self.assertEqual(self.get("/api/kb/file?note=Finance/Volatility.md&target=../../shop/.git/config")[0], 204)
+
+    def test_an_html_note_loads_the_files_beside_it_on_both_sides(self) -> None:
+        for side, folder in ((MINE, self.kb), (AI, self.agent_kb)):
+            (folder / "Finance/img").mkdir()
+            (folder / "Finance/Più idee.html").write_text('<link rel="stylesheet" href="style.css"><img src="img/chart.png">')
+            (folder / "Finance/style.css").write_text(f"/* {side} */")
+            (folder / "Finance/img/chart.png").write_bytes(b"\x89PNG " + side.encode())
+        self.commit_agent()
+        for side in (MINE, AI):
+            key = urllib.parse.quote(self.key("Finance/Più idee.html", side))
+            with self.response(f"/api/kb/file?side={side}&key={key}") as response:
+                address = response.url
+                self.assertEqual(address, f"{self.url}/kb/files/{side}/Finance/Pi%C3%B9%20idee.html")
+                self.assertEqual(response.headers["Content-Security-Policy"], "sandbox allow-scripts allow-popups")
+            for asset, media_type, content in [("style.css", "text/css", f"/* {side} */".encode()),
+                                               ("img/chart.png", "image/png", b"\x89PNG " + side.encode())]:
+                with urllib.request.urlopen(urllib.parse.urljoin(address, asset)) as response:
+                    self.assertEqual((response.headers["Content-Type"], response.read()), (media_type, content))
+                    self.assertIsNone(response.headers["Access-Control-Allow-Origin"])
+
+    def test_the_address_of_a_file_reaches_only_the_files_a_note_needs(self) -> None:
+        outside = self.kb.parent / "outside.css"
+        outside.write_text("secret")
+        (self.kb / "Finance/linked.css").symlink_to(outside)
+        (self.kb / "Finance/keys.txt").write_text("secret")
+        (self.kb / ".obsidian").mkdir(exist_ok=True)
+        (self.kb / ".obsidian/theme.css").write_text("secret")
+        for refused in ("mine/../outside.css", "mine/%2E%2E/outside.css", "mine/Finance/..%2F..%2Foutside.css",
+                        f"mine/{urllib.parse.quote(str(outside))}", "mine/Finance/linked.css", "mine/Finance/keys.txt",
+                        "mine/.obsidian/theme.css", "mine/Finance", "mine/gone.css", "mine/", "theirs/Finance/keys.txt", ""):
+            self.assertEqual(self.get(f"/kb/files/{refused}")[0], 404, refused)
+
+    def test_the_address_of_a_markdown_note_opens_it_on_the_screen(self) -> None:
+        with self.response(f"/kb/files/ai/{urllib.parse.quote(SHARPE)}") as response:
+            self.assertEqual(response.url, f"{self.url}/kb#{self.key(SHARPE)}")
 
     def test_a_page_kept_in_the_kb_opens_at_its_old_address_with_its_comments(self) -> None:
         self.post("/api/page-data", {"page": "plan/checkout.html", "collection": "comments", "operation": "set",
