@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Send back an edit whose new text breaks a writing or naming rule that code can check.
 
-`PostToolUse` on `Edit|Write`, on the text the edit added (`new_string`, or a Write's `content`):
+`PostToolUse` on `Edit|Write|Bash`, on the text the edit added (`new_string`, or a Write's `content`), and on the kulmine
+pages a command wrote (`hooks/written_pages.py`):
 
 - prose (`.md`, `.html`), the comments of code, and the texts a person reads in JSON files, in the strings of code and in
   HTML attributes (`readable_texts.py`): an em dash, and a free relative clause in place of a noun ("what the user knows",
@@ -34,6 +35,7 @@ from readable_texts import JSON_SUFFIXES, readable_texts  # noqa: E402
 from repository import is_scratch  # noqa: E402
 from transcript import FENCE, read_turn  # noqa: E402
 from stand_ins import new_stand_ins, problem as stand_in_problem  # noqa: E402
+from written_pages import with_page_writes  # noqa: E402
 
 PROSE = {".md", ".html"}
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
@@ -127,16 +129,15 @@ def problems(file_path: str, new_text: str, old_text: str = "", user_words: str 
     return []
 
 
-def main() -> None:
-    try:
-        event = json.load(sys.stdin)
-        tool_input = event.get("tool_input") or {}
-        session_folder = Path(event.get("cwd") or os.getcwd()).resolve()
-    except (ValueError, AttributeError):
-        return
+def reason_to_send_back(event: dict) -> str:
+    """The rules the text of this call breaks, for the agent; "" when it breaks none."""
+    tool_input = event.get("tool_input") or {}
+    session_folder = Path(event.get("cwd") or os.getcwd()).resolve()
     file_path = str(tool_input.get("file_path", ""))
+    if not file_path:  # A command that wrote no page.
+        return ""
     if Path(file_path).suffix.lower() in CODE_SUFFIXES | JSON_SUFFIXES and is_scratch(file_path, session_folder):
-        return
+        return ""
     try:
         file_text = Path(file_path).read_text(encoding="utf-8")
     except (OSError, ValueError):
@@ -145,9 +146,16 @@ def main() -> None:
     user_words = read_turn(event.get("transcript_path")).words
     earlier_file_text = text_before_edit(tool_input, event.get("tool_response"), file_text)
     found = problems(file_path, new_text, str(tool_input.get("old_string") or ""), user_words, file_text, earlier_file_text)
-    if found:
-        reason = REASON.format(name=Path(file_path).name, problems="; ".join(found))
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+    return REASON.format(name=Path(file_path).name, problems="; ".join(found)) if found else ""
+
+
+def main() -> None:
+    try:
+        reasons = [reason for event in with_page_writes(json.load(sys.stdin)) if (reason := reason_to_send_back(event))]
+    except (ValueError, AttributeError):
+        return
+    if reasons:
+        print(json.dumps({"decision": "block", "reason": "\n".join(reasons)}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

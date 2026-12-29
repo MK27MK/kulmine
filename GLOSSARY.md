@@ -20,14 +20,18 @@ _Avoid_: Your KB
 The version of the KB that belongs to AI agents. User's notes with the agent's own changes and additions, for the user to compare with My KB.
 _Avoid_: Agent's KB
 
-**User note**:
+**Knowledge note**:
 A note of the KB the user wrote. It shows the agent the user's knowledge, words and opinions.
-_Avoid_: Knowledge note, personal note
+_Avoid_: User note, personal note
+
+**Agent Skill**:
+_Aliases_: Skill
+A folder with a `SKILL.md` file, which holds metadata (at least a `name` and a `description`) and the instructions for an agent to perform a specific task. The folder can also hold scripts, reference materials and templates. The format is an [open standard](https://agentskills.io/specification).
+_Avoid_: Meta-task, job, procedure, know-how, map of a job
 
 **Skill note**:
 _Aliases_: KB skill
-A skill kept in the KB, in the open Agent Skills format: it teaches an agent to carry out one kind of task, such as creating a website, and links the KB's notes on it. The skills in kulmine's plugin are harness files, not skill notes.
-_Avoid_: Meta-task, job, procedure, know-how, map of a job
+A note of the KB in `skills/`, at the root of its repository: an Agent Skill linked to other KB notes on its task, such as creating a website. The skills in kulmine's plugin are harness files, not skill notes.
 
 **Resources note**:
 _Aliases_: `0-resources`
