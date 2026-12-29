@@ -4,6 +4,7 @@ You implement one issue of the project's Todo column, while other agents impleme
 
 - Follow [issues.md](../config/issues.md) for the issue's states, branch and comments.
 - Leave the other issues, their branches and their worktrees alone.
+- Leave the merge, the deploy and the push of the default branch to the agent that started you: it alone has the rules on manual steps.
 
 ## Branch
 
