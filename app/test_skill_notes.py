@@ -223,6 +223,47 @@ class SkillsOnTheScreen(KBWithSkills):
         self.assertIn("[[skills/sketch/SKILL|sketch]]", self.text(WEBSITE_SKILL))
 
 
+    def test_files_with_one_name_in_two_skills_stay_with_their_own_skill(self) -> None:
+        """The agent deletes one skill and adds another, and both have a `build.py`."""
+        for has_ids in (True, False):
+            with self.subTest(has_ids=has_ids):
+                sides = self.sides_with_two_skills(has_ids)
+                mine, ai = sides.root_by_side["mine"], sides.root_by_side["ai"]
+                self.assertEqual(sides.comparison().move_by_key, {})
+                key_by_name = {(pair.mine or pair.ai).split("/")[1]: pair.key for pair in sides.comparison().pair_by_key.values()
+                               if kb.is_skill_file(pair.mine or pair.ai or "")}
+                for name, root in (("write-emails", mine), ("make-sites", ai)):
+                    source_root = ai if root == mine else mine
+                    skill_files = {path for path in self.files(source_root) if path.startswith(f"skills/{name}")}
+                    files_before = self.files(root)
+                    label = sides.copy([key_by_name[name]], "ai" if root == mine else "mine")["label"]
+                    self.assertIn("with the 1 other file of its folder", label)
+                    self.assertEqual(self.files(root), files_before | skill_files)
+                    sides.undo()
+                    self.assertEqual(self.files(root), files_before)
+                self.assertIn("with the 1 other file", sides.copy([key_by_name["make-sites"]], "ai")["label"])
+                self.assertEqual(self.files(mine), set())
+
+    def sides_with_two_skills(self, has_ids: bool) -> KBSides:
+        kb_folder = self.kb.parent / f"Skills {has_ids}"
+        run_git(self.kb.parent, "init", "-q", "-b", "main", str(kb_folder))
+
+        def write_skill(root: Path, name: str, note_id: str, script: str) -> None:
+            folder = root / "skills" / name
+            folder.mkdir(parents=True)
+            metadata = f"metadata:\n  id: {note_id}\n" if has_ids else ""
+            (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Use when asked to {name}.\n{metadata}---\nRun {script}.\n")
+            (folder / "build.py").write_text(script)
+            run_git(root, "add", "-A")
+            run_git(root, "commit", "-q", "-m", f"Learn to {name}")
+
+        write_skill(kb_folder, "make-sites", LOGO_ID, "make()")
+        copy = Path(ai_copy.open_copy(kb_folder)["copy"])
+        run_git(copy, "rm", "-r", "-q", "skills/make-sites")
+        write_skill(copy, "write-emails", WEBSITE_ID, "send()")
+        return KBSides(kb_folder)
+
+
 class SkillNames(unittest.TestCase):
     def test_a_name_fits_the_format(self) -> None:
         for name, skill_name in (("progettare UI", "progettare-ui"), ("Attività & C++", "attivita-c"), ("a_b -- c", "a-b-c"),

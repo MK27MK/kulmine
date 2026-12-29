@@ -248,8 +248,15 @@ def paired(one: Version, other: Version) -> dict[str, str]:
     partner_by_path: dict[str, str] = {}
     taken: set[str] = set()
 
+    def is_in_two_skills(path: str, partner: str) -> bool:
+        """Whether the two files belong to different skills: `build.py` of each is a file of its own. Two notes with the
+        same id are one note, moved."""
+        skill, partner_skill = skill_around(one, path), skill_around(other, partner)
+        has_same_id = one.is_note(path) and other.is_note(partner) and one.ids.get(path, "") == other.ids.get(partner)
+        return bool(skill and partner_skill) and path != partner and not has_same_id and partner_by_path.get(skill) != partner_skill
+
     def match(path: str, partner: str | None) -> None:
-        if partner is not None and path not in partner_by_path and partner not in taken:
+        if partner is not None and path not in partner_by_path and partner not in taken and not is_in_two_skills(path, partner):
             partner_by_path[path] = partner
             taken.add(partner)
 
@@ -307,7 +314,20 @@ def paired(one: Version, other: Version) -> dict[str, str]:
     for path, partner in similar_notes(one, [path for path in open_files(one, partner_by_path) if one.is_note(path)],
                                        other, [path for path in open_files(other, taken) if other.is_note(path)]):
         match(path, partner)
+    # A skill found under its new name brings the files of its folder along.
+    for path in open_files(one, partner_by_path):
+        partner_skill = partner_by_path.get(skill_around(one, path), "")
+        if kb.is_skill_file(partner_skill):
+            match(path, other.path_like(joined(folder_of(partner_skill), path.split("/", 2)[2])))
     return partner_by_path
+
+
+def skill_around(version: Version, path: str) -> str:
+    """The `SKILL.md` of the skill whose folder holds this other file; "" for any other file."""
+    path_parts = path.split("/")
+    skill_file = "/".join([*path_parts[:2], kb.SKILL_FILE])
+    is_in_skill = len(path_parts) > 2 and path != skill_file and kb.is_skill_file(skill_file) and skill_file in version.files
+    return skill_file if is_in_skill else ""
 
 
 def without_copies(partner_by_content: dict[str, str], same_path_partner_by_path: dict[str, str],
