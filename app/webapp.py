@@ -62,7 +62,6 @@ import setup_api  # noqa: E402
 SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
 HEADER = glossary.HEADER
-PAGES = page_data.PAGES
 TITLE = page_data.TITLE
 CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
@@ -131,15 +130,18 @@ def with_projects(screen: bytes, root: Path) -> bytes:
 
 
 def pages(root: Path) -> list[dict]:
-    """The project's kulmine pages in `.kulmine/pages/`, the newest first."""
+    """The project's kulmine pages in `.kulmine/pages/` and `.kulmine/local/`, the newest first, each with its address as
+    `path`."""
     found = []
-    for page in (root / PAGES).rglob("*.html"):
-        head = page.read_text(encoding="utf-8", errors="replace")[:4000]
-        title = TITLE.search(head)
-        relative = page.relative_to(root / PAGES)
-        folder = relative.parts[0] if len(relative.parts) > 1 else ""
-        found.append({"path": str(relative), "type": TYPE_BY_OLD_TYPE.get(folder, folder),
-                      "title": html.unescape(" ".join(title[1].split())) if title else page.stem, "modified": page.stat().st_mtime})
+    for prefix, pages_folder in page_data.FOLDER_BY_PREFIX.items():
+        for page in (root / pages_folder).rglob("*.html"):
+            head = page.read_text(encoding="utf-8", errors="replace")[:4000]
+            title = TITLE.search(head)
+            relative = page.relative_to(root / pages_folder)
+            folder = relative.parts[0] if len(relative.parts) > 1 else ""
+            found.append({"path": prefix + str(relative), "type": TYPE_BY_OLD_TYPE.get(folder, folder),
+                          "title": html.unescape(" ".join(title[1].split())) if title else page.stem,
+                          "modified": page.stat().st_mtime})
     return sorted(found, key=lambda page: -page["modified"])
 
 
@@ -194,7 +196,7 @@ def rename_page(page: Path, title: str) -> None:
 
 def delete_page(root: Path, page: Path) -> None:
     """Move the page to the trash, where `restore_page` finds it again."""
-    trashed_page = trash_folder(root) / page.relative_to((root / PAGES).resolve())
+    trashed_page = trash_folder(root) / (page_data.address_of(root, page) or page.name)
     trashed_page.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(page, trashed_page)
 
@@ -224,12 +226,12 @@ def restore_context_file(root: Path, relative: str) -> str:
     return context_file.read_text(encoding="utf-8", errors="replace")
 
 
-def restore_page(root: Path, relative: str) -> Path:
+def restore_page(root: Path, address: str) -> Path:
     """Put a deleted page back where it was and return its path."""
     trash = trash_folder(root).resolve()
-    trashed_page = (trash / relative).resolve()
-    page = (root / PAGES / relative).resolve()
-    if not trashed_page.is_file() or not trashed_page.is_relative_to(trash) or not page.is_relative_to((root / PAGES).resolve()):
+    trashed_page = (trash / address).resolve()
+    page = page_data.place_of(root, address)
+    if page is None or not trashed_page.is_file() or not trashed_page.is_relative_to(trash):
         raise ValueError("The deleted page is no longer in the trash.")
     if page.exists():
         raise ValueError(f"{page.name} already exists. Rename or move the file, then undo again.")
@@ -646,8 +648,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("screen", nargs="?", default="",
                         help="the screen to open: context (the review of the project's docs), glossary (its first "
                              "entry), kb, architecture (kulmine's layers and the project's harness files), settings, or "
-                             "the file of a page in .kulmine/pages (default: the home page). A name after `#` opens a "
-                             "form of the settings, as in 'settings#linear'")
+                             "the file of a page in .kulmine/pages or .kulmine/local (default: the home page). A name after "
+                             "`#` opens a form of the settings, as in 'settings#linear'")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=sys.stdout.isatty(),
@@ -658,9 +660,11 @@ def main(argv: list[str]) -> int:
     screen = options.screen
     if screen.partition("#")[0] not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
         page = Path(screen).resolve()
-        if page.suffix != ".html" or not page.is_file() or not page.is_relative_to(root / PAGES):
-            parser.error(f"{screen} is neither {', '.join(filter(None, SCREEN_NAMES))} nor a page in {root / PAGES}")
-        screen = "pages/" + urllib.parse.quote(str(page.relative_to(root / PAGES)))
+        page_address = page_data.address_of(root, page)
+        if page.suffix != ".html" or not page.is_file() or page_address is None:
+            folders = " or ".join(str(root / folder) for folder in page_data.FOLDER_BY_PREFIX.values())
+            parser.error(f"{screen} is neither {', '.join(filter(None, SCREEN_NAMES))} nor a page in {folders}")
+        screen = "pages/" + urllib.parse.quote(page_address, safe="/@")
     return start(root, screen, open_browser=options.open)
 
 

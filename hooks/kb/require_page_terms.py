@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Send back a self-improvement page that lacks its terms, so each one links to the user's note on it.
 
-`PostToolUse` on `Edit|Write`: with a KB connected, a page under `.kulmine/pages/self-improvement/` (or
-`domain-expansion/`, the skill's former name) must hold the `<script type="application/json" id="kulmine-terms">` block
+`PostToolUse` on `Edit|Write`: with a KB connected, a page under `self-improvement/` (or `domain-expansion/`,
+the skill's former name) in `.kulmine/pages/` or `.kulmine/local/` must hold the `<script type="application/json" id="kulmine-terms">` block
 and load `/terms.js`, which links every term to the user's note, or to the note the agent proposes. A missing piece is
 sent back to the agent, and so is a proposed note with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$`
 and `$$…$$`. Silent with no KB connected.
@@ -15,8 +15,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import kb  # noqa: E402
+import page_data  # noqa: E402
 
-PAGES = (".kulmine", "pages")
+PAGE_FOLDERS = {folder.parts for folder in page_data.FOLDER_BY_PREFIX.values()}
 PAGE_TYPES = {"self-improvement", "domain-expansion"}
 TERMS_BLOCK = 'id="kulmine-terms"'
 TERMS_SCRIPT = '<script src="/terms.js"></script>'
@@ -28,7 +29,7 @@ REASON = ("kulmine: {name} has no {missing}. List the page's technical terms fro
 
 def is_self_improvement_page(path: Path) -> bool:
     parts = path.parts
-    return path.suffix == ".html" and any(parts[index:index + 2] == PAGES and parts[index + 2] in PAGE_TYPES
+    return path.suffix == ".html" and any(parts[index:index + 2] in PAGE_FOLDERS and parts[index + 2] in PAGE_TYPES
                                           for index in range(len(parts) - 2))
 
 

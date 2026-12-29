@@ -93,6 +93,20 @@ class Routes(TwoSides):
         self.assertEqual(comments["c1"]["text"], "Why now?")
         self.assertEqual(json.loads(self.get("/api/kb/pages")[1])["projects"], [])
 
+    def test_a_page_git_ignores_moves_into_the_kb_from_another_project(self) -> None:
+        page = self.root.parent / "blog/.kulmine/local/report/costs.html"
+        page.parent.mkdir(parents=True)
+        page.write_text("<!doctype html><title>What fees cost</title>")
+        page_data.write(page, "comments", "c1", "set", {"text": "Which fees?"})
+        projects = json.loads(self.get("/api/kb/pages")[1])["projects"]
+        [address] = [page["address"] for project in projects if project["name"] == "blog" for page in project["pages"]]
+        self.assertRegex(address, r"^@[0-9a-f]{8}/@local/report/costs\.html$")
+        self.assertIn("What fees cost", self.get(f"/pages/{address}")[1])
+        note_id = self.change("keep_page", address=address, folder="Finance")[1]["note"]
+        self.assertFalse(page.exists())
+        comments = json.loads(self.get(f"/api/page-data?page=@kb/{note_id}.html")[1])["collections"]["comments"]
+        self.assertEqual(comments["c1"]["text"], "Which fees?")
+
     def test_a_note_saved_from_a_page_has_its_id_at_once(self) -> None:
         saved_note = self.post("/api/kb/note", {"path": "Finance/Edge.md", "content": "An advantage.", "base": None})[1]
         self.assertTrue(note_text.OWN_ID.fullmatch(note_text.id_of("Edge.md", saved_note["content"])))
