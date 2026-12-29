@@ -700,7 +700,7 @@
             {
               "file": "skills/self-improvement/maintenance/scripts/leftovers.py",
               "name": "Branch cleanup",
-              "says": "Deletes merged and abandoned branches with their worktrees, here and on GitHub, after a week without use. Prints a restore command for each."
+              "says": "Deletes merged branches with their worktrees, here and on GitHub, after a week without use, and unmerged ones the agent judges out of date after two weeks. Prints a restore command for each."
             },
             {
               "file": "skills/self-improvement/review/scripts/user_messages.py",
