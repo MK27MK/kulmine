@@ -81,6 +81,15 @@ class RunTests(unittest.TestCase):
             self.assertIn("19 not less than 19", completed.stdout)
             self.assertIn("1 failed: prices/test_prices.py", completed.stdout)
 
+    def test_a_file_with_a_test_that_skipped_itself_runs_again(self) -> None:
+        self.test_file.write_text(self.test_file.read_text().replace(
+            "def test_a(self): pass", "def test_a(self): self.skipTest('No server here')"))
+        for _ in range(2):
+            completed = self.run_tests()
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertIn("Ran 40 tests", completed.stdout)
+            self.assertIn("1 skipped for what this computer lacks", completed.stdout)
+
     def test_a_file_that_does_not_load_fails(self) -> None:
         self.test_file.write_text("import no_such_module\n")
         self.assertIn("no_such_module", self.run_tests().stdout)

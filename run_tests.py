@@ -7,7 +7,8 @@ The tests were the longest wait of a session, for two reasons:
   Here several processes share the tests of a long file.
 - Each agent ran again the tests that had passed for the agent before it. Here a run skips each file that passed on the
   same content of the checkout, in any worktree of the repository: after a commit, or a merge that adds nothing, it
-  runs no test. `--again` runs the skipped files too.
+  runs no test. `--again` runs the skipped files too. A file with a test that skipped itself runs again each time: a
+  test the sandbox lacks a server for has to run outside it.
 """
 
 from __future__ import annotations
@@ -87,10 +88,11 @@ def run_share(file: str, share: int, n_of_shares: int) -> bool:
 
 
 def start_share(file: str, share: int, n_of_shares: int) -> tuple[str, int, int, str]:
-    """The file, its number of tests, how many of them skipped themselves, and the report of the failed ones, empty when all pass. The process starts in `/`:
-    the hooks treat a file in a temporary folder as throwaway unless the session itself is in that folder, as it is when
-    the tests of a clone start there. The git program itself comes first in its `PATH`: on a Mac
-    `/usr/bin/git` only looks for it, which takes twice as long as its answer, thousands of times in a run."""
+    """The file, its number of tests, how many of them skipped themselves, and the report of the failed ones, empty when
+    all pass. The process starts in `/`: the hooks treat a file in a temporary folder as throwaway unless the session
+    itself is in that folder, as it is when the tests of a clone start there. The git program itself comes first in its
+    `PATH`: on a Mac `/usr/bin/git` only looks for it, which takes twice as long as its answer, thousands of times in a
+    run."""
     environment = {**os.environ, "PATH": f"{git('--exec-path').strip()}{os.pathsep}{os.environ['PATH']}"}
     command = [sys.executable, "-I", str(ROOT / "run_tests.py"), "--share", str(share), str(n_of_shares), file]
     try:
@@ -130,17 +132,19 @@ def main() -> int:
         n_of_shares = n_of_tests // N_OF_TESTS_PER_PROCESS + 1
         shares += [(name, share, n_of_shares) for share in range(n_of_shares)]
 
-    n_of_run_tests, n_of_all_skipped_tests, failed_files = 0, 0, set()
+    n_of_run_tests, n_of_all_skipped_tests, incomplete_files, failed_files = 0, 0, set(), set()
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         for name, n_of_tests, n_of_skipped_tests, report in pool.map(lambda share: start_share(*share), shares):
             n_of_run_tests += n_of_tests
             n_of_all_skipped_tests += n_of_skipped_tests
+            if n_of_skipped_tests:
+                incomplete_files.add(name)
             if report:
                 failed_files.add(name)
                 print(f"== {name}\n{report}\n", flush=True)
     # After an edit during the run, nobody knows which version each test saw.
     if content_hash(checkout_files()) == checkout_hash:
-        save_passed(checkout_hash, set(n_of_tests_by_file) - failed_files)
+        save_passed(checkout_hash, set(n_of_tests_by_file) - failed_files - incomplete_files)
     print(f"Ran {n_of_run_tests} tests in {time.monotonic() - started_at:.0f} s, "
           f"{n_of_all_skipped_tests} skipped for what this computer lacks. Test files: "
           f"{len(n_of_tests_by_file) - len(failed_files)} passed, {len(skipped_files)} skipped (they passed on this same "
