@@ -48,7 +48,8 @@ class Pair:
     @property
     def is_in_one_folder(self) -> bool:
         """Whether both sides keep the file in a folder with the same path."""
-        return bool(self.mine and self.ai) and folder_of(self.mine) == folder_of(self.ai)
+        return bool(self.mine and self.ai) and \
+            folder_of(kb_module.shown_path(self.mine)) == folder_of(kb_module.shown_path(self.ai))
 
 
 @dataclass(frozen=True)
@@ -123,7 +124,8 @@ class Comparison:
                 if pair:
                     return f"@{pair.key}"
                 reached_path = self.version_by_side[side].reached(written, path)
-                return kb_module.comparable(name_of(kb_version.link_name(reached_path or written.strip())))
+                shown_path = kb_module.shown_path(reached_path) if reached_path else written.strip()
+                return kb_module.comparable(name_of(kb_version.link_name(shown_path)))
 
             text_with_keys = note_text.rewritten_links(self.version_by_side[side].text(path), key_reached)
             self._part_texts[side, path] = {part: str(note_text.part_of(path, text_with_keys, part)).strip()
@@ -140,7 +142,7 @@ class Comparison:
         """The words of a note's body as they read without links: a linked note has the user's name for it."""
         def name_reached(written: str) -> str | None:
             pair = self._shared_pair_reached(side, path, written)
-            return kb_version.link_name(name_of(pair.mine)) if pair else None
+            return kb_version.link_name(name_of(kb_module.shown_path(pair.mine))) if pair else None
 
         renamed_text = note_text.rewritten_links(self.version_by_side[side].text(path), name_reached)
         return note_text.without_links(str(note_text.part_of(path, renamed_text, "body")))
@@ -167,8 +169,9 @@ class Comparison:
     def _place_kinds(self, versions: Pair | FolderMove) -> tuple[str, ...]:
         """`name` for a file or a folder with another name, `folder` for one in another folder. A file whose folder was
         renamed or moved is still in the same folder."""
-        is_renamed = name_of(versions.mine) != name_of(versions.ai)
-        is_moved = self.folder_on(AI, folder_of(versions.mine)) != folder_of(versions.ai)
+        mine_path, ai_path = kb_module.shown_path(versions.mine), kb_module.shown_path(versions.ai)
+        is_renamed = name_of(mine_path) != name_of(ai_path)
+        is_moved = self.folder_on(AI, folder_of(mine_path)) != folder_of(ai_path)
         return tuple(kind for kind, is_different in zip(PLACE_KINDS, (is_renamed, is_moved)) if is_different)
 
     def _note_kinds(self, pair: Pair) -> set[str]:
@@ -207,10 +210,12 @@ class Comparison:
 
     def _author_of_place(self, versions: Pair | FolderMove, base_path: str, kind: str) -> str:
         """The side that renamed the file or the folder, or moved it, since the shared version."""
+        base_path = kb_module.shown_path(base_path)
+        path_by_side = {side: kb_module.shown_path(versions.path(side)) for side in SIDES}
         if kind == "name":
-            changed_sides = [side for side in SIDES if name_of(versions.path(side)) != name_of(base_path)]
+            changed_sides = [side for side, path in path_by_side.items() if name_of(path) != name_of(base_path)]
         else:
-            folder_by_side = {side: folder_of(versions.path(side)) for side in SIDES}
+            folder_by_side = {side: folder_of(path) for side, path in path_by_side.items()}
             # A side that renamed the folder around the file left the file in it.
             changed_sides = [side for side, folder in folder_by_side.items() if folder_of(base_path)
                              != kb_version.place(folder, self.base_folder_by_folder_by_side[side])] \

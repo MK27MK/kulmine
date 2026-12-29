@@ -59,6 +59,13 @@ def is_hidden(path: str) -> bool:
     return path.startswith(".") or "/." in path
 
 
+def stored_path(shown_path: str) -> str:
+    """The path on the disk of a skill the user knows at `shown_path` (`kb.shown_path`). Out of the folder of the skills it is a
+    note like any other."""
+    skill_name = note_text.skill_name(name_of(link_name(shown_path))) if folder_of(shown_path) == kb.SKILLS else ""
+    return f"{kb.SKILLS}/{skill_name}/{kb.SKILL_FILE}" if skill_name else shown_path
+
+
 def link_name(path: str) -> str:
     """The path as a link writes it: a note without its `.md`."""
     return path[:-3] if path.casefold().endswith(".md") else path
@@ -294,7 +301,7 @@ def paired(one: Version, other: Version) -> dict[str, str]:
         match(path, partner)
     # Two notes with different ids are different notes, even under one name.
     for path, partner in unique_matches(
-            lambda version, path: "" if version.ids.get(path) else kb.comparable(name_of(path))).items():
+            lambda version, path: "" if version.ids.get(path) else kb.comparable(name_of(kb.shown_path(path)))).items():
         match(path, partner)
     follow_folders(partner_by_path)
     for path, partner in similar_notes(one, [path for path in open_files(one, partner_by_path) if one.is_note(path)],
@@ -391,10 +398,12 @@ class FolderPairing:
 
     def __init__(self, one: Version, other: Version, partner_by_path: dict[str, str]) -> None:
         self.folders_of_one, self.folders_of_other = folders_with_files(one), folders_with_files(other)
-        # The folder of the skill notes keeps its meaning: a note filed there says nothing about its earlier folder.
+        # The folder of the skill notes keeps its meaning: a note filed there says nothing about its earlier folder. The folder
+        # of one skill is the skill's name, and changes with the note.
         n_of_files_by_folders = Counter(
             (folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items()
-            if all(is_under(path, folder) == is_under(partner, folder) for folder in (kb.SKILLS, kb.OLD_SKILLS)))
+            if all(is_under(path, folder) == is_under(partner, folder) for folder in (kb.SKILLS, kb.OLD_SKILLS))
+            and not (path != partner and kb.is_skill_file(path)))
         self.n_of_items_by_folder = n_of_items_by_folder(folder_of(path) for path in partner_by_path)
         self.n_of_items_by_destination = n_of_items_by_folder(map(folder_of, partner_by_path.values()))
         self.n_of_items_in_place_by_folder = Counter(folder_of(subfolder) for subfolder in {

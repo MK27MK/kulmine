@@ -13,6 +13,7 @@ from test_ai_copy import run_git  # noqa: E402
 
 import ai_copy  # noqa: E402
 import kb  # noqa: E402
+import kb_merge  # noqa: E402
 import kb_version  # noqa: E402
 import note_text  # noqa: E402
 import skill_notes  # noqa: E402
@@ -27,7 +28,9 @@ FONTS = f"---\nid: {FONTS_ID}\n---\nFonts carry the tone of the brand. The guide
 LOGO_SKILL, WEBSITE_SKILL = "skills/draw-a-logo/SKILL.md", "skills/create-website/SKILL.md"
 
 
-class SkillNotes(test_ai_copy.KBWithGit):
+class KBWithSkills(test_ai_copy.KBWithGit):
+    """A KB whose agent's side holds two skill notes, moved from their old folder: one the user wrote, one the agent wrote."""
+
     def setUp(self) -> None:
         super().setUp()
         (self.kb / "Brand").mkdir()
@@ -44,6 +47,8 @@ class SkillNotes(test_ai_copy.KBWithGit):
     def text(self, note: str) -> str:
         return (self.copy / note).read_text()
 
+
+class SkillNotes(KBWithSkills):
     def test_each_old_note_becomes_a_skill_in_one_commit(self) -> None:
         self.assertEqual({note["was"]: note["path"] for note in self.move_summary["skill_notes"]},
                          {"meta-task/draw a logo.md": LOGO_SKILL, "meta-task/create website.md": WEBSITE_SKILL})
@@ -59,7 +64,7 @@ class SkillNotes(test_ai_copy.KBWithGit):
     def test_the_links_reach_the_moved_notes_under_their_old_names(self) -> None:
         link = "[[skills/draw-a-logo/SKILL"
         self.assertIn(f"See {link}|the logo]], {link}|draw a logo]] and [[Fonts]].", self.text(WEBSITE_SKILL))
-        self.assertIn(f"| Look | {link}#Test\\|draw a logo]] |", self.text(WEBSITE_SKILL))
+        self.assertIn(f"| Look | {link}#Test\\|draw a logo > Test]] |", self.text(WEBSITE_SKILL))
         self.assertIn("`[[draw a logo]]`", self.text(WEBSITE_SKILL))
         self.assertEqual(self.move_summary["mention"], ["Brand/Fonts.md"])
         self.assertEqual([target for target in kb.lint(self.copy)["unresolved"] if "logo" in target], [])
@@ -82,6 +87,120 @@ class SkillNotes(test_ai_copy.KBWithGit):
         self.assertEqual((self.kb / WEBSITE_SKILL).read_text(), self.text(WEBSITE_SKILL))
 
 
+class SkillsOnTheScreen(KBWithSkills):
+    """The changes the user makes to a skill note on the KB screen."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.sides = KBSides(self.kb)
+
+    def files(self, root: Path) -> set[str]:
+        return {path.relative_to(root).as_posix() for path in (root / "skills").rglob("*")}
+
+    def rename(self, name: str, side: str = "ai", key: str = LOGO_ID) -> str:
+        return self.sides.place(key, side, name=name)["label"]
+
+    def test_a_rename_gives_the_folder_the_name_and_the_links_a_new_name(self) -> None:
+        before = {path: self.text(path) for path in (LOGO_SKILL, WEBSITE_SKILL)}
+        self.assertEqual(self.rename("Sketch a Mark!"), "Renamed draw-a-logo to sketch-a-mark, updated the links in 1 note")
+        self.assertEqual(self.files(self.copy), {"skills/sketch-a-mark", "skills/sketch-a-mark/SKILL.md", "skills/create-website", WEBSITE_SKILL})
+        skill_text = self.text("skills/sketch-a-mark/SKILL.md")
+        self.assertTrue(skill_text.startswith('---\nname: sketch-a-mark\ndescription: "Use when asked to: sketch a mark."\n'), skill_text)
+        self.assertEqual(note_text.id_of("skills/sketch-a-mark/SKILL.md", skill_text), LOGO_ID)
+        link = "[[skills/sketch-a-mark/SKILL"
+        self.assertIn(f"See {link}|the logo]], {link}|sketch a mark]] and [[Fonts]].", self.text(WEBSITE_SKILL))
+        self.assertIn(f"{link}#Test\\|sketch a mark > Test]]", self.text(WEBSITE_SKILL))
+        self.assertEqual(run_git(self.copy, "status", "--porcelain"), "")
+        self.assertEqual(self.sides.undo()["label"], "Renamed draw-a-logo to sketch-a-mark, updated the links in 1 note")
+        self.assertEqual({path: self.text(path) for path in before}, before)
+        self.assertEqual(self.files(self.copy), {"skills/draw-a-logo", LOGO_SKILL, "skills/create-website", WEBSITE_SKILL})
+        self.sides.redo()
+        self.assertIn("name: sketch-a-mark\n", self.text("skills/sketch-a-mark/SKILL.md"))
+
+    def test_a_name_the_format_or_another_skill_refuses_changes_nothing(self) -> None:
+        self.assertEqual(self.rename("Draw a LOGO"), "")
+        for name, reason in (("create website", "create-website already exists in skills."), ("!!!", "letters or numbers")):
+            with self.assertRaisesRegex(kb.Invalid, reason):
+                self.rename(name)
+        self.assertTrue((self.copy / LOGO_SKILL).is_file())
+
+    def test_a_skill_stays_among_the_others(self) -> None:
+        for key in (LOGO_ID, "folder:skills/draw-a-logo", "folder:skills"):
+            with self.assertRaisesRegex(kb.Invalid, "only in skills"):
+                self.sides.place(key, "ai", folder="Brand")
+        with self.assertRaisesRegex(kb.Invalid, "only in skills"):
+            self.sides.place("folder:skills", "ai", name="abilities")
+        self.assertEqual(self.sides.place(LOGO_ID, "ai", folder="skills")["label"], "")
+        self.assertEqual(self.sides.place("folder:skills/draw-a-logo", "ai", name="sketch")["label"],
+                         "Renamed draw-a-logo to sketch, updated the links in 1 note")
+
+    def test_a_deleted_skill_takes_its_folder_along_and_comes_back_whole(self) -> None:
+        self.ai_commit(self.copy, "skills/draw-a-logo/references/grids.md", "Grids.", "Add the grids")
+        self.assertEqual(self.sides.delete(LOGO_ID, "ai")["label"], "Deleted draw-a-logo from AI KB with the 1 other file of its folder")
+        self.assertEqual(self.files(self.copy), {"skills/create-website", WEBSITE_SKILL})
+        self.sides.undo()
+        self.assertEqual((self.copy / "skills/draw-a-logo/references/grids.md").read_text(), "Grids.")
+        self.assertEqual(self.sides.delete(WEBSITE_ID, "ai")["label"], "Deleted create-website from AI KB")
+
+    def test_a_note_put_beside_the_skills_is_one(self) -> None:
+        self.assertEqual(self.sides.place(FONTS_ID, "ai", folder="skills")["label"],
+                         "Renamed Fonts to fonts and moved it to skills, updated the links in 1 note")
+        self.assertIn('name: fonts\ndescription: "Use when asked to: Fonts."\nmetadata:\n  author: "user"', self.text("skills/fonts/SKILL.md"))
+        self.sides.undo()
+        self.assertEqual((self.text("Brand/Fonts.md"), (self.copy / "skills/fonts").exists()), (FONTS, False))
+        answer = self.sides.create("ai", "skills")
+        self.assertEqual(answer["label"], "Created untitled in skills")
+        self.rename("Sell", key=answer["note"])
+        self.assertIn('name: sell\ndescription: "Use when asked to: sell."', self.text("skills/sell/SKILL.md"))
+        # The user's KB has no skill yet: a folder of that name is theirs.
+        self.sides.create("mine", "skills", "Violin")
+        self.assertTrue((self.kb / "skills/Violin.md").is_file())
+
+    def test_the_screen_names_a_skill_by_its_name(self) -> None:
+        kb_state = self.sides.state()
+        self.assertIn("skills", kb_state["folders"]["ai"])
+        self.assertNotIn("skills/draw-a-logo", kb_state["folders"]["ai"])
+        self.assertEqual([match["key"] for match in self.sides.search("create-w") if match["by"] == "name"], [WEBSITE_ID])
+        self.assertEqual([match for match in self.sides.search("skill") if match["by"] == "name"], [])
+        self.assertEqual(kb.breadcrumb(self.copy, LOGO_SKILL), ["skills", "draw-a-logo"])
+
+    def test_the_place_of_the_other_side_is_copied_in_the_form_it_asks(self) -> None:
+        self.assertEqual(set(self.sides.comparison().kinds_by_key[LOGO_ID]) & {"name", "folder"}, {"name", "folder"})
+        for parts, path in ((["name"], "Brand/draw-a-logo.md"), (["folder"], "skills/logo-steps/SKILL.md"), (["name", "folder"], LOGO_SKILL)):
+            with self.subTest(parts):
+                self.sides.copy([LOGO_ID], "ai", parts)
+                text = (self.kb / path).read_text()
+                self.assertEqual(text.startswith("---\nname: "), kb.is_skill_file(path), text)
+                self.assertEqual(note_text.id_of(path, text), LOGO_ID)
+                self.sides.undo()
+                self.assertEqual((self.kb / "Brand/Logo steps.md").read_text(), LOGO)
+                self.assertFalse((self.kb / "skills").exists() and any((self.kb / "skills").iterdir()))
+        self.sides.copy([LOGO_ID], "ai")
+        self.assertEqual(self.sides.comparison().kinds_by_key[LOGO_ID], ())
+        self.sides.undo()
+        self.sides.copy([LOGO_ID], "mine")
+        self.assertEqual(self.sides.comparison().kinds_by_key[LOGO_ID], ())
+        self.assertFalse((self.copy / "skills/draw-a-logo").exists())
+
+    def test_a_renamed_skill_is_one_renamed_note_and_the_users_name_reaches_the_agent(self) -> None:
+        self.sides.copy_all()
+        self.sides.sync()
+        self.rename("sketch", "mine")
+        comparison = self.sides.comparison()
+        self.assertEqual({key: kinds for key, kinds in comparison.kinds_by_key.items() if kinds}, {LOGO_ID: ("name", "index")})
+        self.assertEqual(comparison.author(LOGO_ID, "name"), "mine")
+        self.sides.copy([LOGO_ID], "ai")
+        self.assertTrue((self.kb / LOGO_SKILL).is_file())
+        self.sides.undo()
+        self.ai_commit(self.copy, LOGO_SKILL, self.text(LOGO_SKILL).replace("small", "at 16 pixels"), "Test the size")
+        self.sides.sync()
+        self.assertEqual(self.files(self.copy), {"skills/sketch", "skills/sketch/SKILL.md", "skills/create-website", WEBSITE_SKILL})
+        text = self.text("skills/sketch/SKILL.md")
+        self.assertIn("name: sketch\n", text)
+        self.assertIn("at 16 pixels", text)
+        self.assertIn("[[skills/sketch/SKILL|sketch]]", self.text(WEBSITE_SKILL))
+
+
 class SkillNames(unittest.TestCase):
     def test_a_name_fits_the_format(self) -> None:
         for name, skill_name in (("progettare UI", "progettare-ui"), ("Attività & C++", "attivita-c"), ("a_b -- c", "a-b-c"),
@@ -95,6 +214,10 @@ class SkillNames(unittest.TestCase):
                                                           "meta-task/web/plan.md": "skills/web-plan/SKILL.md"})
 
 
+    def test_a_number_after_a_taken_name_goes_to_the_folder(self) -> None:
+        self.assertEqual(kb_merge.numbered(WEBSITE_SKILL, 2), "skills/create-website-2/SKILL.md")
+
+
 class SkillText(unittest.TestCase):
     TEXT = ("---\nname: draw-a-logo\ndescription: Use when drawing a logo.\nlicense: MIT\nmetadata:\n"
             f'  aliases: "draw a mark, wordmark"\n  id: {LOGO_ID}\n---\nBody.\n')
@@ -104,18 +227,41 @@ class SkillText(unittest.TestCase):
 
     def test_the_parts_of_a_skill_sit_in_the_fields_of_the_format(self) -> None:
         self.assertEqual(self.parts(self.TEXT), {"summary": "Use when drawing a logo.", "aliases": ["draw a mark", "wordmark"],
-                                                 "properties": "name: draw-a-logo\nlicense: MIT", "body": "Body.\n"})
+                                                 "properties": "license: MIT", "body": "Body.\n"})
         self.assertEqual(note_text.id_of(LOGO_SKILL, self.TEXT), LOGO_ID)
         self.assertEqual(note_text.id_of("Brand/Logo.md", self.TEXT), "")
 
     def test_a_changed_part_leaves_the_others_as_they_were(self) -> None:
         for part, content in (("summary", "Use when a brand needs a mark."), ("aliases", ["a mark", "a sign"]), ("aliases", []),
-                              ("properties", "name: draw-a-logo\nlicense: Apache-2.0"), ("body", "Text.\n")):
+                              ("properties", "license: Apache-2.0"), ("body", "Text.\n")):
             with self.subTest(part):
                 changed_text = note_text.with_part(LOGO_SKILL, self.TEXT, part, content)
                 self.assertEqual(self.parts(changed_text), {**self.parts(self.TEXT), part: content})
                 self.assertEqual(note_text.id_of(LOGO_SKILL, changed_text), LOGO_ID)
                 self.assertTrue(changed_text.startswith("---\nname: draw-a-logo\n"))
+        self.assertNotIn("other", note_text.with_part(LOGO_SKILL, self.TEXT, "properties", "name: other\nlicense: MIT"))
+
+    def test_a_note_takes_the_form_of_its_new_place_and_back(self) -> None:
+        skill_text = note_text.fitted(LOGO_SKILL, LOGO, "Brand/Logo steps.md")
+        self.assertIn('name: draw-a-logo\ndescription: "Use when asked to: Logo steps."', skill_text)
+        renamed_text = note_text.fitted("skills/sketch/SKILL.md", skill_text, LOGO_SKILL)
+        self.assertTrue(renamed_text.startswith("---\nname: sketch\n"))
+        plain_text = note_text.fitted("Brand/Logo.md", self.TEXT, LOGO_SKILL)
+        self.assertEqual(plain_text, f'---\nid: {LOGO_ID}\nsummary: "Use when drawing a logo."\naliases:\n  - "draw a mark"\n  - "wordmark"\n'
+                                     "license: MIT\n---\nBody.\n")
+        self.assertEqual(note_text.fitted("Brand/Mark.md", plain_text, "Brand/Logo.md"), plain_text)
+
+    def test_a_link_shows_the_name_of_the_skill_it_reaches(self) -> None:
+        def relinked(text: str, new_target: str) -> str:
+            return note_text.rewritten_links(text, lambda _: new_target)
+
+        for old_link, new_link in (("[[Logo steps]]", "[[skills/b-c/SKILL|Logo steps]]"), ("[[Logo|the mark]]", "[[skills/b-c/SKILL|the mark]]"),
+                                   ("[[skills/a/SKILL|a]]", "[[skills/b-c/SKILL|b c]]"), ("[[skills/a/SKILL|its steps]]", "[[skills/b-c/SKILL|its steps]]"),
+                                   ("| [[skills/a/SKILL#X\\|a > X]] |", "| [[skills/b-c/SKILL#X\\|b c > X]] |"), ("![[Logo]]", "![[skills/b-c/SKILL]]"),
+                                   ("| `x` [[Logo]] |", "| `x` [[skills/b-c/SKILL\\|Logo]] |")):
+            self.assertEqual(relinked(old_link, "skills/b-c/SKILL"), new_link)
+        self.assertEqual(relinked("| [[skills/a/SKILL\\|a]] |", "Brand/Logo"), "| [[Brand/Logo]] |")
+        self.assertEqual(note_text.with_shown_names("See [[skills/b-c/SKILL]]."), "See b-c.")
 
     def test_an_id_stays_in_the_metadata(self) -> None:
         self.assertEqual(note_text.with_id(LOGO_SKILL, self.TEXT, FONTS_ID), self.TEXT.replace(LOGO_ID, f'"{FONTS_ID}"'))

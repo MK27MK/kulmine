@@ -8,7 +8,6 @@ The text below the frontmatter stays as it is, apart from the links. Standard li
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import ai_copy
@@ -18,10 +17,6 @@ import kb_version
 import note_text
 
 SUBJECT = f"Skill notes: move {kb_module.OLD_SKILLS}/ to {kb_module.SKILLS}/, in the Agent Skills format"
-# A link that shows no name of its own would show `SKILL`. The code of a note stays as written.
-BARE_LINK = re.compile(rf"(?P<code>{note_text.CODE.pattern})"
-                       rf"|(?<!!)\[\[(?P<target>{kb_module.SKILLS}/[^\]|#^\\\n/]+/SKILL)(?P<heading>[#^][^\]|\\\n]*)?\]\]",
-                       note_text.CODE.flags)
 
 
 def new_paths(version: kb_version.Version) -> dict[str, str]:
@@ -39,17 +34,6 @@ def new_paths(version: kb_version.Version) -> dict[str, str]:
     return new_path_by_old
 
 
-def with_shown_names(text: str, name_by_link: dict[str, str]) -> str:
-    """The text with the old name of each moved note in the links that show none. In a table the bar takes a backslash."""
-    def named(link: re.Match) -> str:
-        if link["code"] or link["target"] not in name_by_link:
-            return link[0]
-        is_in_table = text[text.rfind("\n", 0, link.start()) + 1:].lstrip(" \t").startswith("|")
-        return f"[[{link['target']}{link['heading'] or ''}{chr(92) if is_in_table else ''}|{name_by_link[link['target']]}]]"
-
-    return BARE_LINK.sub(named, text)
-
-
 def move_old_notes(kb: Path) -> dict:
     """Move the old skill notes of the agent's branch, in one commit. Returns the commit (`""` when nothing moved), the
     `skill_notes` with their old path and summary, whose descriptions the agent has still to write, the old notes `left`
@@ -64,13 +48,12 @@ def move_old_notes(kb: Path) -> dict:
     next_version = kb_merge.Merged()
     next_version.files = {path_by_path[path]: file for path, file in agent.files.items()}
     translation = kb_version.Translation(agent, kb_version.Version(next_version.files, lambda _: {}), path_by_path)
-    name_by_link = {kb_version.link_name(new_path): Path(path).stem for path, new_path in new_path_by_old.items()}
     mention = []
     for path in agent.notes:
         old_text, new_path = agent.text(path), path_by_path[path]
-        text = with_shown_names(translation.of(old_text, path, new_path), name_by_link)
+        text = translation.of(old_text, path, new_path)
         if path in new_path_by_old:
-            text = note_text.as_skill(new_path, text, Path(path).stem)
+            text = note_text.fitted(new_path, text, path)
         if text != old_text:
             next_version.text_by_path[new_path] = text
         if f"{kb_module.OLD_SKILLS}/" in text:

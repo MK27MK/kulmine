@@ -31,8 +31,8 @@ import note_text
 import page_data
 from kb_compare import AI, MINE, PLACE_KINDS, SIDES, Comparison, FolderMove, Pair, other
 from kb_copy_all import CopyAll
-from kb_history import Change, History, MakeFolder, Move, Step, Write, moves_at_once, text_of
-from kb_version import File, Translation, Version, folder_of, is_under, joined, name_of
+from kb_history import Change, CloseFolder, History, MakeFolder, Move, OpenFolder, Step, Write, moves_at_once, text_of
+from kb_version import File, Translation, Version, folder_of, is_under, joined, name_of, stored_path
 
 LEFT = Path(".kulmine") / "left-different.json"
 FOLDER_PREFIX = "folder:"
@@ -51,14 +51,35 @@ N_OF_SAVES_BEFORE_REFUSAL = 3
 
 
 def stem_of(path: str) -> str:
-    """The name the user reads: a note without its extension, any other file with it."""
-    name = name_of(path)
+    """The name the user reads: a note without its extension, any other file with it, a skill note by its skill's name."""
+    name = name_of(kb_module.shown_path(path))
     return name.rpartition(".")[0] if name.casefold().endswith(kb_version.NOTE_SUFFIXES) else name
 
 
 def suffix_of(path: str) -> str:
     _, dot, suffix = name_of(path).rpartition(".")
     return dot + suffix if dot else ""
+
+
+def n_of_files_under(version: Version, folder: str) -> int:
+    return sum(is_under(path, folder) for path in version.files)
+
+
+def holds_skills(version: Version) -> bool:
+    return any(map(kb_module.is_skill_file, version.files))
+
+
+def note_path_on(version: Version, path: str) -> str:
+    """The path of a note the user puts at `path`: beside the skills of the KB it is one of them. A folder with the same name
+    and no skill in it is the user's own."""
+    return stored_path(path) if holds_skills(version) and path.endswith(".md") else path
+
+
+def shown_folders(version: Version) -> list[str]:
+    """The folders the user reads in the tree: the folder of a skill counts once it holds another file."""
+    skill_folders = {folder_of(path) for path in version.files if kb_module.is_skill_file(path)}
+    folders_of_notes = {folder for folder in skill_folders if n_of_files_under(version, folder) == 1}
+    return sorted(folder for folder in version.folders if folder not in folders_of_notes)
 
 
 class Draft:
@@ -83,6 +104,8 @@ class Draft:
         old_text = self.text(path) if path in self.version.files else None
         if text == old_text:
             return
+        if old_text is None and kb_module.is_skill_file(path):
+            self.steps.append(OpenFolder(self.root / folder_of(path)))
         self.steps.append(Write(self.root / path, old_text, text))
         self.text_by_path[path] = text
         if old_text is None:
@@ -106,8 +129,8 @@ class Draft:
         return candidate
 
     def move(self, new_path_by_path: dict[str, str], new_folder_by_folder: dict[str, str] | None = None) -> int:
-        """Move files, or whole folders with everything in them, and rewrite the links that name them. Returns the
-        number of notes with a rewritten link."""
+        """Move files, or whole folders with everything in them, and rewrite the links that name them. A note that becomes a
+        skill, or stops being one, takes the form of its new place. Returns the number of notes with a rewritten link."""
         old_version = self.version
         files = {new_path_by_path.get(path, path): file for path, file in old_version.files.items()}
         texts_before = {path: self.text(path) for path in self._linking_paths(new_path_by_path)}
@@ -118,16 +141,22 @@ class Draft:
             self.steps += moves_at_once(self.root, new_place_by_place)
         else:
             self.steps += [Move(self.root / path, self.root / new_path) for path, new_path in new_place_by_place.items()]
+        if not new_folder_by_folder:
+            # The folder of a skill comes and goes with it.
+            opened_folders, left_folders = ({folder_of(path) for path in paths if kb_module.is_skill_file(path)}
+                                            for paths in (new_path_by_path.values(), new_path_by_path))
+            self.steps = [*(OpenFolder(self.root / folder) for folder in sorted(opened_folders)), *self.steps,
+                          *(CloseFolder(self.root / folder) for folder in sorted(left_folders - opened_folders))]
         self._replace_files(files)
         self.text_by_path = {new_path_by_path.get(path, path): text for path, text in self.text_by_path.items()}
         final_path_by_path = {path: new_path_by_path.get(path, path) for path in old_version.files}
         translation = Translation(old_version, self.version, final_path_by_path)
         n_of_relinked_notes = 0
         for path, text in texts_before.items():
-            relinked_text = translation.of(text, path, final_path_by_path[path])
-            if relinked_text != text:
-                self.write(final_path_by_path[path], relinked_text)
-                n_of_relinked_notes += 1
+            final_path = final_path_by_path[path]
+            relinked_text = translation.of(text, path, final_path)
+            n_of_relinked_notes += relinked_text != text
+            self.write(final_path, note_text.fitted(final_path, relinked_text, path) if final_path != path else relinked_text)
         return n_of_relinked_notes
 
     def _linking_paths(self, new_path_by_path: dict[str, str]) -> list[str]:
@@ -143,7 +172,10 @@ class Draft:
         return [path for path in markdown_paths if path in new_path_by_path or names_one(path)]
 
     def delete(self, path: str) -> None:
-        """Move a file or a folder to the app's trash, out of the KB and of its git history."""
+        """Move a file or a folder to the app's trash, out of the KB and of its git history. The last file of a
+        skill takes the skill's folder along."""
+        if kb_module.is_skill_file(path) and n_of_files_under(self.version, folder_of(path)) == 1:
+            path = folder_of(path)
         trash = page_data.HOME / "trash" / "kb" / uuid.uuid4().hex[:12]
         self.steps.append(Move(self.root / path, trash / name_of(path)))
         self._replace_files({name: file for name, file in self.version.files.items() if not is_under(name, path)})
@@ -214,7 +246,7 @@ class KBSides:
         mine = comparison.version_by_side[MINE]
         entries = [self._entry(comparison, key, signature_by_left_key)
                    for key in (*comparison.pair_by_key, *comparison.move_by_key)]
-        folders_by_side = {side: sorted(version.folders) if (version := comparison.version_by_side[side]) else []
+        folders_by_side = {side: shown_folders(version) if (version := comparison.version_by_side[side]) else []
                            for side in SIDES}
         return {"version": uuid.uuid4().hex[:12], "name": self.kb.name, "path": str(self.kb), "entries": entries,
                 "folders": folders_by_side, "private": list(mine.private_folders), "has_agent": self.has_agent,
@@ -428,9 +460,9 @@ class KBSides:
         with self.lock:
             comparison = self.comparison()
             draft = self._draft(comparison, side)
-            path = draft.free_path(joined(self._checked_folder(folder), checked_name(name) + ".md"))
+            path = draft.free_path(note_path_on(draft.version, joined(self._checked_folder(folder), checked_name(name) + ".md")))
             note_id = note_text.new_id()
-            draft.write(path, note_text.with_id(path, body, note_id))
+            draft.write(path, note_text.with_id(path, note_text.fitted(path, body), note_id))
             return self._run(Change(f"Created {stem_of(path)} in {place_name(folder)}", draft.steps, note_id))
 
     @staticmethod
@@ -455,11 +487,18 @@ class KBSides:
             path = key.removeprefix(FOLDER_PREFIX) if is_folder else self._pair(comparison, key).path(side)
             if not path:
                 raise kb_module.Changed("This note no longer exists.")
+            skill_path = f"{path}/{kb_module.SKILL_FILE}" if is_folder else path
+            if kb_module.is_skill_file(skill_path) and skill_path in draft.version.files:
+                return self._place_skill(draft, skill_path, side, folder, name, "" if is_folder else key)
+            if path == kb_module.SKILLS and holds_skills(draft.version):
+                raise kb_module.Invalid(kb_module.SKILL_STAYS.format(name="this folder"))
             suffix = "" if is_folder else suffix_of(path)
             new_name = name_of(path) if name is None else checked_name(name) + (
                 "" if is_folder or name.casefold().endswith(suffix.casefold()) and suffix not in kb_version.NOTE_SUFFIXES
                 else suffix)
             new_path = joined(folder_of(path) if folder is None else self._checked_folder(folder), new_name)
+            if not is_folder and folder is not None:
+                new_path = note_path_on(draft.version, new_path)
             if new_path == path:
                 return self._answer(Change("", [], "" if is_folder else key))
             if is_folder and is_under(new_path, path):
@@ -469,6 +508,23 @@ class KBSides:
             steps = [*draft.steps, *(self._settings_steps({path: new_path}) if side == MINE else [])]
             label = place_label(path, new_path, is_folder) + relinking_label(n_of_relinked_notes)
             return self._run(Change(label, steps, "" if is_folder else key))
+
+    def _place_skill(self, draft: Draft, path: str, side: str, folder: str | None, name: str | None, key: str) -> dict:
+        """Give a skill another name: the one of its folder, and of the `name` in its text. The skill stays among the
+        others."""
+        if folder is not None and self._checked_folder(folder) != kb_module.SKILLS:
+            raise kb_module.Invalid(kb_module.SKILL_STAYS.format(name=stem_of(path)))
+        new_path = path if name is None else stored_path(joined(kb_module.SKILLS, checked_name(name) + ".md"))
+        if not kb_module.is_skill_file(new_path):
+            raise kb_module.Invalid("Type a name with letters or numbers.")
+        if new_path == path:
+            return self._answer(Change("", [], key))
+        if n_of_files_under(draft.version, folder_of(new_path)):
+            raise kb_module.Invalid(f"{stem_of(new_path)} already exists in {kb_module.SKILLS}.")
+        new_folder_by_folder = {folder_of(path): folder_of(new_path)}
+        n_of_relinked_notes = self._move_folders(draft, new_folder_by_folder)
+        steps = [*draft.steps, *(self._settings_steps(new_folder_by_folder) if side == MINE else [])]
+        return self._run(Change(place_label(path, new_path, False) + relinking_label(n_of_relinked_notes), steps, key))
 
     @staticmethod
     def _move_file(draft: Draft, path: str, new_path: str) -> int:
@@ -523,8 +579,12 @@ class KBSides:
                 else self._pair(comparison, key).path(side)
             if not path:
                 raise kb_module.Changed("This note no longer exists.")
-            draft.delete(path)
-            return self._run(Change(f"Deleted {stem_of(path)} from {NAME_OF_SIDE[side]}", draft.steps, key))
+            label = f"Deleted {stem_of(path)} from {NAME_OF_SIDE[side]}"
+            is_skill = kb_module.is_skill_file(path)
+            if is_skill and (n_of_other_files := n_of_files_under(draft.version, folder_of(path)) - 1):
+                label += f" with the {n_of_other_files} other file{'s' * (n_of_other_files != 1)} of its folder"
+            draft.delete(folder_of(path) if is_skill else path)
+            return self._run(Change(label, draft.steps, key))
 
     def paste(self, side: str, content_type: str, encoded_content: str, name: str = "") -> dict:
         """Save a file pasted or dropped in a note into the KB's attachment folder, and answer with the name to embed: its
@@ -581,20 +641,26 @@ class KBSides:
             self._add(comparison, draft, source_path, source)
             return 0
         kinds = comparison.kinds_by_key[pair.key]
+        new_path = path_to_take(comparison, pair, source, parts)
         is_note = comparison.version_by_side[source].is_note(source_path)
         if is_note:
             copied_parts = parts or [part for kind in kinds for part in PARTS_BY_KIND.get(kind, ())]
             source_text = self._translated(comparison, source, source_path, target_path)
-            target_text = draft.text(target_path)
+            # The parts go into the form of the note's new place, a skill's or any other note's.
+            target_text = note_text.fitted(new_path, draft.text(target_path), target_path)
             for part in copied_parts:
                 if part not in PLACE_KINDS:
-                    target_text = note_text.with_part(target_path, target_text, part,
+                    target_text = note_text.with_part(new_path, target_text, part,
                                                       note_text.part_of(source_path, source_text, part))
             draft.write(target_path, target_text)
         elif "text" in kinds and (not parts or "body" in parts):
             draft.write(target_path, text_of(self.root_by_side[source] / source_path) or "")
-        new_path = path_to_take(comparison, pair, source, parts)
-        return self._move_file(draft, target_path, new_path) if new_path != target_path else 0
+        if new_path == target_path:
+            return 0
+        if kb_module.is_skill_file(target_path) and kb_module.is_skill_file(new_path) \
+                and not n_of_files_under(draft.version, folder_of(new_path)):
+            return self._move_folders(draft, {folder_of(target_path): folder_of(new_path)})
+        return self._move_file(draft, target_path, new_path)
 
     def _add(self, comparison: Comparison, draft: Draft, source_path: str, source: str) -> None:
         """Add a file the other side lacks, with the images and documents its note embeds that are missing there too."""
@@ -603,7 +669,7 @@ class KBSides:
         path = draft.free_path(joined(folder, name_of(source_path)))
         if not version.is_note(source_path):
             return draft.write(path, text_of(self.root_by_side[source] / source_path) or "")
-        text = self._translated(comparison, source, source_path, path)
+        text = note_text.fitted(path, self._translated(comparison, source, source_path, path), source_path)
         # An id given after the copy would count as an edit, and stop the undo.
         if not version.ids.get(source_path) and kb_ids.has_ids(comparison.version_by_side[MINE]):
             text = note_text.with_id(path, text, note_text.new_id())
@@ -784,8 +850,9 @@ class KBSides:
         only_agents = [pair.ai for pair in comparison.pair_by_key.values() if not pair.mine]
         sources = [(MINE, sorted(comparison.version_by_side[MINE].files)), (AI, sorted(only_agents))]
         for side, paths in sources:
-            for path in sorted(paths, key=lambda path: (len(name_of(path)), path)):
-                if all(word in kb_module.comparable(name_of(path)) for word in words):
+            name_by_path = {path: name_of(kb_module.shown_path(path)) for path in paths}
+            for path in sorted(paths, key=lambda path: (len(name_by_path[path]), path)):
+                if all(word in kb_module.comparable(name_by_path[path]) for word in words):
                     add(side, path, "name")
         for side, paths in sources:
             version = comparison.version_by_side[side]
@@ -840,10 +907,12 @@ def shown_title(comparison: Comparison, key: str) -> str:
 def path_to_take(comparison: Comparison, versions: Pair | FolderMove, source: str, parts: list[str]) -> str:
     """The path of a file or a folder on the other side once it takes the name, the folder or both from `source`. A new
     folder the other side has under another name keeps that name."""
-    source_path, target_path = versions.path(source), versions.path(other(source))
+    paths = versions.path(source), versions.path(other(source))
+    source_path, target_path = map(kb_module.shown_path, paths)
     copied_kinds = [kind for kind in comparison.kinds_by_key[versions.key] if not parts or kind in parts]
     folder = comparison.folder_on(other(source), folder_of(source_path)) if "folder" in copied_kinds else folder_of(target_path)
-    return joined(folder, name_of(source_path if "name" in copied_kinds else target_path))
+    new_shown_path = joined(folder, name_of(source_path if "name" in copied_kinds else target_path))
+    return stored_path(new_shown_path) if any(map(kb_module.is_skill_file, paths)) else new_shown_path
 
 
 def folders_to_take(comparison: Comparison, move: FolderMove, source: str, parts: list[str],
@@ -863,6 +932,7 @@ def folders_to_take(comparison: Comparison, move: FolderMove, source: str, parts
 
 def place_label(path: str, new_path: str, is_folder: bool) -> str:
     """The words for a rename, a move or both."""
+    path, new_path = kb_module.shown_path(path), kb_module.shown_path(new_path)
     # Between two files with one title only the suffix differs.
     shown_name = name_of if is_folder or stem_of(path) == stem_of(new_path) and name_of(path) != name_of(new_path) else stem_of
     new_folder = place_name(folder_of(new_path))
