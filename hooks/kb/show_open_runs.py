@@ -3,7 +3,7 @@
 
 `SessionStart`: lists the state files in `.kulmine/runs/` of the checkout around the session's folder whose frontmatter
 says `status: open`, each with its title and the KB skill it follows. A run carries out a task with several phases, and its
-state file holds the decisions taken, open and to review (`skills/self-improvement/skills/run.md`). The files of an
+state file holds the decisions taken, open and to review (`skills/self-improvement/learning/run.md`). The files of an
 earlier kulmine, `job: meta-task/create website` in `.kulmine/jobs/`, count too. Silent without an open run.
 """
 

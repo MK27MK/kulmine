@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent
-TEMPLATE = HOOKS.parents[1] / "skills" / "self-improvement" / "skills" / "run-state.md"
+TEMPLATE = HOOKS.parents[1] / "skills" / "self-improvement" / "learning" / "run-state.md"
 sys.path.insert(0, str(HOOKS))
 import show_open_runs  # noqa: E402
 

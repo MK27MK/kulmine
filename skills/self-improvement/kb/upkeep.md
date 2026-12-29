@@ -11,7 +11,7 @@ A run makes the knowledge base (KB) easier to search and turns the user's ways o
 
 ## KB skills from the user's notes
 
-- Put each way of working that holds for other tasks in the KB skill for its task by [writing.md](../skills/writing.md), with a link to the user's note, unless a primary source contradicts it.
+- Put each way of working that holds for other tasks in the KB skill for its task by [kb-skill.md](../learning/kb-skill.md), with a link to the user's note, unless a primary source contradicts it.
 - Move to `skills/` a note of the user that guides a whole task, with its words, `author: user` and its `id` under `metadata`.
 - Bring the saved resources into the `0-resources` notes ([resources.md](resources.md)).
 

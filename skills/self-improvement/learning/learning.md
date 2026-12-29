@@ -2,7 +2,7 @@
 
 You learn a skill by doing the user's own work, and the user follows your discoveries on it until the result convinces them.
 
-- Study the field's `0-resources` note ([resources.md](../kb/resources.md)), guides, finished works and their making-of, and write a KB skill at once ([writing.md](writing.md)).
+- Study the field's `0-resources` note ([resources.md](../kb/resources.md)), guides, finished works and their making-of, and write a KB skill at once ([kb-skill.md](kb-skill.md)).
 - Test each criterion of a guide on finished works that break it and succeed, and keep the condition between the two cases.
 - Practice on versions that each follow a different idea, and have a subagent that built none of them compare them with the finished works.
 - Show the user the first version as good as the finished works, on a page with each discovery: the choice, the discarded alternative, the criterion and its evidence.
