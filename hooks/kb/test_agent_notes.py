@@ -113,16 +113,9 @@ class AgentNotes(unittest.TestCase):
     def test_the_blocks_on_a_note_end(self) -> None:
         reasons = [self.write(NOTE, BADLY_NAMED_NOTE + "- One more.\n" * n_of_lines) for n_of_lines in range(6)]
         self.assertEqual([bool(reason) for reason in reasons], [True] * 3 + [False] * 3)
-
-    def test_the_judge_of_the_writing_rules_skips_the_agents_notes(self) -> None:
-        note = self.copy / NOTE
-        note.parent.mkdir(parents=True)
-        note.write_text(SHORT_NOTE)
-        event = {"session_id": "s1", "transcript_path": str(self.transcript), "hook_event_name": "PostToolUse",
-                 "tool_name": "Write", "tool_input": {"file_path": str(note), "content": SHORT_NOTE}}
-        subprocess.run([sys.executable, "-I", str(HOOKS.parent / "judge" / "judge_text.py")], input=json.dumps(event),
-                       capture_output=True, text=True, check=True, env=self.env)
-        self.assertEqual(self.n_of_judge_calls(), 0)
+        unresolved_lines = (self.base / ".kulmine" / "notes-unresolved.jsonl").read_text().splitlines()
+        self.assertEqual(len(unresolved_lines), 3)
+        self.assertIn("write-newsletters", json.loads(unresolved_lines[0])["faults"][0])
 
     def faults(self, markdown: str) -> list[str]:
         return agent_notes.measured_faults(markdown, agent_notes.KB_SKILL, NOTE, self.copy)

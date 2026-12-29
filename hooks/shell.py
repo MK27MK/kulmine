@@ -35,9 +35,6 @@ OPERATOR = re.compile(r"&>>|&>|&&|\|\||\|&|>>|>\||>&|<<<|<<|<&|<>|[();<>|&]")
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)(?::?-([^{}]*))?\})")
 # The git call that prints the root of the checkout.
 GIT_ROOT = re.compile(r"\$\(git rev-parse --show-toplevel[^()]*\)")
-# Quoted text and escaped characters. A shell runs the `$(…)` and the backticks of a double-quoted text only.
-QUOTED = re.compile(r"""\\.|"(?:\\.|[^"\\])*"|'[^']*'""", re.S)
-ESCAPED = re.compile(r"\\.", re.S)
 REDIRECTS = {">", ">>", "&>", ">|", "&>>"}
 READERS = {"cat", "head", "tail", "less", "more", "bat", "nl"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
@@ -187,13 +184,6 @@ def placed(name: str, folder: str) -> str:
     return os.path.join("/" if name.startswith(("$", "`")) else folder, os.path.expanduser(name))
 
 
-def without_literals(command: str) -> str:
-    """The command without the characters a shell leaves as written: the single-quoted texts and the escaped characters. The
-    bodies of the heredocs go first, since an apostrophe in one opens no quote."""
-    without_bodies = HEREDOC.sub(lambda heredoc: heredoc["rest"], command)
-    return QUOTED.sub(lambda part: ESCAPED.sub("", part[0]) if part[0].startswith('"') else "", without_bodies)
-
-
 def split_redirects(step: list[str]) -> tuple[list[str], list[str], list[str]]:
     """The step's words, without its leading variable assignments, the files its redirects write, and the files and scripts
     they read."""
@@ -319,12 +309,6 @@ def nested_script(words: list[str]) -> str | None:
     """The commands a step runs through `bash -c`, `eval` and the like."""
     program = PurePath(words[0]).name if words else ""
     return inline_script(program, words[1:]) if program in SHELLS | {"eval"} else None
-
-
-def nested_scripts(command: str) -> list[str]:
-    """The scripts the command runs through `bash -c` and the like."""
-    scripts = (nested_script(split_redirects(step)[0]) for step in steps(command))
-    return [script for script in scripts if script is not None]
 
 
 def copies(command: str, cwd: str = ".") -> list[tuple[list[str], str]]:

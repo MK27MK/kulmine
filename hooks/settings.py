@@ -60,7 +60,7 @@ SETTINGS = (
     Setting("writing_checks", VERIFICATION, "Writing checks",
             "Sends back files that break the writing rules, and code that breaks the naming rules.",
             switch="KULMINE_STYLE",
-            hooks=("writing/check_written_text.py", "writing/deny_unchecked_shell_writes.py", "judge/judge_text.py",
+            hooks=("writing/check_written_text.py", "writing/deny_published_em_dash.py",
                    "instructions/show_harness_rules.py"),
             guides=("harness-files.md", "naming.md", "writing.md")),
     Setting("source_checks", VERIFICATION, "Source checks",

@@ -4,8 +4,7 @@
 `PreToolUse` on `Edit|Write|NotebookEdit`:
 
 - The script denies the first edit of a harness file in a session once, with the guide on harness files (`RULES`) as
-  the reason, so the agent writes the file knowing them and retries. The model check of `hooks/judge/judge_text.py` then
-  reads every edit of a harness file against the same rules.
+  the reason, so the agent writes the file knowing them and retries.
 - The script denies each edit that brings text into a `CLAUDE.md`, since the text belongs in its `AGENTS.md`. An edit that
   only takes text out goes through.
 """

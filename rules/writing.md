@@ -33,7 +33,3 @@ Name the content of a section with a noun phrase: "Cache invalidation", not "How
 State the result in a title that reports one, such as a chart's: "Returns fell to 4%", not "Returns by month". `TEXT006`
 
 Give a possessive its noun: "Shop settings", not "The shop's". In a sentence too, drop "the" and the possessive "'s" where the noun alone reads as well: "shop settings", not "the shop's settings". `TEXT010`
-
-## Tools
-
-Write a project's file only with Edit or Write, and give the text of a commit, a tag, a pull request, an issue or a release inline in its command, from the project folder: kulmine reads your texts only there. `SHELL001`

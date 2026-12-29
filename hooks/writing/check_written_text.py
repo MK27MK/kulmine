@@ -14,11 +14,10 @@ pages a command wrote (`hooks/written_pages.py`):
   `except` alias, unless the text the edit replaced already had it.
 
 An em dash, a label or a name the user typed this turn passes: the user dictated it. Throwaway code and JSON (`is_scratch`)
-pass too: they have no readers. `deny_unchecked_shell_writes.py` denies the shell command that would write the same text past this check or copy
-it into the project.
+pass too: they have no readers.
 
-The rules are in `rules/writing.md` and `rules/naming.md`; outside the cloud the agent meets them only through this hook and
-the model checks (`hooks/judge/judges.py`), which read the rest of the rules.
+The rules are in `rules/writing.md` and `rules/naming.md`, which every agent gets at the start
+(`hooks/guides/inject_guides.py`).
 """
 
 import json

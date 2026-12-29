@@ -17,11 +17,10 @@ file, because Claude Code starts some subagents, such as Plan, without `CLAUDE.m
 With the argument `steps`, a second hook on `SessionStart` injects the rules on manual steps, such as merges and pushes.
 Only the main session gets them: it reports the work to the user.
 
-Two more hooks on the first two events inject the rules the model checks hold. With the argument `chat` the main session gets
-the rules on replies (`REPLIES`): the Stop hook reads every final reply against them, and an agent that writes the reply
-without having read them gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), which skips those checks,
-every agent gets them up front, and with the argument `writing` the ones on texts and names (`WRITING`, `NAMING`) too.
-Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
+Two more hooks run on the first two events. With the argument `chat` the main session gets the rules on replies
+(`REPLIES`): the Stop hook reads every final reply against them, and an agent that writes the reply without having read them
+gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), which skips that check, the subagents get them
+too. With the argument `writing` every agent gets the rules on texts and names (`WRITING`, `NAMING`). Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
 """
 
 from __future__ import annotations
@@ -42,8 +41,6 @@ from repository import checkout  # noqa: E402
 
 JUDGMENT = "rules/judgment.md"
 KB = "rules/kb.md"
-# The section of `WRITING` every agent needs before it writes. A cloud session gets the whole file.
-READER = f"{WRITING}#Reader"
 SOLUTIONS = "rules/solutions.md"
 # The sections of `SOLUTIONS` a project chooses between. MVP comes from `settings.solutions` in `.kulmine/config.json`, an
 # option older than `PRODUCT.md`.
@@ -133,9 +130,6 @@ def rules(folder: Path, is_main_session: bool = False) -> str:
     guides = [text(JUDGMENT), *solutions_rules(folder, is_main_session)]
     if not settings.is_file_off(KB, folder):
         guides.append(text(KB))
-    if not IS_CLOUD_SESSION and not settings.is_file_off(WRITING, folder):
-        title_and_purpose = text(WRITING).partition("\n## ")[0].strip()
-        guides += [title_and_purpose, text(READER)]
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
         guides.append(text(COMMITS))
     return "\n\n".join(guides)
@@ -195,7 +189,7 @@ def main() -> None:
     if sys.argv[1:] == ["chat"]:
         guides = text(REPLIES) if IS_CLOUD_SESSION or event == "SessionStart" else ""
     elif sys.argv[1:] == ["writing"]:
-        guides = "\n\n".join(map(text, (WRITING, NAMING))) if IS_CLOUD_SESSION else ""
+        guides = "\n\n".join(text(guide) for guide in (WRITING, NAMING) if not settings.is_file_off(guide, folder))
     elif sys.argv[1:] == ["steps"]:
         guides = steps_rules(option_by_key["manual_steps"])
     elif event == "SubagentStart":

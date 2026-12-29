@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""When `check_written_text.py` sends an edit back and `deny_unchecked_shell_writes.py` denies a shell command. Run
+"""When `check_written_text.py` sends an edit back and `deny_published_em_dash.py` denies a shell command. Run
 with `python3 -I -m unittest discover -s hooks/writing`."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent / "check_written_text.py"
-SHELL_HOOK = Path(__file__).resolve().parent / "deny_unchecked_shell_writes.py"
+SHELL_HOOK = Path(__file__).resolve().parent / "deny_published_em_dash.py"
 
 
 def run(tool_input: dict, cwd: str = "/p") -> dict | None:
@@ -151,185 +151,26 @@ class Writing(unittest.TestCase):
             self.assertIsNotNone(run(script))
 
 
-def run_shell(command: str, cwd: str = "/p", **environment: str) -> dict | None:
-    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": cwd, "tool_input": {"command": command}}
+def run_shell(command: str) -> dict | None:
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/p", "tool_input": {"command": command}}
     completed = subprocess.run([sys.executable, str(SHELL_HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                               check=True, env={**os.environ, **environment})
+                               check=True)
     return json.loads(completed.stdout) if completed.stdout.strip() else None
 
 
 class Shell(unittest.TestCase):
-    def test_a_shell_write_to_prose_or_code_is_denied(self) -> None:
-        for command in ("cat > docs/guide.md <<'EOF'\n# Guide\nEOF", "sed -i '' 's/a/b/' app.py",
-                        "echo hi >> /p/README.md"):
-            decision = run_shell(command)
-            self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny", command)
-
-    def test_a_write_inside_an_inline_script_is_denied(self) -> None:
-        for command in ('bash -c "echo hi > notes.md"', "python3 -c \"open('notes.md', 'w').write('hi')\"",
-                        "node -e \"require('fs').writeFileSync('app.js', 'x')\""):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-        self.assertIsNone(run_shell("python3 -c \"print(open('notes.md').read())\""))
-
-    def test_a_python_heredoc_writing_a_literal_path_is_denied(self) -> None:
-        command = "python3 - <<'EOF'\nopen('notes.md', 'w').write('hi')\nEOF"
-        self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny")
-
-    def test_the_verifier_writes_its_test_pages_freely(self) -> None:
-        event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/p", "agent_type": "kulmine:verifier",
-                 "tool_input": {"command": "cat > .kulmine/pages/report/check.html <<'EOF'\n<p>x</p>\nEOF"}}
-        completed = subprocess.run([sys.executable, str(SHELL_HOOK)], input=json.dumps(event), capture_output=True,
-                                   text=True, check=True)
-        self.assertEqual(completed.stdout, "")
-
-    def test_texts_built_by_a_command_or_sent_through_the_api_are_denied(self) -> None:
-        for command in ('git commit -m "$(cat message.txt)"', "gh pr create --title t --body \"$(cat body.md)\"",
-                        "gh api repos/o/r/issues -f title=T -f body=B", "gh api repos/o/r/issues/1/comments -f body=hi"):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-        self.assertIsNone(run_shell("gh api repos/o/r/pulls/1"))
-
-    def test_backticks_a_shell_leaves_as_written_pass(self) -> None:
-        for command in ("git commit -m 'Docs: `total` prints the sum'", 'git commit -m "Docs: \\`total\\` prints the sum"',
-                        "git commit -m 'Docs: the shell runs $(date)'", "gh pr create --title t --body 'Run `make`'",
-                        """git commit -m "Don't cut \\`total\\`" """):
-            self.assertIsNone(run_shell(command), command)
-        for command in ('git commit -m "Docs: `date`"', "git commit -m 'Docs: `total`' -m \"$(cat notes.txt)\"",
-                        'git commit -m "It\'s `date` today, it\'s"'):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-
-    def test_a_heredoc_commit_message_passes(self) -> None:
-        self.assertIsNone(run_shell('git commit -m "$(cat <<\'EOF\'\nFix the cache\nEOF\n)"'))
-
     def test_an_em_dash_in_published_text_is_denied(self) -> None:
         for command in ("git commit -m 'Fix \u2014 cache'", "gh pr create --title 'Fix \u2014 x' --body b",
-                        "gh issue comment 3 --body 'a \u2014 b'"):
+                        "gh issue comment 3 --body 'a \u2014 b'", "git tag -a v1 -m 'a \u2014 b'",
+                        "timeout 10 git commit -m 'a \u2014 b'", "bash -c 'git commit -m \"a \u2014 b\"'"):
             decision = run_shell(command)
-            self.assertIn("em dash", decision["hookSpecificOutput"]["permissionDecisionReason"], command)
+            self.assertIn("TEXT014", decision["hookSpecificOutput"]["permissionDecisionReason"], command)
 
-    def test_a_text_heredoc_naming_other_files_passes(self) -> None:
-        self.assertIsNone(run_shell("cat > /tmp/notes.txt <<'EOF'\nsee app.py > notes.md\nEOF"))
-
-    def test_downloads_in_place_awk_and_patches_into_the_project_are_denied(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            diff = Path(folder) / "x.diff"
-            diff.write_text("--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n")
-            for command in ("curl -o /p/docs/x.md https://example.com", "awk -i inplace '{print}' /p/README.md",
-                            f"git apply {diff}", f"patch -p1 < {diff}", f"patch /p/app.py < {diff}"):
-                self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-            self.assertIsNone(run_shell(f"git apply --check {diff}"))
-
-    def test_nested_shells_and_wrappers_are_looked_inside(self) -> None:
-        for command in ("bash -c 'git commit -m x'", "timeout 5 bash -c 'echo x > /p/README.md'",
-                        "timeout 10 git commit -m 'a \u2014 b'", "nice -n 5 tee /p/app.py"):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-        self.assertIsNone(run_shell("timeout 5 git log -1"))
-
-    def test_other_publishing_routes_are_looked_inside(self) -> None:
-        for command in ("git merge --no-ff -m \"$(cat m)\" b", "xargs -a m git commit -m",
-                        "git tag -a v1 -m 'a \u2014 b'", "gh release create v1 --notes \"$(cat n.md)\"",
-                        "curl -X POST https://api.github.com/repos/o/r/issues -d @body.json"):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-        self.assertIsNone(run_shell("gh pr create -t 'Fix the cache' -b 'It expired early.'"))
-
-    def test_eval_env_paths_sponge_ruby_and_remote_names_are_looked_inside(self) -> None:
-        for command in ('eval "echo hi > /p/notes.md"', "cat /tmp/x | sponge /p/a.py", "ruby -e 'File.write(\"/p/a.py\", 1)'",
-                        "ditto /tmp/x.md /p/notes.md", "cd /p && curl -O https://example.com/page.md",
-                        "/usr/bin/git commit -m Fix", "env GIT_AUTHOR_NAME=x git commit -m Fix", "eval 'git commit -m Fix'",
-                        "gh api graphql -f query='mutation { addComment }'"):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-
-    def test_every_code_and_prose_suffix_is_checked(self) -> None:
-        for name in ("main.go", "src/main.rs", "build.sh", "styles.css", "App.vue", "doc.mdx", "doc.rst"):
-            self.assertEqual(run_shell(f"echo x > /p/{name}")["hookSpecificOutput"]["permissionDecision"], "deny", name)
-
-    def test_rsync_and_dd_into_the_project_are_denied(self) -> None:
-        for command in ("rsync /tmp/x.md /p/README.md", 'printf "x" | dd of=/p/README.md'):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-
-    def test_a_copy_from_outside_the_project_is_denied(self) -> None:
-        self.assertEqual(run_shell("cp /tmp/draft.md /p/docs/guide.md")["hookSpecificOutput"]["permissionDecision"],
-                         "deny")
-        self.assertIsNone(run_shell("mv /p/old.py /p/new.py"))
-
-    def test_a_commit_the_judges_cannot_read_is_denied(self) -> None:
-        for command in ("git -c user.name=a commit -m 'Add notes'", "git commit -F message.txt",
-                        "gh -R owner/repo pr create --title x", "gh pr create --body-file b.md --title t",
-                        "gh issue comment 3 -F b.md"):
-            self.assertEqual(run_shell(command)["hookSpecificOutput"]["permissionDecision"], "deny", command)
-        for command in ("git commit -m 'Add notes'", "git -C repo log", "gh pr create --title x"):
+    def test_other_commands_pass(self) -> None:
+        for command in ("git commit -m 'Add notes'", "git commit -F message.txt", 'git commit -m "$(cat message.txt)"',
+                        "gh pr create --body-file body.md --title t", "gh api repos/o/r/issues -f title=T", "grep '\u2014' notes.md",
+                        "sed -i '' 's/a/b/' README.md", "cat > app.py <<'EOF'\nn_of_pears = 3\nEOF", "cp /tmp/draft.md docs/guide.md"):
             self.assertIsNone(run_shell(command), command)
-
-    def test_reads_and_writes_outside_the_project_pass(self) -> None:
-        for command in ("cat docs/guide.md", "grep '>' notes.md", 'grep -c ">>" notes.md', "grep \\> notes.md",
-                        "echo hi > /tmp/notes.md", "echo hi > \"$TMPDIR/notes.md\"", "git log > history.txt", "python3 -m unittest 2>&1 | tail"):
-            self.assertIsNone(run_shell(command), command)
-
-
-class ShellBesideThrowawayCode(unittest.TestCase):
-    """A shop's repository beside a temporary folder with throwaway code and photos."""
-
-    def setUp(self) -> None:
-        temporary_folder = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary_folder.cleanup)
-        self.shop, self.scratch = (Path(temporary_folder.name).resolve() / folder_name for folder_name in ("shop", "scratch"))
-        for folder in (self.shop / ".git", self.shop / "scripts", self.shop / "src", self.scratch / "tool", self.scratch / "photos"):
-            folder.mkdir(parents=True)
-        for script in ("measure.py", "tool/stock.py"):
-            (self.scratch / script).write_text("n_of_pears = 3\n")
-        (self.scratch / "photos" / "pear.png").write_bytes(b"")
-
-    def assert_denied(self, is_denied: bool, commands: tuple[str, ...], subfolder: str = "") -> None:
-        """Check the answer to each command from a subfolder of the shop. `SHOP` and `SCRATCH` stand for the two folders."""
-        for command in commands:
-            with self.subTest(command=command):
-                decision = run_shell(command.replace("SCRATCH", str(self.scratch)).replace("SHOP", str(self.shop)),
-                                     str(self.shop / subfolder), TMPDIR=str(self.scratch))
-                self.assertEqual(decision is not None, is_denied)
-
-    def test_throwaway_code_stays_out_of_the_project(self) -> None:
-        self.assert_denied(True, (
-            'cp "$TMPDIR/measure.py" scripts/measure.py', 'mv "${TMPDIR:-/tmp}/measure.py" scripts/',
-            'S=SCRATCH; cp "$S/measure.py" scripts/', 'export S=SCRATCH && bash -c "cp $S/measure.py scripts/"',
-            "cd SCRATCH && cp measure.py SHOP/scripts/measure.py", "cp -r SCRATCH/tool scripts/tool",
-            'cp "$TMPDIR"/tool/* scripts/', "cp SCRATCH/measure.py scripts/measure.py 2>/dev/null"))
-        self.assert_denied(True, ("cp SCRATCH/measure.py ../scripts/", "cat SCRATCH/measure.py > ../scripts/measure.py"), "src")
-
-    def test_a_write_in_a_folder_outside_the_project_passes_after_cd(self) -> None:
-        self.assert_denied(False, (
-            "cd SCRATCH && cat > probe.py <<'EOF'\nn_of_figs = 1\nEOF", 'cd "$TMPDIR" && cp measure.py probe.py',
-            "pushd SCRATCH; sed -i '' 's/3/4/' measure.py", "cp -r SCRATCH/tool SCRATCH/copy 2>/dev/null",
-            "cd SCRATCH && python3 - <<'EOF'\nopen(\n    'notes.md', 'w').write('Pears')\nEOF",
-            "git init -q SCRATCH/blog && cd SCRATCH/blog && cd $(git rev-parse --show-toplevel) && echo Pears > notes.md"))
-
-    def test_a_write_in_the_project_is_denied_wherever_the_command_goes_first(self) -> None:
-        self.assert_denied(True, (
-            "cd src && echo Pears > notes.md", '(cd "$TMPDIR" && ls) && echo Pears > notes.md',
-            'cd "$TMPDIR" && python3 measure.py; cd - && echo Pears > notes.md'))
-        self.assert_denied(True, (
-            'cd "$(git rev-parse --show-toplevel)" && echo Pears > notes.md',
-            'ROOT=$(git rev-parse --show-toplevel 2>/dev/null); cp "$TMPDIR/measure.py" "$ROOT/scripts/"'), "src")
-        self.assertIn("`../notes.md`", str(run_shell("echo Pears > ../notes.md", str(self.shop / "src"))))
-
-    def test_a_place_only_the_run_can_tell_is_never_denied(self) -> None:
-        self.assert_denied(False, (
-            'D=$(mktemp -d); cd "$D" && echo Pears > notes.md', "cd `mktemp -d` && echo Pears > notes.md",
-            'cd "$UNKNOWN_FOLDER" && echo Pears > notes.md', 'cp "$UNKNOWN_FOLDER/stock.py" scripts/',
-            "echo Pears > \"$UNKNOWN_FOLDER/notes.md\"", 'echo Pears > "scripts/$UNKNOWN_NAME.md"'))
-
-    def test_a_comment_a_continued_line_a_loop_and_a_condition_hide_no_command(self) -> None:
-        self.assert_denied(True, (
-            "# Don't lose the script\ncp SCRATCH/measure.py scripts/", "curl -s https://example.com/#prices > prices.md",
-            "ls SCRATCH && \\\n  cp SCRATCH/measure.py scripts/",
-            'for script in measure.py stock.py; do cp "$TMPDIR/$script" scripts/; done',
-            'if [ -f "$TMPDIR/measure.py" ]; then cp "$TMPDIR/measure.py" scripts/; fi',
-            "if ! ls scripts/measure.py; then { cp SCRATCH/measure.py scripts/; }; fi",
-            "find src \\( -name a -o -name b \\) -exec cat {} \\; > notes.md", "echo '>' > notes.md", "echo pears>notes.md"))
-        self.assert_denied(False, (
-            "# cp SCRATCH/measure.py scripts/\nls", "ls scripts  # > notes.md",
-            "cd SCRATCH && for fruit in pear fig; do sed -i '' 's/3/4/' $fruit.py; done"))
-
-    def test_a_folder_without_text_is_copied_freely(self) -> None:
-        self.assert_denied(False, ("cp -r SCRATCH/photos photos", "cp SCRATCH/photos/* ."))
 
 
 if __name__ == "__main__":
