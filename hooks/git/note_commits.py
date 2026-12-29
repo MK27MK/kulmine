@@ -88,6 +88,11 @@ def called_at(event: dict) -> float:
                  if transcript.stem == author for entry in entries_with(transcript, call_ids) if calls_in(entry)), 0)
 
 
+def command_start(event: dict) -> float:
+    """When the command began: the time of its call, or the earliest one its duration allows."""
+    return called_at(event) or time.time() - (event.get("duration_ms") or 0) / 1000 - START_DELAY_SECONDS
+
+
 def created_since(root: Path, start: float) -> list[Commit]:
     """The commits HEAD's reflog gained since `start`, oldest first."""
     reflog = git(root, "log", "--walk-reflogs", "--date=unix", f"--max-count={MAX_REFLOG_LINES}", "--no-show-signature",

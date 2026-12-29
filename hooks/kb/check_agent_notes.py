@@ -19,7 +19,6 @@ import hashlib
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
@@ -30,7 +29,7 @@ from agent_notes import ai_copy, kb  # noqa: E402
 from judge_text import (broken_rule, judged_violations, load_state, log_unresolved, save_state, state_path,  # noqa: E402
                         still_open)
 from judges import SKILL_NOTE_JUDGE  # noqa: E402
-from note_commits import START_DELAY_SECONDS, called_at, created_since, made_by  # noqa: E402
+from note_commits import command_start, created_since, made_by  # noqa: E402
 from repository import checkouts_of, git  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
@@ -46,9 +45,8 @@ def committed_files(event: dict, copy: Path) -> list[Path]:
     command = str((event.get("tool_input") or {}).get("command") or "")
     if copy not in checkouts_of(command, str(event.get("cwd") or os.getcwd())):
         return []
-    command_start = called_at(event) or time.time() - (event.get("duration_ms") or 0) / 1000 - START_DELAY_SECONDS
     command_output = json.dumps(event.get("tool_response"), ensure_ascii=False)
-    shas = [commit.sha for commit in made_by(command, command_output, created_since(copy, command_start))]
+    shas = [commit.sha for commit in made_by(command, command_output, created_since(copy, command_start(event)))]
     names = git(copy, "show", "--format=", "--name-only", "--diff-merges=off", "-z", *shas) if shas else ""
     return [copy / name for name in dict.fromkeys((names or "").split("\0")) if name.strip()]
 
