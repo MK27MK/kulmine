@@ -69,7 +69,7 @@ The work of an issue waits for the user's merge on a branch of its own, like the
 
 ## KB
 
-With a KB connected (`kulmine kb show`), restructure and tidy it in your own branch of it: [upkeep.md](../kb/upkeep.md).
+With a KB connected (`kulmine kb show`), restructure and tidy it in your own branch of it, and bring the ways of working and the resources in the user's notes into your own notes there: [upkeep.md](../kb/upkeep.md).
 
 ## Issues
 

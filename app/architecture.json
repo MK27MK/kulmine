@@ -695,7 +695,7 @@
             {
               "file": "skills/maintenance/SKILL.md",
               "files": ["skills/self-improvement/maintenance/maintenance.md", "skills/self-improvement/kb/upkeep.md", "hooks/instructions/unmoved_text.py"],
-              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
+              "says": "Checks docs, glossary, harness files and issues against the code, fixes them on a branch without asking you anything and lists the changes on one page. Checks the branches ready for your review too, and fixes their texts there. Turns the ways of working and the resources in your notes into the agent's own notes, in AI KB. In your other projects it moves the text of each `CLAUDE.md` into its `AGENTS.md`."
             },
             {
               "file": "skills/self-improvement/maintenance/scripts/leftovers.py",

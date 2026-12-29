@@ -15,7 +15,7 @@ Hooks list the procedures of the KB when a session starts and the notes each mes
 - **Notes**: when your know-how changes or the user would learn from a note: [notes.md](kb/notes.md).
 - **Page**: explain a topic on a `self-improvement` page: [page.md](kb/page.md).
 - **Resources**: when the work or a page enters a field that lacks a `0-resources` note, when a resource proves useful or dead, and when the user asks for a field's tools, guides, examples, communities or people: [resources.md](kb/resources.md).
-- **KB upkeep**: when the user asks to lint, review or restructure their KB: [upkeep.md](kb/upkeep.md).
+- **KB upkeep**: when the user asks to lint, review or restructure their KB, or to turn their notes into your know-how: [upkeep.md](kb/upkeep.md).
 - **Glossary**: put the project's own terms in `GLOSSARY.md` with `kulmine:domain-modeling`.
 
 ## Jobs in `jobs/`
