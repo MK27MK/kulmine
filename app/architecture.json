@@ -599,7 +599,7 @@
             },
             {
               "file": "skills/implement-todos/SKILL.md",
-              "says": "Implements the Todo issues several at a time while you are away, each on a branch for you to review. It can run on a schedule."
+              "says": "Implements the Todo issues several at a time while you are away, each merged or on a branch for you to review. It can run on a schedule."
             },
             {
               "file": "hooks/guides/inject_tracker.py",

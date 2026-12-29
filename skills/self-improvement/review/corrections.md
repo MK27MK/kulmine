@@ -26,7 +26,8 @@ A correction is a comment or a change of the user on the agent's work: evidence 
 - Read the earlier fixes of the error type in kulmine's checkout with `git log --grep '(<error type>)'`: an error that came back after a rule against it needs a hook or a test.
 - Correct the instruction at fault before you add a new one.
 - Put the fix at the highest level able to prevent the defect: a hook, or else the harness file every case of it passes through.
-- Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points), on a branch of its own by that checkout's `AGENTS.md`, for the user to review and merge.
+- Fix a defect any user would meet in kulmine's git checkout (where `~/.claude/skills/kulmine` points), on a branch of its own by that checkout's `AGENTS.md`.
+- Merge that branch, or leave the merge to the user, by the rules on manual steps.
 - Fix a defect only one project would meet in that project's harness files.
 - Add a heading to `rules/common-errors.md` for an error several sessions repeat and no heading covers.
 - Put a better way to carry out a kind of work, such as the choice of the facts a note keeps, in your know-how in the KB ([notes.md](../kb/notes.md)).

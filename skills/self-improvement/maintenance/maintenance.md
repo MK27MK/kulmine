@@ -1,6 +1,6 @@
 # Maintenance
 
-After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page lists the changes. The user stays out of the run: you take every decision, and the user reviews the result on the branches to merge. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
+After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page lists the changes. The user stays out of the run: you take every decision, and the user reviews the result on the page and on the branches left to merge. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
 
 ## Permissions
 

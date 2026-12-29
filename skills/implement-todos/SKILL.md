@@ -5,7 +5,7 @@ description: Implements the project's Todo issues in Linear, several at the same
 
 # Implement todos
 
-A run turns the project's Todo issues into finished work, ready for the user's review.
+A run turns the project's Todo issues into finished work, merged or ready for the user's review.
 
 The user is away, and starting this skill is their request for these actions:
 
