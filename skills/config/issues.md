@@ -2,7 +2,7 @@
 
 Each piece of work has one issue in the tracker of the project you change (`tracker.team` in its config), so the user finds its goal, decisions and result in one place. Without a Linear connection, follow [linear-configuration.md](linear-configuration.md).
 
-Find or open the issue before you explore the code, plan or write a page, also for new work that comes up during other work. Open it with a project of the team, one type label, the priority the user gave and the expected result in two or three sentences. When you act as your own Linear user, add the user to its `subscribers`: Linear then notifies them of your comments. Treat Canceled and Duplicate issues as discarded work, since `SearchEntities` returns them too.
+Find the issue of the work or open one, also for new work that comes up during other work. Open it with a project of the team, one type label, the priority the user gave and the expected result in two or three sentences. When you act as your own Linear user, add the user to its `subscribers`: Linear then notifies them of your comments. Treat Canceled and Duplicate issues as discarded work, since `SearchEntities` returns them too.
 
 ## Titles
 

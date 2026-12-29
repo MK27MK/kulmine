@@ -19,17 +19,13 @@ Update the same file for a later round on the same question. Give each report of
 
 ## Content
 
-Show a trend, a mechanism, a geometry or quantities as a picture, and several attributes as a table. Make the central claim interactive when the reader can vary it, such as by a parameter or a set of cases.
-
-Split a page longer than about three screens into tabs, each with its own address (`#name`), with the result and any pending choice in the first.
+The form is yours to choose: pictures, tables, controls, tabs.
 
 Open a report of a change to an app with the defects still open. Then give the verdict of `kulmine:verifier`, a screenshot for each flow it ran and the flows it could not verify.
 
 ## Code
 
 Write one self-contained file, with libraries only from cdnjs. Define the tokens `--bg --surface --ink --muted --line --accent`, for the dark theme too: the shared components use them. Give each topic block a stable `id` and `data-k-section` in the HTML, because an updated page leads the reader to the changes inside these blocks alone.
-
-Design by the skills on interface design in the user's knowledge base (`kulmine kb search`, with `--agents` for your own branch) and by the `0-resources` note of that field, its list of tools and guides.
 
 Show a common action (save, undo, copy, search, close) as an inline SVG icon, with its name in `aria-label` and in a tooltip with the shortcut. Give a page that edits something undo and redo, as buttons and as shortcuts that work outside its text fields.
 
@@ -43,6 +39,6 @@ When the user writes "done", the reply is the `latest` document of `kulmine page
 
 ## Check and delivery
 
-1. In the Browser pane at 390 and 720 px wide, run `scripts/check.js` with the JavaScript tool, on every question of an interview too, until it returns []. Then follow [interface-check.md](interface-check.md).
+1. In the Browser pane at 390 and 720 px wide, run `scripts/check.js` with the JavaScript tool, on every question of an interview too, until it returns []. For an elaborate interface, [interface-check.md](interface-check.md) has scripts for layout and motion.
 2. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" stamp <file>` before every update.
 3. Run `kulmine open <file> --no-open` and give the user the address it prints.
