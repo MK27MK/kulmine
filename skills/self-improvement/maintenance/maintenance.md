@@ -106,7 +106,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 
 ## The page
 
-- Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`, and `--local` to keep it out of git.
+- Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
 - Open with the branch or pull request to merge.
 - Give each change one line, a decision of yours included: it is a change like the others, with its reason in a few words.
 - Leave out questions, and any section that sets your decisions apart.

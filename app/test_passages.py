@@ -113,14 +113,19 @@ class Passages(unittest.TestCase):
         self.assertIn(f"[Figure: Costs]({FILE}#costs)", self.report(body, """report.note = noteOf("h2");""")["note"])
 
     def test_a_link_to_a_place_on_the_page_opens_there(self) -> None:
+        local_file = FILE.replace("/pages/", "/local/")
+        for file, address in ((FILE, "/pages/plan/index.html#sales"), (local_file, "/pages/@local/plan/index.html#sales")):
+            with self.subTest(file=file):
+                self.assertEqual(self.opened(file), {"opened": address, "failure": "The browser blocks a web page from opening a local file."})
+
+    def opened(self, file: str) -> dict:
         steps = """
             const {openAddress} = await import("/shared.js");
             window.fetch = async address => ({ok: true, json: async () => ({file: %s})});
             window.open = address => { report.opened = address; };
             await openAddress("%s#sales");
-            report.failure = await openAddress("file:///elsewhere/a.html#sales").then(() => "", error => error.message);""" % (json.dumps(FILE), FILE)
-        report = self.report("<p>Text</p>", steps)
-        self.assertEqual(report, {"opened": "/pages/plan/index.html#sales", "failure": "The browser blocks a web page from opening a local file."})
+            report.failure = await openAddress("file:///elsewhere/a.html#sales").then(() => "", error => error.message);""" % (json.dumps(file), file)
+        return self.report("<p>Text</p>", steps)
 
 
 if __name__ == "__main__":
