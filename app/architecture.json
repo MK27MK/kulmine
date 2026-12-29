@@ -38,7 +38,7 @@
               "file": "app/kb.html",
               "name": "My KB and AI KB",
               "says": "Shows the two KBs in one tree, with the two versions of each note side by side.",
-              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/note_folds.js", "app/kb_settings.js"]
+              "files": ["app/kb_api.py", "app/kb_screen.js", "app/kb_tree.js", "app/kb_note.js", "app/kb_tiles.js", "app/vendor/dragon.js", "app/vendor/dragon.css", "app/vendor/build_dragon.sh", "app/note_folds.js", "app/kb_settings.js"]
             },
             {
               "file": "app/kb_connection.py",

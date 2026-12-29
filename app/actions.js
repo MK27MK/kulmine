@@ -42,6 +42,7 @@ const DRAWINGS = {
   later: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
   marked: '<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 5h2v4.5l3 2-1.1 1.7-3.9-2.6z"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  columns: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M12 4.5v15"/>',
   toMine: '<path d="M20 12H5"/><path d="m11 6-6 6 6 6"/>',
   toAi: '<path d="M4 12h15"/><path d="m13 6 6 6-6 6"/>',
   // The ways around.
@@ -98,6 +99,7 @@ export const ACTIONS = {
   next: {icon: "next", name: "Next", key: "→"},
   nextToReview: {icon: "down", name: "Next to review", key: "J"},
   more: {icon: "more", name: "More"},
+  openBeside: {icon: "columns", name: "Open beside"},
   open: {icon: "open", name: "Open in a new tab"},
   settings: {icon: "settings", name: "KB settings"},
 };

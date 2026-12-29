@@ -1,0 +1,220 @@
+/* The look of Dragon. An app sets these variables on its own `:root` to give the
+   tiles its colors; the system colors below follow its `color-scheme`. */
+:where(:root) {
+  --dragon-radius: 6px;
+  --dragon-background: Canvas;
+  --dragon-foreground: CanvasText;
+  --dragon-muted: color-mix(in srgb, CanvasText 65%, Canvas);
+  --dragon-border: color-mix(in srgb, CanvasText 18%, Canvas);
+  --dragon-active-border: color-mix(in srgb, CanvasText 45%, transparent);
+  --dragon-accent: CanvasText;
+  --dragon-highlight: #2f7cf6;
+  --dragon-lifted-border: var(--dragon-highlight);
+  --dragon-lifted-shadow: 0 18px 48px rgb(0 0 0 / 0.35), 0 2px 8px rgb(0 0 0 / 0.2);
+  --dragon-slot-border: rgb(47 124 246 / 0.55);
+  --dragon-slot-background: rgb(47 124 246 / 0.07);
+}
+
+.dragon {
+  box-sizing: border-box;
+}
+
+.dragon-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--dragon-border);
+  border-radius: var(--dragon-radius);
+  overflow: hidden;
+  background: var(--dragon-background);
+  box-sizing: border-box;
+}
+
+.dragon-header {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.dragon-header > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.dragon-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.dragon-body:focus-visible {
+  outline: none;
+}
+
+/* A lighter edge marks the active tile. */
+.dragon-tile[data-active] {
+  border-color: var(--dragon-active-border);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dragon-active-border) 23%, transparent);
+}
+
+@media (forced-colors: active) {
+  .dragon-tile[data-active] {
+    border-color: Highlight;
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
+  }
+}
+
+/* The space between two tiles is the handle that resizes them: the resize
+   cursor marks it, and the tiles themselves show where the boundary is. */
+.dragon-sash {
+  position: absolute;
+  z-index: 20;
+}
+
+.dragon-sash-row {
+  cursor: col-resize;
+}
+
+.dragon-sash-col {
+  cursor: row-resize;
+}
+
+/* While a sash, a corner or a tile is being dragged the pointer belongs to the gesture
+   (shieldPage in layout-gesture-state.ts): the shield keeps it from the widgets it
+   sweeps over, which would otherwise redraw their hover on every move, and carries
+   the gesture's cursor. */
+.dragon-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  user-select: none;
+}
+
+/* Blender's corners: all four split the tile, the drag axis chooses the split
+   axis and Alt resizes instead. Nothing is drawn: the crosshair is the sign. */
+.dragon-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  z-index: 15;
+  cursor: crosshair;
+}
+
+.dragon-corner[data-corner="top-left"] {
+  left: 0;
+  top: 0;
+}
+
+.dragon-corner[data-corner="top-right"] {
+  right: 0;
+  top: 0;
+}
+
+.dragon-corner[data-corner="bottom-left"] {
+  left: 0;
+  bottom: 0;
+}
+
+.dragon-corner[data-corner="bottom-right"] {
+  right: 0;
+  bottom: 0;
+}
+
+/* A corner split outlines the widget it will open until that reaches its minimum. */
+.dragon-split-guide {
+  position: absolute;
+  z-index: 900;
+  box-sizing: border-box;
+  border-radius: var(--dragon-radius);
+  pointer-events: none;
+  border: 2px solid var(--dragon-accent);
+  background: color-mix(in srgb, var(--dragon-accent) 5%, transparent);
+}
+
+/* Where a held tile lands, drawn when the host shows the drop preview. It follows
+   the reflow on the tiles' own glide (GLIDE in motion.ts). */
+.dragon-slot {
+  position: absolute;
+  z-index: 999;
+  box-sizing: border-box;
+  border: 1px dashed var(--dragon-slot-border);
+  border-radius: var(--dragon-radius);
+  background: var(--dragon-slot-background);
+  pointer-events: none;
+  transition: 320ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition-property: left, top, width, height;
+}
+
+/* A detached tile leaves no gap to read its drop from: the slot, drawn over other tiles, is the only sign of it. */
+.dragon-slot-detached {
+  border: 2px solid var(--dragon-highlight);
+  background: color-mix(in srgb, var(--dragon-highlight) 22%, transparent);
+  transition-duration: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dragon-slot {
+    transition: none;
+  }
+}
+
+/* The drop zones overlay, a diagnostic (zone-overlay.ts): off unless asked for. */
+.dragon-zones {
+  position: absolute;
+  inset: 0;
+  z-index: 1001;
+  pointer-events: none;
+}
+
+.dragon-zone,
+.dragon-zone-hold {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--dragon-accent) 55%, transparent);
+  font-size: 10px;
+  line-height: 14px;
+  padding: 2px 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--dragon-muted);
+}
+
+.dragon-zone[data-aim="pointer"] {
+  border-color: color-mix(in srgb, var(--dragon-highlight) 55%, transparent);
+}
+
+.dragon-zone[data-active] {
+  color: var(--dragon-foreground);
+  background: color-mix(in srgb, var(--dragon-accent) calc(12% + 28% * var(--dwell, 0)), transparent);
+}
+
+.dragon-zone-hold {
+  border: 2px dashed var(--dragon-highlight);
+}
+
+.dragon-zone-point {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dragon-highlight);
+}
+
+.dragon-zone-point[data-point="hand"] {
+  background: var(--dragon-accent);
+}
+
+.dragon-tile.tile-lifted,
+.dragon-tile.tile-landing {
+  z-index: 1000;
+  border-color: var(--dragon-lifted-border);
+  box-shadow: var(--dragon-lifted-shadow);
+}
+
+/* The held tile moves every frame: on a layer of its own it moves without repainting its widget. */
+.dragon-tile.tile-lifted,
+.tiles-animating .dragon-tile {
+  will-change: transform;
+}

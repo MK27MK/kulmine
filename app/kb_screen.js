@@ -1,11 +1,12 @@
 // The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left (`kb_tree.js`), the open file on the
-// right (`kb_note.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
+// right (`kb_note.js`), alone or beside others in tiles (`kb_tiles.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
 import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {NotePane, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
+import {Tiles, nearestSide} from "/kb_tiles.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
 import {closeOnEscape, hideTip, hideToast, post, read, toast} from "/shared.js";
@@ -20,12 +21,11 @@ const EDITOR_WAIT_MS = 4000;
 const CHOICES_KEY = "kulmine.kb.choices";
 
 const $ = (selector, element = document) => element.querySelector(selector);
-const listPane = $("#list"), notePane = $("#pane"), searchField = $("#search"), menu = $("#menu");
+const listPane = $("#list"), searchField = $("#search"), menu = $("#menu");
 listPane.tabIndex = -1;
 
 let model = null;
 let projects = [];
-let openNote = null;
 
 // ---- The user's choices kept from one visit to the next. The address holds the open file.
 const saved = (() => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY)) || {}; } catch { return {}; } })();
@@ -40,7 +40,11 @@ const ui = {
   pageFolder: saved.pageFolder || "",
   // The address of the last file read: `/kb` opens it again.
   lastHash: saved.lastHash || "",
-  query: "", matches: [], isSearching: false, selected: null,
+  // The tiles of the last visit, each with the address of its file.
+  layout: saved.layout || null, hashByTile: saved.hashByTile || {},
+  query: "", matches: [], isSearching: false,
+  /** The file selected in the active tile. */
+  get selected() { return tiles.active?.selected ?? null; },
   /** Whether a folder of the tree shows its content: the user's choice, else every folder with a difference, and in the
    * whole KB only the ones around the open file. The pages of a project stay folded. */
   isOpen(path, {isOfPages = false, holdsSelected = false}) {
@@ -50,8 +54,8 @@ const ui = {
 };
 
 function keepChoices() {
-  const {isOnlyDifferences, kinds, isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash} = ui;
-  localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash}));
+  const {isOnlyDifferences, kinds, isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash, layout, hashByTile} = ui;
+  localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash, layout, hashByTile}));
 }
 
 // ---- The left side: the list and the controls above it.
@@ -101,27 +105,76 @@ const entryAt = path => model.files.find(({mine}) => mine === path) || model.fil
 function keepLastFile() {
   if (ui.selected?.isSettings) return;
   ui.lastHash = hashOf(ui.selected);
+  keepTiles();
+}
+
+/** Keeps the layout of the tiles and their files for the next visit. */
+function keepTiles() {
+  if (!areTilesOpen) return;
+  ui.layout = tiles.layout();
+  ui.hashByTile = Object.fromEntries(tiles.all.map(({id, selected}) => [id, hashOf(selected)]));
   keepChoices();
 }
 
-/** Keeps the selected note selected under its new key: a note without an id has its path as key. */
-function takeKey(key) {
-  ui.selected = {key};
-  if (openNote) openNote = key;
-  history.replaceState(null, "", hashOf(ui.selected));
-  keepLastFile();
-  pane.follow(key);
+/** Keeps the note of a tile selected under its new key: a note without an id has its path as key. */
+function takeKey(tile, key) {
+  tile.selected = {key};
+  if (tile.openNote) tile.openNote = key;
+  if (tile === tiles.active) {
+    history.replaceState(null, "", hashOf(tile.selected));
+    keepLastFile();
+  } else keepTiles();
+  tile.pane.follow(key);
 }
 
-const pane = new NotePane(notePane, {
-  model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(),
+// ---- The tiles. Each has its selected file, its pane and the key of the note open in it; the active one follows the tree.
+/** Whether the tiles have their files: until then a change of the layout is the start of the screen, not one of the user's. */
+let areTilesOpen = false;
+const tiles = new Tiles($("#tiles"), {
+  fill: tile => Object.assign(tile, {selected: null, openNote: null, n_of_openings: 0, pane: new NotePane(tile.element, {
+    model: () => model, kinds: () => ui.kinds, snippets: () => snippets, follow, change, onSaved: () => refresh(), redraw: () => redrawNote(tile),
+  })}),
+  onActivate: tile => {
+    // A new tile has no file yet: its opening writes the address.
+    if (!areTilesOpen || !model || !tile?.selected) return;
+    history.replaceState(null, "", hashOf(tile.selected) || location.pathname);
+    keepLastFile();
+    drawList();
+  },
+  // A text still to save goes on from the closed tile.
+  onClose: tile => {
+    tile.pane.close();
+    closedPanes.add(tile.pane);
+  },
+  onChange: keepTiles,
 });
+/** The panes of closed tiles, which may hold a text the web app has yet to save. */
+const closedPanes = new Set();
+const flushAll = () => Promise.all([...tiles.all.map(({pane}) => pane), ...closedPanes].map(async pane => {
+  await pane.flush();
+  if (!pane.isPending) closedPanes.delete(pane);
+}));
+const tileOfNote = key => tiles.all.find(({selected}) => selected?.key === key);
+
+/** Opens a file in a tile of its own, on one side of another tile. A file already open keeps its tile. */
+async function openBeside(selected, {reference = tiles.active, direction = "right"} = {}) {
+  if (!tileOfNote(selected.key)) {
+    tiles.activate(reference);
+    // The first file needs no second tile.
+    if (reference.selected) tiles.add({reference, direction});
+  }
+  await select(selected);
+}
 
 async function select(selected, {view = null, part = "", isPushed = true, isTitleFocused = false} = {}) {
   hideTip();
+  // One tile for each file: two editors of one note would save over each other.
+  const tileThere = selected?.key && tileOfNote(selected.key);
+  if (tileThere) tiles.activate(tileThere);
+  const tile = tiles.active, {element: notePane} = tile;
   const isSameFile = selected?.key && selected.key === ui.selected?.key, previousKey = ui.selected?.key;
   if (isPushed && !isSameFile) history.pushState(null, "", hashOf(selected) || location.pathname);
-  ui.selected = selected;
+  tile.selected = selected;
   keepLastFile();
   document.body.classList.toggle("has-open", Boolean(selected));
   drawList();
@@ -130,65 +183,66 @@ async function select(selected, {view = null, part = "", isPushed = true, isTitl
     const row = [...listPane.querySelectorAll("[data-entry]")].find(({dataset}) => dataset.entry === previousKey);
     (selected ? notePane : row || listPane).focus({preventScroll: Boolean(selected)});
   }
-  await drawPane({view, part});
+  await drawPane({view, part}, tile);
   if (!part) notePane.scrollTop = 0;
-  if (isTitleFocused) pane.focusTitle();
+  if (isTitleFocused) tile.pane.focusTitle();
 }
 
 /** Gives the focus to the pane when the focused control has left the screen, so that the next key goes on from there. */
 function keepFocusOnScreen() {
+  const notePane = tiles.active.element;
   if (document.activeElement === document.body && notePane.checkVisibility()) notePane.focus({preventScroll: true});
 }
 
-/** Shows `html` in the pane, for all that is not a note. */
-function showInPane(html) {
+/** Shows `html` in the pane of a tile, for all that is not a note. */
+function showInPane({element: notePane}, html) {
   keepFocus(notePane, () => { notePane.innerHTML = html; });
   drawTools(notePane);
 }
 
-let n_of_openings = 0;
-/** Draws the pane of the selected file, in the given view, else as a comparison when its two versions differ on the ticked
+/** Draws the pane of the file selected in a tile, in the given view, else as a comparison when its two versions differ on the ticked
  * kinds. One version shows alone when they match or the other KB lacks the note. */
-async function drawPane({view = null, part = ""} = {}) {
-  const opening = ++n_of_openings, {selected} = ui;
+async function drawPane({view = null, part = ""} = {}, tile = tiles.active) {
+  await tile.attached;
+  const opening = ++tile.n_of_openings, {selected, pane, element: notePane} = tile;
   const entry = model.entryByKey.get(selected?.key);
-  const isLeaving = openNote && openNote !== entry?.key;
+  const isLeaving = tile.openNote && tile.openNote !== entry?.key;
   if (!entry || entry.keys || isLeaving) pane.close();
   if (selected?.isSettings) {
-    openNote = null;
-    return drawSettings(notePane, model.state, {read, refresh, redraw: drawPane, reloadSnippets, reconnect: showConnection, togglePrivate});
+    tile.openNote = null;
+    return drawSettings(notePane, model.state, {read, refresh, redraw: () => drawPane({}, tile), reloadSnippets, reconnect: showConnection, togglePrivate});
   }
   if (selected?.page) {
-    openNote = null;
+    tile.openNote = null;
     const project = projects.find(({pages}) => pages.some(({address}) => address === selected.page));
-    if (project) showInPane(pagePaneHTML(project.pages.find(({address}) => address === selected.page), project));
-    else showInPane(`${paneHeadHTML({title: ""})}<p class="empty">This page is gone from its project.</p>`);
+    if (project) showInPane(tile, pagePaneHTML(project.pages.find(({address}) => address === selected.page), project));
+    else showInPane(tile, `${paneHeadHTML({title: ""})}<p class="empty">This page is gone from its project.</p>`);
     return;
   }
   if (!entry || entry.keys) {
-    openNote = null;
-    showInPane(entry ? folderPaneHTML(model, entry, ui.kinds) : '<p class="empty">Select a note.</p>');
+    tile.openNote = null;
+    showInPane(tile, entry ? folderPaneHTML(model, entry, ui.kinds) : '<p class="empty">Select a note.</p>');
     return;
   }
   const path = entry.mine || entry.ai;
-  if (openNote !== entry.key) pane.showLoading(path);
-  openNote = null;
+  if (tile.openNote !== entry.key) pane.showLoading(path);
+  tile.openNote = null;
   try {
     // A text the web app has yet to save, as after a stop, reaches the note before its reading.
     await pane.flush();
     const [note] = await Promise.all([read(`/api/kb/note?key=${encodeURIComponent(entry.key)}`), editorReady]);
-    if (opening !== n_of_openings) return;
+    if (opening !== tile.n_of_openings) return;
     pane.open(entry, note, view || (model.differs(entry, ui.kinds) ? "compare" : "mine"), {part});
-    openNote = entry.key;
+    tile.openNote = entry.key;
   } catch (error) {
-    if (opening === n_of_openings) pane.showFailure(path, error);
+    if (opening === tile.n_of_openings) pane.showFailure(path, error);
   }
 }
 
 /** Draws the open note again in its view, as when the pane takes another width. */
-async function redrawNote() {
-  const {scrollTop} = notePane;
-  await drawPane({view: pane.view});
+async function redrawNote(tile = tiles.active) {
+  const {element: notePane, pane} = tile, {scrollTop} = notePane;
+  await drawPane({view: pane.view}, tile);
   notePane.scrollTop = scrollTop;
 }
 
@@ -201,24 +255,35 @@ async function refresh({isRedrawn = false} = {}) {
   if (!kbState || reading < latestReading) return;
   latestReading = reading;
   if (!kbState.kb) return showConnection(kbState);
-  const previousEntry = model?.entryByKey.get(ui.selected?.key);
+  const previousModel = model;
   model = new KBModel(kbState);
+  const readings = tiles.all.map(tile => refreshTile(tile, previousModel, isRedrawn));
+  draw();
+  await Promise.all(readings);
+}
+
+/** Brings the file of a tile up to the model just read, after `previousModel`. */
+async function refreshTile(tile, previousModel, isRedrawn) {
+  const {pane, element: notePane} = tile, previousEntry = previousModel?.entryByKey.get(tile.selected?.key);
   // A note gets an id from a copy or from Add ids, so its key changes while its place stays. A folder has its path in My KB as
   // key: it takes a new one when the user copies its name and leaves it in its folder.
   const entryInSamePlace = previousEntry && !model.entryByKey.has(previousEntry.key) && (previousEntry.keys
     ? model.moves.find(({mine, ai}) => mine === previousEntry.mine || ai === previousEntry.ai) : entryAt(previousEntry.ai || previousEntry.mine));
-  if (entryInSamePlace) takeKey(entryInSamePlace.key);
-  draw();
-  // A narrow window shows the open file over the list: a note or a folder that is gone gives the list back.
-  if (ui.selected?.key && !model.entryByKey.has(ui.selected.key)) return select(null, {isPushed: false});
+  if (entryInSamePlace) takeKey(tile, entryInSamePlace.key);
+  if (tile.selected?.key && !model.entryByKey.has(tile.selected.key)) {
+    // The tile of a note that is gone closes. The last one stays, and a narrow window gives the list back.
+    if (tiles.all.length > 1) return tiles.close(tile);
+    return select(null, {isPushed: false});
+  }
+  const {openNote} = tile;
   if (!openNote) {
     // The settings and a page of a project stay as they are.
-    if ((isRedrawn || entryInSamePlace) && !ui.selected?.isSettings && !ui.selected?.page) await drawPane();
+    if ((isRedrawn || entryInSamePlace) && !tile.selected?.isSettings && !tile.selected?.page) await drawPane({}, tile);
     return;
   }
   const entry = model.entryByKey.get(openNote), {n_of_saves, view} = pane;
   const note = await read(`/api/kb/note?key=${encodeURIComponent(openNote)}`);
-  if (openNote !== entry.key || pane.n_of_saves !== n_of_saves) return;
+  if (tile.openNote !== entry.key || pane.n_of_saves !== n_of_saves) return;
   if (isRedrawn) {
     const {scrollTop} = notePane, isDifferentAgain = !previousEntry?.kinds && model.differs(entry, ui.kinds);
     pane.open(entry, note, isDifferentAgain ? "compare" : view);
@@ -238,7 +303,7 @@ function change(operation, parameters = {}) {
 }
 
 async function runChange(operation, parameters) {
-  await pane.flush();
+  await flushAll();
   const isHistory = operation === "undo" || operation === "redo";
   let answer;
   try { answer = await post("/api/kb/change", {operation, ...parameters}); }
@@ -249,8 +314,9 @@ async function runChange(operation, parameters) {
   }
   askReason(isHistory ? "" : answer.correction);
   // A note without an id takes a new key with its new place.
-  if (operation === "place" && openNote === parameters.key && answer.note && answer.note !== openNote) takeKey(answer.note);
-  await refresh({isRedrawn: !(openNote && TEXT_KEEPING_OPERATIONS.includes(operation))});
+  const placedTile = operation === "place" && tileOfNote(parameters.key);
+  if (placedTile && answer.note && answer.note !== parameters.key) takeKey(placedTile, answer.note);
+  await refresh({isRedrawn: !(tiles.active.openNote && TEXT_KEEPING_OPERATIONS.includes(operation))});
   if (isHistory && model.entryByKey.has(answer.note) && answer.note !== ui.selected?.key) await select({key: answer.note});
   keepFocusOnScreen();
   if (isHistory) toast(`${operation === "undo" ? "Undone" : "Redone"}: ${answer.label}`);
@@ -351,8 +417,9 @@ function openActions(button) {
   }
   const newRows = kind === "folder" ? [menuRowHTML("add", {name: "New note", act: "new-note-here"}), menuRowHTML("add", {name: "New folder", act: "new-folder"})] : [];
   // The open note of a narrow window covers Undo and Redo, at the top of the list.
-  const isListCovered = notePane.contains(button) && document.body.classList.contains("narrow");
+  const isListCovered = tiles.active.element.contains(button) && document.body.classList.contains("narrow");
   const historyRows = isListCovered ? ["undo", "redo"].filter(operation => model.state[operation]).map(operation => menuRowHTML(operation)) : [];
+  if (kind !== "folder" && !document.body.classList.contains("narrow") && !tileOfNote(key)) placeRows.unshift(menuRowHTML("openBeside", {act: "open-beside"}));
   openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...historyRows, ...newRows, ...placeRows].join("")}</div>`);
 }
 
@@ -427,7 +494,7 @@ function showBusy(button, text) {
 
 const HANDLERS = {
   // The list.
-  "open-note": ({dataset}) => select({key: dataset.entry}),
+  "open-note": ({dataset}, _, event) => (event.metaKey || event.ctrlKey ? openBeside : select)({key: dataset.entry}),
   "open-page": ({dataset}) => select({page: dataset.page}),
   "toggle-folder": (row, clicked) => row.dataset.entry && !clicked.closest(".chev") ? select({key: row.dataset.entry}) : toggleFolder(row),
   "toggle-kinds": () => choose({isKindsOpen: !ui.isKindsOpen}),
@@ -456,13 +523,14 @@ const HANDLERS = {
   },
   // The open file.
   "close": () => select(null),
+  "close-tile": button => tiles.close(tiles.tileOf(button)),
   "menu": openActions,
-  "view": ({dataset}) => pane.flush().then(() => drawPane({view: dataset.view})),
+  "view": ({dataset}) => tiles.active.pane.flush().then(() => drawPane({view: dataset.view})),
   "decide": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source}),
   "ignore": () => change("leave", {keys: [ui.selected.key]}),
   "stop-ignoring": () => change("stop_leaving", {keys: [ui.selected.key]}),
   "copy-part": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source, parts: [dataset.part]}),
-  "copy-passage": button => pane.copyPassage(button),
+  "copy-passage": button => tiles.active.pane.copyPassage(button),
   "move-page": button => askFolder(button, "mine", ui.pageFolder, async folder => {
     ui.pageFolder = folder;
     const answer = await change("keep_page", {address: ui.selected.page, folder});
@@ -472,6 +540,11 @@ const HANDLERS = {
   "retry": () => model ? drawPane() : start(),
   "reload": () => location.reload(),
   // The menu.
+  "open-beside": () => {
+    const {key} = menuTarget;
+    closeMenu();
+    return openBeside({key});
+  },
   "rename": () => {
     const {key, side, title} = targetOfMenu();
     askName({label: "Name", name: title, button: "Rename"}, name => change("place", {key, side, name}));
@@ -519,7 +592,8 @@ HANDLERS["new-note"] = () => {
 
 let isClickSpent = false;
 
-document.addEventListener("click", ({target}) => {
+document.addEventListener("click", event => {
+  const {target} = event;
   const control = target.closest("[data-act]");
   if (isClickSpent || control?.getAttribute("aria-disabled") === "true") return;
   if (!menu.hidden && !menu.contains(target)) {
@@ -527,7 +601,7 @@ document.addEventListener("click", ({target}) => {
     closeMenu({isFocusReturned: isOpener});
     if (isOpener) return;
   }
-  if (control && (model || control.dataset.act === "retry")) HANDLERS[control.dataset.act]?.(control, target);
+  if (control && (model || control.dataset.act === "retry")) HANDLERS[control.dataset.act]?.(control, target, event);
 });
 listPane.addEventListener("change", ({target}) => {
   const {kind} = target.dataset;
@@ -544,7 +618,7 @@ $("#redo").addEventListener("click", () => change("redo"));
 $("#settings").addEventListener("click", () => select({isSettings: true}));
 $("#new-note").addEventListener("click", () => HANDLERS["new-note"]());
 
-// ---- The drag of a file or a folder to a folder. A copy of its row follows the pointer, held by the point pressed.
+// ---- The drag of a file or a folder to a folder, or of a file to a side of a tile, where it opens. A copy of its row follows the pointer, held by the point pressed.
 let drag = null;
 
 listPane.addEventListener("pointerdown", event => {
@@ -553,7 +627,7 @@ listPane.addEventListener("pointerdown", event => {
   const {left, top, width} = row.getBoundingClientRect(), {folder} = row.parentElement.dataset;
   const {entry: key, side} = folder === undefined ? row.dataset : {entry: `folder:${folder}`, side: row.parentElement.dataset.side};
   drag = {key, side, folder, row, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - left, offsetY: event.clientY - top, width,
-    chip: null, target: null, hoverTimer: 0};
+    chip: null, target: null, tile: null, hoverTimer: 0};
 });
 
 function moveDrag(event) {
@@ -568,9 +642,10 @@ function moveDrag(event) {
     hideTip();
   }
   drag.chip.style.transform = `translate(${event.clientX - drag.offsetX}px, ${event.clientY - drag.offsetY}px)`;
-  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest("#list .line[data-folder]") || null;
+  const pointed = document.elementFromPoint(event.clientX, event.clientY), target = pointed?.closest("#list .line[data-folder]") || null;
   const isAllowed = target && (drag.folder === undefined || !isUnder(target.dataset.folder, drag.folder));
   aimDrag(isAllowed ? target : null);
+  aimAtTile(drag.folder === undefined ? tiles.tileOf(pointed) : null, event);
   scrollWhileDragging(event.clientY);
 }
 
@@ -582,6 +657,16 @@ function aimDrag(target) {
   clearTimeout(drag.hoverTimer);
   const closedFolder = target?.querySelector(".folder[aria-expanded='false']");
   if (closedFolder) drag.hoverTimer = setTimeout(() => toggleFolder(closedFolder), OPEN_ON_HOVER_MS);
+}
+
+/** Marks the half of a tile where the dragged file opens: the whole of a tile without a file. */
+function aimAtTile(tile, event) {
+  const frameOf = ({element}) => element.closest("[data-dragon-tile]");
+  if (drag.tile && drag.tile !== tile) delete frameOf(drag.tile).dataset.drop;
+  drag.tile = tile;
+  if (!tile) return;
+  drag.direction = nearestSide(tile, event);
+  frameOf(tile).dataset.drop = tile.selected ? drag.direction : "whole";
 }
 
 function scrollWhileDragging(pointerY) {
@@ -597,10 +682,12 @@ function endDrag({isDropped}) {
   clearTimeout(ended.hoverTimer);
   ended.chip.remove();
   ended.target?.classList.remove("drop");
+  if (ended.tile) delete ended.tile.element.closest("[data-dragon-tile]").dataset.drop;
   document.body.classList.remove("dragging");
   isClickSpent = true;
   setTimeout(() => { isClickSpent = false; });
-  if (isDropped && ended.target) change("place", {key: ended.key, side: ended.side, folder: ended.target.dataset.folder});
+  if (isDropped && ended.tile) openBeside({key: ended.key}, {reference: ended.tile, direction: ended.direction});
+  else if (isDropped && ended.target) change("place", {key: ended.key, side: ended.side, folder: ended.target.dataset.folder});
 }
 
 addEventListener("pointermove", moveDrag);
@@ -651,7 +738,7 @@ addEventListener("keydown", event => {
 
 // ---- The window.
 addEventListener("popstate", () => { if (model) select(selectedIn(location.hash), {isPushed: false}); });
-addEventListener("beforeunload", event => { if (pane.isPending) { pane.flush(); event.preventDefault(); } });
+addEventListener("beforeunload", event => { if ([...tiles.all.map(({pane}) => pane), ...closedPanes].some(({isPending}) => isPending)) { flushAll(); event.preventDefault(); } });
 
 // ---- The start.
 let snippets = [];
@@ -673,8 +760,12 @@ async function reloadSnippets() {
 }
 
 function showConnection(kbState) {
-  pane.close();
-  openNote = model = null;
+  model = null;
+  // Another KB has other notes: one tile stays, for the form.
+  for (const tile of tiles.all) if (tile !== tiles.active) tiles.close(tile);
+  const tile = tiles.active, {element: notePane} = tile;
+  tile.pane.close();
+  Object.assign(tile, {selected: null, openNote: null});
   document.body.classList.add("is-connecting");
   // The dock moves to the middle, where a message about the earlier step would cover it.
   hideToast();
@@ -694,10 +785,33 @@ function showConnection(kbState) {
 function showFailure(error) {
   model = null;
   document.body.classList.add("has-open");
-  notePane.innerHTML = failureHTML(error);
+  tiles.active.element.innerHTML = failureHTML(error);
+}
+
+/** Opens the tiles of the last visit, or one. */
+async function openTiles() {
+  await tiles.ready;
+  if (!tiles.all.length && !tiles.restore(ui.layout)) tiles.add();
+}
+
+/** Gives each tile its file: the one of the address to the active tile, or to the tile that has it already. */
+function takeSelections() {
+  const selected = selectedIn(location.hash), openKeys = new Set();
+  if (!areTilesOpen) for (const tile of tiles.all) tile.selected = selectedIn(ui.hashByTile[tile.id] || "");
+  const tileThere = selected?.key && tileOfNote(selected.key);
+  if (tileThere) tiles.activate(tileThere);
+  tiles.active.selected = selected;
+  // A tile whose file is gone, or open in another one, closes.
+  for (const tile of [tiles.active, ...tiles.all.filter(other => other !== tiles.active)]) {
+    const hash = hashOf(tile.selected);
+    if (tile !== tiles.active && (!hash || openKeys.has(hash))) tiles.close(tile);
+    openKeys.add(hash);
+  }
 }
 
 async function start() {
+  await openTiles();
+  const {element: notePane} = tiles.active;
   notePane.innerHTML = LOADING;
   try {
     const kbState = await read("/api/kb/state");
@@ -707,21 +821,23 @@ async function start() {
     const editorLoading = Promise.all([loadEditor(), reloadSnippets().catch(error => toast(error.message))]);
     editorReady = Promise.race([editorLoading, new Promise(resolve => { setTimeout(resolve, EDITOR_WAIT_MS); })]);
     // An editor that arrives late takes the place of the plain text.
-    editorLoading.then(([isLoaded]) => { if (isLoaded && $(".no-network", notePane)) redrawNote(); });
+    editorLoading.then(([isLoaded]) => { for (const tile of tiles.all) if (isLoaded && $(".no-network", tile.element)) redrawNote(tile); });
     if (!location.hash && ui.lastHash) history.replaceState(null, "", ui.lastHash);
-    ui.selected = selectedIn(location.hash);
+    takeSelections();
+    areTilesOpen = true;
     draw();
     // A wide window opens the first note of the list, as Context opens its first file, or the first renamed or moved folder.
     const firstRow = listPane.querySelector(".tree [data-act][data-entry]:not([data-menu])");
     if (!ui.selected && firstRow && !document.body.classList.contains("narrow")) {
-      ui.selected = {key: firstRow.dataset.entry};
+      tiles.active.selected = {key: firstRow.dataset.entry};
       history.replaceState(null, "", hashOf(ui.selected));
       drawList();
     }
     document.body.classList.toggle("has-open", Boolean(ui.selected));
     projects = (await read("/api/kb/pages")).projects;
     drawList();
-    await drawPane();
+    keepTiles();
+    await Promise.all(tiles.all.map(tile => drawPane({}, tile)));
   } catch (error) { showFailure(error); }
 }
 

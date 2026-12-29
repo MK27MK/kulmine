@@ -51,12 +51,12 @@ code, .code { font: 13px/20px var(--mono); }
 .titlerow h1 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 8px 0 var(--dock-room); padding: 8px 8px var(--dock-room); display: flex; flex-direction: column; gap: 16px; }
 .scroll > * { flex: none; }
-#pane { min-height: 0; overflow: auto; scroll-padding: 72px 0 var(--dock-room); background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } #pane > * { flex: none; }
+:is(#pane, .pane) { min-height: 0; overflow: auto; scroll-padding: 72px 0 var(--dock-room); background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } :is(#pane, .pane) > * { flex: none; }
 /* The dock stands at the foot of the list, off the text of the open file: 266 px fit the narrowest list. Without a list, as while the
    user connects a KB, it stays in the middle. */
 .workspace:not(.narrow, .is-connecting) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); gap: 0; } .workspace:not(.narrow, .is-connecting) > .dock :is(a, button) { width: 40px; }
 @media (pointer: coarse) { .workspace:not(.narrow, .is-connecting) > .dock :is(a, button) { width: 44px; } }
-.workspace:not(.narrow, .is-connecting) > #pane { --dock-room: 24px; }
+.workspace:not(.narrow, .is-connecting) > :is(#pane, #tiles) { --dock-room: 24px; }
 .panehead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 57px; padding: 8px 16px 8px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .panehead .what { flex: 1; color: var(--muted); } .workspace:not(.narrow) .to-list { display: none; }
 .paper { padding: 24px; display: grid; gap: 16px; align-content: start; }
@@ -80,7 +80,7 @@ code, .code { font: 13px/20px var(--mono); }
 @media (hover: hover) and (pointer: fine) { .folder:hover, .file:hover { background: var(--soft); } }
 .notice { display: grid; gap: 8px; justify-items: start; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); } .notice p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 32px 8px; margin: 0; text-align: center; text-wrap: balance; }
-.empty p { margin: 0; } #pane .empty .btn { margin-top: 16px; color: var(--fg); }
+.empty p { margin: 0; } :is(#pane, .pane) .empty .btn { margin-top: 16px; color: var(--fg); }
 /* The loading message waits, and a file that opens within 300 ms skips it. */
 .loading { animation: appear 1ms 300ms both; } @keyframes appear { from { opacity: 0; } }
 
@@ -109,7 +109,7 @@ code, .code { font: 13px/20px var(--mono); }
 
 /* ---- A narrow window shows the list or the open file. */
 .narrow.workspace { grid-template-columns: minmax(0, 1fr); } .narrow #side { border-right: 0; } .narrow #resizer { display: none; }
-.narrow:not(.has-open, .is-connecting) #pane, .narrow.has-open #side { display: none; } .narrow .to-list { display: inline-grid; margin-left: -8px; }
+.narrow:not(.has-open, .is-connecting) :is(#pane, #tiles), .narrow.has-open #side { display: none; } .narrow .to-list { display: inline-grid; margin-left: -8px; }
 .narrow .panehead { flex-wrap: wrap; padding: 8px 16px; } .narrow .paper { padding: 16px; }
 @media (pointer: coarse) { .folder, .file { min-height: 44px; } .seg button, .btn { height: 44px; } [data-tool] { width: 44px; height: 44px; } .searchbox input { height: 44px; font-size: 16px; } .searchbox .icon { top: 14px; } }
 /* Every short transition of the screens takes its time from `--fast`. */

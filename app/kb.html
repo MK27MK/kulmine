@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KB</title>
 <link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/vendor/dragon.css">
 <style>
 /* The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left, the open file on the right. One hue
    per KB: the colour says whose text it is, on tree marks, column heads, highlighted passages and copy tools. A sign or a word
@@ -20,7 +21,7 @@
 .is-connecting.workspace { grid-template-columns: minmax(0, 1fr); } .is-connecting #side { display: none; }
 
 /* ---- The tree. */
-#list:focus, #pane:focus { outline: none; }
+#list:focus, :is(#pane, .pane):focus { outline: none; }
 .kinds { display: grid; } .kinds-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); text-align: left; }
 .kind { display: flex; align-items: center; } .kind label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: 8px; cursor: pointer; } .kind label span:first-of-type { flex: 1; }
 .kind input { width: 16px; height: 16px; margin: 0; accent-color: var(--fg); } .kind label .icon { color: var(--muted); }
@@ -39,8 +40,24 @@
 @media (hover: none) { .line > .more { position: static; opacity: 1; } .line:has(> .more) .marks { margin-left: 8px; transform: none !important; } .line:has(> .more) .count { visibility: visible !important; } }
 .dragging .more { opacity: 0 !important; }
 
+/* ---- The tiles, one for each open file (`kb_tiles.js`). A tile alone fills the room, without a frame. */
+:root { --dragon-radius: 12px; --dragon-background: var(--surface); --dragon-foreground: var(--fg); --dragon-muted: var(--muted); --dragon-border: var(--line); --dragon-active-border: var(--faint);
+  --dragon-accent: var(--fg); --dragon-highlight: var(--fg); --dragon-slot-border: var(--fg); --dragon-slot-background: color-mix(in srgb, var(--fg) 7%, transparent); }
+#tiles { min-width: 0; min-height: 0; } .workspace:not(.narrow) > #tiles:has(.dragon-tile ~ .dragon-tile) { padding: 8px; }
+.tile-content, .tile-content > .pane { height: 100%; }
+.narrow .dragon-tile { border: 0; border-radius: 0; box-shadow: none; } .dragon:not(:has(> .dragon-tile ~ .dragon-tile)) .dragon-tile { border: 0; border-radius: 0; box-shadow: none; }
+.dragon:not(:has(> .dragon-tile ~ .dragon-tile)) :is(.dragon-header, .dragon-corner), .narrow :is(.dragon-header, .dragon-corner) { display: none; }
+/* The bar the user drags a tile by, with a short line as its handle. */
+.tile-bar { position: relative; display: flex; justify-content: flex-end; height: 28px; background: var(--surface); cursor: grab; touch-action: none; user-select: none; }
+.tile-bar::before { content: ""; position: absolute; left: 50%; top: 12px; width: 32px; height: 4px; margin-left: -16px; border-radius: 2px; background: var(--line); }
+.tile-bar .k-tool { height: 28px; } @media (pointer: coarse) { .tile-bar, .tile-bar .k-tool { height: 44px; } .tile-bar::before { top: 20px; } }
+@media (hover: hover) and (pointer: fine) { .tile-bar:hover::before { background: var(--faint); } }
+/* The half of a tile where a note dragged from the tree opens. */
+.dragging iframe { pointer-events: none; } .dragon-tile[data-drop]::after { content: ""; position: absolute; z-index: 10; inset: 0; border: 2px solid var(--fg); border-radius: 12px; background: color-mix(in srgb, var(--fg) 7%, transparent); pointer-events: none; }
+.dragon-tile[data-drop="left"]::after { right: 50%; } .dragon-tile[data-drop="right"]::after { left: 50%; } .dragon-tile[data-drop="above"]::after { bottom: 50%; } .dragon-tile[data-drop="below"]::after { top: 50%; }
+
 /* ---- The header of the open file. */
-#pane { container: pane / inline-size; }
+:is(#pane, .pane) { container: pane / inline-size; }
 .panehead h2 { flex: 1 1 200px; margin: 0; font: 600 16px/20px var(--sans); overflow-wrap: anywhere; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
 .panehead textarea { display: block; width: calc(100% + 8px); margin: -3px 0 -3px -8px; padding: 2px 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; }
 .panehead:has(.decisions) { flex-wrap: wrap; } .decisions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -96,18 +113,18 @@
   /* The other version stands below. */
   .mid .k-tool svg { rotate: 90deg; }
   /* The decisions stay in reach above the dock, on a bar that hides the text behind both. */
-  #pane > .paper:has(> .decisions) { flex: 1 0 auto; display: flex; flex-direction: column; }
+  :is(#pane, .pane) > .paper:has(> .decisions) { flex: 1 0 auto; display: flex; flex-direction: column; }
   .paper > .decisions { position: sticky; bottom: calc(-1 * var(--dock-room)); z-index: 3; margin: auto -24px calc(-1 * var(--dock-room)); padding: 8px 24px var(--dock-room); background: var(--surface); border-top: 1px solid var(--line); } .narrow .paper > .decisions { margin-inline: -16px; padding-inline: 16px; } .paper > .decisions .btn { flex: 1 1 auto; padding: 0 8px; } }
 .narrow .panehead > .seg ~ .k-tool:last-child { margin-left: auto; }
 
 /* The panels of the editor: the search in the note and the names that complete a link. */
 .cm-panels { background: var(--surface) !important; color: var(--fg) !important; border-color: var(--line) !important; }
-#pane .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 40px 16px 0; font: 14px/20px var(--sans); } #pane .cm-panels-top { margin-bottom: 16px; } .cm-search > br { flex-basis: 100%; height: 0; }
-#pane .cm-search :is(.cm-textfield, .cm-button) { height: 32px; margin: 0; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--fg); font: inherit; } #pane .cm-search .cm-textfield { flex: 0 1 200px; min-width: 0; }
-#pane .cm-search .cm-button { border-color: transparent; cursor: pointer; } #pane .cm-search :is(.cm-button, [name="close"]):hover { background: var(--soft); }
-#pane .cm-search label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; } .cm-search label:has(:is([name="re"], [name="word"])) { display: none !important; }
-#pane .cm-search [name="close"] { top: 0; right: 0; width: 32px; height: 32px; border-radius: 8px; font-size: 20px; cursor: pointer; }
-@media (pointer: coarse) { #pane .cm-search :is(.cm-textfield, .cm-button, [name="close"]) { height: 44px; } }
+:is(#pane, .pane) .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 40px 16px 0; font: 14px/20px var(--sans); } :is(#pane, .pane) .cm-panels-top { margin-bottom: 16px; } .cm-search > br { flex-basis: 100%; height: 0; }
+:is(#pane, .pane) .cm-search :is(.cm-textfield, .cm-button) { height: 32px; margin: 0; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--fg); font: inherit; } :is(#pane, .pane) .cm-search .cm-textfield { flex: 0 1 200px; min-width: 0; }
+:is(#pane, .pane) .cm-search .cm-button { border-color: transparent; cursor: pointer; } :is(#pane, .pane) .cm-search :is(.cm-button, [name="close"]):hover { background: var(--soft); }
+:is(#pane, .pane) .cm-search label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; } .cm-search label:has(:is([name="re"], [name="word"])) { display: none !important; }
+:is(#pane, .pane) .cm-search [name="close"] { top: 0; right: 0; width: 32px; height: 32px; border-radius: 8px; font-size: 20px; cursor: pointer; }
+@media (pointer: coarse) { :is(#pane, .pane) .cm-search :is(.cm-textfield, .cm-button, [name="close"]) { height: 44px; } }
 .cm-tooltip { background: var(--surface) !important; color: var(--fg) !important; border: 1px solid var(--line) !important; border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); overflow: hidden; }
 .cm-tooltip-autocomplete > ul { font: 14px/20px var(--sans) !important; } .cm-tooltip-autocomplete > ul > li { padding: 8px 12px !important; } .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--soft) !important; color: var(--fg) !important; } .cm-completionDetail { color: var(--muted); font-size: 12px; font-style: normal !important; }
 
@@ -145,7 +162,7 @@
 </aside>
 <script src="/workspace.js"></script>
 <!-- The headings of a note keep the sizes of the editor. -->
-<main id="pane" data-ui-ignore="same-class type radius inset"></main>
+<main id="tiles" data-ui-ignore="same-class type radius inset"></main>
 <div id="menu" hidden></div>
 <script src="/nav.js"></script>
 <script src="/projects.js"></script>
