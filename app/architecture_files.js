@@ -273,7 +273,7 @@ export class HarnessFiles {
   aboutHTML(path) {
     const {piece, part, layer: layerOrder} = state.placeByPath.get(path), kind = kindOf(piece), layer = state.layers[layerOrder];
     const linkTo = (address, words) => `<a class="quiet" href="#${address}">${words}</a>`;
-    const layerLink = layer ? linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`)) : "";
+    const layerLink = linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`));
     const momentLinks = momentWords(piece).map((words, position) => linkTo(`flow/${state.moments[momentOrder(piece.moments[position].moment)].slug}`, words));
     const places = [layerLink, momentLinks.length && `When: ${momentLinks.join(", ")}`].filter(Boolean).map(place => `<span>${place}</span>`).join("");
     const tabs = piece.managed.map(managedPath => `<button type="button" class="btn" data-file="${escapeHtml(managedPath)}" aria-current="${managedPath === path}">` +
@@ -289,7 +289,7 @@ export class HarnessFiles {
     if (matchesBox.hidden) return;
     const otherPieces = [...state.placeById.values()].filter(({piece}) => !piece.managed.length && search.isIn(`${plainName(piece)} ${piece.file} ${piece.says}`));
     const pieceRows = otherPieces.map(({piece, layer}) => `<li><div class="line"><button type="button" class="file" data-found="${escapeHtml(piece.id)}">` +
-      `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer]?.name ?? state.base.name)}</span></button></div></li>`);
+      `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer].name)}</span></button></div></li>`);
     const ruleRows = [...state.ruleById.values()].filter(({rule}) => search.isIn(`${rule.id} ${rule.text}`)).map(({rule}) => `<li><div class="line"><button type="button" class="file" data-rule="${rule.id}">` +
       `${markHTML(rule.kind, rule.is_off)}<span class="name">${rule.id}${smallHTML(plainText(rule.text))}</span></button></div></li>`);
     matchesBox.innerHTML = search.matchesHTML(this.files, matchGroupHTML("Rules", ruleRows) + matchGroupHTML("kulmine", pieceRows));

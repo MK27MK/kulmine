@@ -3,10 +3,10 @@
 :root {
   /* The kind of a file, the one meaning of colour on this screen. Each kind has a shape too (`architecture_rows.js`). */
   --hook: light-dark(#2f6fdf, #6f9cf0); --model: light-dark(#8a4fd8, #ad86ec); --guide: light-dark(#28875a, #5cc193); --skill: light-dark(#b5730f, #e2a64a);
-  --subagent: light-dark(#148f8f, #4cc4c4); --module: light-dark(#d0487f, #ea7aa6); --program: light-dark(#7d7d7d, #9a9a9a);
+  --subagent: light-dark(#148f8f, #4cc4c4); --module: light-dark(#d0487f, #ea7aa6);
   --edge: light-dark(#c4c4c4, #3a3a3a);
   --enter: cubic-bezier(0.32, 0.72, 0, 1); --move: cubic-bezier(0.77, 0, 0.175, 1);
-  /* The names of the layers beside an open one, and the words of the foot under them. */
+  /* The names of the layers beside an open one. */
   --key-width: 224px;
   --map-width: 1120px; --pane-width: 640px;
 }
@@ -49,7 +49,7 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 /* ---- The marks: a file's kind, and the sections the user has yet to approve. */
 [data-kind="hook"] { --kind: var(--hook); } [data-kind="model"] { --kind: var(--model); } [data-kind="guide"] { --kind: var(--guide); }
 [data-kind="skill"] { --kind: var(--skill); } [data-kind="subagent"] { --kind: var(--subagent); } [data-kind="module"] { --kind: var(--module); }
-[data-kind="program"] { --kind: var(--program); }
+#off-mark .kind-mark { --kind: var(--muted); }
 /* A mark is as tall as a line, and its shape sits in the middle. */
 .kind-mark { flex: none; align-self: start; display: grid; align-content: center; width: 12px; height: 1lh; }
 .file:not(:has(small)) .kind-mark { align-self: center; }
@@ -70,7 +70,6 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 .is-only-waiting .piece:not(.is-waiting) .title { color: var(--muted); }
 /* The list of a narrow window leaves out the rest, down to the layers with nothing left. */
 .is-only-waiting .stage[data-view="list"] :is(#plans li, .room, .plan):not(:has(.is-waiting, .is-open-file)), .is-only-waiting .stage[data-view="list"] .layer:has(+ .plan:not(:has(.is-waiting, .is-open-file))) { display: none; }
-.is-only-waiting:has(.stage[data-view="list"]) .foot { display: none; }
 
 /* ---- One stage, three drawings of the same plates: the stack (from an angle), a layer's plan (from above) and the flow (from
    the side). JavaScript places the plates, and the clock below carries them from one drawing to the next. The words and lines of
@@ -202,7 +201,7 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 .stage[data-view="list"] .room { grid-column: auto; }
 
 /* ---- The rules of the hooks: the names of the layers at the left, as beside a plan, and a row for each rule. */
-.stage[data-view="rules"] :is(.index, .drawing), .stage[data-view="rules"] + .foot, .stage:not([data-view="rules"]) #rules { display: none; }
+.stage[data-view="rules"] :is(.index, .drawing), .stage:not([data-view="rules"]) #rules { display: none; }
 #rules .lead { font-size: 13px; line-height: 20px; }
 .layer-rules { display: grid; grid-template-columns: var(--key-width) minmax(0, 1fr); gap: 8px 32px; padding-top: 24px; }
 .layer-rules h2 { position: sticky; top: 16px; align-self: start; }
@@ -323,15 +322,7 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 .stage[data-size="narrow"] .controls { margin-right: -10px; }
 .stage[data-size="narrow"] .controls [data-act="close"] { margin-left: auto; }
 .stage[data-size="narrow"] .is-told .moment { scroll-margin-bottom: 320px; }
-.stage[data-size="narrow"]:has(.is-told) + .foot { padding-bottom: 180px; }
-
-/* ---- Under the map: the files every layer rests on. */
-.foot { border-top: 1px solid var(--faint); }
-.base { display: grid; grid-template-columns: var(--key-width) minmax(0, 1fr); gap: 8px 32px; padding: 12px 0; }
-.base h2 { font: 600 16px/24px var(--sans); }
-.base p { color: var(--muted); font-size: 13px; line-height: 20px; }
-.base ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-left: -8px; }
-.stage[data-size="narrow"] + .foot .base { grid-template-columns: minmax(0, 1fr); }
+.stage[data-size="narrow"]:has(.is-told) { padding-bottom: 180px; }
 
 /* ---- The explanation of a file. */
 #tip { position: absolute; z-index: 26; width: max-content; max-width: min(360px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid var(--fg); border-radius: 8px;

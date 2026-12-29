@@ -45,7 +45,7 @@ function explanation({dataset}) {
     return `<strong>${escapeHtml(way.name)}</strong><p>${escapeHtml(way.says)}</p>`;
   }
   const {piece, part} = state.placeById.get(dataset.piece), pointedMoment = piece.moments.find(({moment}) => moment === dataset.moment);
-  const stateNote = piece.is_off ? ", off in this project" : part?.is_off ? ", still on" : "", momentNames = momentWords(piece, pointedMoment?.moment);
+  const stateNote = piece.is_off ? ", off in this project" : part.is_off ? ", still on" : "", momentNames = momentWords(piece, pointedMoment?.moment);
   const [mainFile, ...otherFiles] = piece.files, paths = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(shortPath(file)))];
   const kind = kindOf(piece), name = plainName(piece);
   return `<div class="tip-head"><strong>${escapeHtml(name)}</strong>${toolHTML("comment", {label: `Comment on ${name}`})}</div><p class="kind">${markHTML(kind, piece.is_off)}<span>${KINDS[kind].name}${stateNote}</span></p>

@@ -43,7 +43,7 @@ Each part of kulmine a project can turn off is an entry of `SETTINGS` in `hooks/
 
 ## Map of kulmine
 
-The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file. A new file needs an entry there, and so does a new section of a `rules.md`, in the `rules` of its hook: `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
+The app's Architecture screen draws `app/architecture.json`: the layers, the parts of each, and one line on the job of each file that acts on the agent: a hook, a guide, a skill, a subagent or a mod. A new one needs an entry there, and so does a new section of a `rules.md`, in the `rules` of its hook: `app/test_architecture.py` names the ones still missing. Leave out the moments and tools of a hook, the files of a skill and the state of a setting: `app/architecture.py` reads them from the plugin.
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
 
