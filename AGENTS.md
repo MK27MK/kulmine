@@ -9,7 +9,7 @@
 - Read `DESIGN.md`, the rules of the web app's interface, before you change the HTML, the CSS or the scripts in `app/`, and follow it.
 - Keep each branch of that checkout in a worktree: every session on the computer runs the checkout's files.
 - A subagent only if it differs from the main agent in information, tools, memory or judge, because it costs a whole run on every use.
-- Give kulmine only the skills that serve any kind of work: the know-how of one kind of work goes in the user's KB (`kulmine:self-improvement`).
+- Give kulmine only the skills that serve any kind of work: the skill for one kind of work goes in the user's KB, as a skill note (`kulmine:self-improvement`).
 - During a skill-creator eval on a kulmine skill, disable kulmine for that run in `enabledPlugins` of `.claude/settings.local.json` (`"kulmine@kulmine": false`, or the key `/plugin` shows) and restore it afterwards: the installed copy competes with the one under test.
 - Keep secrets and private customer data out of what gets committed or loaded into later sessions.
 

@@ -2,7 +2,9 @@
 frontmatter, its body and the links it holds.
 
 A note keeps the same id wherever it is moved and whatever it is called, in the user's version of the KB and in the
-agent's: a line `id: k7f3m2q9x4ab` in the frontmatter of a markdown note, `<meta name="kulmine:id">` in an HTML page.
+agent's: a line `id: k7f3m2q9x4ab` in the frontmatter of a markdown note, `<meta name="kulmine:id">` in an HTML page. The
+open Agent Skills format gives a skill (`kb.is_skill_file`) a closed list of fields, and `metadata` for any other: its
+`description` is its summary, and its `metadata` holds the id and the aliases.
 Every function returns the text it leaves alone exactly as it was. Standard library only, Python 3.9 or later.
 """
 
@@ -12,6 +14,7 @@ import html
 import json
 import re
 import secrets
+import unicodedata
 import urllib.parse
 from collections.abc import Callable
 
@@ -85,6 +88,66 @@ def with_field(fields: list[tuple[str, list[str]]], key: str, lines: list[str]) 
     return [(key, lines), *fields] if lines else fields
 
 
+def metadata_of(fields: list[tuple[str, list[str]]]) -> dict[str, str]:
+    """The entries of a skill's `metadata`, strings by the format."""
+    lines = next((lines for key, lines in fields if key == "metadata"), [])
+    return {entry.group(1): kb.unquote(entry.group(2)) for line in lines[1:] if (entry := kb.METADATA_ENTRY.match(line))}
+
+
+def with_metadata(fields: list[tuple[str, list[str]]], **new_text_by_key: str) -> list[tuple[str, list[str]]]:
+    """`fields` with these entries of `metadata`, each where it was or else last; an empty text removes its entry."""
+    old_lines = next((lines for key, lines in fields if key == "metadata"), ["metadata:"])
+    lines, missing_text_by_key = old_lines[:1], dict(new_text_by_key)
+    for line in old_lines[1:]:
+        entry = kb.METADATA_ENTRY.match(line)
+        key = entry.group(1) if entry else ""
+        if key not in new_text_by_key:
+            lines.append(line)
+        elif text := missing_text_by_key.pop(key, ""):
+            lines.append(f"  {key}: {scalar(text)}")
+    lines += [f"  {key}: {scalar(text)}" for key, text in missing_text_by_key.items() if text]
+    if len(lines) == 1:
+        lines = []
+    return with_field(fields, "metadata", lines) if any(key == "metadata" for key, _ in fields) or not lines \
+        else [*fields, ("metadata", lines)]
+
+
+def skill_name(name: str) -> str:
+    """`name` as the name of a skill: small letters, digits and single hyphens, 64 at most."""
+    letters = "".join(character for character in unicodedata.normalize("NFKD", name.casefold())
+                      if not unicodedata.combining(character))
+    return re.sub(r"[\W_]+", "-", letters).strip("-")[:64].rstrip("-")
+
+
+NAME_DESCRIPTION = "Use when asked to: {name}."
+AUTHOR_USER = "user"
+
+
+def as_skill(path: str, text: str, old_name: str = "") -> str:
+    """The text of a note in the form of the skill at `path`, whose `description` says when to use it by the note's name
+    alone. The fields the format lacks go into `metadata`, and so does the author when the user wrote the note: the
+    `summary` of the agent's opens with "Know-how". A skill comes back as it was."""
+    fields, body = split_fields(text)
+    if {"name", "description"} <= {key for key, _ in fields}:
+        return text
+    frontmatter = kb.frontmatter(text)
+    is_agents = str(frontmatter.get("summary") or "").casefold().startswith("know-how")
+    metadata = {"author": "" if is_agents else AUTHOR_USER, "aliases": joined_aliases(frontmatter.get("aliases") or []),
+                "id": id_of("", text)}
+    for key, lines in fields:
+        if key and key not in ("summary", "aliases", "id"):
+            entries = [lines[0].partition(":")[2].strip().strip("[]"), *(line.strip().removeprefix("- ") for line in lines[1:])]
+            metadata[re.sub(r"[^\w-]+", "-", key)] = ", ".join(kb.unquote(entry) for entry in entries if entry)
+    skill_fields = [("name", [f"name: {path.split('/')[-2]}"]),
+                    ("description", [f"description: {scalar(NAME_DESCRIPTION.format(name=old_name or kb.note_name(path)))}"])]
+    return join_fields(with_metadata(skill_fields, **metadata), body)
+
+
+def joined_aliases(aliases: object) -> str:
+    """The aliases as the one string `metadata` has room for."""
+    return ", ".join(" ".join(str(alias).replace(",", " ").split()) for alias in aliases if str(alias).strip())  # type: ignore[union-attr]
+
+
 def scalar(value: str) -> str:
     """`value` as YAML reads it back unchanged."""
     return json.dumps(value, ensure_ascii=False)
@@ -99,10 +162,11 @@ def id_of(path: str, text: str) -> str:
     if is_html(path):
         match = HTML_ID.search(text)
         return html.unescape(match.group(1)) if match else ""
-    for key, lines in split_fields(text)[0]:
+    fields = split_fields(text)[0]
+    for key, lines in fields:
         if key == "id":
             return kb.unquote(lines[0].partition(":")[2])
-    return ""
+    return metadata_of(fields).get("id", "") if kb.is_skill_file(path) else ""
 
 
 def with_id(path: str, text: str, note_id: str) -> str:
@@ -112,7 +176,15 @@ def with_id(path: str, text: str, note_id: str) -> str:
         start = max((match.end() for match in HTML_START.finditer(bare[:4000])), default=0)
         return f'{bare[:start]}<meta name="kulmine:id" content="{html.escape(note_id)}">\n{bare[start:]}'
     fields, body = split_fields(text)
-    return join_fields([("id", [f"id: {note_id}"]), *(field for field in fields if field[0] != "id")], body)
+    other_fields = [field for field in fields if field[0] != "id"]
+    if kb.is_skill_file(path):
+        return join_fields(with_metadata(other_fields, id=note_id), body)
+    return join_fields([("id", [f"id: {note_id}"]), *other_fields], body)
+
+
+def own_keys(path: str) -> tuple[str, ...]:
+    """The fields of a note with a part of their own, or none to show."""
+    return ("id", "summary", "aliases", "description") if kb.is_skill_file(path) else ("id", "summary", "aliases")
 
 
 def part_of(path: str, text: str, part: str) -> object:
@@ -124,7 +196,9 @@ def part_of(path: str, text: str, part: str) -> object:
     if part == "body":
         return body
     if part == "properties":
-        return "\n".join(line for key, lines in fields if key not in ("id", "summary", "aliases") for line in lines)
+        if kb.is_skill_file(path):
+            fields = with_metadata(fields, id="", aliases="")
+        return "\n".join(line for key, lines in fields if key not in own_keys(path) for line in lines)
     frontmatter = kb.frontmatter(text)
     if part == "aliases":
         return [str(alias) for alias in frontmatter.get("aliases") or []]  # type: ignore[union-attr]
@@ -143,17 +217,24 @@ def with_part(path: str, text: str, part: str, value: object) -> str:
         # Without fields above it, a body that opens like a frontmatter becomes one: the user is writing the fields.
         return join_fields(fields, str(value))
     if part == "summary":
-        summary = " ".join(str(value).split())
-        return join_fields(with_field(fields, "summary", [f"summary: {scalar(summary)}"] if summary else []), body)
+        summary, key = " ".join(str(value).split()), "description" if kb.is_skill_file(path) else "summary"
+        return join_fields(with_field(fields, key, [f"{key}: {scalar(summary)}"] if summary else []), body)
     if part == "aliases":
         aliases = [" ".join(str(alias).split()) for alias in value if str(alias).strip()]  # type: ignore[union-attr]
+        if kb.is_skill_file(path):
+            return join_fields(with_metadata(fields, aliases=joined_aliases(aliases)), body)
         lines = ["aliases:", *(f"  - {scalar(alias)}" for alias in aliases)] if aliases else []
         return join_fields(with_field(fields, "aliases", lines), body)
     lines = [line for line in str(value).split("\n") if line.strip()]
     if any(line.strip() == "---" for line in lines) or lines and not FIELD.match(lines[0]):
         raise kb.Invalid("Write each property on its own line, as name: value.")
-    kept = [field for field in fields if field[0] in ("id", "summary", "aliases")]
-    return join_fields([*kept, *split_fields("---\n" + "\n".join(lines) + "\n---\n")[0]] if lines else kept, body)
+    kept = [field for field in fields if field[0] in own_keys(path)]
+    changed_fields = [*kept, *split_fields("---\n" + "\n".join(lines) + "\n---\n")[0]] if lines else kept
+    if kb.is_skill_file(path):
+        metadata = metadata_of(fields)
+        changed_fields = with_metadata(sorted(changed_fields, key=lambda field: field[0] != "name"),
+                                       aliases=metadata.get("aliases", ""), id=metadata.get("id", ""))
+    return join_fields(changed_fields, body)
 
 
 def words_of_html(text: str) -> str:

@@ -1,5 +1,5 @@
 ---
-job: meta-task/<the map's name>
+skill: <the skill note's name>
 status: open
 ---
 # <Name of the run>
@@ -8,7 +8,7 @@ status: open
 
 ## Phases
 
-<One row for each phase of the map. State: to do, in progress, done, reopened.>
+<One row for each phase of the skill note. State: to do, in progress, done, reopened.>
 
 | Phase | State | Output |
 | --- | --- | --- |

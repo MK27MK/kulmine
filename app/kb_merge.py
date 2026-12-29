@@ -221,6 +221,9 @@ def merged_text(path: str, base: str, user: str, agent: str) -> str:
         return user
     if note_text.is_html(path):
         return merged_lines(base, user, agent)
+    if kb.is_skill_file(path):
+        # The user may keep the note under their own name and form.
+        base, user, agent = (note_text.as_skill(path, text) for text in (base, user, agent))
     split_notes = [note_text.split_fields(text) for text in (base, user, agent)]
     in_base, in_user, in_agent = (dict(fields) for fields, _ in split_notes)
     if [len(in_base), len(in_user), len(in_agent)] != [len(fields) for fields, _ in split_notes]:

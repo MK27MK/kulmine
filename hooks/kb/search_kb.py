@@ -4,11 +4,11 @@
 `UserPromptSubmit`: searches the notes of the connected KB, outside the folders it skips (`kb.search`), for the words the
 user typed, and puts the paths of the best matches in the context. The notes serve two uses:
 
-- A meta-task note (`meta-task/`) is the procedure of a job. It comes first when the message asks for a job. Words find it for
-  a request that names the job or its result. For the other messages the names of all the procedures come in one line, and the
-  agent decides by the meaning.
+- A skill note (`skills/<name>/SKILL.md`) teaches how to carry out a task. It comes first when the message asks for a task.
+  Words find it for a request that names the task or its result. For the other messages the names of all the skill notes come
+  in one line, and the agent decides by the meaning.
 - A knowledge note, every other note, serves the dialogue. It comes first when the message asks for an explanation. After the
-  procedure of a job that asks no question come only the ones the message names; in any other case all of them come.
+  skill note for a task that asks no question come only the ones the message names; in any other case all of them come.
 
 The `0-resources` note of the best match's field follows, whose name rarely holds the words of a message. A message whose
 words match no note adds nothing, and neither does a report of background work. Silent with no KB connected.
@@ -27,14 +27,15 @@ import kb  # noqa: E402
 import kb_version  # noqa: E402
 import semantic  # noqa: E402
 from agent_notes import ai_copy  # noqa: E402
-from procedures import BUG_REPORT, every_procedure, line_of, procedures_on  # noqa: E402
+from matching_skill_notes import BUG_REPORT, every_skill_note, line_of, names_of, skill_notes_on  # noqa: E402
 from transcript import own_words  # noqa: E402
 
-JOB_CONTEXT = ("The procedures of the user's KB whose name or summary shares words with this message, best match first. Read the "
-               "one for the job it asks for before you start, or another of the procedures listed at the start of the session "
-               "when that fits better, and carry the job out by it. Leave them when the message asks for another job.\n{paths}")
-OTHER_WORDS_CONTEXT = ("The words of this message name no procedure of the user's KB. When it asks in other words for one of these "
-                       "jobs or a part of one, read that procedure before you start (the list at the start of the session has "
+TASK_CONTEXT = ("The skill notes of the user's KB whose name or description shares words with this message, best match first. Read "
+                "the one for the task it asks for before you start, or another of the skill notes listed at the start of the "
+                "session when that fits better, and carry the task out by it. Leave them when the message asks for another "
+                "task.\n{paths}")
+OTHER_WORDS_CONTEXT = ("The words of this message name no skill note of the user's KB. When it asks in other words for one of these "
+                       "tasks or a part of one, read that skill note before you start (the list at the start of the session has "
                        "the paths): {names}. Any other message needs none.")
 CONTEXT = ("The notes of the user's KB on this message, best match first (`kulmine kb search`), each with its summary "
            "when it has one. Read the ones on the subject before you answer: build on the user's knowledge they show, call "
@@ -48,7 +49,7 @@ RESOURCES_CONTEXT = ("The resources of this field's professionals (tools, guides
 # A question mark, outside an address.
 QUESTION_MARK = re.compile(r"\?(?=\s|$|[)\"'*])")
 # Words that open the sentence and ask for an explanation, in Italian and English. Later in a sentence the same words give a
-# reason or describe a job: "redo the logo because...", "a page that explains...".
+# reason or describe a task: "redo the logo because...", "a page that explains...".
 EXPLANATION = re.compile(
     r"^\W*(?:(?:ma|e|ed|ok|okay|allora|quindi|prima|poi|ora|adesso|intanto|scusa|senti|mi|me|dimmi|ricordami|puoi|potresti|sai"
     r"|dire|dirmi|interessa|vorrei|voglio|fammi|aiutami|a|capire|sapere|and|but|so|first|then|now|please|can|could|you|tell"
@@ -62,7 +63,7 @@ EXPLANATION = re.compile(
     r"|explain\w*|why|how(?!\s+about\b)|which|what(?:['’]s|\s+(?:is|are|does|do))"
     r"|(?:i\s+(?:want|need|would like)\s+to|help me)\s+(?:understand|know)|i\s+don['’]?t\s+understand)\b", re.I)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
-# "Can you redo the site?" asks for a job.
+# "Can you redo the site?" asks for a task.
 POLITE_REQUEST = re.compile(r"\b(?:puoi|potresti|riesci a|mi (?:fai|crei|scrivi|rifai|sistemi)|can you|could you|would you)\b"
                             r"(?!\s+(?:spiegar\w*|dirmi|explain|tell))", re.I)
 
@@ -97,14 +98,14 @@ def questions(prompt: str) -> list[bool]:
 
 
 def is_question(prompt: str) -> bool:
-    """Whether the message asks for an explanation rather than for a job: most of its sentences ask one, or half of them with
-    the first. A long job often holds a question on its way."""
+    """Whether the message asks for an explanation rather than for a task: most of its sentences ask one, or half of them with
+    the first. A long task often holds a question on its way."""
     asks = questions(prompt)
     return 2 * sum(asks) > len(asks) or 2 * sum(asks) == len(asks) and asks[:1] == [True]
 
 
-def may_ask_for_a_job(prompt: str) -> bool:
-    """Whether the message may describe a job in words of its own: no question, bug report or command of one word is one."""
+def may_ask_for_a_task(prompt: str) -> bool:
+    """Whether the message may describe a task in words of its own: no question, bug report or command of one word is one."""
     return len(kb.WORD.findall(prompt)) > 1 and not is_question(prompt) and not BUG_REPORT.search(prompt)
 
 
@@ -112,8 +113,8 @@ def is_quoted(sentence: str) -> bool:
     return sentence.lstrip().startswith(">")
 
 
-def links_resources(procedure: Path) -> bool:
-    targets = kb.WIKILINK.findall(procedure.read_text(encoding="utf-8", errors="replace"))
+def links_resources(skill_note: Path) -> bool:
+    targets = kb.WIKILINK.findall(skill_note.read_text(encoding="utf-8", errors="replace"))
     return any(Path(target).name == Path(kb.RESOURCES).stem for target in targets)
 
 
@@ -130,12 +131,12 @@ def is_named(folder: Path, match: dict, prompt: str) -> bool:
 def context(connected_kb: Path, prompt: str) -> str:
     agent_copy = ai_copy.copy_path(connected_kb)
     matches, agent_matches = ([match for match in notes_on(connected_kb, prompt, agents)
-                               if not match["path"].startswith(kb.META_TASKS + "/")] for agents in (False, True))
-    # The field's resources serve the work too: the notes a job leaves out still tell its field.
+                               if not kb.is_skill_note(match["path"])] for agents in (False, True))
+    # The field's resources serve the work too: the notes a task leaves out still tell its field.
     field_matches = matches + agent_matches
-    procedures, asks_for_explanation = procedures_on(connected_kb, prompt), is_question(prompt)
-    # A question misread as a job would lose its notes, so they go only when a procedure answers and nothing is asked.
-    if procedures and not any(questions(prompt)):
+    skill_notes, asks_for_explanation = skill_notes_on(connected_kb, prompt), is_question(prompt)
+    # A question misread as a task would lose its notes, so they go only when a skill note answers and nothing is asked.
+    if skill_notes and not any(questions(prompt)):
         matches = [match for match in matches if is_named(connected_kb, match, prompt)]
         agent_matches = [match for match in agent_matches if is_named(agent_copy, match, prompt)]
     blocks = []
@@ -143,16 +144,16 @@ def context(connected_kb: Path, prompt: str) -> str:
         blocks.append(CONTEXT.format(paths=listed(connected_kb, matches)))
     if agent_matches:
         blocks.append(AGENT_CONTEXT.format(paths=listed(agent_copy, agent_matches)))
-    if procedures:
-        paths = "\n".join(line_of(note) for note in procedures)
-        blocks.insert(len(blocks) if asks_for_explanation else 0, JOB_CONTEXT.format(paths=paths))
-    # A procedure links the resources of its own field.
-    if not (procedures and not asks_for_explanation and links_resources(procedures[0])) \
+    if skill_notes:
+        paths = "\n".join(line_of(note) for note in skill_notes)
+        blocks.insert(len(blocks) if asks_for_explanation else 0, TASK_CONTEXT.format(paths=paths))
+    # A skill note links the resources of its own field.
+    if not (skill_notes and not asks_for_explanation and links_resources(skill_notes[0])) \
             and field_matches and (note := resources_note(connected_kb, field_matches)):
         blocks.append(RESOURCES_CONTEXT.format(note=note))
-    if not procedures and may_ask_for_a_job(prompt) and (
-            procedure_names := [note.stem for note in every_procedure(connected_kb)]):
-        blocks.append(OTHER_WORDS_CONTEXT.format(names=", ".join(procedure_names)))
+    if not skill_notes and may_ask_for_a_task(prompt) and (
+            skill_names := [names_of(note)[0] for note in every_skill_note(connected_kb)]):
+        blocks.append(OTHER_WORDS_CONTEXT.format(names=", ".join(skill_names)))
     return "\n\n".join(blocks)
 
 

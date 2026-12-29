@@ -33,9 +33,9 @@ DENY_HISTORY = ("`{command}` changes the history of the user's branch of the KB,
                 "the user copies a change of yours into the KB from the KB screen.")
 # The git subcommands that move a branch other than the checked-out one.
 REF_WRITES = frozenset({"update-ref", "branch", "push", "fetch"})
-# The refs the agent moves: its own branch, and the last commits a maintenance run checked and read for know-how
+# The refs the agent moves: its own branch, and the last commits a maintenance run checked and read for skill notes
 # (`skills/self-improvement/kb/upkeep.md`).
-AGENT_REFS = frozenset({f"refs/heads/{ai_copy.AI_BRANCH}", "refs/kulmine/maintenance", "refs/kulmine/know-how"})
+AGENT_REFS = frozenset({f"refs/heads/{ai_copy.AI_BRANCH}", "refs/kulmine/maintenance", "refs/kulmine/skill-notes"})
 BRANCH_MOVING_FLAGS = frozenset({"-f", "-d", "-D", "-m", "-M", "-c", "-C", "--force", "--delete", "--move", "--copy"})
 
 

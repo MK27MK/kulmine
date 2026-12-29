@@ -5,11 +5,12 @@
 folder of the agent's branch. The commits also show the notes a script wrote, absent from the command's own words. Only
 the agent's own notes count (`agent_notes.kind_of`).
 
-Code checks the folder, the links, the lengths and the form of a job's map first (`agent_notes.measured_faults`). A
-know-how note without those faults goes to a model judge (`KNOW_HOW_JUDGE`), and the next version is checked by code alone
+Code checks the place, the frontmatter, the links, the lengths and the phases of a skill note first
+(`agent_notes.measured_faults`). A skill note without those faults goes to a model judge (`SKILL_NOTE_JUDGE`), and the next version is checked by code alone
 for the words the judge quoted, as in `hooks/judge/judge_text.py`. A version already checked is skipped when a commit brings it back. After `MAX_BLOCKS_PER_NOTE`
-blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`. A know-how note without faults gets
-a reminder, once a turn: only its effect on another job shows whether it helps.
+blocks in a turn the note passes, and its open faults go to the log of `judge_text.py`. A skill note without faults gets
+a reminder, once a turn: only its effect on another task shows whether it helps. The words of a skill note the user wrote
+stay out of the judge's reach.
 """
 
 from __future__ import annotations
@@ -27,16 +28,16 @@ for folder in ("kb", "judge", "git", "."):
 import agent_notes  # noqa: E402
 from agent_notes import ai_copy, kb  # noqa: E402
 from judge_text import judged_violations, load_state, log_unresolved, save_state, state_path, still_open  # noqa: E402
-from judges import KNOW_HOW_JUDGE  # noqa: E402
+from judges import SKILL_NOTE_JUDGE  # noqa: E402
 from note_commits import START_DELAY_SECONDS, called_at, created_since, made_by  # noqa: E402
 from repository import checkouts_of, git  # noqa: E402
 from transcript import turn_id  # noqa: E402
 
 MAX_BLOCKS_PER_NOTE = 3
 REASON = ("kulmine: rewrite the notes you just wrote in your branch of the KB, by the rules in {rules}:\n\n{faults}")
-TRIAL = ("kulmine: you wrote the know-how in {notes}. When it closes a learning phase, try it on another job before you "
-         "finish, by \"Know-how\" in {learning_phase}.")
-LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "jobs" / "learning.md"
+TRIAL = ("kulmine: you wrote {notes}. When a skill note closes a learning phase, try it on another task before you finish, by "
+         "\"Skill note\" in {learning_phase}.")
+LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "skill-notes" / "learning.md"
 
 
 def committed_files(event: dict, copy: Path) -> list[Path]:
@@ -54,12 +55,12 @@ def committed_files(event: dict, copy: Path) -> list[Path]:
 def open_faults(markdown: str, kind: str, note: str, copy: Path, record: dict) -> list[str]:
     """The faults to send back for this version of the note. Updates the violations `record` keeps for the next one."""
     faults = agent_notes.measured_faults(markdown, kind, note, copy)
-    if faults or kind != agent_notes.KNOW_HOW:
+    if faults or kind != agent_notes.SKILL_NOTE or agent_notes.is_users(markdown):
         return faults
     if record["violations"]:
         record["violations"] = still_open(record["violations"], markdown)
     elif record["n_of_blocks"] < MAX_BLOCKS_PER_NOTE:
-        record["violations"] = judged_violations(KNOW_HOW_JUDGE, {"note": markdown}, markdown)
+        record["violations"] = judged_violations(SKILL_NOTE_JUDGE, {"note": markdown}, markdown)
     return [f"\"{violation['quote']}\" breaks \"{violation['rule']}\": " +
             (f"write \"{violation['rewrite']}\"." if violation["rewrite"].strip() else "cut it.")
             for violation in record["violations"]]
@@ -91,7 +92,7 @@ def faults_by_note(event: dict, copy: Path, state: dict) -> dict[str, list[str]]
 
 
 def hook_output(faults: dict[str, list[str]], state: dict) -> dict | None:
-    """The answer to Claude Code: a block with the faults, else the reminder to try the know-how, once a turn for each
+    """The answer to Claude Code: a block with the faults, else the reminder to try the skill note, once a turn for each
     note. Updates `state`."""
     listed_faults = "\n".join(f"- `{note}`: {fault}" for note, note_faults in faults.items() for fault in note_faults)
     if listed_faults:
