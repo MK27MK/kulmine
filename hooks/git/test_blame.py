@@ -317,6 +317,8 @@ class Blame(Repository):
         for title in ("Initial commit", "Round the prices of the lamps"):
             self.call("Bash", blog, cwd=self.base, command=f"cd {self.base}/older-shop && git commit -am '{title}'")
             self.commit_by_hand("cart.py", title)
+        # A session goes on after its commit, which can end in the second after the call.
+        self.ask("Thanks", blog)
         self.assertEqual(self.authors(), {"line 1": UNKNOWN, "line 2": UNKNOWN, "line 3": f"Blog {NOT_FOUND}"})
 
     def test_every_way_of_giving_the_title_leads_to_the_session_that_committed(self) -> None:

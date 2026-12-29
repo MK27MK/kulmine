@@ -10,6 +10,7 @@ import tempfile as _tempfile
 _CACHE = _tempfile.TemporaryDirectory()
 _os.environ["KULMINE_CACHE"] = _CACHE.name
 
+import contextlib
 import http.server
 import json
 import os
@@ -668,7 +669,10 @@ class WebApp(AppCase):
                                     VENV_PYTHON=Path(sys.executable), paused_until=0.0), \
                 mock.patch.object(semantic, "start_server") as start_server, \
                 socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as slow_server:
-            slow_server.bind(str(semantic.socket_path(self.kb)))
+            try:
+                slow_server.bind(str(semantic.socket_path(self.kb)))
+            except PermissionError:
+                self.skipTest("the sandbox of Claude Code blocks Unix sockets")
             slow_server.listen()
             started_at = time.monotonic()
             answers = [semantic.query(self.kb, "sharpe", index=index) for index in ("kb", "ai")]
@@ -937,7 +941,17 @@ class Servers(unittest.TestCase):
         switches = {setting.switch for setting in webapp.settings.SETTINGS}
         self.environment = {name: value for name, value in os.environ.items() if name not in switches}
         self.environment["KULMINE_APP_HOME"] = str(Path(folder.name) / "state")
-        self.addCleanup(lambda: [webapp.stop(server) for server in [self.ping()] if server])
+        self.addCleanup(self.stop_server)
+
+    def stop_server(self) -> None:
+        """Stop the server and wait for the end of its process, which writes in the folder until then."""
+        server = self.ping()
+        if server:
+            webapp.stop(server)
+            with contextlib.suppress(ProcessLookupError):
+                for _ in range(100):
+                    os.kill(server["pid"], 0)
+                    time.sleep(0.05)
 
     def ping(self) -> dict | None:
         with mock.patch.object(webapp, "SERVERS", Path(self.environment["KULMINE_APP_HOME"]) / "servers"):
