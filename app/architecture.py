@@ -40,7 +40,10 @@ MOMENT_BY_EVENT = {"PostToolUseFailure": "PostToolUse"}
 
 
 def tool_names(matcher: str) -> list[str]:
-    """The names in a hook's matcher, for a person to read: a pattern over the tools of Linear's server is "Linear"."""
+    """The names in a hook's matcher, for a person to read: a pattern over the tools of Linear's server is "Linear", and one over
+    the tools that write a scheduled task "scheduled tasks"."""
+    if "mcp__scheduled-tasks__" in matcher:
+        return ["scheduled tasks"]
     one_tool = ONE_TOOL.fullmatch(matcher)
     if "mcp__" in matcher and not one_tool:
         return ["Linear"]

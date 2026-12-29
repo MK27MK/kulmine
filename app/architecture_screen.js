@@ -446,6 +446,8 @@ async function start() {
   screenStore.start();
   harnessFiles.comments.refresh().catch(error => toast(error.message));
   if (path) await harnessFiles.open(path, {historyMethod: ""});
+  // Old feedback may name a deleted rule.
+  if (state.view.place && state.view.layer < 0) toast(`kulmine has no rule ${state.view.place}.`);
   reveal();
 }
 $("#error").addEventListener("click", ({target}) => { if (target.closest("button")) start(); });
