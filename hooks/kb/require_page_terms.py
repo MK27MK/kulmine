@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Send back a self-improvement page that lacks its terms, so each one links to the user's note on it.
 
-`PostToolUse` on `Edit|Write`: with a KB connected, a page under `self-improvement/` (or `domain-expansion/`,
+`PostToolUse` on `Edit|Write|Bash`: with a KB connected, a page under `self-improvement/` (or `domain-expansion/`,
 the skill's former name) in `.kulmine/pages/` or `.kulmine/local/` must hold the `<script type="application/json" id="kulmine-terms">` block
 and load `/terms.js`, which links every term to the user's note, or to the note the agent proposes. A missing piece is
 sent back to the agent, and so is a proposed note with math between `\\(…\\)` or `\\[…\\]` instead of Obsidian's `$…$`
@@ -13,9 +13,11 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import kb  # noqa: E402
 import page_data  # noqa: E402
+from written_pages import with_page_writes  # noqa: E402
 
 PAGE_FOLDERS = {folder.parts for folder in page_data.FOLDER_BY_PREFIX.values()}
 PAGE_TYPES = {"self-improvement", "domain-expansion"}
@@ -33,29 +35,32 @@ def is_self_improvement_page(path: Path) -> bool:
                                           for index in range(len(parts) - 2))
 
 
-def main() -> None:
-    try:
-        payload = json.load(sys.stdin)
-    except (OSError, ValueError):
-        return
-    page = Path(str((payload.get("tool_input") or {}).get("file_path") or ""))
+def reason_to_send_back(page: Path) -> str:
+    """The message on the pieces the page lacks; "" for a complete page."""
     if not is_self_improvement_page(page) or kb.connected() is None:
-        return
+        return ""
     try:
         html = page.read_text(encoding="utf-8")
     except OSError:
-        return
+        return ""
     missing_pieces = [(rule_id, label) for rule_id, label, marker in [
         ("KB020", "`kulmine-terms` block", TERMS_BLOCK), ("KB021", f"`{TERMS_SCRIPT}`", TERMS_SCRIPT)] if marker not in html]
     if missing_pieces:
         rule_ids, labels = zip(*missing_pieces)
-        print(json.dumps({"decision": "block", "reason": REASON.format(
-            ids=", ".join(rule_ids), name=page.name, missing=" and no ".join(labels))}))
-        return
+        return REASON.format(ids=", ".join(rule_ids), name=page.name, missing=" and no ".join(labels))
     names_with_page_math = terms_with_page_math(html)
-    if names_with_page_math:
-        print(json.dumps({"decision": "block", "reason": MATH_REASON.format(
-            name=page.name, terms=", ".join(names_with_page_math))}))
+    return MATH_REASON.format(name=page.name, terms=", ".join(names_with_page_math)) if names_with_page_math else ""
+
+
+def main() -> None:
+    try:
+        events = with_page_writes(json.load(sys.stdin))
+    except (OSError, ValueError):
+        return
+    pages = [Path(str((event.get("tool_input") or {}).get("file_path") or "")) for event in events]
+    reasons = [reason for page in pages if (reason := reason_to_send_back(page))]
+    if reasons:
+        print(json.dumps({"decision": "block", "reason": "\n".join(reasons)}))
 
 
 TERMS_JSON = re.compile(r'<script[^>]*id="kulmine-terms"[^>]*>(.*?)</script>', re.S)

@@ -372,6 +372,10 @@ class KbHooks(unittest.TestCase):
         self.connect()
         reason = json.loads(self.run_hook("require_page_terms.py", payload))["reason"]
         self.assertIn("kulmine-terms", reason)
+        subprocess.run(["git", "init", "-q", str(self.base)], check=True)
+        written_by_a_command = {"tool_name": "Bash", "tool_input": {"command": f"python3 pages.py stamp {page}"},
+                                "cwd": str(self.base), "session_id": "one", "duration_ms": 100}
+        self.assertIn("kulmine-terms", self.run_hook("require_page_terms.py", written_by_a_command))
         page_under_the_former_name = self.base / ".kulmine" / "pages" / "domain-expansion" / "state.html"
         page_under_the_former_name.parent.mkdir(parents=True)
         page_under_the_former_name.write_text("<h1>State</h1>")
