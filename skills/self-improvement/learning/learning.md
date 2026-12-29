@@ -11,11 +11,9 @@ You learn a skill by doing the user's own work, and the user follows your discov
 
 ## KB skill
 
-- Write in the skill only the criteria a primary source or finished works for other clients prove too. The others stay on the page, as hypotheses.
 - Close the page with the link to the skill, `/kb#<the skill's path in the KB, percent-encoded>`.
 
 ## KB skill from a bad and a good version
 
 - Trace each bad choice to its session: `git log --notes=kulmine`, `kulmine blame FILE:LINE`, then the transcript in `~/.claude/projects/`.
 - Add a fact the agent lacked, enforce an ignored one with a hook or a test, correct the source of a wrong one.
-- Keep only the lines against a mistake that an agent without the skill repeats on the original request.
