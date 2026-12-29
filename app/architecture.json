@@ -10,13 +10,13 @@
             {
               "file": "hooks/kb/search_kb.py",
               "name": "Search the KB",
-              "says": "Lists the notes for your message, from My KB and AI KB: the skill notes for the task in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
-              "files": ["app/semantic.py", "hooks/kb/matching_skill_notes.py", "hooks/kb/asked_results.py"]
+              "says": "Lists the notes for your message, from My KB and AI KB: the KB skills for the task in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
+              "files": ["app/semantic.py", "hooks/kb/matching_kb_skills.py", "hooks/kb/asked_results.py"]
             },
             {
-              "file": "hooks/kb/show_skill_notes.py",
-              "name": "Show skill notes",
-              "says": "Tells a new session the skill notes in My KB and AI KB with the tasks each is for, so the agent follows the right one when you ask for that task."
+              "file": "hooks/kb/show_kb_skills.py",
+              "name": "Show KB skills",
+              "says": "Tells a new session the KB skills in My KB and AI KB with the tasks each is for, so the agent follows the right one when you ask for that task."
             },
             {
               "file": "rules/kb.md",
@@ -98,7 +98,7 @@
               "file": "app/ai_copy.py",
               "name": "AI KB folder",
               "says": "Keeps AI KB, a git branch, in a folder beside My KB and brings your latest notes into it.",
-              "files": ["app/skill_notes.py"]
+              "files": ["app/kb_skills.py"]
             },
             {
               "file": "hooks/kb/sync_ai_branch.py",
@@ -114,7 +114,7 @@
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
-              "says": "Sends back a note in AI KB that is too long, a skill note outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
+              "says": "Sends back a note in AI KB that is too long, a KB skill outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
               "rules": ["hooks/kb/rules.md#Agent's notes in the KB"],
               "has_model": true,
               "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
@@ -165,7 +165,7 @@
               "files": ["hooks/instructions/rules.md", "hooks/instructions/harness_files.py"]
             },
             {
-              "file": "skills/self-improvement/review/harness.md",
+              "file": "skills/self-improvement/instructing-agents/harness.md",
               "name": "Harness review",
               "at": { "Tool": "The agent reviews all harness files when you ask." },
               "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice."
@@ -350,7 +350,7 @@
           "setting": "context_marks",
           "pieces": [
             {
-              "file": "skills/self-improvement/review/context.md",
+              "file": "skills/self-improvement/instructing-agents/context.md",
               "files": ["commands/context-review.md"],
               "name": "Context review",
               "at": { "Tool": "The agent opens the file you want to review." },
@@ -732,7 +732,7 @@
               "says": "Deletes merged branches with their worktrees, here and on GitHub, after a week without use, and unmerged ones the agent judges out of date after two weeks. Prints a restore command for each."
             },
             {
-              "file": "skills/self-improvement/review/scripts/user_messages.py",
+              "file": "skills/self-improvement/instructing-agents/scripts/user_messages.py",
               "name": "Your chat messages",
               "says": "Collects your chat messages since the last run, each with the reply it answers."
             }

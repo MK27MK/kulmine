@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Tell a new session which runs of a skill note are under way in the project, so it resumes them from their state files.
+"""Tell a new session which runs of a KB skill are under way in the project, so it resumes them from their state files.
 
 `SessionStart`: lists the state files in `.kulmine/runs/` of the checkout around the session's folder whose frontmatter
-says `status: open`, each with its title and the skill note it follows. A run carries out a task with several phases, and its
-state file holds the decisions taken, open and to review (`skills/self-improvement/skill-notes/run.md`). The files of an
+says `status: open`, each with its title and the KB skill it follows. A run carries out a task with several phases, and its
+state file holds the decisions taken, open and to review (`skills/self-improvement/skills/run.md`). The files of an
 earlier kulmine, `job: meta-task/create website` in `.kulmine/jobs/`, count too. Silent without an open run.
 """
 
@@ -32,13 +32,13 @@ CONTEXT = ("Tasks under way in this project, each with the state file that recor
 
 
 def skill_of(fields: dict[str, str]) -> str:
-    """The name of the skill note the run follows; a file of an earlier kulmine names its old path."""
+    """The name of the KB skill the run follows; a file of an earlier kulmine names its old path."""
     old_name = fields.get("job", "").removeprefix(f"{kb.OLD_SKILLS}/")
     return fields.get("skill") or note_text.skill_name(old_name)
 
 
 def open_runs(root: Path) -> list[str]:
-    """One line for each open run: the state file, its title and its skill note."""
+    """One line for each open run: the state file, its title and its KB skill."""
     run_lines = []
     for state_file in [file for folder in (RUNS, OLD_RUNS) for file in sorted((root / folder).glob("*.md"))]:
         try:
@@ -50,9 +50,9 @@ def open_runs(root: Path) -> list[str]:
         if field_by_name.get("status") != "open":
             continue
         title = TITLE.search(text)
-        skill_note = f", by the skill note `{skill}` in the KB" if (skill := skill_of(field_by_name)) else ""
+        kb_skill = f", by the KB skill `{skill}`" if (skill := skill_of(field_by_name)) else ""
         run_lines.append(f"- `{state_file.relative_to(root).as_posix()}`: "
-                         f"{title[1].strip() if title else state_file.stem}{skill_note}")
+                         f"{title[1].strip() if title else state_file.stem}{kb_skill}")
     return run_lines
 
 

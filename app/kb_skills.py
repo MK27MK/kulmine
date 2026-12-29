@@ -1,6 +1,6 @@
-"""Move the skill notes of the agent's branch of the knowledge base (KB) from the old folder and form to today's.
+"""Move the KB skills of the agent's branch of the knowledge base (KB) from the old folder and form to today's.
 
-A skill note teaches an agent to carry out one kind of task. It was a note `meta-task/create website.md`, and it is a skill in
+A KB skill teaches an agent to carry out one kind of task. It was a note `meta-task/create website.md`, and it is a skill in
 the open Agent Skills format, `skills/create-website/SKILL.md` (https://agentskills.io/specification). `move_old_notes`
 (`kulmine kb ai skills`) makes one commit: the notes in their new place and form, and every link to them pointing there.
 The text below the frontmatter stays as it is, apart from the links. Standard library only, Python 3.9 or later.
@@ -16,12 +16,12 @@ import kb_merge
 import kb_version
 import note_text
 
-SUBJECT = f"Skill notes: move {kb_module.OLD_SKILLS}/ to {kb_module.SKILLS}/, in the Agent Skills format"
+SUBJECT = f"KB skills: move {kb_module.OLD_SKILLS}/ to {kb_module.SKILLS}/, in the Agent Skills format"
 
 
 def new_paths(version: kb_version.Version) -> dict[str, str]:
-    """The path of each old skill note as a skill. Two notes with the same name take the one of their folder too."""
-    old_notes = [path for path in version.notes if kb_module.is_skill_note(path) and not kb_module.is_skill_file(path)]
+    """The path of each old KB skill as a skill. Two notes with the same name take the one of their folder too."""
+    old_notes = [path for path in version.notes if kb_module.is_kb_skill(path) and not kb_module.is_skill_file(path)]
     taken_names = {Path(path).parts[1] for path in version.files if path.startswith(f"{kb_module.SKILLS}/")}
     new_path_by_old = {}
     for path in old_notes:
@@ -35,15 +35,15 @@ def new_paths(version: kb_version.Version) -> dict[str, str]:
 
 
 def move_old_notes(kb: Path) -> dict:
-    """Move the old skill notes of the agent's branch, in one commit. Returns the commit (`""` when nothing moved), the
-    `skill_notes` with their old path and summary, whose descriptions the agent has still to write, the old notes `left`
+    """Move the old KB skills of the agent's branch, in one commit. Returns the commit (`""` when nothing moved), the
+    `kb_skills` with their old path and summary, whose descriptions the agent has still to write, the old notes `left`
     for want of a free name, and the notes that still `mention` the old folder in their text."""
     copy = Path(ai_copy.open_copy(kb)["copy"])
     agent = ai_copy.committed_version(kb, ai_copy.AI_BRANCH)
     new_path_by_old = new_paths(agent)
     left = [path for path in agent.notes if path.startswith(f"{kb_module.OLD_SKILLS}/") and path not in new_path_by_old]
     if not new_path_by_old:
-        return {"commit": "", "skill_notes": [], "left": left, "mention": []}
+        return {"commit": "", "kb_skills": [], "left": left, "mention": []}
     path_by_path = {path: new_path_by_old.get(path, path) for path in agent.files}
     next_version = kb_merge.Merged()
     next_version.files = {path_by_path[path]: file for path, file in agent.files.items()}
@@ -59,5 +59,5 @@ def move_old_notes(kb: Path) -> dict:
         if f"{kb_module.OLD_SKILLS}/" in text:
             mention.append(new_path)
     return {"commit": ai_copy.commit_version(kb, copy, next_version, SUBJECT), "left": left, "mention": mention,
-            "skill_notes": [{"path": new_path, "was": path, "old_summary": kb_module.frontmatter(agent.text(path)).get("summary", "")}
+            "kb_skills": [{"path": new_path, "was": path, "old_summary": kb_module.frontmatter(agent.text(path)).get("summary", "")}
                             for path, new_path in new_path_by_old.items()]}

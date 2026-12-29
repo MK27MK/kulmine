@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parent
-TEMPLATE = HOOKS.parents[1] / "skills" / "self-improvement" / "skill-notes" / "run-state.md"
+TEMPLATE = HOOKS.parents[1] / "skills" / "self-improvement" / "skills" / "run-state.md"
 sys.path.insert(0, str(HOOKS))
 import show_open_runs  # noqa: E402
 
@@ -38,9 +38,9 @@ class OpenRuns(unittest.TestCase):
                                       check=True)
         return json.loads(hook_process.stdout or "{}").get("hookSpecificOutput", {}).get("additionalContext", "")
 
-    def test_an_open_run_is_listed_with_its_title_and_its_skill_note(self) -> None:
+    def test_an_open_run_is_listed_with_its_title_and_its_kb_skill(self) -> None:
         self.add_run("bakery")
-        self.assertIn("- `.kulmine/runs/bakery.md`: The bakery site, by the skill note `create-website` in the KB", self.context())
+        self.assertIn("- `.kulmine/runs/bakery.md`: The bakery site, by the KB skill `create-website`", self.context())
 
     def test_a_session_in_a_subfolder_hears_about_the_run(self) -> None:
         self.add_run("bakery")
@@ -68,11 +68,11 @@ class OpenRuns(unittest.TestCase):
         (self.runs / "bakery.md").write_text(TEMPLATE.read_text())
         self.assertIn("bakery.md", self.context())
 
-    def test_a_state_file_of_an_earlier_kulmine_is_listed_with_its_skill_note(self) -> None:
+    def test_a_state_file_of_an_earlier_kulmine_is_listed_with_its_kb_skill(self) -> None:
         old_runs = self.project / show_open_runs.OLD_RUNS
         old_runs.mkdir()
         (old_runs / "bakery.md").write_text("---\njob: meta-task/creare sito web\nstatus: open\n---\n# The bakery site\n")
-        self.assertIn("- `.kulmine/jobs/bakery.md`: The bakery site, by the skill note `creare-sito-web` in the KB", self.context())
+        self.assertIn("- `.kulmine/jobs/bakery.md`: The bakery site, by the KB skill `creare-sito-web`", self.context())
 
 
 if __name__ == "__main__":

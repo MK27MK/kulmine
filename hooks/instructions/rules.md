@@ -5,7 +5,7 @@ A harness file instructs an agent: a `CLAUDE.md` or `AGENTS.md`, a skill, a suba
 ## Placement
 
 - `HARNESS001` Put a behavior in the highest mechanism able to decide when it applies: a type, a test, a lint, a hook, a path rule, a skill, an always-loaded file.
-- `HARNESS002` With a knowledge base (KB) connected, put the way to carry out a kind of work in a skill note, a skill kept in the KB (`kulmine:self-improvement`).
+- `HARNESS002` With a knowledge base (KB) connected, put the way to carry out a kind of work in a KB skill, in its `skills/` folder (`kulmine:self-improvement`).
 - `HARNESS003` Write a rule once, in the file every case of it passes through.
 - `HARNESS004` Write the text meant for a `CLAUDE.md` in the `AGENTS.md` beside it: other agents read `AGENTS.md` alone.
 - `HARNESS005` Give a `CLAUDE.md` only the line that imports its `AGENTS.md`.

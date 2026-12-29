@@ -122,12 +122,12 @@ class CloudKb(unittest.TestCase):
         self.assertIn(str(self.base / "cloud" / "Notes"), told["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(json.loads(self.run_kb(env, "show").stdout)["kb"], str(self.base / "cloud" / "Notes"))
 
-    def test_a_cloud_session_gets_the_skill_notes_once_its_kb_is_open(self):
+    def test_a_cloud_session_gets_the_kb_skills_once_its_kb_is_open(self):
         self.commit(self.laptop, {"skills/creare-un-logo/SKILL.md": "---\nname: creare-un-logo\ndescription: Use when creating a logo.\n---\nLa sagoma."},
-                    "Skill note")
+                    "KB skill")
         self.git(self.laptop, "push", "-q", "origin", "main")
         env = self.cloud_session("cloud")
-        self.assertEqual(self.run_hook("show_skill_notes.py", env, hook_event_name="SessionStart"), {})
+        self.assertEqual(self.run_hook("show_kb_skills.py", env, hook_event_name="SessionStart"), {})
         self.assertIn("creare-un-logo/SKILL.md: Use when creating a logo.",
                       self.start(env)["hookSpecificOutput"]["additionalContext"])
 

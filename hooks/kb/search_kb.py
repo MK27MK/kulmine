@@ -4,11 +4,11 @@
 `UserPromptSubmit`: searches the notes of the connected KB, outside the folders it skips (`kb.search`), for the words the
 user typed, and puts the paths of the best matches in the context. The notes serve two uses:
 
-- A skill note (`skills/<name>/SKILL.md`) teaches how to carry out a task. It comes first when the message asks for a task.
-  Words find it for a request that names the task or its result. For the other messages the names of all the skill notes come
+- A KB skill (`skills/<name>/SKILL.md`) teaches how to carry out a task. It comes first when the message asks for a task.
+  Words find it for a request that names the task or its result. For the other messages the names of all the KB skills come
   in one line, and the agent decides by the meaning.
 - A knowledge note, every other note, serves the dialogue. It comes first when the message asks for an explanation. After the
-  skill note for a task that asks no question come only the ones the message names; in any other case all of them come.
+  KB skill for a task that asks no question come only the ones the message names; in any other case all of them come.
 
 The `0-resources` note of the best match's field follows, whose name rarely holds the words of a message. A message whose
 words match no note adds nothing, and neither does a report of background work. Silent with no KB connected.
@@ -27,15 +27,15 @@ import kb  # noqa: E402
 import kb_version  # noqa: E402
 import semantic  # noqa: E402
 from agent_notes import ai_copy  # noqa: E402
-from matching_skill_notes import BUG_REPORT, every_skill_note, line_of, names_of, skill_notes_on  # noqa: E402
+from matching_kb_skills import BUG_REPORT, every_kb_skill, kb_skills_on, line_of, names_of  # noqa: E402
 from transcript import own_words  # noqa: E402
 
-TASK_CONTEXT = ("The skill notes of the user's KB whose name or description shares words with this message, best match first. Read "
-                "the one for the task it asks for before you start, or another of the skill notes listed at the start of the "
+TASK_CONTEXT = ("The skills of the user's KB whose name or description shares words with this message, best match first. Read "
+                "the one for the task it asks for before you start, or another of the KB skills listed at the start of the "
                 "session when that fits better, and carry the task out by it. Leave them when the message asks for another "
                 "task.\n{paths}")
-OTHER_WORDS_CONTEXT = ("The words of this message name no skill note of the user's KB. When it asks in other words for one of these "
-                       "tasks or a part of one, read that skill note before you start (the list at the start of the session has "
+OTHER_WORDS_CONTEXT = ("The words of this message name no skill of the user's KB. When it asks in other words for one of these "
+                       "tasks or a part of one, read that KB skill before you start (the list at the start of the session has "
                        "the paths): {names}. Any other message needs none.")
 CONTEXT = ("The notes of the user's KB on this message, best match first (`kulmine kb search`), each with its summary "
            "when it has one. Read the ones on the subject before you answer: build on the user's knowledge they show, call "
@@ -113,8 +113,8 @@ def is_quoted(sentence: str) -> bool:
     return sentence.lstrip().startswith(">")
 
 
-def links_resources(skill_note: Path) -> bool:
-    targets = kb.WIKILINK.findall(skill_note.read_text(encoding="utf-8", errors="replace"))
+def links_resources(kb_skill: Path) -> bool:
+    targets = kb.WIKILINK.findall(kb_skill.read_text(encoding="utf-8", errors="replace"))
     return any(Path(target).name == Path(kb.RESOURCES).stem for target in targets)
 
 
@@ -131,12 +131,12 @@ def is_named(folder: Path, match: dict, prompt: str) -> bool:
 def context(connected_kb: Path, prompt: str) -> str:
     agent_copy = ai_copy.copy_path(connected_kb)
     matches, agent_matches = ([match for match in notes_on(connected_kb, prompt, agents)
-                               if not kb.is_skill_note(match["path"])] for agents in (False, True))
+                               if not kb.is_kb_skill(match["path"])] for agents in (False, True))
     # The field's resources serve the work too: the notes a task leaves out still tell its field.
     field_matches = matches + agent_matches
-    skill_notes, asks_for_explanation = skill_notes_on(connected_kb, prompt), is_question(prompt)
-    # A question misread as a task would lose its notes, so they go only when a skill note answers and nothing is asked.
-    if skill_notes and not any(questions(prompt)):
+    kb_skills, asks_for_explanation = kb_skills_on(connected_kb, prompt), is_question(prompt)
+    # A question misread as a task would lose its notes, so they go only when a KB skill answers and nothing is asked.
+    if kb_skills and not any(questions(prompt)):
         matches = [match for match in matches if is_named(connected_kb, match, prompt)]
         agent_matches = [match for match in agent_matches if is_named(agent_copy, match, prompt)]
     blocks = []
@@ -144,15 +144,15 @@ def context(connected_kb: Path, prompt: str) -> str:
         blocks.append(CONTEXT.format(paths=listed(connected_kb, matches)))
     if agent_matches:
         blocks.append(AGENT_CONTEXT.format(paths=listed(agent_copy, agent_matches)))
-    if skill_notes:
-        paths = "\n".join(line_of(note) for note in skill_notes)
+    if kb_skills:
+        paths = "\n".join(line_of(note) for note in kb_skills)
         blocks.insert(len(blocks) if asks_for_explanation else 0, TASK_CONTEXT.format(paths=paths))
-    # A skill note links the resources of its own field.
-    if not (skill_notes and not asks_for_explanation and links_resources(skill_notes[0])) \
+    # A KB skill links the resources of its own field.
+    if not (kb_skills and not asks_for_explanation and links_resources(kb_skills[0])) \
             and field_matches and (note := resources_note(connected_kb, field_matches)):
         blocks.append(RESOURCES_CONTEXT.format(note=note))
-    if not skill_notes and may_ask_for_a_task(prompt) and (
-            skill_names := [names_of(note)[0] for note in every_skill_note(connected_kb)]):
+    if not kb_skills and may_ask_for_a_task(prompt) and (
+            skill_names := [names_of(note)[0] for note in every_kb_skill(connected_kb)]):
         blocks.append(OTHER_WORDS_CONTEXT.format(names=", ".join(skill_names)))
     return "\n\n".join(blocks)
 

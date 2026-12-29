@@ -8,7 +8,7 @@ import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
 import {openAddress, post, tellFailure, toast} from "/shared.js";
 import {BACK, LOADING, comparable, failureHTML, followHeadHeight, nameOf, plural} from "/tree.js";
-import {folderOf, isSkillNote} from "/kb_tree.js";
+import {folderOf, isKbSkill} from "/kb_tree.js";
 
 const SAVE_DELAY_MS = 500;
 const RETRY_DELAY_MS = 5000;
@@ -133,8 +133,8 @@ const completeLink = (model, side) => context => {
     const isAlone = namesakesByTitle.get(titleOf(path).toLowerCase()).length === 1;
     return {label: title, detail: folderOf(path), apply: (view, _, start, end) => {
       const close = view.state.sliceDoc(end, end + 2) === "]]" ? 0 : 1;
-      // Every skill note is a file `SKILL.md`: the link takes its path, and the name to show.
-      const link = isSkillNote(path) ? `${path.replace(/\.md$/, "")}|${title.replaceAll("-", " ")}` : isAlone ? title : path.replace(/\.md$/i, "");
+      // Every KB skill is a file `SKILL.md`: the link takes its path, and the name to show.
+      const link = isKbSkill(path) ? `${path.replace(/\.md$/, "")}|${title.replaceAll("-", " ")}` : isAlone ? title : path.replace(/\.md$/i, "");
       view.dispatch({changes: {from: start, to: end, insert: link + (close ? "]]" : "")}, selection: library.EditorSelection.cursor(start + link.length + 2)});
     }};
   })};

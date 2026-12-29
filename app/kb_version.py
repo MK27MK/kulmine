@@ -425,7 +425,7 @@ class FolderPairing:
 
     def __init__(self, one: Version, other: Version, partner_by_path: dict[str, str]) -> None:
         self.folders_of_one, self.folders_of_other = folders_with_files(one), folders_with_files(other)
-        # The folder of the skill notes keeps its meaning: a note filed there says nothing about its earlier folder. The folder
+        # The folder of the KB skills keeps its meaning: a note filed there says nothing about its earlier folder. The folder
         # of one skill is the skill's name, and changes with the note.
         n_of_files_by_folders = Counter(
             (folder_of(path), folder_of(partner)) for path, partner in partner_by_path.items()

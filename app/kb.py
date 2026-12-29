@@ -41,14 +41,14 @@ EXCLUDED = Path(".kulmine") / "excluded.json"
 # The folders the lint skips, the archive of closed courses or projects: search still reads them.
 LINT_SKIPPED = Path(".kulmine") / "lint-skipped.json"
 EVAL = Path(".kulmine") / "search-eval.json"
-# The folder of the skill notes, at the top of the KB. Each one is a skill in the open Agent Skills format
+# The folder of the KB skills, at the top of the KB. Each one is a skill in the open Agent Skills format
 # (agentskills.io/specification): a folder with the skill's name, and in it the note `SKILL.md`.
 SKILLS = "skills"
 SKILL_FILE = "SKILL.md"
-# The folder and the form of the skill notes before they took that format, `meta-task/<name>.md`: kulmine reads a KB that
-# still has them, and `kulmine kb ai skills` (`skill_notes.py`) moves them.
+# The folder and the form of the KB skills before they took that format, `meta-task/<name>.md`: kulmine reads a KB that
+# still has them, and `kulmine kb ai skills` (`kb_skills.py`) moves them.
 OLD_SKILLS = "meta-task"
-SKILL_STAYS = f"The agent finds a skill note only in {SKILLS}, so {{name}} stays there."
+SKILL_STAYS = f"The agent finds a KB skill only in {SKILLS}, so {{name}} stays there."
 # Obsidian's own list of the folders it has opened, on macOS, Linux and Windows.
 OBSIDIAN_CONFIGS = [Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json",
                     Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "obsidian" / "obsidian.json",
@@ -254,7 +254,7 @@ def is_skill_file(note: str) -> bool:
     return len(parts) == 3 and parts[0] == SKILLS and parts[2] == SKILL_FILE
 
 
-def is_skill_note(note: str) -> bool:
+def is_kb_skill(note: str) -> bool:
     """Whether the note at this path in the KB teaches an agent to carry out one kind of task, in today's form or the old one."""
     return is_skill_file(note) or note.startswith(f"{OLD_SKILLS}/") and note.endswith(".md")
 
@@ -353,7 +353,7 @@ def term_notes(kb: Path, terms: list[dict]) -> list[dict]:
 
     def notes_named(names: list[str]) -> list[str]:
         # A term names a concept: "Skill" is no `SKILL.md`.
-        return [note for name in names for note in notes_by_name.get(comparable(name), []) if not is_skill_note(note)]
+        return [note for name in names for note in notes_by_name.get(comparable(name), []) if not is_kb_skill(note)]
 
     found = []
     for term in terms:
@@ -546,8 +546,8 @@ def short_words(skill_name: str) -> list[str]:
 
 
 def title_words(note: str) -> list[str]:
-    """The words of the note's name and folders. The folder of the skill notes says nothing about any of them."""
-    if is_skill_note(note):
+    """The words of the note's name and folders. The folder of the KB skills says nothing about any of them."""
+    if is_kb_skill(note):
         return [*words(note_name(note)), *short_words(note_name(note))]
     return words(" ".join(folders_and_name(note)))
 
@@ -951,7 +951,7 @@ def lint(kb: Path, folder: str = "") -> dict:
     def notes_naming(orphan: str) -> list[str]:
         """The other notes whose text names the orphan by its name or one of its aliases, as a whole phrase."""
         names = list(aliases_by_note.get(orphan, []))
-        if is_skill_note(orphan):
+        if is_kb_skill(orphan):
             names.append(note_name(orphan))
         # A file name several notes share (README, intro) is a folder's convention, not the name of one note.
         elif len(notes_by_name.get(comparable(Path(orphan).stem), [])) == 1:
@@ -1044,9 +1044,9 @@ def ai_command(kb: Path, options: argparse.Namespace) -> int:
             ai_copy.sync(kb, first_push=True)
             print("AI KB is the same here and on GitHub.")
         elif options.ai_command == "skills":
-            import skill_notes  # noqa: PLC0415
+            import kb_skills  # noqa: PLC0415
 
-            print(json.dumps(skill_notes.move_old_notes(kb), ensure_ascii=False, indent=2))
+            print(json.dumps(kb_skills.move_old_notes(kb), ensure_ascii=False, indent=2))
         else:
             print(ai_copy.open_copy(kb)["copy"])
     except ai_copy.Invalid as error:

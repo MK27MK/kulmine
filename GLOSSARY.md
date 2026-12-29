@@ -26,12 +26,14 @@ _Avoid_: User note, personal note
 
 **Agent Skill**:
 _Aliases_: Skill
-A folder with a `SKILL.md` file, which holds metadata (at least a `name` and a `description`) and the instructions for an agent to perform a specific task. The folder can also hold scripts, reference materials and templates. The format is an [open standard](https://agentskills.io/specification).
+A folder with a `SKILL.md` file, which holds metadata (at least a `name` and a `description`) and the instructions for an agent to perform a specific task. The folder can also hold scripts, reference materials and templates. The format is an [open standard](https://agentskills.io/specification). kulmine's plugin holds the skills for any kind of work, as harness files.
 _Avoid_: Meta-task, job, procedure, know-how, map of a job
 
+**KB skill**:
+An Agent Skill in the `skills/` folder of the KB, for one kind of task, such as creating a website.
+
 **Skill note**:
-_Aliases_: KB skill
-A note of the KB in `skills/`, at the root of its repository: an Agent Skill linked to other KB notes on its task, such as creating a website. The skills in kulmine's plugin are harness files, not skill notes.
+A note of the KB linked to a KB skill, with knowledge the task needs, such as a note on typography linked to the skill for creating a website.
 
 **Resources note**:
 _Aliases_: `0-resources`

@@ -27,7 +27,7 @@ PHASE = """## {number}. {name}
 - **Output:** one sentence.
 - **Finished when:** a reader repeats it.
 - **The user decides:** the offer.
-- **Skill notes:** none.
+- **KB skills:** none.
 - **Reopens:** none.
 """
 # A note past the length of one without phases: each phase has its own limit.
@@ -102,8 +102,8 @@ class AgentNotes(unittest.TestCase):
     def n_of_judge_calls(self) -> int:
         return len(self.judge_log.read_text().splitlines()) if self.judge_log.exists() else 0
 
-    def test_a_long_skill_note_is_sent_back_before_the_model_reads_it(self) -> None:
-        self.assertIn(f"at most {agent_notes.MAX_SKILL_NOTE_WORDS}", self.write(NOTE, LONG_NOTE))
+    def test_a_long_kb_skill_is_sent_back_before_the_model_reads_it(self) -> None:
+        self.assertIn(f"at most {agent_notes.MAX_KB_SKILL_WORDS}", self.write(NOTE, LONG_NOTE))
         self.assertEqual(self.n_of_judge_calls(), 0)
 
     def test_a_line_on_one_task_is_sent_back_until_its_words_are_gone(self) -> None:
@@ -122,7 +122,7 @@ class AgentNotes(unittest.TestCase):
         self.assertEqual(self.commit(NOTE, SHORT_NOTE), "")
         self.assertEqual(self.n_of_judge_calls(), 1)
 
-    def test_a_skill_note_without_faults_is_to_be_tried_once_a_turn(self) -> None:
+    def test_a_kb_skill_without_faults_is_to_be_tried_once_a_turn(self) -> None:
         self.write(NOTE, LONG_NOTE)
         self.assertEqual(self.reminder, "")
         self.write(NOTE, SHORT_NOTE)
@@ -157,12 +157,12 @@ class AgentNotes(unittest.TestCase):
         self.assertEqual(self.n_of_judge_calls(), 0)
 
     def test_a_note_with_phases_has_a_limit_for_each_phase(self) -> None:
-        self.assertGreater(agent_notes.n_of_words(NOTE_WITH_PHASES), agent_notes.MAX_SKILL_NOTE_WORDS)
+        self.assertGreater(agent_notes.n_of_words(NOTE_WITH_PHASES), agent_notes.MAX_KB_SKILL_WORDS)
         self.assertEqual(self.write(NOTE, NOTE_WITH_PHASES), "")
         self.assertEqual(self.n_of_judge_calls(), 1)
 
     def faults(self, markdown: str) -> list[str]:
-        return agent_notes.measured_faults(markdown, agent_notes.SKILL_NOTE, NOTE, self.copy)
+        return agent_notes.measured_faults(markdown, agent_notes.KB_SKILL, NOTE, self.copy)
 
     def test_an_incomplete_phase_is_named(self) -> None:
         faults = self.faults(NOTE_WITH_PHASES.replace("- **Finished when:** a reader repeats it.\n", "", 1))
@@ -202,7 +202,7 @@ class AgentNotes(unittest.TestCase):
         (self.copy / "skills" / "write-copy" / "SKILL.md").write_text(SHORT_NOTE)
         self.assertEqual(self.write(NOTE, linked), "")
 
-    def test_a_skill_note_in_the_old_form_or_outside_its_folder_is_sent_back(self) -> None:
+    def test_a_kb_skill_in_the_old_form_or_outside_its_folder_is_sent_back(self) -> None:
         old_note = "---\nsummary: Know-how on newsletters.\n---\n- Open with the offer.\n"
         self.assertIn("kulmine kb ai skills", self.write("meta-task/newsletters.md", old_note))
         self.assertIn("at the top of the KB", self.write("Marketing/write-newsletters/SKILL.md", SHORT_NOTE))
@@ -215,7 +215,7 @@ class AgentNotes(unittest.TestCase):
                 self.assertIn(words, " ".join(self.faults(SHORT_NOTE.replace(*change))))
         self.assertEqual(self.faults(SHORT_NOTE.replace("---\n- Open", "metadata:\n  aliases: \"mailing\"\n---\n- Open")), [])
 
-    def test_the_users_words_in_a_skill_note_are_left_alone(self) -> None:
+    def test_the_users_words_in_a_kb_skill_are_left_alone(self) -> None:
         users_note = LONG_NOTE.replace("---\n- Open", "metadata:\n  author: user\n---\n- The spring newsletter.\n- Open")
         self.assertEqual(self.write(NOTE, users_note), "")
         self.assertEqual(self.n_of_judge_calls(), 0)

@@ -1,16 +1,6 @@
 # Notes
 
-The knowledge base (KB) holds your skill notes, in your branch, and the user's knowledge notes. Its map, `0-mappa` or `0-map` at the top, gives each note its folder.
-
-## Skill notes
-
-- Follow the [rules on skill notes](../../../hooks/kb/rules.md): a hook checks the notes against them.
-- Give each choice of the task its deciding criterion, with its limits and a link to the primary source or the finished work behind it.
-- Leave out stray facts, mere preferences of the user ("prefers blue") and the steps of the learning phase.
-- Rewrite the note when a result contradicts it.
-- Write the name in the KB language, for the search, and the description in English.
-- List in `aliases`, under `metadata`, a short request for each other name of the result: `aliases: "build a website, make a landing page"`.
-- Keep `author: user` and the user's words in a skill note they wrote.
+The knowledge base (KB) holds the user's knowledge notes and, in your branch, your KB skills ([writing.md](../skills/writing.md)) with the skill notes linked to them. Its map, `0-mappa` or `0-map` at the top, gives each note its folder.
 
 ## Knowledge notes
 

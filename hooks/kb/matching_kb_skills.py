@@ -1,12 +1,12 @@
-"""Find the skill notes for the task a message asks for: the skills of the user's KB, `skills/<name>/SKILL.md`.
+"""Find the KB skills for the task a message asks for: the skills of the user's KB, `skills/<name>/SKILL.md`.
 
-A skill note's trigger is its name, its aliases (the short forms of the request) and its `description`. The text below them
+A KB skill's trigger is its name, its aliases (the short forms of the request) and its `description`. The text below them
 stays out: it speaks of every phase of the task, so its words match the messages on other tasks too. Each word of the message
 counts more the fewer triggers hold it, by the inverse document frequency of BM25 (the standard full-text relevance
 formula), and more in the name than in the description.
 
 That count alone misses the shortest requests: the triggers of a field share its main word, so the "sito" of "fammi un sito"
-tells no task from another. A skill note therefore scores as if named when the message asks for the result of its task
+tells no task from another. A KB skill therefore scores as if named when the message asks for the result of its task
 (`asked_results`).
 """
 
@@ -24,7 +24,7 @@ import note_text  # noqa: E402
 from agent_notes import ai_copy  # noqa: E402
 from asked_results import CHANGING, HANDLING, INFINITIVE, MAKING, asked_results, made_result, objects_of  # noqa: E402
 
-N_OF_SKILL_NOTES = 3
+N_OF_KB_SKILLS = 3
 NAME_WEIGHT, ALIAS_WEIGHT, DESCRIPTION_WEIGHT = 3, 2, 1
 # The words every description opens with.
 USE_WHEN = re.compile(r"^use when\b", re.IGNORECASE)
@@ -34,7 +34,7 @@ ASKED_RESULT_WEIGHT = NAME_WEIGHT
 CHANGED_WORD_FACTOR = 2
 # The score of a match in units of a word only one trigger holds. One word of a longer alias or of the description ("add", "test") is
 # too weak to pick a task: a match needs a word of the name or several others. The list at the start of the session
-# (`show_skill_notes.py`) covers the tasks these words miss.
+# (`show_kb_skills.py`) covers the tasks these words miss.
 MIN_WEIGHT = 2.3
 MIN_SHARE_OF_BEST = 0.5
 VOWELS = "aeiouàèéìòù"
@@ -116,14 +116,14 @@ def own_verbs(note: Path) -> set[str]:
     return word_forms(" ".join(verb for verb in verbs if not MAKING.fullmatch(verb)))
 
 
-def every_skill_note(connected_kb: Path) -> list[Path]:
-    """The skill notes of the KB by name, the ones in the old form too. The agent keeps them up to date in its branch: its
+def every_kb_skill(connected_kb: Path) -> list[Path]:
+    """The KB skills of the KB by name, the ones in the old form too. The agent keeps them up to date in its branch: its
     version of one replaces the user's, and a note moved to today's form replaces the old one."""
     note_by_name: dict[str, Path] = {}
     name_by_id: dict[str, str] = {}
     for folder in (connected_kb, ai_copy.copy_path(connected_kb)):
         paths = [path for skills in (kb.OLD_SKILLS, kb.SKILLS) if (folder / skills).is_dir()
-                 for path in kb.notes(folder, skills) if kb.is_skill_note(path)]
+                 for path in kb.notes(folder, skills) if kb.is_kb_skill(path)]
         for path in paths:
             name = note_text.skill_name(kb.note_name(path)) or path
             if note_id := note_text.id_of(path, (folder / path).read_text(encoding="utf-8", errors="replace")):
@@ -139,9 +139,9 @@ def line_of(note: Path) -> str:
     return f"- {note}" + (f": {note_summary}" if note_summary else "")
 
 
-def skill_notes_on(connected_kb: Path, message: str) -> list[Path]:
-    """The skill notes for the task the message asks for, best first."""
-    weights_by_note = {note: weight_by_word(note) for note in every_skill_note(connected_kb)}
+def kb_skills_on(connected_kb: Path, message: str) -> list[Path]:
+    """The KB skills for the task the message asks for, best first."""
+    weights_by_note = {note: weight_by_word(note) for note in every_kb_skill(connected_kb)}
     message = LOCATION_QUESTION.sub(" ", CODE_NAME.sub(" ", message))
 
     def object_forms(is_verb: Callable[[str], object]) -> set[str]:
@@ -171,4 +171,4 @@ def skill_notes_on(connected_kb: Path, message: str) -> list[Path]:
         for note, weights in weights_by_note.items()}
     min_score = max(MIN_WEIGHT * rarity(1), max(score_by_note.values(), default=0) * MIN_SHARE_OF_BEST)
     ranked_notes = sorted(score_by_note, key=lambda note: (-score_by_note[note], note))
-    return [note for note in ranked_notes if score_by_note[note] >= min_score][:N_OF_SKILL_NOTES]
+    return [note for note in ranked_notes if score_by_note[note] >= min_score][:N_OF_KB_SKILLS]

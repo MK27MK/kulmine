@@ -2,9 +2,9 @@
 
 The agent writes them for itself in its own branch of the user's knowledge base (KB).
 
-## Skill notes
+## KB skills
 
-A skill note teaches an agent one kind of task: a folder in `skills/`, at the top of the KB, with a `SKILL.md` in the [Agent Skills format](https://agentskills.io/specification). Its reader starts the next such task for another client, and knows the field's common practice.
+A KB skill teaches an agent one kind of task: a folder in `skills/`, at the top of the KB, with a `SKILL.md` in the [Agent Skills format](https://agentskills.io/specification). Its reader starts the next such task for another client, and knows the field's common practice.
 
 - `KB001` Name the folder in lowercase letters, digits and hyphens, with the words of a request for the task: `skills/create-website/SKILL.md`.
 - `KB002` Repeat the folder's name in `name`.
@@ -13,13 +13,13 @@ A skill note teaches an agent one kind of task: a folder in `skills/`, at the to
 - `KB005` Put any other field under `metadata`, as a string.
 - `KB006` Generalize each criterion from its original task: leave out the client, the material, the votes and the defects, and keep a number only as a threshold for every task.
 - `KB009` Link the KB notes the task needs, and only notes that exist.
-- `KB010` Keep a skill note without phases within 400 words.
+- `KB010` Keep a KB skill without phases within 400 words.
 
 ### Phases
 
-The skill note of a task with several phases has a numbered heading for each phase, like `## 2. Structure`.
+The KB skill of a task with several phases has a numbered heading for each phase, like `## 2. Structure`.
 
-- `KB011` Open each phase with six bullets, each with a bold label in the KB language: questions, output, finishing condition, user decisions, links to the smaller skill notes it reuses, and the earlier phases it can reopen, each with the finding that reopens the phase.
+- `KB011` Open each phase with six bullets, each with a bold label in the KB language: questions, output, finishing condition, user decisions, links to the smaller KB skills it reuses, and the earlier phases it can reopen, each with the finding that reopens the phase.
 - `KB012` Give every phase the same six labels, in the same order, with "none" in an empty one.
 - `KB017` Keep each phase within 150 words, and the text outside the phases within 200.
 

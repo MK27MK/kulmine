@@ -33,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
-sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "review" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "instructing-agents" / "scripts"))
 import settings  # noqa: E402
 from hook_rules import CHAT, CODING, COMMITS, WRITING, source_text, without_ids  # noqa: E402
 from repository import checkout  # noqa: E402

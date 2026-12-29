@@ -36,7 +36,7 @@ class Judges(unittest.TestCase):
         self.assertIn("CHAT030", judges.source_text(judges.PAGE))
 
     def test_the_text_judges_ask_for_quotes(self) -> None:
-        for judge in (judges.EDIT_JUDGE, judges.SKILL_NOTE_JUDGE, judges.PUBLISH_JUDGE):
+        for judge in (judges.EDIT_JUDGE, judges.KB_SKILL_JUDGE, judges.PUBLISH_JUDGE):
             self.assertIn("`quote`", judges.judge_prompt(judge))
 
     def test_the_text_judges_let_a_known_id_pass_without_a_definition(self) -> None:

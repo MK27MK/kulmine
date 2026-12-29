@@ -35,7 +35,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/review/scripts",
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/instructing-agents/scripts",
                                                     "skills/config/scripts", "skills/pages/scripts")]
 import kb  # noqa: E402
 import repository  # noqa: E402

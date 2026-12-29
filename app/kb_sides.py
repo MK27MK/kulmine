@@ -52,7 +52,7 @@ N_OF_SAVES_BEFORE_REFUSAL = 3
 
 
 def stem_of(path: str) -> str:
-    """The name the user reads: a note without its extension, any other file with it, a skill note by its skill's name."""
+    """The name the user reads: a note without its extension, any other file with it, a KB skill by its skill's name."""
     name = name_of(kb_module.shown_path(path))
     return name.rpartition(".")[0] if name.casefold().endswith(kb_version.NOTE_SUFFIXES) else name
 
@@ -517,7 +517,7 @@ class KBSides:
             n_of_relinked_notes = self._move_folders(draft, {path: new_path}) if is_folder \
                 else self._move_file(draft, path, new_path)
             steps = [*draft.steps, *(self._settings_steps({path: new_path}) if side == MINE else [])]
-            label = f"Made {stem_of(path)} the skill note {stem_of(new_path)}" if kb_module.is_skill_file(new_path) \
+            label = f"Made {stem_of(path)} the KB skill {stem_of(new_path)}" if kb_module.is_skill_file(new_path) \
                 else place_label(path, new_path, is_folder)
             label += relinking_label(n_of_relinked_notes)
             return self._run(Change(label, steps, "" if is_folder else key))

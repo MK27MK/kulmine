@@ -129,7 +129,7 @@ class KbHooks(unittest.TestCase):
         paths = [line[2:].split(".md")[0] + ".md" for line in context.splitlines() if line.startswith("- /")]
         return [kb.note_name("/".join(Path(path).parts[-3:])) for path in paths]
 
-    def write_skill_note(self, name: str, description: str = "", aliases: str = "", text: str = "Fasi.", folder: Path | None = None) -> Path:
+    def write_kb_skill(self, name: str, description: str = "", aliases: str = "", text: str = "Fasi.", folder: Path | None = None) -> Path:
         """Write the note as `kulmine kb ai skills` leaves it: `creare un logo` is `skills/creare-un-logo/SKILL.md`."""
         folder_name = name.lower().replace(" ", "-")
         note = (folder or self.kb) / "skills" / folder_name / "SKILL.md"
@@ -138,33 +138,33 @@ class KbHooks(unittest.TestCase):
         return note
 
     def write_logo_notes(self):
-        self.write_skill_note("creare un logo", "creating a logo.", "fammi un logo", "Parti dalla sagoma.")
+        self.write_kb_skill("creare un logo", "creating a logo.", "fammi un logo", "Parti dalla sagoma.")
         (self.kb / "Design").mkdir()
         (self.kb / "Design" / "Psicologia dei colori.md").write_text("Il rosso di un logo attira, il blu di un logo rassicura.")
         (self.kb / "Design" / "Gestalt.md").write_text("La mente completa la sagoma di un logo: chiusura e vicinanza.")
         self.connect()
 
-    def test_a_task_gets_its_skill_note_first_and_only_the_notes_it_names(self):
+    def test_a_task_gets_its_kb_skill_first_and_only_the_notes_it_names(self):
         self.write_logo_notes()
         self.assertEqual(self.listed_notes("fammi un logo per la mia pasticceria"), ["creare un logo"])
         self.assertEqual(self.listed_notes("puoi creare un logo con la sagoma di una torta?"), ["creare un logo"])
         self.assertEqual(self.listed_notes("fammi un logo che segua la psicologia dei colori"),
                          ["creare un logo", "Psicologia dei colori"])
 
-    def test_a_skill_note_answers_to_the_forms_of_its_request_and_to_no_other_task(self):
+    def test_a_kb_skill_answers_to_the_forms_of_its_request_and_to_no_other_task(self):
         self.write_logo_notes()
-        self.write_skill_note("scrivere copy", "writing the texts of a website.", "riscrivi i titoli, claim",
+        self.write_kb_skill("scrivere copy", "writing the texts of a website.", "riscrivi i titoli, claim",
                               "Se c'\u00e8 un logo, il testo lo segue.")
-        for prompt, skill_notes in (("rifai i loghi dei tre clienti", ["creare un logo"]),
+        for prompt, kb_skills in (("rifai i loghi dei tre clienti", ["creare un logo"]),
                                     ("riscrivi il titolo della pagina", ["scrivere copy"]),
                                     ("fammi un claim per la pasticceria", ["scrivere copy"]),
                                     # One word of a longer alias is too common to pick a task.
                                     ("aggiungi un titolo al grafico dei rendimenti", []),
                                     ("lancia i test e committa", []), ("aggiorna le dipendenze del progetto", [])):
             self.assertEqual([note for note in self.listed_notes(prompt) if note in ("creare un logo", "scrivere copy")],
-                             skill_notes, prompt)
+                             kb_skills, prompt)
 
-    def test_a_request_for_the_result_of_a_task_finds_its_skill_note_though_the_field_shares_the_word(self):
+    def test_a_request_for_the_result_of_a_task_finds_its_kb_skill_though_the_field_shares_the_word(self):
         self.write_logo_notes()
         for task_name, description, aliases in (
                 ("creare sito web", "creating a website.", "fare un sito, build a website, landing page"),
@@ -172,36 +172,36 @@ class KbHooks(unittest.TestCase):
                 ("progettare UX", "designing the use of a website.", "struttura di un sito, menu di navigazione"),
                 ("fare SEO", "getting a website found on Google.", "indicizzazione di un sito"),
                 ("scrivere copy", "writing the texts of a website.", "scrivere i testi di un sito, scrivi un annuncio")):
-            self.write_skill_note(task_name, description, aliases)
+            self.write_kb_skill(task_name, description, aliases)
         for prompt in ("fammi un sito", "fare un sito", "devo fare un sito per un ristorante, da zero, che converta", "mi serve un sito",
                        "voglio un sito da 20k che converta", "rifai il sito", "ho bisogno di un nuovo sito", "make a website",
                        "rifai da zero il sito", "il sito va rifatto", "Il sito è vecchio. Rifacciamolo", "sito per idraulico",
                        "partiamo col sito", "tiriamo su un sito", "put together a website for the bar", "crea una landing page"):
             self.assertEqual(self.listed_notes(prompt)[:1], ["creare sito web"], prompt)
-        for prompt, skill_note in (("fammi due varianti di annuncio", "scrivere copy"), ("riordina il menu del sito", "progettare ux"),
+        for prompt, kb_skill in (("fammi due varianti di annuncio", "scrivere copy"), ("riordina il menu del sito", "progettare ux"),
                                   ("l'interfaccia è brutta, rendila elegante", "progettare ui")):
-            self.assertEqual(self.listed_notes(prompt)[:1], [skill_note], prompt)
+            self.assertEqual(self.listed_notes(prompt)[:1], [kb_skill], prompt)
         for prompt in ("fai un backup del sito", "voglio vedere il sito", "il sito è lento", "pubblica il sito", "make the website faster",
                        "scrivi i test del componente", "rinomina il logo in brand", "logo.png non si carica", "apri il progetto"):
             self.assertEqual([note for note in self.listed_notes(prompt) if note.startswith(("creare", "progettare", "fare", "scrivere"))],
                              [], prompt)
 
-    def test_the_verb_of_a_task_outranks_its_object_and_a_bug_report_opens_no_skill_note(self):
+    def test_the_verb_of_a_task_outranks_its_object_and_a_bug_report_opens_no_kb_skill(self):
         self.write_logo_notes()
         for task_name, aliases in (("animare interfacce", "animate, animazioni"), ("creare sito web", "fare un sito, crea un ecommerce"),
                                   ("progettare UI", "redesign, stile di un sito"), ("scrivere copy", "write an ad")):
-            self.write_skill_note(task_name, aliases=aliases)
-        for prompt, skill_note in (("animate the logo", "animare interfacce"), ("anima il logo", "animare interfacce"),
+            self.write_kb_skill(task_name, aliases=aliases)
+        for prompt, kb_skill in (("animate the logo", "animare interfacce"), ("anima il logo", "animare interfacce"),
                                   ("build an e-commerce site", "creare sito web"), ("mi fai un sitarello per il bar?", "creare sito web"),
                                   ("redesign the dashboard", "progettare ui"), ("redesign the logo", "creare un logo"),
                                   ("write a Facebook ad for my course", "scrivere copy")):
-            self.assertEqual(self.listed_notes(prompt)[:1], [skill_note], prompt)
+            self.assertEqual(self.listed_notes(prompt)[:1], [kb_skill], prompt)
         for prompt in ("il logo non si carica in produzione", "test_logo_upload va aggiornato", "in quale cartella sta il logo?",
                        "apri il file del logo", "scrivi una mail ad Anna"):
             self.assertNotIn("creare un logo", self.listed_notes(prompt), prompt)
             self.assertNotIn("scrivere copy", self.listed_notes(prompt), prompt)
 
-    def test_a_request_in_other_words_gets_the_names_of_the_skill_notes(self):
+    def test_a_request_in_other_words_gets_the_names_of_the_kb_skills(self):
         def context(prompt: str) -> str:
             return self.run_hook("search_kb.py", {"hook_event_name": "UserPromptSubmit", "prompt": prompt})
 
@@ -236,7 +236,7 @@ class KbHooks(unittest.TestCase):
         for prompt in ("vorrei capire come la mente completa la sagoma", "parlami della mente che completa la sagoma",
                        "Ciao! Come completa la sagoma la mente?", "Sto studiando design. Come completa la sagoma la mente?"):
             self.assertEqual(self.listed_notes(prompt), ["Gestalt"], prompt)
-        # A skill note for the subject of the sentence before keeps the note too.
+        # A KB skill for the subject of the sentence before keeps the note too.
         for question in ("Come completa la sagoma la mente?", "Parlami della mente che completa la sagoma.",
                          "Prima spiegami come la mente completa la sagoma.", "Non mi è chiaro come la mente completa la sagoma."):
             self.assertIn("Gestalt", self.listed_notes(f"Ho finito il logo. {question}"), question)
@@ -260,22 +260,22 @@ class KbHooks(unittest.TestCase):
 
     def test_a_name_of_two_capital_letters_answers_to_small_ones(self):
         self.write_logo_notes()
-        self.write_skill_note("progettare UI", "designing the look of an app.", text="La griglia.")
+        self.write_kb_skill("progettare UI", "designing the look of an app.", text="La griglia.")
         self.assertEqual(self.listed_notes("rivedi la ui/ux dell'app"), ["progettare ui"])
 
-    def test_a_session_starts_with_the_skill_notes_and_when_to_use_each(self):
+    def test_a_session_starts_with_the_kb_skills_and_when_to_use_each(self):
         start = {"hook_event_name": "SessionStart", "source": "startup"}
-        self.assertEqual(self.run_hook("show_skill_notes.py", start), "")
+        self.assertEqual(self.run_hook("show_kb_skills.py", start), "")
         self.connect()
-        self.assertEqual(self.run_hook("show_skill_notes.py", start), "")
+        self.assertEqual(self.run_hook("show_kb_skills.py", start), "")
         self.write_logo_notes()
-        own_note = self.write_skill_note("scrivere copy", "writing the texts of a website.", folder=self.base / "Notes-ai")
-        context = json.loads(self.run_hook("show_skill_notes.py", start))["hookSpecificOutput"]["additionalContext"]
+        own_note = self.write_kb_skill("scrivere copy", "writing the texts of a website.", folder=self.base / "Notes-ai")
+        context = json.loads(self.run_hook("show_kb_skills.py", start))["hookSpecificOutput"]["additionalContext"]
         self.assertIn(f"- {self.kb / 'skills' / 'creare-un-logo' / 'SKILL.md'}: Use when creating a logo.", context)
         self.assertIn(f"- {own_note}: Use when writing the texts of a website.", context)
         self.assertNotIn("Gestalt", context)
 
-    def test_a_skill_note_in_the_old_form_counts_until_its_moved_version_replaces_it(self):
+    def test_a_kb_skill_in_the_old_form_counts_until_its_moved_version_replaces_it(self):
         start = {"hook_event_name": "SessionStart", "source": "startup"}
         self.connect()
         old_notes = [self.kb / "meta-task" / f"{name}.md" for name in ("creare un logo", "fare SEO")]
@@ -283,16 +283,16 @@ class KbHooks(unittest.TestCase):
         for old_note, note_id in zip(old_notes, ("53hdy96cwnnz", "7y2gqdksz77b")):
             old_note.write_text(f"---\nsummary: Know-how su {old_note.stem}.\naliases: [{old_note.stem} bene]\nid: {note_id}\n---\nFasi.")
         self.assertEqual(self.listed_notes("creare un logo"), ["creare un logo"])
-        self.assertIn(f"- {old_notes[0]}: Know-how su creare un logo.", self.run_hook("show_skill_notes.py", start))
+        self.assertIn(f"- {old_notes[0]}: Know-how su creare un logo.", self.run_hook("show_kb_skills.py", start))
         copy = self.base / "Notes-ai"
-        same_name = self.write_skill_note("creare un logo", "creating a logo.", folder=copy)
-        same_id = self.write_skill_note("farsi trovare", "doing SEO.", folder=copy)
+        same_name = self.write_kb_skill("creare un logo", "creating a logo.", folder=copy)
+        same_id = self.write_kb_skill("farsi trovare", "doing SEO.", folder=copy)
         same_id.write_text(same_id.read_text().replace("metadata:\n", 'metadata:\n  id: "7y2gqdksz77b"\n'))
-        context = json.loads(self.run_hook("show_skill_notes.py", start))["hookSpecificOutput"]["additionalContext"]
+        context = json.loads(self.run_hook("show_kb_skills.py", start))["hookSpecificOutput"]["additionalContext"]
         self.assertEqual([line for line in context.splitlines() if line.startswith("- ")],
                          [f"- {same_name}: Use when creating a logo.", f"- {same_id}: Use when doing SEO."])
 
-    def test_a_task_whose_skill_note_links_its_resources_gets_no_others(self):
+    def test_a_task_whose_kb_skill_links_its_resources_gets_no_others(self):
         self.write_logo_notes()
         (self.kb / "Design" / "0-resources.md").write_text("| Resource | Use | Phase |")
         prompt = "fammi un logo che segua la psicologia dei colori"
@@ -301,7 +301,7 @@ class KbHooks(unittest.TestCase):
             note.write("\nEsempi: [[Design/0-resources|risorse]].")
         self.assertNotIn("0-resources", self.listed_notes(prompt))
 
-    def test_a_question_gets_the_notes_on_the_concept_before_the_skill_notes(self):
+    def test_a_question_gets_the_notes_on_the_concept_before_the_kb_skills(self):
         self.write_logo_notes()
         for prompt in ("perché la mente completa la sagoma di un logo?", "spiegami come la mente completa la sagoma di un logo"):
             notes = self.listed_notes(prompt)
