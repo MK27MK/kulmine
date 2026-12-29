@@ -14,7 +14,9 @@ Choose the cases with the user, from the kind of work they do, and keep them fro
 
 Build each case twice, once by the candidate and once without any skill, each by its own agent. Give both the same brief, materials, tools and limits, and the model and effort in skill `metadata`, which you pass when you start each agent, so the skill is the only difference. Assign the two results of a case to neutral folders at random.
 
-Before you read any score, check in each agent transcript its model and the files it opened: a result of the agent without the skill that read the KB is void.
+Keep the brief for the builders in a file of the training folder and send it word for word to both, except for one line that names the skill or tells the agent to work without the KB. Put in it the case, the delivery and the tools, and leave out advice on the work, the criteria of the judges and the faults to avoid: an instruction both agents receive erases the difference the skill has to make.
+
+Before you read any score, check in each agent transcript its model, the files it opened and the text it received: a result of the agent without the skill is void when words of the skill or of the user's notes reached it. Record the check in the log, with the hooks that corrected the builders' files, since they act on both results.
 
 ## Judges
 
