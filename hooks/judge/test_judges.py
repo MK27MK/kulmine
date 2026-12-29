@@ -15,8 +15,7 @@ from hook_rules import ids_in  # noqa: E402
 class Judges(unittest.TestCase):
     def test_judges_read_only_the_hooks_rules(self) -> None:
         sources = {source.partition("#")[0] for judge in judges.JUDGES for source in judge["sources"]}
-        self.assertEqual(sources, {"hooks/chat/rules.md", "hooks/instructions/rules.md", "hooks/kb/rules.md",
-                                   "hooks/writing/rules.md"})
+        self.assertEqual(sources, {"hooks/chat/rules.md", "hooks/instructions/rules.md", "hooks/writing/rules.md"})
 
     def test_the_stop_judges_rewrites_keep_within_the_code_limits(self) -> None:
         prompt = judges.judge_prompt(judges.STOP_JUDGE)
@@ -36,7 +35,7 @@ class Judges(unittest.TestCase):
         self.assertIn("CHAT030", judges.source_text(judges.PAGE))
 
     def test_the_text_judges_ask_for_quotes(self) -> None:
-        for judge in (judges.EDIT_JUDGE, judges.KB_SKILL_JUDGE, judges.PUBLISH_JUDGE):
+        for judge in (judges.EDIT_JUDGE, judges.PUBLISH_JUDGE):
             self.assertIn("`quote`", judges.judge_prompt(judge))
 
     def test_the_text_judges_let_a_known_id_pass_without_a_definition(self) -> None:

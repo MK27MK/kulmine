@@ -52,9 +52,8 @@
             {
               "file": "hooks/kb/check_agent_notes.py",
               "name": "Check notes in AI KB",
-              "says": "Sends back a note in AI KB that is too long, a KB skill outside the Agent Skills format or with an incomplete phase, or one a model finds useful for one task only.",
+              "says": "Sends back a KB skill in AI KB outside the Agent Skills format or with a link to a missing note, and a resource with a long use.",
               "rules": ["hooks/kb/rules.md#Agent's notes in the KB"],
-              "has_model": true,
               "files": ["hooks/kb/agent_notes.py", "hooks/kb/rules.md"]
             }
           ]

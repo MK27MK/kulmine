@@ -21,19 +21,7 @@ NOTE = "skills/write-newsletters/SKILL.md"
 FRONTMATTER = "---\nname: write-newsletters\ndescription: Use when writing a newsletter.\n---\n"
 SHORT_NOTE = FRONTMATTER + "- Open with the offer.\n"
 LONG_NOTE = SHORT_NOTE + "- Keep the offer in the first line.\n" * 60
-PHASE = """## {number}. {name}
-
-- **Questions:** who reads it?
-- **Output:** one sentence.
-- **Finished when:** a reader repeats it.
-- **The user decides:** the offer.
-- **KB skills:** none.
-- **Reopens:** none.
-"""
-# A note past the length of one without phases: each phase has its own limit.
-NOTE_WITH_PHASES = (FRONTMATTER + 'Any phase reopens an earlier one.\n\n'
-           + "\n".join(PHASE.format(number=number, name=name) + "- Keep the offer in the first line.\n" * 12
-                       for number, name in enumerate(["Message", "Structure", "Copy", "Sending", "Results"], 1)))
+BADLY_NAMED_NOTE = SHORT_NOTE.replace("name: write-newsletters", "name: Newsletters")
 RESOURCES = ("---\nsummary: Tools for newsletters.\n---\n## Tools\n\n| Tool | Use | Phase |\n| --- | --- | --- |\n"
              "| [Mailer](https://example.com/a) | {use} | Sending |\n")
 
@@ -102,35 +90,15 @@ class AgentNotes(unittest.TestCase):
     def n_of_judge_calls(self) -> int:
         return len(self.judge_log.read_text().splitlines()) if self.judge_log.exists() else 0
 
-    def test_a_long_kb_skill_is_sent_back_before_the_model_reads_it(self) -> None:
-        self.assertIn(f"at most {agent_notes.MAX_KB_SKILL_WORDS}", self.write(NOTE, LONG_NOTE))
+    def test_a_kb_skill_of_any_length_and_form_passes_without_a_model(self) -> None:
+        one_task_note = LONG_NOTE + "## Cases\n\nThe spring newsletter sold 40 tickets.\n" + "A long story. " * 400
+        self.assertEqual(self.write(NOTE, one_task_note), "")
+        self.assertEqual(self.reminder, "")
         self.assertEqual(self.n_of_judge_calls(), 0)
 
-    def test_a_line_on_one_task_is_sent_back_until_its_words_are_gone(self) -> None:
-        one_task_note = SHORT_NOTE + "- The spring newsletter sold 40 tickets.\n"
-        self.assertIn("The spring newsletter", self.write(NOTE, one_task_note))
-        self.assertIn("The spring newsletter", self.write(NOTE, one_task_note + "- Close with one link.\n"))
-        self.assertEqual(self.write(NOTE, SHORT_NOTE), "")
-        self.assertEqual(self.n_of_judge_calls(), 1)
-
     def test_a_note_a_script_wrote_is_checked_when_it_is_committed(self) -> None:
-        self.assertIn("write-newsletters", self.commit(NOTE, LONG_NOTE))
+        self.assertIn("write-newsletters", self.commit(NOTE, BADLY_NAMED_NOTE))
         self.assertEqual(self.commit(NOTE, SHORT_NOTE), "")
-
-    def test_the_commit_of_a_checked_note_checks_nothing_again(self) -> None:
-        self.write(NOTE, SHORT_NOTE)
-        self.assertEqual(self.commit(NOTE, SHORT_NOTE), "")
-        self.assertEqual(self.n_of_judge_calls(), 1)
-
-    def test_a_kb_skill_without_faults_is_to_be_tried_once_a_turn(self) -> None:
-        self.write(NOTE, LONG_NOTE)
-        self.assertEqual(self.reminder, "")
-        self.write(NOTE, SHORT_NOTE)
-        self.assertIn("try it on another task", self.reminder)
-        self.write(NOTE, SHORT_NOTE + "- Close with one link.\n")
-        self.assertEqual(self.reminder, "")
-        self.write("0-resources.md", RESOURCES.format(use="Send to a list."))
-        self.assertEqual(self.reminder, "")
 
     def test_a_long_use_is_sent_back_with_its_resource(self) -> None:
         self.assertIn("Mailer (30)", self.write("0-resources.md", RESOURCES.format(use="word " * 30)))
@@ -139,11 +107,11 @@ class AgentNotes(unittest.TestCase):
 
     def test_the_users_notes_are_left_alone(self) -> None:
         self.assertEqual(self.write("Diary.md", "The spring newsletter. " * 200), "")
-        self.assertEqual(self.write(NOTE, LONG_NOTE, self.kb), "")
+        self.assertEqual(self.write(NOTE, BADLY_NAMED_NOTE, self.kb), "")
         self.assertEqual(self.n_of_judge_calls(), 0)
 
     def test_the_blocks_on_a_note_end(self) -> None:
-        reasons = [self.write(NOTE, LONG_NOTE + "- One more.\n" * n_of_lines) for n_of_lines in range(6)]
+        reasons = [self.write(NOTE, BADLY_NAMED_NOTE + "- One more.\n" * n_of_lines) for n_of_lines in range(6)]
         self.assertEqual([bool(reason) for reason in reasons], [True] * 3 + [False] * 3)
 
     def test_the_judge_of_the_writing_rules_skips_the_agents_notes(self) -> None:
@@ -156,44 +124,8 @@ class AgentNotes(unittest.TestCase):
                        capture_output=True, text=True, check=True, env=self.env)
         self.assertEqual(self.n_of_judge_calls(), 0)
 
-    def test_a_note_with_phases_has_a_limit_for_each_phase(self) -> None:
-        self.assertGreater(agent_notes.n_of_words(NOTE_WITH_PHASES), agent_notes.MAX_KB_SKILL_WORDS)
-        self.assertEqual(self.write(NOTE, NOTE_WITH_PHASES), "")
-        self.assertEqual(self.n_of_judge_calls(), 1)
-
     def faults(self, markdown: str) -> list[str]:
         return agent_notes.measured_faults(markdown, agent_notes.KB_SKILL, NOTE, self.copy)
-
-    def test_an_incomplete_phase_is_named(self) -> None:
-        faults = self.faults(NOTE_WITH_PHASES.replace("- **Finished when:** a reader repeats it.\n", "", 1))
-        self.assertEqual(len(faults), 1)
-        self.assertIn('"1. Message" needs six bullets', faults[0])
-
-    def test_a_further_bullet_leaves_a_lost_one_visible(self) -> None:
-        decision = "- **The user decides:** the offer.\n"
-        without_decisions = NOTE_WITH_PHASES.replace(decision, "")
-        self.assertEqual(len(self.faults(without_decisions)), 5)
-        phase_break = "## 2. Structure"
-        first_phase, later_phases = NOTE_WITH_PHASES.split(phase_break)
-        reopens = "- **Reopens:** none.\n"
-        later_phases = later_phases.replace(decision, "", 1).replace(reopens, reopens + "- **Note:** one.\n", 1)
-        faults = self.faults(first_phase + phase_break + later_phases)
-        self.assertEqual(len(faults), 1)
-        self.assertIn('"2. Structure" opens with the labels', faults[0])
-
-    def test_a_phase_opens_with_its_questions(self) -> None:
-        faults = self.faults(NOTE_WITH_PHASES.replace("who reads it?", "the readers.", 1))
-        self.assertEqual(faults, [agent_notes.NO_QUESTION.format(phase="1. Message")])
-
-    def test_a_bullet_can_run_on_the_lines_below_it(self) -> None:
-        self.assertEqual(self.faults(NOTE_WITH_PHASES.replace("who reads it?", "the readers:\n  - who are they?")), [])
-
-    def test_a_long_phase_and_a_long_text_outside_the_phases_are_named(self) -> None:
-        long_text = "word " * (agent_notes.MAX_WORDS_OUTSIDE_PHASES + 1)
-        [phase_fault] = self.faults(f"{NOTE_WITH_PHASES}\n{long_text}\n")
-        self.assertIn('"5. Results" has', phase_fault)
-        [outside_fault] = self.faults(f"{NOTE_WITH_PHASES}\n## Sources\n\n{long_text}\n")
-        self.assertIn("outside its phases", outside_fault)
 
     def test_a_link_to_a_missing_note_is_named_until_the_note_exists(self) -> None:
         linked = SHORT_NOTE + "- Write the subject line by [[skills/write-copy/SKILL|copywriting]].\n"
