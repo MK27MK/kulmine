@@ -415,8 +415,7 @@ export class NotePane {
       label: `Text in ${NAME[side]}`,
       onChange: body => { if (!isReceiving) part.typed(body); },
       onLink: (link, isByKey) => screen.follow(link, side, pathOf(), isByKey),
-      onAddress: address => /^\s*(javascript|data|vbscript):/i.test(address) ? toast("This link runs code, so it stays closed.")
-        : openAddress(address).catch(error => toast(error.message)),
+      onAddress: address => openAddress(address).catch(error => toast(error.message)),
       resolveImage: target => this.imageAddress(side, pathOf(), target),
       onFile: async file => {
         try {

@@ -6,6 +6,7 @@ import {differences} from "/note_changes.js";
 import {drawLines} from "/note_drawing.js";
 import {drawHtml, entityElement, htmlBlocks, htmlStyles, imageAddress, imageElement, inlineHtml, markOfTag, withoutBlocks} from "/note_html.js";
 import {forgetPlaces} from "/note_lines.js";
+import {addressOfText, describeLink, linkAttributes, linkHandlers} from "/note_links.js";
 
 const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
@@ -134,20 +135,6 @@ function wikilinkOf([whole, note, part = "", alias = ""]) {
   return {target, part: names.join("#"), alias: alias.trim(), embed: whole.startsWith("!"),
     label: alias.trim() || [target, ...names].filter(Boolean).join(" > ")};
 }
-
-// The note a markdown link leads to, `[text](Folder/Note.md#Heading)`; null for an address of the web.
-function noteLinkOf(url) {
-  if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(url)) return null;
-  const [note, ...names] = url.replace(/^<|>$/g, "").replace(/%[\da-f]{2}/gi, code => {
-    try { return decodeURIComponent(code); } catch { return code; }
-  }).split("#");
-  return {target: note.replace(/\.md$/i, ""), part: names.join("#"), address: url.replace(/^<|>$/g, "")};
-}
-
-// The attributes that let the click handler open a link, and name its note when the text says something else. A markdown link
-// keeps its address too: in a project's file it is a path from the file's folder.
-const linkAttributes = ({target, part, address}) =>
-  ({"data-target": target, "data-part": part, ...(address && {"data-href": address}), title: `Open ${[target, part.replaceAll("#", " > ")].filter(Boolean).join(" > ")}`});
 
 function wikilinkElement(link) {
   const element = document.createElement("span");
@@ -378,12 +365,6 @@ class HtmlWidget extends DrawingWidget {
   }
   // The summary of a `<details>` opens it, and any other click puts the cursor in the HTML.
   ignoreEvent({target}) { return Boolean(target.closest?.("summary")) && !target.closest("[data-href], .k-md-wikilink"); }
-}
-
-/** The class and the attributes of a link of the HTML, in the form of the links of the markdown. */
-function describeLink(address) {
-  const note = noteLinkOf(address);
-  return note ? {className: "k-md-link k-md-wikilink", attributes: linkAttributes(note)} : {className: "k-md-link", attributes: {"data-href": address}};
 }
 
 class EntityWidget extends WidgetType {
@@ -665,7 +646,9 @@ function buildDecorations(state) {
       return false;
     }
     if (name === "URL" && node.node.parent && !["Link", "Image"].includes(node.node.parent.name)) {
-      ranges.push(Decoration.mark({class: "k-md-link", attributes: {"data-href": state.doc.sliceString(from, to)}}).range(from, to));
+      const {className, attributes} = describeLink(addressOfText(state.doc.sliceString(from, to)));
+      if (editing(from, to)) mark(from, to, className);
+      else ranges.push(Decoration.mark({class: className, attributes}).range(from, to));
       return;
     }
     if (name === "Escape" && !editing(from, to)) hide(from, from + 1);
@@ -698,7 +681,7 @@ function buildDecorations(state) {
   for (const {kind, tag, from, to, textFrom, textTo, token, tags: pairOfTags} of tags) {
     const isEdited = editing(from, to);
     if (kind === "around") {
-      const {class: className, ...spec} = markOfTag(token, describeLink);
+      const {class: className, ...spec} = markOfTag(token, isEdited ? () => ({className: "k-md-link", attributes: {}}) : describeLink);
       markAround(textFrom, textTo, className ? {...spec, class: className} : spec);
       for (const written of pairOfTags) isEdited ? mark(written.from, written.to, "k-md-syntax") : hide(written.from, written.to);
     } else if (isEdited || kind === "written") mark(from, to, "k-md-syntax");
@@ -797,6 +780,7 @@ export const theme = EditorView.theme({
   ".k-md-code": {fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "13px",
     backgroundColor: "color-mix(in srgb, currentColor 8%, transparent)", borderRadius: "4px", padding: "1px 4px"},
   ".k-md-link": {color: "var(--k-accent)", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "text"},
+  ".k-md-link[data-href]": {cursor: "pointer"},
   ".k-md-wikilink": {textDecoration: "none", cursor: "pointer"},
   ".k-md-footnote": {fontSize: "12px", lineHeight: "1", verticalAlign: "super", color: "var(--k-muted)"},
   ".k-md-item": {paddingLeft: "calc(var(--depth) * 24px) !important"},
@@ -945,17 +929,19 @@ const wrapWith = mark => view => {
   return true;
 };
 
-// The link to a note whose markdown holds `position`, or null.
-function noteLinkAt(state, position) {
+// The link whose markdown holds `position`, as the `dataset` of a drawn link; null without one.
+function linkAt({state}, position) {
   const holds = ({from, to}) => from <= position && position <= to;
-  const {tree, wikilinks} = analyze(state.doc.toString());
-  const wikilink = wikilinks.find(holds);
-  if (wikilink) return wikilink;
+  const {tree, wikilinks, tags} = analyze(state.doc.toString()), wikilink = wikilinks.find(holds);
+  if (wikilink) return {target: wikilink.target, part: wikilink.part};
+  const datasetOf = ({attributes: {"data-href": href, "data-target": target, "data-part": part}}) => ({href, target, part});
   for (let node = tree.resolveInner(position, -1); node; node = node.parent) {
-    const url = node.name === "Link" && node.getChild("URL");
-    if (url) return noteLinkOf(state.doc.sliceString(url.from, url.to));
+    const isAddress = node.name === "URL" && !["Link", "Image"].includes(node.parent?.name), url = node.name === "Link" && node.getChild("URL");
+    if (isAddress) return datasetOf(describeLink(addressOfText(state.doc.sliceString(node.from, node.to))));
+    if (url) return datasetOf(describeLink(state.doc.sliceString(url.from, url.to)));
   }
-  return null;
+  const tagOfLink = tags.find(tag => tag.kind === "around" && tag.token.tag === "a" && holds(tag)), link = tagOfLink && datasetOf(markOfTag(tagOfLink.token, describeLink));
+  return link?.href === undefined ? null : link;
 }
 
 // Saves the files of a paste or a drop with `onFile` and embeds them at `position`, a page or a PDF on a line of its own.
@@ -978,10 +964,10 @@ function embedFiles(view, files, position, onFile) {
  * a PDF the shown note embeds, `onFile(file)` saves a pasted one and gives its name, and `snippets` are extensions that
  * come before the editor's own keys. */
 export function noteExtensions({label, onChange, onLink, onAddress, resolveImage = () => "", onFile = null, snippets = []}) {
-  const isFollowing = event => event.metaKey || event.ctrlKey;
-  const followAt = (view, position, byKey) => {
-    const link = position === null ? null : noteLinkAt(view.state, position);
-    if (link) onLink(link, byKey);
+  const open = ({href, target, part}, byKey = false) => target === undefined ? onAddress(href) : onLink({target, part}, byKey);
+  const openAtCursor = view => {
+    const link = linkAt(view, view.state.selection.main.head);
+    if (link) open(link, true);
     return Boolean(link);
   };
   return [
@@ -991,13 +977,11 @@ export function noteExtensions({label, onChange, onLink, onAddress, resolveImage
     EditorView.contentAttributes.of({"aria-label": label, "aria-description": "In a list, Tab indents the item: press Esc, then Tab to leave the note.", spellcheck: "true", autocorrect: "on", autocapitalize: "sentences"}),
     EditorView.focusChangeEffect.of((_, focusing) => setFocus.of(focusing)),
     // Obsidian's key for the link at the cursor.
-    keymap.of([{key: "Alt-Enter", run: view => followAt(view, view.state.selection.main.head, true)},
+    keymap.of([{key: "Alt-Enter", run: openAtCursor},
       {key: "ArrowDown", run: enterBlock(true)}, {key: "ArrowUp", run: enterBlock(false)},
       {key: "Enter", run: continueList}, {key: "Mod-b", run: wrapWith("**")}, {key: "Mod-i", run: wrapWith("*")},
       {key: "Tab", run: moveListItems(true), shift: moveListItems(false)}, ...defaultKeymap, ...historyKeymap]),
     EditorView.updateListener.of(update => { if (update.docChanged) onChange(update.state.doc.toString()); }),
-    // As in Obsidian, a click opens a link to a note and ⌘-click a web address, or a link whose line shows its
-    // markdown; any other click puts the cursor there.
     EditorView.domEventHandlers({
       paste: (event, view) => {
         const {from, to} = view.state.selection.main;
@@ -1010,18 +994,7 @@ export function noteExtensions({label, onChange, onLink, onAddress, resolveImage
         const position = view.posAtCoords({x: event.clientX, y: event.clientY}) ?? view.state.doc.length;
         return embedFiles(view, event.dataTransfer?.files, position, onFile);
       },
-      mousedown: (event, view) => {
-        if (event.target.closest(".k-md-wikilink")) return true;
-        if (!isFollowing(event)) return false;
-        const link = event.target.closest("[data-href]");
-        if (link) onAddress(link.dataset.href);
-        return Boolean(link) || followAt(view, view.posAtCoords({x: event.clientX, y: event.clientY}), false);
-      },
-      click: event => {
-        const link = event.target.closest(".k-md-wikilink");
-        if (link) onLink({target: link.dataset.target, part: link.dataset.part}, false);
-        return Boolean(link);
-      },
+      ...linkHandlers({linkAt, open}),
     }),
   ];
 }

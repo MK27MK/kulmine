@@ -5,6 +5,7 @@ import {escapeHtml, toolHTML} from "/actions.js";
 import {GLOSSARY, approveAllHTML, isWaitingPart, nextFileHTML} from "/context_part.js";
 import {APPROVED, ReviewTree, isToReview} from "/context_tree.js";
 import {create, plainLines} from "/note_lines.js";
+import {LINK} from "/note_links.js";
 import {hideTip, toast} from "/shared.js";
 import {BACK, LOADING, failureHTML, folderOf, followHeadHeight, nameOf} from "/tree.js";
 
@@ -21,7 +22,6 @@ const PLAIN_DOCUMENT = {
   },
 };
 const documentReady = import("/note_document.js").catch(() => PLAIN_DOCUMENT);
-const LINK = "[data-href], .k-md-wikilink";
 const ARROW_KEYS = ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"];
 /** The room over an element that the keys lead to. */
 const ROOM_ABOVE_PX = 16;
