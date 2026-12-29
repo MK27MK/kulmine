@@ -26,11 +26,4 @@ Keep a skill without phases within 400 words. `KB010`
 
 In the skill of a task with several phases, keep each phase within 150 words, and the text outside the phases within 200. `KB017`
 
-Give each phase a numbered heading, like `## 2. Structure`, and open it with six bullets, in this order, each with a bold label in the KB language, and "none" in an empty one: `KB011`
-
-- questions;
-- output;
-- finishing condition;
-- user decisions;
-- links to the smaller KB skills it reuses;
-- earlier phases it can reopen, each with the finding that reopens it.
+Give each phase a numbered heading, like `## 2. Structure`, and open it with six bullets, each with a bold label in the KB language: questions, output, finishing condition, user decisions, links to the smaller KB skills it reuses, and earlier phases it can reopen, each with the finding that reopens it. Keep the order and the labels in every phase, with "none" in an empty bullet. `KB011`

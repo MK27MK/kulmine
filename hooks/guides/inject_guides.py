@@ -134,7 +134,8 @@ def rules(folder: Path, is_main_session: bool = False) -> str:
     if not settings.is_file_off(KB, folder):
         guides.append(text(KB))
     if not IS_CLOUD_SESSION and not settings.is_file_off(WRITING, folder):
-        guides.append(text(READER))
+        title_and_purpose = text(WRITING).partition("\n## ")[0].strip()
+        guides += [title_and_purpose, text(READER)]
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
         guides.append(text(COMMITS))
     return "\n\n".join(guides)

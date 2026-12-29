@@ -24,6 +24,7 @@ ID = re.compile(r"\b[A-Z]{2,}\d{3}\b")
 # The line of a rule: its text, then its id in backticks, then the bar that closes a table row.
 RULE = re.compile(r"^(?:[-|] )?(?P<text>.+) `(?P<id>[A-Z]{2,}\d{3})`(?: \|)?$", re.M)
 ID_MARK = re.compile(r" `[A-Z]{2,}\d{3}`(?=(?: \|)?$)", re.M)
+FILE_LINK = re.compile(r"(?<!`)\[([^\]]+)\]\([^)\s]+\)")
 # The rules that several scripts read, each as a source (`source_text`).
 COMMITS = "rules/git.md"
 NAMING = "rules/naming.md"
@@ -73,8 +74,10 @@ def without_ids(text: str) -> str:
 
 
 def rule_text(rule: re.Match) -> str:
-    """The text of a rule `RULE` found, with the first cell of a table row as its subject: "Code block: 12 lines"."""
-    return rule["text"].replace(" | ", ": ") if rule[0].startswith("| ") else rule["text"]
+    """The text of a rule `RULE` found, as it reads outside its file: the first cell of a table row is its subject, "Code
+    block: 12 lines", and a link leaves only its words, since its path starts from the file."""
+    text = FILE_LINK.sub(r"\1", rule["text"])
+    return text.replace(" | ", ": ") if rule[0].startswith("| ") else text
 
 
 def text_of(rule_id: str) -> str:

@@ -89,6 +89,11 @@ class Sources(unittest.TestCase):
         self.assertEqual(hook_rules.text_of("TEXT999"), "")
         self.assertNotRegex(hook_rules.without_ids(hook_rules.source_text(hook_rules.REPLIES)), hook_rules.ID)
 
+    def test_the_text_of_each_rule_reads_whole_outside_its_file(self) -> None:
+        for rule_id in every_id():
+            with self.subTest(rule_id):
+                self.assertNotRegex(hook_rules.text_of(rule_id), r":$|\]\(", "keep the list of a rule in its sentence")
+
     def test_a_row_of_a_table_is_a_rule_and_keeps_its_bars_without_the_id(self) -> None:
         self.assertEqual(hook_rules.text_of("CHAT013"), "Code block: 12 lines")
         self.assertIn("\n| Code block | 12 lines |", hook_rules.without_ids(hook_rules.source_text(hook_rules.REPLIES)))
