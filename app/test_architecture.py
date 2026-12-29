@@ -162,7 +162,7 @@ class Architecture(unittest.TestCase):
                 ("CHAT013", "hook", ["hooks/chat/check_final_message.py"]),
                 ("TEXT002", "model", ["hooks/stop/end_turn.py", "hooks/judge/judge_text.py"]),
                 ("NAME007", "hook", ["hooks/writing/check_written_text.py", "hooks/judge/judge_text.py"]),
-                ("KB010", "hook", ["hooks/kb/check_agent_notes.py"]), ("TASK004", "guide", [])):
+                ("KB009", "hook", ["hooks/kb/check_agent_notes.py"]), ("TASK004", "guide", [])):
             with self.subTest(rule_id):
                 self.assertEqual((rules[rule_id]["kind"], [check["file"] for check in rules[rule_id]["checks"]]), (kind, files))
         self.assertEqual(rules["TASK004"]["told_by"], "hooks/schedules/require_skill_invocation.py")

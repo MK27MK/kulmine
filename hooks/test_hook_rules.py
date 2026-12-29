@@ -69,8 +69,7 @@ class RuleIds(unittest.TestCase):
         for rule_id, limits in {
                 "CHAT008": [check_final_message.MAX_PAGE_CHARS], "CHAT010": [check_final_message.MAX_REPORT_CHARS],
                 "CHAT012": [check_final_message.MAX_ANSWER_CHARS], "CHAT013": [check_final_message.MAX_CODE_LINES],
-                "KB003": [agent_notes.MAX_DESCRIPTION_WORDS], "KB010": [agent_notes.MAX_KB_SKILL_WORDS],
-                "KB017": [agent_notes.MAX_PHASE_WORDS, agent_notes.MAX_WORDS_OUTSIDE_PHASES],
+                "KB003": [agent_notes.MAX_DESCRIPTION_WORDS],
                 "KB018": [agent_notes.MAX_USE_WORDS]}.items():
             with self.subTest(rule_id):
                 self.assertEqual([int(number.replace(",", "")) for number in re.findall(r"\b\d[\d,]*", hook_rules.text_of(rule_id))], limits)

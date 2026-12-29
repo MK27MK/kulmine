@@ -11,8 +11,6 @@ point where each text leaves the agent:
   by the file's type (`hooks/judge/judge_text.py`).
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the rules on
   writing and on harness files, chosen by the file's path in code (`hooks/instructions/harness_files.py`).
-- `KB_SKILL_JUDGE`: the KB skills the agent writes in its branch of the user's KB, against the guide on them, whole and
-  after each edit or commit (`hooks/kb/check_agent_notes.py`).
 - `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
   comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
@@ -35,7 +33,6 @@ from hook_rules import NAMING, REPLIES, WRITING, source_text  # noqa: E402
 
 DISAGREEMENT = "rules/judgment.md#Disagreement"
 HARNESS = "rules/harness-files.md"
-KB_SKILLS = "skills/self-improvement/learning/kb-skill.md"
 PAGE = "skills/pages/SKILL.md#Reader"
 
 FRAME = """You are kulmine's judge. kulmine promises its user that {surface} follows the rules below. Judge only {target}, and only against these rules.
@@ -121,25 +118,6 @@ HARNESS_EDIT_JUDGE = {
     "fix": EDIT_JUDGE["fix"],
 }
 
-# The judge of a whole KB skill the agent writes for its own next sessions in its branch of the user's KB.
-# `hooks/kb/check_agent_notes.py` calls it from code, in place of `EDIT_JUDGE`: the rules for docs ask for definitions
-# and context, and the reader of this note is an agent of the field.
-KB_SKILL_JUDGE = {
-    "surface": "the KB skills the agent keeps for its next sessions",
-    "target": "`note`, the whole text of a KB skill: the instructions for one kind of task, with or without phases",
-    "hook": "hooks/kb/check_agent_notes.py",
-    "sources": [KB_SKILLS],
-    "left_out": ["KB001", "KB003", "KB005", "KB009", "KB010", "KB011", "KB017"],
-    "scope": ("Judge the text below the frontmatter, in its own language. A line breaks the rules when it tells the story of "
-              "one task (its client, its files, its measurements before and after, its votes or its defects), or when it "
-              "holds only for that task's material without saying so. These are fine: a step, a question a phase asks, a threshold for "
-              "every task, the name of a book, a standard, a tool or a source, a link, an example of a few words, and a "
-              "criterion you would only word better. "
-              + LISTED_VIOLATIONS + " Write in `rewrite` the general criterion the quote holds, in the note's language, "
-              "or an empty string when it holds none."),
-    "fix": "rewrite the note: ...",
-}
-
 # The judge of the text a tool call will publish. `hooks/judge/judge_text.py` calls it from code before the call runs.
 PUBLISH_JUDGE = {
     "surface": "every commit message, pull request, issue, release, comment and document the agent publishes",
@@ -155,7 +133,7 @@ PUBLISH_JUDGE = {
     "fix": "rewrite the text, then call the tool again: ...",
 }
 
-JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE, KB_SKILL_JUDGE, PUBLISH_JUDGE)
+JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE, PUBLISH_JUDGE)
 
 
 def judge_prompt(judge: dict) -> str:

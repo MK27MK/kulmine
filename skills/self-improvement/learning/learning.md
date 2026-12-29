@@ -12,10 +12,8 @@ Ask the user only for a material or a decision the work needs: samples to rate, 
 
 ## KB skill
 
-Write in the skill only the criteria a primary source or finished works for other clients prove too. The others stay on the page, as hypotheses.
-
-Try the skill before you close the phase: three subagents with it and three without it plan the same kind of task for another client, and a seventh, unaware of the skill, compares the plans in pairs. Keep the skill out of the project and the KB until the trial ends, since every subagent can search both. Close the page with the pairs won and the link to the skill, `/kb#<the skill's path in the KB, percent-encoded>`.
+Close the page with the link to the skill, `/kb#<the skill's path in the KB, percent-encoded>`.
 
 ## KB skill from a bad and a good version
 
-Trace each bad choice to its session: `git log --notes=kulmine`, `kulmine blame FILE:LINE`, then the transcript in `~/.claude/projects/`. Add a fact the agent lacked, enforce an ignored one with a hook or a test, correct the source of a wrong one. Keep only the lines against a mistake that an agent without the skill repeats on the original request.
+Trace each bad choice to its session: `git log --notes=kulmine`, `kulmine blame FILE:LINE`, then the transcript in `~/.claude/projects/`. Add a fact the agent lacked, enforce an ignored one with a hook or a test, correct the source of a wrong one.
