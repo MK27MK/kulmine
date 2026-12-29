@@ -9,4 +9,4 @@ A KB skill teaches you one kind of task: a folder of `skills/` in your branch of
 - Write the name in the KB language, for the search, and the description in English.
 - List in `aliases`, under `metadata`, a short request for each other name of the result: `aliases: "build a website, make a landing page"`.
 - Keep `author: user` and the user's words in a KB skill they wrote.
-- Link the skill notes, the KB notes with the knowledge the task needs, instead of copying them.
+- Link its [skill notes](../kb/skill-notes.md) instead of copying them.

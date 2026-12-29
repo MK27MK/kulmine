@@ -37,7 +37,7 @@ MAX_BLOCKS_PER_NOTE = 3
 REASON = ("kulmine: rewrite the notes you just wrote in your branch of the KB, by the rules in {rules}:\n\n{faults}")
 TRIAL = ("kulmine: you wrote {notes}. When a KB skill closes a learning phase, try it on another task before you finish, by "
          "\"KB skill\" in {learning_phase}.")
-LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "skills" / "learning.md"
+LEARNING_PHASE = HOOKS.parent / "skills" / "self-improvement" / "learning" / "learning.md"
 
 
 def committed_files(event: dict, copy: Path) -> list[Path]:
