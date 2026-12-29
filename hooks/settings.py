@@ -58,8 +58,7 @@ SETTINGS = (
             "Returns a final reply to the agent once if it is too long, unclear or misquotes you.",
             switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),
     Setting("writing_checks", VERIFICATION, "Writing checks",
-            "Sends back files, commits, issues and comments that break the writing rules, and code that breaks the naming "
-            "rules.",
+            "Sends back files that break the writing rules, and code that breaks the naming rules.",
             switch="KULMINE_STYLE",
             hooks=("writing/check_written_text.py", "writing/deny_unchecked_shell_writes.py", "judge/judge_text.py",
                    "instructions/show_harness_rules.py"),

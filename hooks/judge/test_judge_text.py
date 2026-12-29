@@ -4,7 +4,6 @@ turn. Run with `python3 -I -m unittest discover -s hooks/judge`."""
 
 import json
 import os
-import re
 import stat
 import subprocess
 import sys
@@ -13,10 +12,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge_text import MAX_BLOCKS_PER_TARGET  # noqa: E402
+from judge_text import MAX_BLOCKS_PER_FILE  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parent / "judge_text.py"
-HOOKS_JSON = SCRIPT.parents[1] / "hooks.json"
 
 # A stand-in for `claude -p` that flags every quote in `FAKE_QUOTES` (separated by `|`) found in the prompt, and logs
 # each call.
@@ -57,13 +55,6 @@ class JudgeText(unittest.TestCase):
         return self.run_hook({"hook_event_name": "PostToolUse", "tool_name": "Write",
                               "tool_input": {"file_path": str(file_path), "content": text}})
 
-    def publish(self, tool_name, tool_input):
-        """The hook's answer to a call, or None when no matcher in `hooks.json` sends the call to the hook."""
-        groups = json.loads(HOOKS_JSON.read_text())["hooks"]["PreToolUse"]
-        if not any(re.search(group["matcher"], tool_name) for group in groups if "judge_text" in str(group["hooks"])):
-            return None
-        return self.run_hook({"hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input})
-
     def run_hook(self, event):
         event = {"session_id": "s1", "transcript_path": str(self.transcript), **event}
         completed = subprocess.run([sys.executable, str(SCRIPT)], input=json.dumps(event), capture_output=True,
@@ -97,7 +88,7 @@ class JudgeText(unittest.TestCase):
     def test_an_unfixed_finding_is_sent_back_until_the_limit(self):
         hook_outputs = [self.write("We cache it in order to save time.\n") for _ in range(5)]
         n_of_blocks = sum(1 for hook_output in hook_outputs if hook_output)
-        self.assertEqual(n_of_blocks, MAX_BLOCKS_PER_TARGET)
+        self.assertEqual(n_of_blocks, MAX_BLOCKS_PER_FILE)
         logged = (self.home / ".kulmine" / "text-unresolved.jsonl").read_text().splitlines()
         self.assertEqual(json.loads(logged[0])["violations"][0]["quote"], "in order to")
 
@@ -147,97 +138,6 @@ class JudgeText(unittest.TestCase):
             transcript.write(json.dumps({"type": "user", "uuid": "u2",
                                          "message": {"role": "user", "content": "Again"}}) + "\n")
         self.assertIsNotNone(self.write("We cache it in order to save time.\n"))
-
-    def test_a_commit_message_is_denied_then_rechecked_by_code(self):
-        denial = self.publish("Bash", {"command": "git commit -m 'Cache it in order to save time'"})
-        self.assertEqual(denial["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertIsNone(self.publish("Bash", {"command": "git commit -m 'Cache it at this point in time'"}))
-        self.assertEqual(self.n_of_judge_calls(), 1)
-
-    def test_a_publish_is_denied_at_most_the_limit(self):
-        hook_outputs = [self.publish("Bash", {"command": "cd repo && git commit -m 'in order to'"}) for _ in range(5)]
-        self.assertEqual(sum(1 for hook_output in hook_outputs if hook_output), MAX_BLOCKS_PER_TARGET)
-
-    def test_every_text_of_a_turn_is_judged_by_itself(self):
-        description_by_title = {
-            "Checkout: accept a coupon": "The customer types a code in order to pay less.",
-            "Search: index product reviews": "In every review we look for words in order to find its product.",
-            "Refunds: show the amount": "The screen names the sum given back, in order to avoid calls.",
-            "Stock: warn before it runs out": "An email goes to the owner in order to reorder early.",
-        }
-        denials = [self.publish("mcp__linear-acme__CreateIssue", {"title": title, "description": description})
-                   for title, description in description_by_title.items()]
-        denials += [self.publish("Bash", {"command": f'git commit -m "{title}" -m "{description}"'})
-                    for title, description in description_by_title.items()]
-        self.assertTrue(all(denials))
-        self.assertEqual(self.n_of_judge_calls(), len(denials))
-        for title, description in reversed(description_by_title.items()):
-            rewritten = {"title": title, "description": description.replace("in order to", "to")}
-            self.assertIsNone(self.publish("mcp__linear-acme__CreateIssue", rewritten))
-        self.assertEqual(self.n_of_judge_calls(), len(denials))
-
-    def test_a_fix_raises_nothing_new_after_another_text_went_out(self):
-        coupon = {"title": "Checkout: accept a coupon", "description": "A customer types a code in order to pay less."}
-        stock = {"title": "Stock: warn before it runs out", "description": "An email goes to the owner on Monday."}
-        self.assertIsNotNone(self.publish("mcp__linear-acme__CreateIssue", coupon))
-        self.assertIsNone(self.publish("mcp__linear-acme__CreateIssue", stock))
-        coupon["description"] = "A customer types a code to pay less at this point in time."
-        self.assertIsNone(self.publish("mcp__linear-acme__CreateIssue", coupon))
-        self.assertEqual(self.n_of_judge_calls(), 2)
-
-    def test_text_written_to_linear_is_judged_before_it_goes_out(self):
-        issue = {"id": "cae7586c-c76c-4523-8450-54210496fe54"}
-        prose = "We cache in order to win"
-        operations = [{"type": "replace", "value": prose}]
-        for tool_name, tool_input in {
-            "CreateIssue": {"title": "Cache", "description": prose, "team": {"key": "ENG"}},
-            "UpdateIssue": {"issue": issue, "description": operations},
-            "BulkUpdateIssue": {"issues": [issue], "title": [{"type": "append", "value": prose}]},
-            "PostComment": {"body": prose, "target": {"type": "Issue", **issue}},
-            "EditComment": {"comment": issue, "body": prose},
-            "CreateDocument": {"title": "Cache", "content": prose},
-            "UpdateDocument": {"document": issue, "content": operations},
-            "CreateProject": {"name": "Cache", "milestones": [{"name": "First", "description": prose}]},
-            "CreateProjectUpdate": {"projectId": issue["id"], "body": prose},
-            "save_issue": {"title": "Cache", "description": prose},
-            "save_comment": {"body": prose},
-            "save_document": {"title": "Cache", "content": prose},
-        }.items():
-            with self.subTest(tool_name):
-                denial = self.publish(f"mcp__linear-acme__{tool_name}", tool_input)
-                self.assertIsNotNone(denial)
-                self.assertEqual(denial["hookSpecificOutput"]["permissionDecision"], "deny")
-                self.assertIn("in order to", denial["hookSpecificOutput"]["permissionDecisionReason"])
-
-    def test_the_name_of_a_project_milestone_or_initiative_is_judged_as_its_title(self):
-        title = "Cache in order to win"
-        for tool_name, tool_input in {
-            "CreateProject": {"name": "Cache", "milestones": [{"name": title}]},
-            "UpdateProject": {"project": {"id": "x"}, "name": title},
-            "CreateProjectMilestone": {"project": {"id": "x"}, "name": title},
-            "UpdateInitiative": {"initiative": {"id": "x"}, "name": title},
-        }.items():
-            with self.subTest(tool_name):
-                self.assertIsNotNone(self.publish(f"mcp__linear-acme__{tool_name}", tool_input))
-        icon = {"type": "builtin", "name": "in order to"}
-        self.assertIsNone(self.publish("mcp__linear-acme__CreateInitiative", {"name": "Cache", "icon": icon}))
-
-    def test_a_patch_is_judged_on_the_lines_it_adds(self):
-        def update(patch):
-            return self.publish("mcp__linear-acme__UpdateIssue",
-                                {"issue": {"id": "x"}, "description": [{"type": "patch", "value": patch}]})
-        self.assertIsNone(update("@@\n in order to stay\n-We cache in order to win\n+We cache to win"))
-        self.assertIsNotNone(update("@@\n-We cache to win\n+We cache in order to win"))
-
-    def test_a_linear_call_without_prose_is_not_judged(self):
-        self.assertIsNone(self.publish("mcp__linear-acme__UpdateIssue",
-                                       {"issue": {"id": "x"}, "state": {"name": "in order to"}}))
-        self.assertIsNone(self.publish("mcp__linear-acme__RetrieveEntities", {"title": "in order to"}))
-        self.assertEqual(self.n_of_judge_calls(), 0)
-
-    def test_other_shell_commands_are_skipped(self):
-        self.assertIsNone(self.publish("Bash", {"command": "echo 'in order to' && git status"}))
-        self.assertEqual(self.n_of_judge_calls(), 0)
 
 
 if __name__ == "__main__":

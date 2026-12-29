@@ -109,7 +109,7 @@ class GuidesTest(Project):
     def test_judged_rules_are_the_ones_the_judges_read(self) -> None:
         sys.path.insert(0, str(inject_guides.ROOT / "hooks" / "judge"))
         import judges
-        sources = {source for judge in [judges.STOP_JUDGE, judges.EDIT_JUDGE, judges.PUBLISH_JUDGE] for source in judge["sources"]}
+        sources = {source for judge in [judges.STOP_JUDGE, judges.EDIT_JUDGE] for source in judge["sources"]}
         # Every agent reads the guide on judgment, and the skill on pages brings its own rule.
         self.assertEqual(set(JUDGED), sources - {judges.DISAGREEMENT, judges.PAGE})
 

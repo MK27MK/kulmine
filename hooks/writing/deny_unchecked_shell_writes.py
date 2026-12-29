@@ -6,8 +6,7 @@
 with Edit or Write instead, where `check_written_text.py` and the edit judge read it. The project is the checkout around
 the session's folder. Files outside it, such as a scratchpad, stay free, and so do a path with a variable only the run can
 tell and the `kulmine:verifier` agent, which has no file tools. It also denies a `git commit`, `gh pr|issue` or `gh api`
-text in a form the judges' `if` conditions miss (`unjudged_publishing`), and a commit, pull request or issue text with an
-em dash.
+text in a form this script skips (`unread_publishing`), and a commit, pull request or issue text with an em dash.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ XARGS_PUBLISHING = re.compile(r"\bxargs\b[^|;&\n]*\b(?:git[ \t]+(?:commit|merge|
 SHELL_CHECKED = PROSE | CODE_SUFFIXES | VERIFY_CODE_SUFFIXES | {".mdx", ".rst"}
 EM_DASH_REASON = ("kulmine: TEXT014 The text this command publishes uses an em dash (don't use em dashes). Rewrite it, then "
                   "run the command again, without mentioning this check.")
-PUBLISH_REASON = ("kulmine: SHELL001 This command publishes text in a form the judges do not read ({form}). Run it as "
+PUBLISH_REASON = ("kulmine: SHELL001 This command publishes text in a form kulmine skips ({form}). Run it as "
                   "`git commit -m \"…\"`, `gh pr …` or `gh issue …` with the text inline, from the project folder.")
 SHELL_REASON = ("kulmine: SHELL001 This command writes {names} with the shell, where kulmine cannot check the text. Write "
                 "it with Edit or Write instead.")
@@ -80,8 +79,8 @@ def brings_text(origin: Path, path: Path, cwd: Path) -> bool:
 
 
 def is_built(word: str, command: str) -> bool:
-    """Whether a word's text comes from a command the judges cannot run. A heredoc (`$(cat <<'EOF' … EOF)`) keeps the
-    text inline, where the judges read it, and so does a sign the shell leaves as written, in single quotes or escaped."""
+    """Whether a word's text comes from a command that has yet to run. A heredoc (`$(cat <<'EOF' … EOF)`) keeps the
+    text inline, where this script reads it, and so does a sign the shell leaves as written, in single quotes or escaped."""
     live_command = shell.without_literals(command)
     return "<<" not in word and any(sign in word and sign in live_command for sign in ("$(", "`"))
 
@@ -102,8 +101,8 @@ def published_em_dash(command: str) -> bool:
     return False
 
 
-def unjudged_publishing(command: str) -> str | None:
-    """A commit, tag, merge, pull request, issue or release text the judges' `if` conditions miss: options between the
+def unread_publishing(command: str) -> str | None:
+    """A commit, tag, merge, pull request, issue or release text `published_em_dash` skips: options between the
     program and its subcommand, a text read from a file or built by a command, fed by `xargs` or run in a nested shell,
     or a GitHub text sent through `gh api` or `curl`."""
     for step in shell.steps(command):
@@ -144,7 +143,7 @@ def deny_reason(command: str, cwd: Path) -> str | None:
     files = shell_written_files(command, cwd, project) + shell_copied_files(command, cwd, project)
     if files:
         return SHELL_REASON.format(names=", ".join(f"`{os.path.relpath(path, cwd)}`" for path in dict.fromkeys(files)))
-    hidden_form = unjudged_publishing(command)
+    hidden_form = unread_publishing(command)
     if hidden_form:
         return PUBLISH_REASON.format(form=hidden_form)
     return EM_DASH_REASON if published_em_dash(command) else None

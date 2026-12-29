@@ -11,8 +11,6 @@ point where each text leaves the agent:
   by the file's type (`hooks/judge/judge_text.py`).
 - `HARNESS_EDIT_JUDGE`: the text an edit adds to a harness file, a file that instructs an agent, against the rules on
   writing and on harness files, chosen by the file's path in code (`hooks/instructions/harness_files.py`).
-- `PUBLISH_JUDGE`: the text a commit, merge, tag, pull request, issue, release, or an MCP tool that writes an issue, a
-  comment, a document or an update will publish, against the writing rules (`hooks/judge/judge_text.py`).
 
 No judge is a prompt hook: a prompt hook keeps no state, so it judges every rewrite from scratch and can raise a new
 fault each time without end. The hooks call each judge from code (`call_judge.py`), keep its findings per turn and
@@ -118,22 +116,7 @@ HARNESS_EDIT_JUDGE = {
     "fix": EDIT_JUDGE["fix"],
 }
 
-# The judge of the text a tool call will publish. `hooks/judge/judge_text.py` calls it from code before the call runs.
-PUBLISH_JUDGE = {
-    "surface": "every commit message, pull request, issue, release, comment and document the agent publishes",
-    "target": ("the text this tool call will publish: the commit, merge or tag message, the pull request's, issue's "
-               "or release's title and body, or the comment's or document's text in `tool_input`"),
-    "hook": "hooks/judge/judge_text.py",
-    "sources": [WRITING],
-    "left_out": ["CHAT004", "SHELL001"],
-    "scope": ("Judge the prose only, not code, paths, identifiers or quoted output. The markers of a commit convention "
-              "are identifiers too, known to their readers: a prefix such as `fix(api):`, the label in parentheses "
-              "that ends a subject, a trailer such as `Fixes ABC-12`. " + KNOWN_IDS_PASS + "A call that publishes no "
-              "prose: return {\"ok\": true}. " + LISTED_VIOLATIONS),
-    "fix": "rewrite the text, then call the tool again: ...",
-}
-
-JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE, PUBLISH_JUDGE)
+JUDGES = (STOP_JUDGE, EDIT_JUDGE, HARNESS_EDIT_JUDGE)
 
 
 def judge_prompt(judge: dict) -> str:

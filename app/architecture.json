@@ -358,13 +358,9 @@
             {
               "file": "hooks/judge/judge_text.py",
               "name": "Judge the writing",
-              "says": "Reads each text against the writing rules with a model, then checks the fixes with code.",
+              "says": "Reads the text just written in a file against the writing rules with a model, then checks the fixes with code.",
               "rules": ["rules/writing.md#Reader", "rules/writing.md#Sentences", "rules/writing.md#Headings and labels", "rules/naming.md", "skills/pages/SKILL.md"],
               "has_model": true,
-              "at": {
-                "PreToolUse": "Reads a commit, a pull request, an issue or a comment before it goes out.",
-                "PostToolUse": "Reads the text just written in a file."
-              },
               "files": ["rules/writing.md", "rules/naming.md"]
             },
             {

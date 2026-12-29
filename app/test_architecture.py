@@ -91,8 +91,8 @@ class Architecture(unittest.TestCase):
                          "give each of these hooks a piece of its own in app/architecture.json")
 
     def test_the_moments_of_a_hook_come_from_the_registered_hooks(self) -> None:
-        self.assertEqual(self.moments("hooks/judge/judge_text.py"),
-                         {"PreToolUse": ["Bash", "Linear"], "PostToolUse": ["Edit", "Write"]})
+        self.assertEqual(self.moments("hooks/judge/judge_text.py"), {"PostToolUse": ["Edit", "Write"]})
+        self.assertEqual(self.moments("hooks/issues/require_result_comment.py"), {"PreToolUse": ["Bash", "Linear"]})
         self.assertEqual(list(self.moments("hooks/verify/require_verification.py")),
                          ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
         self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
