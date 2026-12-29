@@ -93,7 +93,7 @@ class Collection(AppCase):
         self.assertEqual([turn["text"] for turn in reopened_thread], ["Which fee?", "The card's.", "Say so."])
 
     def test_a_comment_on_another_project_shows_only_everywhere_and_takes_its_answer_from_here(self) -> None:
-        other_page = self.root.parent / "blog/.kulmine/pages/post.html"
+        other_page = self.root.parent / "blog/.kulmine/local/post.html"
         other_page.parent.mkdir(parents=True)
         other_page.write_text("<title>Post</title>")
         page_data.write(other_page, "comments", "c1", "set", {"text": "Shorter.", "at": "2026-12-01"})

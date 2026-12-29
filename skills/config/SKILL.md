@@ -17,4 +17,4 @@ The rules are in the files beside this one. Read the file of your case before yo
 | Cloud sessions to set up, fix or check | [cloud-sessions.md](cloud-sessions.md) |
 | Linear not connected, or a change of the user the agent signs as | [linear-configuration.md](linear-configuration.md) |
 
-`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`). With `tracker` at `null` the project has no tracker: its pages stay in `.kulmine/pages/` and go into git.
+`python3 "${CLAUDE_SKILL_DIR}/../pages/scripts/pages.py" config` prints the project's config (`.kulmine/config.json`). With `tracker` at `null` the project has no tracker: its pages stay in `.kulmine/local/`, which git ignores.

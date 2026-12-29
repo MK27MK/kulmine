@@ -97,9 +97,9 @@ def scope_of(folder: Path, is_everywhere: bool = False) -> Scope:
 
 def page_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     for thread in page_data.comment_threads(is_every_one):
-        project, separator, _ = thread["page"].partition(f"/{page_data.PAGES}/")
-        if scope.holds(project if separator else ""):
-            yield {"id": thread["comment"], "at": thread["thread"][0]["at"], "project": project if separator else "",
+        project = page_data.project_of_page(thread["page"])
+        if scope.holds(project):
+            yield {"id": thread["comment"], "at": thread["thread"][0]["at"], "project": project,
                    "place": thread["page"], "section": thread["section"], "quote": thread["quote"],
                    "occurrence": thread["occurrence"], "thread": thread["thread"]}
 
