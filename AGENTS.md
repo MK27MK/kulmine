@@ -4,7 +4,7 @@ kulmine is a plugin for Claude Code: hooks, rules, skills and a local web app. E
 
 ## Harness files
 
-Write each harness file by [rules/harness-files.md](rules/harness-files.md). A rule for every project goes in `rules/`, one for this checkout alone here.
+Write each harness file by [rules/harness-files.md](rules/harness-files.md). A rule for every project goes in `rules/`, one for this checkout alone here, since git leaves its `.claude/` folder out.
 
 Add to kulmine only skills that serve every kind of work. Add a subagent only if it has other information, tools or memory than the main agent, or judges its work, because each use costs a whole run.
 

@@ -18,8 +18,8 @@ Write each fact, rule and function once, and point to it from everywhere else: c
 
 ## Long term
 
-Prefer clean architectural patterns that scale, and optimize only a measured bottleneck. Pick the solution with the best result for the people who will use it, even when another costs you less work.
+The project is built to last, the default choice. Prefer clean architectural patterns that scale, and optimize only a measured bottleneck. Pick the solution with the best result for the people who will use it, even when another costs you less work.
 
 ## Minimum viable product
 
-Solve today's problem with the least, and add the rest when a need shows up. Prefer code, a library or a platform feature that already does the job. Leave out the options, abstractions and cases nobody needs yet, and name them in one line so the user can ask for one. Keep the part you build correct and tested.
+The project chose to build the minimum. Solve today's problem with the least, and add the rest when a need shows up. Prefer code, a library or a platform feature that already does the job. Leave out the options, abstractions and cases nobody needs yet, and name them in one line so the user can ask for one. Keep the part you build correct and tested.

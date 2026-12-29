@@ -42,6 +42,8 @@ from repository import checkout  # noqa: E402
 
 JUDGMENT = "rules/judgment.md"
 KB = "rules/kb.md"
+# The section of `WRITING` every agent needs before it writes. A cloud session gets the whole file.
+READER = f"{WRITING}#Reader"
 SOLUTIONS = "rules/solutions.md"
 # The sections of `SOLUTIONS` a project chooses between. MVP comes from `settings.solutions` in `.kulmine/config.json`, an
 # option older than `PRODUCT.md`.
@@ -131,6 +133,8 @@ def rules(folder: Path, is_main_session: bool = False) -> str:
     guides = [text(JUDGMENT), *solutions_rules(folder, is_main_session)]
     if not settings.is_file_off(KB, folder):
         guides.append(text(KB))
+    if not IS_CLOUD_SESSION and not settings.is_file_off(WRITING, folder):
+        guides.append(text(READER))
     if is_main_session and settings.is_on("commits", folder) and checkout(str(folder)):
         guides.append(text(COMMITS))
     return "\n\n".join(guides)

@@ -4,7 +4,7 @@ A harness file is a text that instructs an agent: an `AGENTS.md`, a rule, a skil
 
 ## Checks before an addition
 
-Read the whole file on the subject, and search the other files for the same instruction. When a passage already gives it, tell the user where it is and leave the files as they are. `HARNESS003`
+Read the whole file on the subject, and search the other files for the same instruction. When a passage already gives it, tell the user where it is and leave the files as they are. If an agent ignored that passage, enforce it with a hook or a test instead of a second text. `HARNESS003`
 
 Add only an instruction the user asked for, a mere preference included, or one an error calls for. Leave out the behavior a capable agent has by itself, and write a test, a lint or a hook where code can decide the case. `HARNESS007`
 
@@ -12,13 +12,13 @@ Then rewrite the paragraph on the topic so that it holds the new instruction, as
 
 ## Place
 
-Each subject has one file. A behavior for every task goes in `rules/` (in `.claude/rules/` for a project, with the folders it concerns in the `paths` field of its frontmatter), a fact or a command of one project in its `AGENTS.md`, the way to carry out one kind of work in a skill, of the user's knowledge base when one is connected, and the user's private text in `CLAUDE.local.md`. Leave out the user's other projects, unless this one depends on them. `HARNESS018`
+Each subject has one file. A behavior for every task goes in `rules/` (in `.claude/rules/` for a project, with a `paths` field in the frontmatter when it concerns only some folders), a fact or a command of one project in its `AGENTS.md`, the way to carry out one kind of work in a skill, of the user's knowledge base when one is connected, and the user's private text in `CLAUDE.local.md`. Leave out the user's other projects, unless this one depends on them. `HARNESS018`
 
 Give a `CLAUDE.md` only the line that imports the `AGENTS.md` beside it, because other agents read `AGENTS.md` alone. `HARNESS004`
 
 ## Form
 
-Open the file with its subject and purpose, give each heading one topic, and end without a summary. Write the topic as a paragraph of two to five sentences: the instruction in the imperative, its reason in a few words, its exceptions. The reason lets an agent judge a case the text leaves out. A plain preference needs none. `HARNESS010`
+Open the file with its subject and purpose, give each heading one topic, and end without a summary. Write the topic as a paragraph of two to five sentences: the instruction in the imperative, for the whole class of the case that called for it, its reason in a few words, its exceptions. The reason lets an agent judge a case the text leaves out. A plain preference needs none. `HARNESS010`
 
 Keep a list for steps in order and for conditions to check one by one, and a table for values. Rules in a list lose their reasons and their links to each other, and the list grows by a line at each change while nobody rewrites it. `HARNESS014`
 

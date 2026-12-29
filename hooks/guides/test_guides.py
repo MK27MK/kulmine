@@ -190,7 +190,7 @@ class StartTextsTest(Project):
         return texts
 
     def test_each_agent_gets_its_rules_whole(self) -> None:
-        guides = [inject_guides.JUDGMENT, inject_guides.KB, *(f"{inject_guides.SOLUTIONS}#{heading}" for heading in (
+        guides = [inject_guides.JUDGMENT, inject_guides.KB, inject_guides.READER, *(f"{inject_guides.SOLUTIONS}#{heading}" for heading in (
             "Request", "Faults", "Design", inject_guides.MVP))]
         commits, replies = inject_guides.COMMITS, inject_guides.REPLIES
         for event, is_cloud, rule_files in (("SessionStart", False, [*guides, commits, replies]),

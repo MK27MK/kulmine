@@ -33,4 +33,4 @@ Correct each state and blocker that git contradicts. Close duplicate and overtak
 
 ## Page
 
-Write it with `kulmine:pages`, type `report`, name `maintenance-<date>`, and begin it with the command that merges the run's branch. Give each change or decision one line, each deletion its undo command, valid for 30 days, and each `agents-md` branch its merge command. After a run without changes, write one line in the chat instead.
+Write it with `kulmine:pages`, type `report`, name `maintenance-<date>`, and begin it with the merge of the run's branch, or its command when the merge is the user's. Give each change or decision one line, each deletion its undo command, valid for 30 days, and each `agents-md` branch its merge command. After a run without changes, write one line in the chat instead.

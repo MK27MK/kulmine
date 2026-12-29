@@ -4,19 +4,21 @@ These rules hold for every text you write, from a chat message to a code comment
 
 ## Reader
 
+Use the shortest form that keeps the meaning, and only the structure the content has. `TEXT002`
+
 Write a text that outlives the conversation for a reader who never saw it: keep the decision, without the words, examples and comparisons behind it. `TEXT001`
 
 Define every domain term, symbol, variable, file, ID or number at its first mention, unless the reader has already met it. Link a term that is in the project glossary (`GLOSSARY.md`) instead of redefining it. `TEXT016`
 
 Write an issue's title in parentheses after its ID the first time you cite it: `SHOP-12 (Checkout: pay with a saved card)`. `CHAT004`
 
-Call each thing by the user's word for it, else by its field's term, or by a plain description where the field has none: "a regression", not "something that used to work". An invented label, or a phrase vague on its own, is jargon. Keep technical terms in English in every language: "output", "pull request". `TEXT019`
+Call each thing by its name in the project glossary, else by the user's word for it, by its field's term, or by a plain description where the field has none: "a regression", not "something that used to work". An invented label, or a phrase vague on its own, is jargon. Keep technical terms in English in every language: "output", "pull request". `TEXT019`
 
 Give times in the reader's zone, with the system's zone beside it when it differs. `TEXT023`
 
 ## Sentences
 
-Use the shortest form that keeps the meaning, and only the structure the content has. Prefer one precise word to a phrase, and a positive statement to a negated one ("forgot", not "didn't remember"). Write in the active voice and name the actor. `TEXT002`
+Prefer one precise word to a phrase, and a positive statement to a negated one ("forgot", not "didn't remember"). Write in the active voice and name the actor. `TEXT003`
 
 Name the subject or the object instead of standing in for it with "what", "how" or "which", or with a generic noun and a clause: "the timeout setting", not "what fixes it" or "the setting that fixes it". `TEXT022`
 

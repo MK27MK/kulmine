@@ -119,13 +119,14 @@ def given_files(root: Path) -> list[Path]:
 
 def given_lines(root: Path) -> list[str]:
     """The rules kulmine writes for each session from the project's configuration, its tracker and its languages, and the
-    Scale section of its `PRODUCT.md`, which every session gets in place of the last sections of the guide on solutions."""
+    project's own choice on the scale to build for, which replaces the default of the guide on solutions."""
     sys.path.insert(0, str(PLUGIN / "hooks" / "guides"))
     import inject_languages  # noqa: PLC0415
     import inject_tracker  # noqa: PLC0415
 
-    scale = guides_hook().scale_section(root) and guides_hook().solutions_rules(root, False)[-1]
-    return [line for line in (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root), scale) if line]
+    _, *project_choice = guides_hook().solutions_rules(root, is_main_session=True)
+    given = (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root), *project_choice)
+    return [line for line in given if line]
 
 
 def shared_file(claude_file: Path) -> Path:

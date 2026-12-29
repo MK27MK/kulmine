@@ -146,6 +146,8 @@ class Repository(unittest.TestCase):
                          {"rules/kb.md", "rules/git.md", "skills/config/issues.md"})
 
     def test_the_given_rules_hold_the_scale_the_project_chose(self):
+        self.write(".kulmine/config.json", json.dumps({"settings": {"solutions": "mvp"}}))
+        self.assertIn('The project chose "Minimum viable product"', "\n".join(self.command("given")))
         self.write("PRODUCT.md", "# Shop\n\n## Scale\n\nBuild for ten shops.\n")
         self.assertIn("Build for ten shops.", self.command("given"))
 
