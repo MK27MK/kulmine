@@ -1,19 +1,18 @@
 ---
 name: implement-todos
-description: Implements the project's Todo issues in Linear, several at the same time, without the user present, and leaves each on its own branch for review. Use it only when the user or a scheduled task asks to work through the Todo issues ("implement the todos", "clear the Todo column", "work on my issues tonight"), or the user wants that to run on a schedule. For one issue, or for advice on the next one, use the config skill.
+description: Implements the project's Todo issues in Linear, several at the same time, without the user present, and leaves each merged or on its own branch for review. Use it only when the user or a scheduled task asks to work through the Todo issues ("implement the todos", "clear the Todo column", "work on my issues tonight"), or the user wants that to run on a schedule. For one issue, or for advice on the next one, use the config skill.
 ---
 
 # Implement todos
 
-A run turns the project's Todo issues into finished work, ready for the user's review.
+A run turns the project's Todo issues into finished work, merged or ready for the user's review.
 
 The user is away, and starting this skill is their request for these actions:
 
 - Edit, test and commit on each issue's own branch.
 - Push those branches and open their pull requests, in a project that works with pull requests.
 - Comment on the issues, move them and attach pages to them.
-
-Merges, releases and deploys stay with the user.
+- Take the manual steps of the finished issues, such as the merges, within the rules on manual steps.
 
 ## Run
 
@@ -55,7 +54,7 @@ Two agents that change the same lines at the same time leave the user a merge co
 
 ## Final message
 
-- Give each issue one line: its ID and title, then its result with the merge command or the pull request, or its question for the user.
+- Give each issue one line: its ID and title, then its result with your merge, the merge command or the pull request, or its question for the user.
 - Give each issue you skipped or never started one line with the reason.
 - List the branches of a sequence in the order to merge them.
 - Name the pairs of finished branches that conflict, found with `git merge-tree --write-tree <one> <other>`.

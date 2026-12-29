@@ -17,5 +17,5 @@ The sub-sessions do the work and you stay free to answer the user: leave the rea
 - Treat a sub-session that waits on a process for more than five minutes as stuck: have it stop the process and name the blocker.
 - Bring a decision a sub-session waits for to the user at once and on its own, with AskUserQuestion: at the bottom of a status update nobody reads it.
 - Check a finished part against its goal and show it while the others work, so the user's corrections reach it in time.
-- List the branches when all are done, and merge them only on the user's confirmation.
+- List the branches when all are done, and merge them within the rules on manual steps.
 - Stay silent on sub-session messages that don't concern the user.

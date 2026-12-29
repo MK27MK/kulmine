@@ -24,7 +24,7 @@ Verification has three kinds of check: code, a model and the `kulmine:verifier` 
 
 Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it. Never block the end of a turn from a hook of its own: add the check to `hooks/stop/end_turn.py`, which caps the attempts per turn.
 
-Claude Code shows the agent only the beginning of a hook's text past 10,000 characters. Share a longer one between two hooks, as `hooks/guides/inject_guides.py` does, or cut it. `hooks/guides/test_guides.py` measures every text of `SessionStart` and `SubagentStart`.
+Claude Code shows the agent only the beginning of a hook's text past 10,000 characters. Share a longer one between several hooks, as `hooks/guides/inject_guides.py` does, or cut it. `hooks/guides/test_guides.py` measures every text of `SessionStart` and `SubagentStart`.
 
 Take the files a session changed from `written_by_session` in `hooks/transcript.py` (the module that reads the session's transcripts), as the verifier and the commit check (`hooks/git/require_commit.py`) do. `hooks/git/note_commits.py` runs after every shell command, so it starts git only when a reflog changed while the command ran: `hooks/repository.py` finds the checkouts and their reflogs without git.
 

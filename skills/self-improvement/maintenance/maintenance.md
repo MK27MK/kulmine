@@ -1,6 +1,6 @@
 # Maintenance
 
-After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page lists the changes. The user stays out of the run: you take every decision, and the user reviews the result on the branches to merge. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
+After a run the project's context, harness files and issues match today's code, the user's knowledge base (KB) is easier to search, and one page lists the changes. The user stays out of the run: you take every decision, and the user reviews the result on the page and on the branches left to merge. Code is out of scope: a fault in it becomes an issue, or a line on the page in a project without a tracker.
 
 ## Permissions
 
@@ -14,6 +14,7 @@ The user who starts a run, by hand or with a scheduled task, asks for these acti
 - Commit on the branch `agents-md` of the user's other projects.
 - Delete the unmerged branches whose work is out of date.
 - Merge finished branches into the run's branch.
+- Merge the run's branch into the default one, within the rules on manual steps.
 - Fix the causes of the user's corrections and of the failed checks: a cause in kulmine on a branch of its own in kulmine's checkout.
 
 ## Run
@@ -107,7 +108,7 @@ With a KB connected (`kulmine kb show`), restructure and tidy it in your own bra
 ## Page
 
 - Write it with `kulmine:pages`: type `report`, name `maintenance-<date>`.
-- Open with the branch or pull request to merge.
+- Open with your merge, or with the branch or pull request to merge.
 - Give each change one line, a decision of yours included: it is a change like the others, with its reason in a few words.
 - Leave out questions, and any section that sets your decisions apart.
 - Give each deletion its undo command, valid for 30 days.

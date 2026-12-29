@@ -193,6 +193,16 @@ class Switches(Screen):
             print([radios.map(radio => radio.checked), toasts.at(-1), elements["#failure"].hidden]);"""),
                          [[[True, False, False], "Not saved. The disk is full.", True]])
 
+    def test_a_choice_stays_when_a_reading_from_before_it_arrives_later(self) -> None:
+        """The click on an option may also bring the focus back to the window, and that focus starts a reading."""
+        earlier = self.answer()
+        settings.choose(self.root, "verification", "always")
+        self.assertEqual(self.printed([earlier, earlier, self.answer()], """
+            setupAnswers.unshift(new Promise(resolve => setTimeout(resolve, 20, setupAnswers[0])));
+            const reading = tab.onfocus();
+            await elements["#switches"].onchange({ target: { name: "verification", value: "always" } });
+            await reading; await settled(); print(radios.map(radio => radio.checked));"""), [[False, True, False]])
+
     def test_a_stopped_app_shows_one_reason_until_it_answers_again(self) -> None:
         today = self.answer()
         print_failure = """print([elements["#reason"].innerHTML, elements["#settings"].hidden, toasts.at(-1),

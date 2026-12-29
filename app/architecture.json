@@ -324,10 +324,21 @@
               "name": "Load the guides",
               "says": "Gives the agent the rules no hook can check.",
               "at": {
-                "SessionStart": "Loads the guides, the chat rules and the commit rules. In the cloud it adds the writing rules and the `kulmine` command.",
+                "SessionStart": "Loads the guides, the chat rules, the commit rules and your choice on manual steps. In the cloud it adds the writing rules and the `kulmine` command.",
                 "SubagentStart": "Gives every subagent the guides.",
                 "UserPromptSubmit": "Applies a new choice in Settings to an open session from your next message."
               }
+            }
+          ]
+        },
+        {
+          "setting": "manual_steps",
+          "pieces": [
+            {
+              "file": "rules/manual-steps.md",
+              "name": "Manual steps guide",
+              "at": { "SessionStart": "Gives the session the rules for the project's choice." },
+              "says": "Divides the merges, the pushes and the deploys between the agent and you."
             }
           ]
         },
@@ -589,7 +600,7 @@
             },
             {
               "file": "skills/implement-todos/SKILL.md",
-              "says": "Implements the Todo issues several at a time while you are away, each on a branch for you to review. It can run on a schedule."
+              "says": "Implements the Todo issues several at a time while you are away, each merged or on a branch for you to review. It can run on a schedule."
             },
             {
               "file": "hooks/guides/inject_tracker.py",
@@ -752,7 +763,7 @@
       {
         "file": "hooks/settings.py",
         "name": "Project settings",
-        "says": "Stores the parts each project turned on or off.",
+        "says": "Stores what each project chose for each part.",
         "files": ["hooks/json_layout.py"]
       },
       {

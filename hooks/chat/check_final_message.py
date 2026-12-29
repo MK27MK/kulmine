@@ -11,7 +11,7 @@
   write, a commit, a write through an MCP tool, a shell command that writes) with a call that did
   not fail. A `?` asks for an answer. Without one, a model tells an opinion or an explanation the user wants from a
   change (`asks_for_answer`), only for a reply that breaks the form of a report. The reply is the
-  result and the next step: no headings or tables, at most `MAX_REPORT_CHARS` characters of prose; the steps the user
+  result and the steps left to the user: no headings or tables, at most `MAX_REPORT_CHARS` characters of prose; the steps the user
   takes may form a short list.
 - **Answer**: every other turn. Markdown is allowed; past `MAX_ANSWER_CHARS` characters of prose the content
   belongs in a `kulmine:pages` page.
@@ -81,7 +81,7 @@ PAGE_REASON = (
 REPORT_REASON = (
     "kulmine: the user asked for a change and this turn made it, so your last chat message is a report of finished "
     "work, and it {problem}. Rewrite it in at most {limit} characters of prose, with no heading or "
-    "table: the result and the steps the user takes next, the one to try the change included, as a short list when "
+    "table: the result and the steps you leave to the user, with the one to try a change they merge, as a short list when "
     "there are several (\"Done.\" is enough when there is none). Keep a contradiction you found between the code and a "
     "doc, issue or glossary term, naming that file or term: the user has to fix it. Keep each result the user already had that your change altered (a total that was 104.90 and is now "
     "100.00). Keep your reason for leaving the field's standard and the line on the features an MVP leaves out, "

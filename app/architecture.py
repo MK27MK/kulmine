@@ -107,7 +107,7 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
     elif file.startswith("agents/"):
         kind, name, tools_by_moment = "subagent", f"kulmine:{Path(file).stem}", {"Tool": []}
     elif file.startswith("rules/"):
-        kind, tools_by_moment = "guide", {"SessionStart": [], "SubagentStart": []}
+        kind, tools_by_moment = "guide", tools_by_moment or {"SessionStart": [], "SubagentStart": []}
     elif file.endswith(".md"):
         kind = "guide"
     elif file.endswith(".tsx"):

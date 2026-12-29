@@ -71,8 +71,9 @@ STOP_JUDGE = {
               "When `last_assistant_message` is empty, return {\"ok\": true}. "
               "A block costs the user a second copy of the message on screen, so flag only a violation that changes "
               "what the user understands or does: an unanswered question, a false or missing fact, a step the user "
-              "must take that the message hides, a finished change to merge with no step to try it when the user can "
-              "run or see it, a verdict left out. Wording, voice, term links and phrasing preferences are not worth a "
+              "must take that the message hides, a merge left to the user with no step to try the change when they can "
+              "run or see it, a verdict left out. The agent alone knows the steps it may take: never ask it to take a "
+              "step it leaves to the user, or to leave the user a step it took. Wording, voice, term links and phrasing preferences are not worth a "
               "rewrite: return {\"ok\": true} for them."),
     "fix": "rewrite your last chat message: ...",
 }

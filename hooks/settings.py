@@ -66,6 +66,12 @@ SETTINGS = (
     Setting("source_checks", VERIFICATION, "Source checks",
             "Stops the agent when a link or a file you gave doesn't open.",
             switch="KULMINE_STYLE", hooks=("sources/require_user_sources.py",)),
+    Setting("manual_steps", INTERACTION, "Manual steps",
+            "Decides who merges, pushes and deploys the finished work. \"Never\": the agent takes every step it can. "
+            "\"Adaptive\": the agent merges small, tested changes on your computer and leaves you the other merges, the "
+            "pushes and the deploys. \"Always\": you take each of them.",
+            default="adaptive", options={"never": "Never", "adaptive": "Adaptive", "always": "Always"},
+            switch="KULMINE_STYLE", guides=("manual-steps.md",)),
     Setting("context_marks", INTERACTION, "Unreviewed context",
             "Warns the agent about unreviewed docs, decisions and glossary terms, so it checks them first. The issues the "
             "agent wrote as its own Linear user count too.",
@@ -90,7 +96,7 @@ SETTINGS = (
     Setting("push_check", GIT, "Personal data in pushes",
             "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
             "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", under "
-            "\"Yours\" in Settings.",
+            "\"Personal\" in Settings.",
             switch="KULMINE_STYLE", hooks=("git/install_push_check.py",)),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
