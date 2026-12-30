@@ -1,13 +1,14 @@
 // The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left (`kb_tree.js`), the open file on the
 // right (`kb_note.js`), alone or beside others in tiles (`kb_tiles.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
-import {drawTools, escapeHtml, menuRowHTML} from "/actions.js";
+import {ACTIONS, drawTools, escapeHtml, iconHTML, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {startNoteComments} from "/kb_comments.js";
 import {NotePane, fileAt, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import * as steps from "/kb_steps.js";
-import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
+import {DEFAULT_KINDS, KBModel, NAME, OpenFolders, currentKinds, foldersAround, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
+import {TextSearch} from "/kb_text_search.js";
 import {Tiles, nearestSide} from "/kb_tiles.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
@@ -24,7 +25,9 @@ const EDITOR_WAIT_MS = 4000;
 const CHOICES_KEY = "kulmine.kb.choices";
 
 const $ = (selector, element = document) => element.querySelector(selector);
-const listPane = $("#list"), searchField = $("#search"), menu = $("#menu");
+const listPane = $("#list"), menu = $("#menu");
+/** The search field of each tab of the list. */
+const fieldByTab = {files: $("#search"), text: $("#text-search")}, searchField = fieldByTab.files;
 listPane.tabIndex = -1;
 
 let model = null;
@@ -37,7 +40,7 @@ const ui = {
   kinds: currentKinds(saved.kinds || DEFAULT_KINDS),
   isKindsOpen: saved.isKindsOpen || false,
   arrange: saved.arrange || "mine",
-  isOpenByPath: saved.isOpenByPath || {},
+  folders: new OpenFolders(saved),
   isIdsNoticeHidden: saved.isIdsNoticeHidden || false,
   // The folder of the last page the user moved to My KB.
   pageFolder: saved.pageFolder || "",
@@ -46,28 +49,57 @@ const ui = {
   // The tiles of the last visit, each with the address of its file.
   layout: saved.layout || null, hashByTile: saved.hashByTile || {},
   query: "", matches: [], isSearching: false,
+  // The list shows the files or the passages of a search. Each tab keeps its scroll.
+  tab: "files", scrollByTab: {files: 0, text: 0},
   /** The file selected in the active tile. */
   get selected() { return tiles.active?.selected ?? null; },
+  /** The view of the tree, for the folders open in it. */
+  get view() { return this.isOnlyDifferences ? "differences" : this.arrange; },
   /** Whether a folder of the tree shows its content: the user's choice, else every folder with a difference, and in the
    * whole KB only the ones around the open file. The pages of a project stay folded. */
   isOpen(path, {isOfPages = false, holdsSelected = false}) {
-    return this.isOpenByPath[this.openingKey(path)] ?? (this.isOnlyDifferences ? !isOfPages : holdsSelected);
+    return this.folders.isOpen(this.view, path, {isOpenByItself: this.isOnlyDifferences && !isOfPages, holdsSelected});
   },
-  openingKey(path) { return `${this.isOnlyDifferences ? "differences" : this.arrange}:${path}`; },
 };
 
 function keepChoices() {
-  const {isOnlyDifferences, kinds, isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash, layout, hashByTile} = ui;
-  localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], isKindsOpen, arrange, isOpenByPath, isIdsNoticeHidden, pageFolder, lastHash, layout, hashByTile}));
+  const {isOnlyDifferences, kinds, isKindsOpen, arrange, folders: {isOpenByPath, isAllOpenByView}, isIdsNoticeHidden, pageFolder, lastHash, layout, hashByTile} = ui;
+  localStorage.setItem(CHOICES_KEY, JSON.stringify({isOnlyDifferences, kinds: [...kinds], isKindsOpen, arrange, isOpenByPath, isAllOpenByView, isIdsNoticeHidden, pageFolder, lastHash, layout, hashByTile}));
 }
 
 // ---- The left side: the list and the controls above it.
 function drawList() {
   const {scrollTop} = listPane;
-  keepFocus(listPane, () => { listPane.innerHTML = listHTML(model, ui, projects); });
+  keepFocus(listPane, () => { listPane.innerHTML = ui.tab === "text" ? textSearch.listHTML : listHTML(model, ui, projects); });
   listPane.scrollTop = scrollTop;
+  updateFoldTool();
+  if (ui.tab === "text") {
+    $("#n-of-matches").textContent = textSearch.summary;
+    return;
+  }
   const n_of_matches = ui.query.trim() && !ui.isSearching ? listPane.querySelectorAll(".file").length : null;
   $("#n-of-matches").textContent = n_of_matches === null ? "" : `${n_of_matches || "No"} ${n_of_matches === 1 ? "match" : "matches"}`;
+}
+
+/** The tool beside the tabs closes every folder, or opens them all once they are closed. */
+function updateFoldTool() {
+  const tool = $("#fold-all"), foldRows = [...listPane.querySelectorAll(".tree .folder[aria-expanded]")];
+  // The matches of a search among the files stay open.
+  tool.disabled = !foldRows.length || ui.tab === "files" && Boolean(ui.query.trim());
+  const isAnyOpen = !foldRows.length || foldRows.some(row => row.getAttribute("aria-expanded") === "true"), action = isAnyOpen ? "collapseAll" : "expandAll";
+  if (tool.dataset.tool === action) return;
+  const {icon, name} = ACTIONS[action];
+  Object.assign(tool.dataset, {tool: action, tip: name});
+  tool.setAttribute("aria-label", name);
+  tool.innerHTML = iconHTML(icon);
+}
+
+function foldAll() {
+  const isOpening = $("#fold-all").dataset.tool === "expandAll";
+  if (ui.tab === "text") return textSearch.setAllOpen(isOpening);
+  ui.folders.setAll(ui.view, isOpening, model.entryByKey.get(ui.selected?.key)?.[ui.arrange] || "");
+  keepChoices();
+  drawList();
 }
 
 function drawControls() {
@@ -76,7 +108,11 @@ function drawControls() {
   $("#n-of-differences").textContent = n_of_differences;
   $("#only-differences").setAttribute("aria-pressed", ui.isOnlyDifferences);
   $("#all-notes").setAttribute("aria-pressed", !ui.isOnlyDifferences);
-  $("#show").hidden = !state.has_agent;
+  for (const [tab, field] of Object.entries(fieldByTab)) {
+    $(`#${tab}-tab`).setAttribute("aria-pressed", ui.tab === tab);
+    field.closest(".searchbox").hidden = ui.tab !== tab;
+  }
+  $("#show").hidden = !state.has_agent || ui.tab === "text";
   for (const [id, label] of [["undo", state.undo], ["redo", state.redo]]) {
     const button = $(`#${id}`), name = id === "undo" ? "Undo" : "Redo";
     button.disabled = !label;
@@ -185,7 +221,7 @@ function updateArrows() {
 const comments = startNoteComments({panes: () => tiles.all.map(({pane}) => pane), activePane: () => tiles.active.pane, button: $("#comments"), model: () => model, select,
   differs: entry => model.differs(entry, ui.kinds)});
 
-async function select(selected, {view = null, part = "", isPushed = true, isTitleFocused = false} = {}) {
+async function select(selected, {view = null, part = "", passage = null, isPushed = true, isTitleFocused = false} = {}) {
   hideTip();
   // One tile for each file: two editors of one note would save over each other.
   const tileThere = selected?.key && tileOfNote(selected.key);
@@ -203,7 +239,8 @@ async function select(selected, {view = null, part = "", isPushed = true, isTitl
     (selected ? notePane : row || listPane).focus({preventScroll: Boolean(selected)});
   }
   await drawPane({view, part}, tile);
-  if (!part) notePane.scrollTop = 0;
+  if (passage) await tile.pane.showPassage(passage);
+  else if (!part) notePane.scrollTop = 0;
   updateArrows();
   if (isTitleFocused) tile.pane.focusTitle();
 }
@@ -279,6 +316,7 @@ async function refresh({isRedrawn = false} = {}) {
   model = new KBModel(kbState);
   const readings = tiles.all.map(tile => refreshTile(tile, previousModel, isRedrawn));
   draw();
+  if (previousModel && ui.tab === "text") textSearch.ask();
   updateArrows();
   await Promise.all(readings);
 }
@@ -398,6 +436,48 @@ function searchFor(query) {
   }, SEARCH_DELAY_MS);
 }
 
+const textSearch = new TextSearch(() => { if (model && ui.tab === "text") drawList(); });
+
+/** Shows a tab of the list: `files` or `text`, the search of the text of the notes. */
+function showTab(tab, {isFieldFocused = false} = {}) {
+  // A narrow window shows the list again.
+  if (document.body.classList.contains("narrow") && ui.selected) select(null);
+  if (ui.tab !== tab) {
+    ui.scrollByTab[ui.tab] = listPane.scrollTop;
+    ui.tab = tab;
+    // The KB may have changed since the matches came.
+    if (tab === "text") textSearch.ask();
+    draw();
+    listPane.scrollTop = ui.scrollByTab[tab];
+  }
+  if (!isFieldFocused) return;
+  fieldByTab[tab].focus();
+  fieldByTab[tab].select();
+}
+
+/** Shows a folder of one side in the tree, open, as a folder in the header of a note asks. */
+function showFolder(folder, side) {
+  const path = side === ui.arrange ? folder : model.translated(folder, side);
+  showTab("files");
+  if (ui.query) clearSearch();
+  // A folder that holds one folder alone shares its row, whose path is the one of the inner folder.
+  const rowOf = () => [...listPane.querySelectorAll(".line[data-folder]")].find(({dataset}) => isUnder(dataset.folder, path));
+  const openTo = target => {
+    for (const opened of [...foldersAround(target), target]) ui.folders.set(ui.view, opened, true);
+    drawList();
+  };
+  openTo(path);
+  if (!rowOf() && ui.isOnlyDifferences) {
+    showAll(true);
+    openTo(path);
+  }
+  const row = rowOf();
+  if (!row) return;
+  if (row.dataset.folder !== path) openTo(row.dataset.folder);
+  keepChoices();
+  $(".folder", rowOf()).focus();
+}
+
 function clearSearch() {
   searchField.value = "";
   searchFor("");
@@ -458,6 +538,7 @@ function openActions(button) {
   const historyRows = isListCovered ? ["undo", "redo"].filter(operation => model.state[operation]).map(operation => menuRowHTML(operation)) : [];
   if (kind !== "folder" && !document.body.classList.contains("narrow") && !tileOfNote(key)) placeRows.unshift(menuRowHTML("openBeside", {act: "open-beside"}));
   if (isListCovered) historyRows.push(menuRowHTML("comments", {name: $("#comments").getAttribute("aria-label")}));
+  if (kind !== "folder" && tiles.active.element.contains(button) && tiles.active.pane.isSearchable) placeRows.unshift(menuRowHTML("find"));
   openMenu(button, `<div role="menu" aria-label="${escapeHtml(button.getAttribute("aria-label"))}">${[...historyRows, ...newRows, ...placeRows].join("")}</div>`);
 }
 
@@ -506,7 +587,8 @@ function togglePrivate(folder) {
 
 // ---- The clicks, by the `data-act` of the control.
 function toggleFolder(row) {
-  ui.isOpenByPath[ui.openingKey(row.dataset.toggle)] = row.getAttribute("aria-expanded") !== "true";
+  if (row.dataset.note) return textSearch.toggle(row.dataset.note);
+  ui.folders.set(ui.view, row.dataset.toggle, row.getAttribute("aria-expanded") !== "true");
   keepChoices();
   drawList();
 }
@@ -535,6 +617,11 @@ const HANDLERS = {
   "open-note": ({dataset}, _, event) => (event.metaKey || event.ctrlKey ? openBeside : select)({key: dataset.entry}),
   "open-page": ({dataset}) => select({page: dataset.page}),
   "toggle-folder": (row, clicked) => row.dataset.entry && !clicked.closest(".chev") ? select({key: row.dataset.entry}) : toggleFolder(row),
+  "toggle-passages": toggleFolder,
+  "open-passage": ({dataset: {entry, side, part, line, column, length, passage}}) => {
+    textSearch.shownPassage = passage;
+    return select({key: entry}, {view: side, passage: {part, line: Number(line), column: Number(column), length: Number(length)}});
+  },
   "toggle-kinds": () => choose({isKindsOpen: !ui.isKindsOpen}),
   "arrange": ({dataset}) => choose({arrange: dataset.arrange}),
   "hide-ids-notice": () => choose({isIdsNoticeHidden: true}),
@@ -564,6 +651,7 @@ const HANDLERS = {
   "close-tile": button => tiles.close(tiles.tileOf(button)),
   "stepBack": () => takeStep("stepBack"),
   "stepForward": () => takeStep("stepForward"),
+  "show-folder": ({dataset: {path, side}}) => showFolder(path, side),
   "menu": openActions,
   "view": ({dataset}) => tiles.active.pane.flush().then(() => drawPane({view: dataset.view})),
   "decide": ({dataset}) => change("copy", {keys: [ui.selected.key], source: dataset.source}),
@@ -580,6 +668,11 @@ const HANDLERS = {
   "retry": () => model ? drawPane() : start(),
   "reload": () => location.reload(),
   // The menu.
+  "find": () => {
+    const {side} = menuTarget;
+    closeMenu();
+    tiles.active.pane.find(side);
+  },
   "open-beside": () => {
     const {key} = menuTarget;
     closeMenu();
@@ -613,7 +706,7 @@ const HANDLERS = {
     const {side, path} = targetOfMenu();
     askName({label: "Name of the new folder", button: "Create"}, name => {
       if (ui.isOnlyDifferences) showAll(true);
-      ui.isOpenByPath[ui.openingKey(path)] = true;
+      ui.folders.set(ui.view, path, true);
       return change("create_folder", {side, folder: path ? `${path}/${name}` : name});
     });
   },
@@ -661,6 +754,10 @@ listPane.addEventListener("change", ({target}) => {
   draw();
 });
 searchField.addEventListener("input", () => { if (model) searchFor(searchField.value); });
+fieldByTab.text.addEventListener("input", ({target}) => { if (model) textSearch.searchFor(target.value); });
+$("#files-tab").addEventListener("click", () => { if (model) showTab("files"); });
+$("#text-tab").addEventListener("click", () => { if (model) showTab("text", {isFieldFocused: true}); });
+$("#fold-all").addEventListener("click", () => { if (model) foldAll(); });
 $("#only-differences").addEventListener("click", () => showAll(false));
 $("#all-notes").addEventListener("click", () => showAll(true));
 $("#undo").addEventListener("click", () => change("undo"));
@@ -673,7 +770,7 @@ let drag = null;
 
 listPane.addEventListener("pointerdown", event => {
   const row = event.target.closest(".line[data-folder] > .folder, .file[data-entry]:not(.ghost)");
-  if (!row || event.button || event.pointerType === "touch" || ui.query) return;
+  if (!row || event.button || event.pointerType === "touch" || ui.query || ui.tab === "text") return;
   const {left, top, width} = row.getBoundingClientRect(), {folder} = row.parentElement.dataset;
   const {entry: key, side} = folder === undefined ? row.dataset : {entry: `folder:${folder}`, side: row.parentElement.dataset.side};
   drag = {key, side, folder, row, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - left, offsetY: event.clientY - top, width,
@@ -758,23 +855,28 @@ function moveInMenu(event) {
 
 addEventListener("keydown", event => {
   if (event.isComposing || !model) return;
-  const key = event.key.toLowerCase(), isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
+  const listField = fieldByTab[ui.tab], key = event.key.toLowerCase(), isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
   if (isCommand(event) && key === "k" && !event.shiftKey || key === "/" && isPlain && !isInText(event)) {
     event.preventDefault();
-    // A narrow window shows the list again, with its search.
-    if (document.body.classList.contains("narrow") && ui.selected) select(null);
-    searchField.focus();
-    searchField.select();
-  } else if (event.target === searchField && event.key === "Enter") {
+    showTab("files", {isFieldFocused: true});
+  } else if (isCommand(event) && key === "f") {
+    // The browser would search the lines on the screen alone: the editor draws a long note a part at a time.
+    if (event.shiftKey) showTab("text", {isFieldFocused: true});
+    else if (!tiles.active.pane.find()) return;
+    event.preventDefault();
+    event.stopPropagation();
+  } else if (event.target === listField && event.key === "Enter") {
     listPane.querySelector(".file")?.click();
-  } else if (event.target === searchField && event.key === "Escape") {
-    clearSearch();
+  } else if (event.target === listField && event.key === "Escape") {
+    if (ui.tab === "files") return clearSearch();
+    listField.value = "";
+    textSearch.searchFor("");
   } else if (menu.contains(event.target)) {
     // Tab leaves the menu from the tool that opened it.
     if (event.key === "Tab" && $("[role=menu]", menu)) closeMenu({isFocusReturned: true});
     else if (moveInMenu(event)) event.preventDefault();
-  } else if (isPlain && event.key.startsWith("Arrow") && (!isInText(event) || event.target === searchField)) {
-    if (moveInTree(event, {list: listPane, searchField, toggle: toggleFolder})) event.preventDefault();
+  } else if (isPlain && event.key.startsWith("Arrow") && (!isInText(event) || event.target === listField)) {
+    if (moveInTree(event, {list: listPane, searchField: listField, toggle: toggleFolder})) event.preventDefault();
   }
 }, true);
 

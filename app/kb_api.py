@@ -1,9 +1,9 @@
 """The web app's routes for the knowledge base (KB) screen, under `/api/kb/`.
 
 `KBRoutes` is a part of the web app's request handler (`webapp.py`). The screen reads the two sides of the KB,
-the user's `mine` and the agent's `ai` (`state`, `note`, `reached`, `search`, `pages`, `file`), sends each change of the
-user to `change` with the name of its operation, reads and writes their comments (`comments`), and keeps the KB's settings
-(`excluded`, `ids`, `backup`, `snippets`). The connection of a KB, the start of its git repository and of the one on GitHub
+the user's `mine` and the agent's `ai` (`state`, `note`, `reached`, `search`, `search-text`, `pages`, `file`), sends each
+change of the user to `change` with the name of its operation, reads and writes their comments (`comments`), and keeps the
+KB's settings (`excluded`, `ids`, `backup`, `snippets`). The connection of a KB, the start of its git repository and of the one on GitHub
 are in `kb_connection.py` (`known`, `look`, `pick-folder`, `connect`, `repository`, `remote`).
 
 An HTML note opens under `/kb/files/`, at an address with its folders, so that its stylesheet, its images and its links reach
@@ -78,6 +78,7 @@ class KBRoutes:
     def kb_routes(self) -> dict[str, Callable[[dict[str, str]], None]]:
         return {"/api/kb/state": self.send_kb_state, "/api/kb/note": self.send_kb_note,
                 "/api/kb/reached": self.send_kb_link_key, "/api/kb/search": self.send_kb_matches,
+                "/api/kb/search-text": self.send_kb_passages,
                 "/api/kb/pages": self.send_kb_pages, "/api/kb/known": self.send_kb_proposals,
                 "/api/kb/file": self.send_kb_file, "/api/kb/snippets": self.send_kb_snippets,
                 "/api/kb/comments": self.send_kb_comments}
@@ -136,6 +137,9 @@ class KBRoutes:
 
     def send_kb_matches(self, parameters: dict[str, str]) -> None:
         self.send_json_text({"matches": self.open_sides().search(parameters.get("q", ""))})
+
+    def send_kb_passages(self, parameters: dict[str, str]) -> None:
+        self.send_json_text(self.open_sides().search_text(parameters.get("q", "")))
 
     def send_kb_pages(self, _: dict[str, str]) -> None:
         """The pages of every project of this machine, each with its address in this web app."""

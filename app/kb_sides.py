@@ -27,6 +27,7 @@ import kb_comments
 import kb_edits
 import kb_ids
 import kb_merge
+import kb_text_search
 import kb_version
 import note_text
 import page_data
@@ -907,6 +908,12 @@ class KBSides:
                 for match in kb_module.search(self.kb, query, 8, agents=is_agent):
                     add(side, match["path"], "meaning", str(match.get("summary") or ""))
         return list(matches.values())
+
+    def search_text(self, query: str) -> dict:
+        """Every passage of the notes with the words of the query (`kb_text_search`)."""
+        with self.lock:
+            comparison = self.comparison()
+        return kb_text_search.search_text(comparison, query)
 
 
 def readable_text(version: Version, path: str) -> str:

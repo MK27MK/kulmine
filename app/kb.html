@@ -11,6 +11,7 @@
    per KB: the colour says whose text it is, on tree marks, column heads, highlighted passages and copy tools. A sign or a word
    beside it says the same without the colour. */
 :root { --mine: light-dark(#1d5fd1, #82b1ff); --ai: light-dark(#a34700, #f2a65f); --accent: light-dark(#2844c4, #9db0ff);
+  --match: color-mix(in srgb, var(--fg) 16%, transparent);
   --mine-bg: color-mix(in srgb, var(--mine) 10%, transparent); --ai-bg: color-mix(in srgb, var(--ai) 11%, transparent);
   --mine-text: color-mix(in srgb, var(--mine) 22%, transparent); --ai-text: color-mix(in srgb, var(--ai) 24%, transparent); }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -40,6 +41,11 @@
 @media (hover: none) { .line > .more { position: static; opacity: 1; } .line:has(> .more) .marks { margin-left: 8px; transform: none !important; } .line:has(> .more) .count { visibility: visible !important; } }
 .dragging .more { opacity: 0 !important; }
 
+/* ---- The tabs of the list, and the passages the search of the text finds. */
+.tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .tabs .seg { flex: 1; }
+.passages .name { color: var(--fg); } .passages .tree .name { color: var(--muted); } .passages .tree [aria-current="true"] .name { color: var(--fg); }
+.passages mark { background: var(--match); text-decoration: none; } .passages .only-ai { font-size: 12px; line-height: 16px; color: var(--ai); }
+
 /* ---- The tiles, one for each open file (`kb_tiles.js`). A tile alone fills the room, without a frame. */
 :root { --dragon-radius: 12px; --dragon-background: var(--surface); --dragon-foreground: var(--fg); --dragon-muted: var(--muted); --dragon-border: var(--line); --dragon-active-border: var(--faint);
   --dragon-accent: var(--fg); --dragon-highlight: var(--fg); --dragon-slot-border: var(--fg); --dragon-slot-background: color-mix(in srgb, var(--fg) 7%, transparent); }
@@ -61,9 +67,17 @@
 .steps { flex: none; display: flex; margin-left: -10px; } .narrow .steps { margin-left: -8px; }
 /* The arrows follow the files the user read in any tile, so the active tile alone shows them. */
 .dragon-tile:not([data-active]) .steps { visibility: hidden; }
-.panehead h2 { flex: 1 1 200px; margin: 0; font: 600 16px/20px var(--sans); overflow-wrap: anywhere; } .panehead h2 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); }
-.panehead textarea { display: block; width: calc(100% + 8px); margin: -3px 0 -3px -8px; padding: 2px 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; }
-.panehead:has(.decisions) { flex-wrap: wrap; } .decisions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The find bar opens under the row of the name, inside the header, so that everything that sticks under the header moves down with it. */
+.workspace .panehead { display: block; padding: 0; } .head { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px 8px 24px; }
+/* The folders and the name on one line, in the middle of the room the tools leave. A long path shortens its folders before the name. */
+.crumbs { flex: 1 1 200px; display: flex; align-items: center; justify-content: center; } .crumbs > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumb { flex: 0 1000 auto; min-width: 24px; padding: 4px; border: 0; border-radius: 4px; background: none; color: var(--muted); } .crumbs .slash { flex: none; padding: 0; color: var(--faint); }
+.crumbs h2 { flex: 0 1 auto; margin: 0; padding: 4px; font: 500 14px/20px var(--sans); }
+.crumbs input { display: block; field-sizing: content; max-width: calc(100% + 8px); margin: -4px; padding: 3px; border: 1px solid transparent; border-radius: 4px; background: none; text-overflow: ellipsis; }
+.head:has(.decisions) { flex-wrap: wrap; } .decisions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- The name of a note over its text. */
+.note-title:empty { display: none; } .note-title textarea { display: block; width: calc(100% + 16px); margin: 0 -8px -8px; padding: 3px 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; font: 700 28px/36px var(--sans); letter-spacing: -.01em; }
 
 /* ---- One column for the note, its properties and its links, and two for a comparison. */
 .paper { grid-template-columns: minmax(0, 640px); justify-content: center; padding: 32px 24px; gap: 24px; } .paper.is-comparison { grid-template-columns: minmax(0, 1200px); padding-top: 0; } .panehead + .paper.is-comparison:has(> .story:not(:empty)) { padding-top: 24px; }
@@ -75,8 +89,8 @@
 /* An empty field is as wide as its placeholder. In a grid, WebKit would make it as wide as one letter. It looks the same with the
    focus: a change of layout at its loss would move the note under a pressed mouse, and the click would select text. */
 .properties .field:has(textarea:placeholder-shown) { display: block; flex: none; } .properties .field:has(textarea:placeholder-shown) .field-name { display: none; } .properties textarea:placeholder-shown { width: auto; field-sizing: content; font-size: 14px; line-height: 20px; }
-@media (hover: hover) and (pointer: fine) { .properties textarea:hover:not(:focus), .panehead textarea:hover:not(:focus) { background: var(--soft); } }
-.properties textarea:focus, .panehead textarea:focus, .plain-body:focus { border-color: var(--field); outline-offset: 0; }
+@media (hover: hover) and (pointer: fine) { .properties textarea:hover:not(:focus), [data-title]:hover:not(:focus), button.crumb:hover { background: var(--soft); } button.crumb:hover { color: var(--fg); } }
+.properties textarea:focus, [data-title]:focus, .plain-body:focus { border-color: var(--field); outline-offset: 0; }
 .plain-body { display: block; width: calc(100% + 16px); margin: 0 -8px; padding: 7px; border: 1px solid transparent; border-radius: 8px; background: none; resize: none; overflow: hidden; font: 14px/22px var(--mono); }
 .no-network { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 8px 8px 16px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 8px; } .no-network p { margin: 0; }
 .backlinks { border-top: 1px solid var(--line); padding-top: 16px; } .backlinks h3 { font: 600 14px/20px var(--sans); margin: 0 0 8px; } .backlinks .tree { margin: 0 -8px; }
@@ -120,17 +134,18 @@
   /* The decisions stay in reach above the dock, on a bar that hides the text behind both. */
   :is(#pane, .pane) > .paper:has(> .decisions) { flex: 1 0 auto; display: flex; flex-direction: column; }
   .paper > .decisions { position: sticky; bottom: calc(-1 * var(--dock-room)); z-index: 3; margin: auto -24px calc(-1 * var(--dock-room)); padding: 8px 24px var(--dock-room); background: var(--surface); border-top: 1px solid var(--line); } .narrow .paper > .decisions { margin-inline: -16px; padding-inline: 16px; } .paper > .decisions .btn { flex: 1 1 auto; padding: 0 8px; } }
-/* The arrows leave a phone less room for the name: a long name wraps, and the tools stay beside it. */
-.narrow .panehead h2 { flex-basis: 96px; } .narrow .panehead > .seg ~ .k-tool:last-child { margin-left: auto; }
+/* A phone or a narrow tile has room for the inner folder alone, and the narrowest tile for the name. */
+@container pane (max-width: 479.98px) { :is(.crumb, .slash):has(~ .crumb) { display: none; } } @container pane (max-width: 319.98px) { :is(.crumb, .slash) { display: none; } }
+.narrow .head { flex-wrap: wrap; padding: 8px 16px; } .narrow .crumbs { flex-basis: 96px; } .narrow .head > .seg ~ .k-tool:last-child { margin-left: auto; }
 
-/* The panels of the editor: the search in the note and the names that complete a link. */
-.cm-panels { background: var(--surface) !important; color: var(--fg) !important; border-color: var(--line) !important; }
-:is(#pane, .pane) .cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 40px 16px 0; font: 14px/20px var(--sans); } :is(#pane, .pane) .cm-panels-top { margin-bottom: 16px; } .cm-search > br { flex-basis: 100%; height: 0; }
-:is(#pane, .pane) .cm-search :is(.cm-textfield, .cm-button) { height: 32px; margin: 0; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: var(--fg); font: inherit; } :is(#pane, .pane) .cm-search .cm-textfield { flex: 0 1 200px; min-width: 0; }
-:is(#pane, .pane) .cm-search .cm-button { border-color: transparent; cursor: pointer; } :is(#pane, .pane) .cm-search :is(.cm-button, [name="close"]):hover { background: var(--soft); }
-:is(#pane, .pane) .cm-search label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; } .cm-search label:has(:is([name="re"], [name="word"])) { display: none !important; }
-:is(#pane, .pane) .cm-search [name="close"] { top: 0; right: 0; width: 32px; height: 32px; border-radius: 8px; font-size: 20px; cursor: pointer; }
-@media (pointer: coarse) { :is(#pane, .pane) .cm-search :is(.cm-textfield, .cm-button, [name="close"]) { height: 44px; } }
+/* The panels of the editor: the find bar (`note_find.js`) and the names that complete a link. */
+.find-room .cm-panels { position: static; background: none; color: inherit; border: 0; } .find { display: grid; gap: 8px; padding: 8px 16px 8px 24px; border-top: 1px solid var(--line); } .narrow .find { padding-inline: 16px; }
+.find-row { display: flex; align-items: center; gap: 8px; max-width: 640px; width: 100%; margin: 0 auto; } .find .searchbox { flex: 1; } .find .searchbox input { padding-right: 96px; } .find .searchbox .count { position: absolute; right: 12px; top: 12px; pointer-events: none; }
+@container pane (max-width: 479.98px) { .find-row:not([data-replace]) { flex-wrap: wrap; justify-content: flex-end; } .find .searchbox { flex-basis: 100%; } }
+.find .k-tool + .k-tool { margin-left: -8px; } .find [data-replace] input { flex: 1; height: 40px; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); }
+.find .k-tool:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--soft); color: var(--fg); }
+.cm-editor .cm-searchMatch { background: var(--match); border-radius: 2px; } .cm-editor :is(.cm-searchMatch-selected, .k-found), .cm-editor :is(.cm-searchMatch-selected, .k-found) * { background: var(--fg) !important; color: var(--bg) !important; border-radius: 2px; }
+@media (pointer: coarse) { .find .searchbox .count { top: 14px; } .find [data-replace] input { height: 44px; font-size: 16px; } }
 .cm-tooltip { background: var(--surface) !important; color: var(--fg) !important; border: 1px solid var(--line) !important; border-radius: 8px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); overflow: hidden; }
 .cm-tooltip-autocomplete > ul { font: 14px/20px var(--sans) !important; } .cm-tooltip-autocomplete > ul > li { padding: 8px 12px !important; } .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--soft) !important; color: var(--fg) !important; } .cm-completionDetail { color: var(--muted); font-size: 12px; font-style: normal !important; }
 
@@ -149,7 +164,7 @@
 #menu form { display: grid; gap: 12px; padding: 12px; } #menu label { display: grid; gap: 4px; font-size: 12px; line-height: 16px; color: var(--muted); } #menu form input { width: 100%; color: var(--fg); font-size: 14px; } #menu form .btn { justify-self: end; }
 .chip { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 28px rgb(0 0 0 / .18); } .dragging { user-select: none; cursor: grabbing; }
 
-@media (pointer: coarse) { .kind label, .kinds-head, #menu [role="menuitem"], .unchanged > summary { min-height: 44px; } .row-form :is(input, select), #menu form input { height: 44px; font-size: 16px; } .panehead textarea, .field textarea, .properties .field textarea, .plain-body { min-height: 44px; font-size: 16px; } .panehead textarea { margin-block: -12px; padding-block: 11px; } }
+@media (pointer: coarse) { .kind label, .kinds-head, #menu [role="menuitem"], .unchanged > summary { min-height: 44px; } .row-form :is(input, select), #menu form input { height: 44px; font-size: 16px; } .field textarea, .properties .field textarea, .plain-body { min-height: 44px; font-size: 16px; } .crumbs input { min-height: 44px; margin-block: -12px; font-size: 16px; } button.crumb { min-height: 44px; } }
 </style>
 </head>
 <body class="workspace">
@@ -161,7 +176,10 @@
       <button type="button" id="new-note" data-tool="add" data-tip="New note"></button>
       <button type="button" id="settings" data-tool="settings"></button>
       <button type="button" id="comments" data-tool="comments" aria-expanded="false"></button></div>
+    <div class="tabs"><div class="seg" role="group" aria-label="List"><button type="button" id="files-tab" aria-pressed="true">Files</button><button type="button" id="text-tab" aria-pressed="false" aria-keyshortcuts="Shift+Meta+F Shift+Control+F" data-tip="Search the text of the notes" data-key="⇧⌘F">Search</button></div>
+      <button type="button" id="fold-all" data-tool="collapseAll" disabled></button></div>
     <label class="searchbox"><span data-icon="search"></span><input id="search" type="search" placeholder="Search notes and pages" aria-label="Search notes and pages" aria-keyshortcuts="/ Meta+K Control+K" autocomplete="off"><kbd>/</kbd></label>
+    <label class="searchbox" hidden><span data-icon="search"></span><input id="text-search" type="search" placeholder="Search the text of the notes" aria-label="Search the text of the notes" aria-keyshortcuts="Shift+Meta+F Shift+Control+F" autocomplete="off"></label>
     <p class="unseen" id="n-of-matches" role="status"></p>
     <div class="seg" id="show" role="group" aria-label="Show"><button type="button" id="only-differences" aria-pressed="true">Differences<span class="count" id="n-of-differences"></span></button><button type="button" id="all-notes" aria-pressed="false">All notes</button></div>
   </header>

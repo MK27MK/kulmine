@@ -28,8 +28,7 @@ const isSame = (first, second) => JSON.stringify(first) === JSON.stringify(secon
 let library = null;
 const libraryLoading = (async () => {
   const noteEditor = await import("/note_editor.js"), {editorPackage} = noteEditor;
-  const packages = await Promise.all([import("/note_document.js"), import("/note_folds.js"), import("/note_comments.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4"),
-    editorPackage("@codemirror/search@6.7.3")]);
+  const packages = await Promise.all([import("/note_document.js"), import("/note_folds.js"), import("/note_comments.js"), import("/note_find.js"), editorPackage("@codemirror/merge@6.12.1"), editorPackage("@codemirror/autocomplete@6.20.4")]);
   library = Object.assign({}, noteEditor, ...packages);
 })().catch(() => {});
 
@@ -107,7 +106,7 @@ function repeatedNameLength(body, title) {
   return heading && comparable(heading) === comparable(title) ? opening.length : 0;
 }
 
-/** The editor extension that hides the heading that repeats the name in the header of the pane. The cursor stays after it. */
+/** The editor extension that hides the heading that repeats the name above the text. The cursor stays after it. */
 function hideRepeatedName(titleNow) {
   const {Decoration, EditorSelection, EditorState, EditorView, StateField, keymap, refreshImages} = library;
   const lengthIn = state => repeatedNameLength(state.doc.toString(), titleNow());
@@ -123,9 +122,6 @@ function hideRepeatedName(titleNow) {
   const isAtStart = ({state}) => state.selection.main.empty && state.field(hiddenLength) > 0 && state.selection.main.head === state.field(hiddenLength);
   return [hiddenLength, keepCursorAfter, keymap.of([{key: "Backspace", run: isAtStart}])];
 }
-
-/** The words of the editor's search panel, by CodeMirror's own. */
-const SEARCH_PHRASES = {next: "Next", previous: "Previous", all: "Select all", "match case": "Match case", replace: "Replace", "replace all": "Replace all", close: "Close"};
 
 // Typing `[[` offers the files of that KB, `![[` its images, pages and PDFs too.
 const completeLink = (model, side) => context => {
@@ -181,7 +177,7 @@ export class NotePane {
     element.addEventListener("focusout", event => { if (event.target.matches("[data-title]")) this.rename(event.target); });
     element.addEventListener("keydown", event => this.onKey(event));
     new ResizeObserver(() => {
-      for (const area of element.querySelectorAll("[data-title], [data-field]")) fit(area);
+      for (const area of element.querySelectorAll("textarea")) fit(area);
       if (this.isStacked === this.isNarrow) return;
       this.isStacked = this.isNarrow;
       if (this.note) this.flush().then(() => this.screen.redraw());
@@ -235,6 +231,30 @@ export class NotePane {
   /** Whether the open file has the same layout in a pane `width` pixels wide. */
   keepsLayoutAt(width) { return !this.merge || width >= NARROWEST_SIDE_BY_SIDE_PX; }
 
+  // ---- The search in the note.
+  /** Whether the open file has a text the find bar can search. The browser finds the words of a page by itself. */
+  get isSearchable() { return this.shownEditors.length > 0 && this.element.checkVisibility(); }
+
+  /** Opens the find bar over the text. In a comparison it searches the version of `side`, by default the one with the cursor, else the
+   * user's. Returns whether it opened. */
+  find(side = "") {
+    if (!this.isSearchable) return false;
+    const focusedElement = document.activeElement, isIn = ({editor}) => editor.dom.contains(focusedElement);
+    const askedSide = side || (focusedElement.closest("[data-find]") && this.element.contains(focusedElement) ? this.findSide : "");
+    const shown = this.shownEditors.find(shownEditor => shownEditor.side === askedSide) || this.shownEditors.find(isIn) || this.shownEditors[0];
+    for (const {editor} of this.shownEditors) if (editor !== shown.editor) library.closeFind(editor);
+    this.findSide = shown.side;
+    library.openFind(shown.editor);
+    return true;
+  }
+
+  /** Shows the passage of a match of the search: `{part, line, column, length}`. */
+  async showPassage({part, ...place}) {
+    const {alone} = this.editors;
+    if (part === "body" && alone) await this.scrollTo(alone, library.showMatch(alone, place));
+    else this.element.querySelector(`[data-field="${part}"]`)?.scrollIntoView({block: "center"});
+  }
+
   /** Brings a position of an editor to the middle of the pane. The lines above it get their real height once drawn, so it goes there
    * again after the first time. */
   async scrollTo(editor, position) {
@@ -269,9 +289,9 @@ export class NotePane {
     keepFocus(this.element, () => {
       this.close();
       Object.assign(this, {entry, note, view: viewOf(entry, note, view), isStacked: this.isNarrow});
-      this.element.innerHTML = '<header class="panehead"></header><div class="paper"></div>';
+      this.element.innerHTML = '<header class="panehead"><div class="head" data-head></div><div class="find-room" data-find></div></header><div class="paper"></div>';
       const paper = this.element.querySelector(".paper");
-      paper.innerHTML = '<div class="story" data-story></div><div data-content></div>';
+      paper.innerHTML = '<div class="note-title" data-note-title></div><div class="story" data-story></div><div data-content></div>';
       this.drawHead();
       const content = paper.querySelector("[data-content]");
       if (this.view === "compare") this.drawBoth(content);
@@ -319,10 +339,13 @@ export class NotePane {
     const views = isComparable ? `<div class="seg" role="group" aria-label="Version">${viewButton("mine", NAME.mine)}${entry.kinds ? viewButton("compare", "Compare") : ""}${viewButton("ai", NAME.ai)}</div>` : "";
     const openTool = isNote(path) ? "" : openToolHTML(this.addressOf(side));
     const moreTool = view === "compare" ? "" : moreToolHTML("note", {side, key: entry.key, title});
-    drawWhenChanged(this.element.querySelector(".panehead"), headContentHTML({title, folder: folderOf(path), titleSide: view === "compare" ? "" : side,
+    const titleSide = view === "compare" ? "" : side;
+    // As in Obsidian, the name of a note stands over its text too, and scrolls with it.
+    drawWhenChanged(this.element.querySelector("[data-note-title]"), titleSide && isNote(path) ? `<textarea rows="1" ${titleAttributes(titleSide)}>${escapeHtml(title)}</textarea>` : "");
+    drawWhenChanged(this.element.querySelector("[data-head]"), headContentHTML({title, folder: folderOf(path), folderSide: side, titleSide,
       tools: views + (this.isStacked ? "" : this.decisionsHTML()) + openTool + moreTool}));
     drawWhenChanged(this.element.querySelector("[data-story]"), storyHTML(this.screen.model(), entry));
-    for (const area of this.element.querySelectorAll("[data-title]")) fit(area);
+    for (const area of this.element.querySelectorAll("textarea[data-title]")) fit(area);
     this.keepHeadHeight();
   }
 
@@ -427,7 +450,7 @@ export class NotePane {
       this.focusBody(area.dataset.title || area.dataset.side);
     } else if (event.key === "Escape" && area.dataset.title) {
       area.value = titleOf(this.note[area.dataset.title].path);
-      fit(area);
+      if (area.matches("textarea")) fit(area);
       area.blur();
     }
   }
@@ -439,11 +462,11 @@ export class NotePane {
     if (!area.isConnected) return;
     // The name of a skill has small letters and hyphens: the saved name replaces the typed one.
     area.value = isNamed ? titleOf(this.note?.[side]?.path || "") || title : title;
-    fit(area);
+    if (area.matches("textarea")) fit(area);
   }
 
   /** Selects the name, as for a note just created. */
-  focusTitle() { this.element.querySelector("[data-title]")?.select(); }
+  focusTitle() { (this.element.querySelector("textarea[data-title]") || this.element.querySelector("[data-title]"))?.select(); }
 
   focusBody(side = "mine") { (this.editors.alone || this.editors[side] || this.element.querySelector('[data-field="body"]') || this.element).focus(); }
 
@@ -453,7 +476,8 @@ export class NotePane {
     let latestPath = this.note[side].path;
     const pathOf = () => latestPath = this.note?.[side]?.path ?? latestPath;
     const {screen} = this, part = this.partOf(side, "body") || this.addPart(side, "body", body => putBody(this.editors[side] || this.editors.alone, body));
-    const {EditorState, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, keymap, search, searchKeymap} = library;
+    const {EditorState, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, findBar, keymap} = library, isNameRepeated = this.isNameRepeated();
+    const titleNow = () => titleOf(pathOf());
     return {
       label: `Text in ${NAME[side]}`,
       onChange: body => { if (!isReceiving) part.typed(body); },
@@ -468,9 +492,11 @@ export class NotePane {
           return name;
         } catch (error) { toast(error.message); return ""; }
       },
-      snippets: [library.commentTint, this.isNameRepeated() ? hideRepeatedName(() => titleOf(pathOf())) : [], screen.snippets(),
-        autocompletion({override: [completeLink(screen.model, side)], icons: false}), search({top: true}), EditorState.phrases.of(SEARCH_PHRASES), closeBrackets(),
-        EditorState.languageData.of(() => [{closeBrackets: {brackets: ["(", "[", "{"]}}]), keymap.of([...completionKeymap, ...closeBracketsKeymap, ...searchKeymap])],
+      snippets: [library.commentTint, isNameRepeated ? hideRepeatedName(titleNow) : [], screen.snippets(),
+        autocompletion({override: [completeLink(screen.model, side)], icons: false}), closeBrackets(),
+        findBar({room: this.element.querySelector("[data-find]"), label: this.view === "compare" ? `Find in ${NAME[side]}` : "Find",
+          isHidden: ({doc}, position) => isNameRepeated && position < repeatedNameLength(doc.toString(), titleNow())}),
+        EditorState.languageData.of(() => [{closeBrackets: {brackets: ["(", "[", "{"]}}]), keymap.of([...completionKeymap, ...closeBracketsKeymap])],
     };
   }
 
@@ -753,11 +779,19 @@ function drawWhenChanged(element, html) {
   drawTools(element);
 }
 
-/** The content of a pane's header: the arrows, the folder, the name and the tools. With a `titleSide` the user edits the name of that side. */
-const headContentHTML = ({title, folder = "", titleSide = "", tools = ""}) => `${BACK}${stepsHTML()}<h2>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}${titleSide
-  ? `<textarea rows="1" data-title="${titleSide}" spellcheck="false" aria-label="Name">${escapeHtml(title)}</textarea>` : escapeHtml(title)}</h2>${tools}`;
+const titleAttributes = side => `data-title="${side}" spellcheck="false" autocomplete="off" aria-label="Name"`;
 
-export const paneHeadHTML = head => `<header class="panehead">${headContentHTML(head)}</header>`;
+/** The folders of a file, as in Obsidian: `Trading / Risk /`. In a KB, the side `folderSide`, each one leads to its row of the tree. */
+const foldersHTML = (folder, folderSide) => folder.split("/").filter(Boolean).map((name, index, names) => {
+  const attributes = folderSide && ` type="button" data-act="show-folder" data-path="${escapeHtml(names.slice(0, index + 1).join("/"))}" data-side="${folderSide}"`;
+  return `<${folderSide ? "button" : "span"} class="crumb"${attributes}>${escapeHtml(name)}</${folderSide ? "button" : "span"}><span class="slash" aria-hidden="true">/</span>`;
+}).join("");
+
+/** The content of a pane's header: the arrows, the folders, the name and the tools. With a `titleSide` the user edits the name of that side. */
+const headContentHTML = ({title, folder = "", folderSide = "", titleSide = "", tools = ""}) => `${BACK}${stepsHTML()}<div class="crumbs">${foldersHTML(folder, folderSide)}` +
+  `<h2>${titleSide ? `<input ${titleAttributes(titleSide)} size="${Math.max(title.length, 1)}" value="${escapeHtml(title)}">` : escapeHtml(title)}</h2></div>${tools}`;
+
+export const paneHeadHTML = head => `<header class="panehead"><div class="head">${headContentHTML(head)}</div></header>`;
 
 const openToolHTML = address => `<a data-tool="open" href="${escapeHtml(address)}" target="_blank" rel="noopener"></a>`;
 
