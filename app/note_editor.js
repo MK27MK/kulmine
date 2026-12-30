@@ -12,7 +12,7 @@ const ESM = "https://esm.sh/";
 const PINS = "?deps=@codemirror/state@6.7.6,@codemirror/view@6.44.3,@codemirror/language@6.13.1,@lezer/common@1.5.1";
 /** One more package of the editor, `@codemirror/merge@6.12.1`, built on the same copies of the packages below. */
 export const editorPackage = name => import(`${ESM}${name}${PINS}`);
-const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec, RangeSet, Transaction}, {EditorView, Decoration, WidgetType, keymap, placeholder},
+const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec, RangeSet, Transaction}, {EditorView, Decoration, WidgetType, keymap, panels, placeholder},
   {history, historyKeymap, defaultKeymap}, {parser: markdownParser, GFM}] = await Promise.all([
   import(`${ESM}@codemirror/state@6.7.6`),
   // Pinned to its own dependency alone: with a longer list esm.sh builds a second copy of the view, and the merge view of
@@ -21,7 +21,7 @@ const [{EditorState, StateField, StateEffect, EditorSelection, Facet, Prec, Rang
   editorPackage("@codemirror/commands@6.11.2"),
   editorPackage("@lezer/markdown@1.8.3"),
 ]);
-export {Decoration, EditorSelection, EditorState, EditorView, Prec, RangeSet, StateEffect, StateField, WidgetType, keymap};
+export {Decoration, EditorSelection, EditorState, EditorView, Prec, RangeSet, StateEffect, StateField, WidgetType, keymap, panels};
 
 const KATEX = "https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.11/";
 const parser = markdownParser.configure(GFM);
@@ -437,7 +437,8 @@ const PROPERTIES = /^---\n[\w-]+:[\s\S]*?\n---(?=\n|$)/;
 const endOfProperties = text => PROPERTIES.exec(text)?.[0].length ?? 0;
 
 // ---- The decorations, rebuilt from the document, the selection and the focus on every change.
-const setFocus = StateEffect.define();
+/** Shows the markdown of the selected lines, as with the focus in the editor: the find bar has the focus while it selects a match. */
+export const setFocus = StateEffect.define();
 const katexLoaded = StateEffect.define();
 /** Finds the images of the shown note again, as after the note moves to another folder. */
 export const refreshImages = StateEffect.define();

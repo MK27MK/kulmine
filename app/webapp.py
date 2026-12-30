@@ -76,10 +76,10 @@ SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js"
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_rules.js", "/architecture_plates.js",
            "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
-           "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
+           "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/kb_text_search.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
            "/page_tools.js", "/shared.js", "/passages.js", "/formula_text.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js",
-           "/note_drawing.js", "/note_html.js", "/note_links.js", "/note_folds.js", "/note_passages.js", "/note_comments.js",
+           "/note_drawing.js", "/note_html.js", "/note_links.js", "/note_folds.js", "/note_find.js", "/note_passages.js", "/note_comments.js",
            "/forms.js", "/setup_list.js", "/setup_forms.js")
 STYLES = ("/workspace.css", "/context.css", "/architecture.css", "/vendor/dragon.css")
 # Every page served under /pages/ gets kulmine's tools, so a page stamped before they existed takes them too. The script
