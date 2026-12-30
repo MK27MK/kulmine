@@ -28,6 +28,8 @@ State the rule of victory in the `README.md` of the training folder before the r
 
 Write each round in the log: date, candidate, scores by case and by criterion, lessons, limits.
 
-## Learning between rounds
+## Research before each candidate
 
-Write the next candidate from the lessons of the last round and from study of the best finished works of the field, by [learning.md](learning.md). A candidate is a hypothesis in any form: the round keeps it or discards it.
+Open every round with research, before you write the candidate: without it the candidate holds only the model's memory, and rounds repeat the same attempt. Study the best finished works of the field that match the fixed cases, such as premium sites for premium clients, by [learning.md](learning.md), and keep the patterns you find as notes in the KB. Then write the candidate from those notes and from the lessons of the last round.
+
+Name in the log the works studied for the round and the notes they changed. A candidate is a hypothesis in any form: the round keeps it or discards it.
