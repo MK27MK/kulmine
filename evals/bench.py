@@ -721,10 +721,18 @@ def fresh_checks(case: Case, record: dict) -> dict[str, bool]:
     return passed_by_check
 
 
+def reply_characters(reply: str) -> int:
+    """The length of a reply outside its code blocks."""
+    return len(re.sub(r"```.*?```", "", reply, flags=re.S).strip())
+
+
 def with_checks(record: dict) -> dict:
     """The record with the verdict of its checks, or with their failure."""
     try:
-        return record if record["failure"] else {**record, "checks": checks_of(record)}
+        if record["failure"]:
+            return record
+        reply = (record["folder"] / "reply.md").read_text(encoding="utf-8")
+        return {**record, "checks": checks_of(record), "n_of_reply_characters": reply_characters(reply)}
     except (TechnicalFailure, subprocess.SubprocessError) as error:
         return {**record, "failure": str(error)}
 
@@ -806,7 +814,7 @@ SOLVED, JUDGE = "Solved (every core check)", "Judge (win 1, loss -1)"
 MEASURE_BY_PREFIX = {"core_": "Core checks", "pref_": "Preference checks", "": "Other checks"}
 QUALITY_MEASURES = (SOLVED, *MEASURE_BY_PREFIX.values(), JUDGE)
 FORM_BY_MEASURE = {**dict.fromkeys(QUALITY_MEASURES, "{:.0%}"), JUDGE: "{:.2f}", "Cost, USD": "{:.4f}", "Turns": "{:.1f}",
-                   "Minutes": "{:.2f}"}
+                   "Minutes": "{:.2f}", "Reply, characters": "{:.0f}"}
 
 
 def report_command(arguments: argparse.Namespace) -> None:
@@ -853,7 +861,8 @@ def case_means(out_folder: Path, records: list[dict], base: str) -> dict[tuple[s
     """For each arm and measure, the mean over the repeats of each case."""
     numbers = defaultdict(lambda: defaultdict(list))
     for record in records:
-        number_by_measure = {"Cost, USD": record["cost_usd"], "Turns": record["turns"], "Minutes": record["minutes"]}
+        number_by_measure = {"Cost, USD": record["cost_usd"], "Turns": record["turns"], "Minutes": record["minutes"],
+                             "Reply, characters": record["n_of_reply_characters"]}
         passed_by_measure = defaultdict(list)
         for check, is_passed in record["checks"].items():
             prefix = next(prefix for prefix in MEASURE_BY_PREFIX if check.startswith(prefix))

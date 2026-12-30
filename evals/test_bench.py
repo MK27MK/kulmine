@@ -79,7 +79,8 @@ class CheckContractTest(TemporaryFolder):
 
 
 def record(case, arm, checks, cost_usd, repeat=1):
-    return {"case": case, "arm": arm, "repeat": repeat, "checks": checks, "cost_usd": cost_usd, "turns": 4, "minutes": 2.0}
+    return {"case": case, "arm": arm, "repeat": repeat, "checks": checks, "cost_usd": cost_usd, "turns": 4, "minutes": 2.0,
+            "n_of_reply_characters": 300}
 
 
 class ReportArithmeticTest(TemporaryFolder):
@@ -100,6 +101,9 @@ class ReportArithmeticTest(TemporaryFolder):
         self.assertEqual((arm, difference, n_of_cases, won, lost, tied), ("new", "-25%", 2, 1, 1, 0))
         self.assertEqual(bench.difference_row("new", "Cost, USD", means, "base")[2], "+0.1000")
         self.assertEqual(bench.mean_of(means["base", "Preference checks"]), 1.0)
+
+    def test_length_of_a_reply_leaves_out_its_commands(self):
+        self.assertEqual(bench.reply_characters("Done.\n\n```bash\ngit merge new\n```\n"), len("Done."))
 
     def test_interval_of_equal_differences_and_of_one_case(self):
         self.assertEqual(bench.bootstrap_interval([0.5, 0.5, 0.5]), (0.5, 0.5))

@@ -32,7 +32,7 @@ python3 evals/bench.py report --out ~/.cache/w1 --base main
 
 ## Report
 
-Read "Difference from base": `Solved` is the share of runs that pass every core check, paired by case, with a 95% interval and the cases won, lost and tied. With under 10 cases the interval is too narrow. "Checks" names the failures. Technical failures count nowhere, and the same `run` repeats them.
+Read "Difference from base": `Solved` is the share of runs that pass every core check, paired by case, with a 95% interval and the cases won, lost and tied. With under 10 cases the interval is too narrow. "Reply, characters" is the length of the final reply without its code blocks: compare it when a change touches the rules on replies. "Checks" names the failures. Technical failures count nowhere, and the same `run` repeats them.
 
 ## Isolation
 
