@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -108,7 +109,11 @@ class Rounds(unittest.TestCase):
         self.run_command("judge")
         reasons_by_site = {opinion["best"]: opinion["why"] for opinion in self.record()["opinions"]["bakery"]}
         self.assertEqual(reasons_by_site, {"a": "A is clear.", "b": "B is clear."})
+        shutil.rmtree(self.folder / "cases" / "bakery")
+        self.write("skills/selling-bread/training/cases/florist/brief.md", "Fiori, a florist.")
+        self.assertIn("0 results to build", self.run_command("build"))
         self.run_command("page")
+        self.assertTrue((self.page.with_suffix(".files") / "rounds/1/cases/bakery/img/bread.jpg").is_file())
         self.assertIn("A study of ovens.", self.page.read_text())
         self.assertTrue((self.page.with_suffix(".files") / "rounds/1/sites/bakery/a/index.html").is_file())
         with self.assertRaises(SystemExit):

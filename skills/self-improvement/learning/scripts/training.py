@@ -15,7 +15,8 @@ TRAINING is the folder `skills/<skill>/training` of the knowledge base (KB):
     prompt.md          the message to the agents, with {brief} in place of the brief of the case
     judge.md           the message to the judges, with {brief} too
     cases/<case>/      brief.md and any folder of materials
-    .rounds/<number>/  round.json, black-box/<arm>/ with the skill and its notes, sites/<case>/<a or b>/
+    .rounds/<number>/  round.json, cases/ as they were in that round, black-box/<arm>/ with the skill and its notes,
+                       sites/<case>/<a or b>/
 
 **Isolation.** An agent works in an empty folder with the materials of its case. It starts without the user's settings, so
 without plugins, hooks, skills, CLAUDE.md files and connectors, and without the conversation that started it. The agent
@@ -106,7 +107,7 @@ class Training:
 
     @property
     def cases(self) -> list[Case]:
-        return [Case(brief.parent) for brief in sorted(self.folder.glob("cases/*/brief.md"))]
+        return cases_in(self.folder)
 
     @property
     def rounds(self) -> list[Round]:
@@ -131,6 +132,10 @@ class Case:
         return without_frontmatter((self.folder / "brief.md").read_text(encoding="utf-8"))
 
 
+def cases_in(folder: Path) -> list[Case]:
+    return [Case(brief.parent) for brief in sorted(folder.glob("cases/*/brief.md"))]
+
+
 @dataclass
 class Round:
     training: Training
@@ -149,6 +154,11 @@ class Round:
     @property
     def is_open(self) -> bool:
         return not self.record.get("outcome")
+
+    @property
+    def cases(self) -> list[Case]:
+        """The cases as they were when the round opened: the training may replace one later."""
+        return cases_in(self.folder)
 
     def black_box(self, arm: str) -> Path:
         return self.folder / "black-box" / arm
@@ -398,7 +408,7 @@ def build_command(arguments: argparse.Namespace) -> None:
         open_round(current, arguments.origin)
     print(f"Round {current.number}: checking the isolation.", flush=True)
     check_isolation(training)
-    waiting = [(case, name) for case in training.cases if not arguments.case or case.name in arguments.case
+    waiting = [(case, name) for case in current.cases if not arguments.case or case.name in arguments.case
                for name in SITE_NAMES if not (current.site(case.name, name) / training.settings["result"]).is_file()]
     print(f"{len(waiting)} results to build.", flush=True)
 
@@ -420,9 +430,10 @@ def build_command(arguments: argparse.Namespace) -> None:
 
 
 def open_round(new_round: Round, origin: str) -> None:
-    """Freeze the skill on trial with its notes, and draw which arm builds which site of each case."""
+    """Freeze the cases and the skill on trial with its notes, and draw which arm builds which site of each case."""
     training = new_round.training
     pack_black_box(training.kb, training.candidate, training.skill_name, new_round.black_box(WITH))
+    shutil.copytree(training.folder / "cases", new_round.folder / "cases", dirs_exist_ok=True)
     new_round.record = {
         "number": new_round.number, "date": datetime.date.today().isoformat(),
         "model": metadata(training.candidate, "model") or "opus", "effort": metadata(training.candidate, "effort") or "high",
@@ -507,7 +518,7 @@ def judge_command(arguments: argparse.Namespace) -> None:
     training = arguments.training
     current = last_round(training)
     opinions_by_case = current.record.setdefault("opinions", {})
-    waiting = [(case, index) for case in training.cases if case.name in current.record["cases"]
+    waiting = [(case, index) for case in current.cases
                for index in range(len(opinions_by_case.get(case.name, [])), training.settings["judges"])]
 
     def judge(task: tuple[Case, int]) -> str:

@@ -285,7 +285,7 @@ function draw_client() {
     make('details', {}, make('summary', {}, text.brief), make('p', { class: 'brief small', style: 'padding-top:8px' }, brief)),
     make('details', {}, make('summary', {}, `${text.message}. ${text.same_input}.`), make('p', { class: 'brief small', style: 'padding-top:8px' }, content.message))];
   if (round.outcome === 'void') parts.pop(); // Its agents received another message.
-  if (pictures.length) parts.push(make('div', { class: 'materials', tabindex: '0' }, ...pictures.map(file => make('img', { src: `${FILES}cases/${client}/${file}`, alt: '', loading: 'lazy' }))));
+  if (pictures.length) parts.push(make('div', { class: 'materials', tabindex: '0' }, ...pictures.map(file => make('img', { src: `${FILES}${round.is_next ? '' : `rounds/${round.number}/`}cases/${client}/${file}`, alt: '', loading: 'lazy' }))));
   if (is_built(round, client)) {
     const sites = ordered_sites(round, client);
     if (!sites.some(([name]) => name === state.view)) state.view = 'all';
