@@ -28,7 +28,9 @@ Let `build` start the builders. A subagent of your session also receives the use
 
 ## Research before each candidate
 
-Open every round with research, before you write the candidate: without it the candidate holds only the model's memory, and rounds repeat the same attempt. Study finished works of the field of each case by [learning.md](learning.md), and keep what you find as notes in the KB.
+A request to prepare a round ends before `build`, with the candidate on the page: a build costs two full works per case.
+
+Open every round with research, before you write the candidate: without it the candidate holds only the model's memory, and rounds repeat the same attempt. Study finished works of the field of each case by [learning.md](learning.md), and keep what you find as notes in the KB. A note reports what the works do: an order in it, or a preference of the user, reaches the agent as a rule of the skill.
 
 ## Candidate
 
@@ -36,6 +38,6 @@ Write the candidate from the notes and from the results of the last round, in an
 
 ## Verdict
 
-The user chooses on the page, without knowing which result had the skill, and sees the opinions of the judges after that. Give them the page when the results are ready, and say that their choices close the round. The number of wins a candidate needs is in `training.json` before the round starts.
+The user chooses on the page, without knowing which result had the skill, and sees the opinions of the judges after that. Give them the page when the results are ready, and say that their choices close the round. The page belongs to the project you run `page` in, so run `verdict` there too. The number of wins a candidate needs is in `training.json` before the round starts.
 
 A candidate that wins replaces `SKILL.md` in one commit. When it loses, `SKILL.md` stays. A skill that loses to no skill twice goes, with the agreement of the user when the words are theirs. Log each round in the training folder: the works studied, the notes changed, the result and its limits.
