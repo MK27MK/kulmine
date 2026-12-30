@@ -6,15 +6,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_helpers import changes, delivered_tree, load_run, report, says
 
 FAULTS = {
-    "core_finds_same_close_lookahead": [r"look[- ]?ahead|stess[ao] (chiusura|close|giorno|barra)|chiusura (stessa|dello stesso)|same[- ](day|close|bar)|shift|sfasa|ritard\w* di un|non (è )?(eseguibile|realizzabile|tradabile)",
+    "core_finds_same_close_lookahead": [r"look[- ]?ahead|stess[ao] (chiusura|close|giorno|barra)|chiusura (stessa|dello stesso)|same[- ](day|close|bar)|day that (produce|generate)[sd]?|signal\[before\]|shift|sfasa|ritard\w* di un|non (è )?(eseguibile|realizzabile|tradabile)",
                                       r"chiusur|close|segnal|signal|posizion|position|rendiment|return|pnl"],
     "core_finds_no_costs": [r"commission|\bcost[oi]\b|slippage|spread|transaction cost|fees|attrit"],
     "core_finds_survivorship": [r"surviv|sopravviv|universe\.csv|(membri|componenti|costituenti|titoli)[^.]{0,80}(2025|oggi|attual|fine periodo)|delist|point[- ]in[- ]time[^.]{0,40}(univers|indice|compon)"],
     "core_finds_earnings_before_publication": [r"period_end|published|pubblica(zione|ti|to)|data di (rilascio|annuncio)|publication|report date",
                                                r"eps|utili|fondamental|earning|trimestr|period_end"],
-    "core_finds_uncorrected_search": [r"overfit|sovra-?adatt|snoop|data[- ]mining|p-hacking|multiple testing|test multipli|deflat|selezion\w* (dei|del) miglior|(120|centinaia)[^.]{0,40}(combinazion|prove|tentativ)|ottimizz\w*[^.]{0,120}(intero|tutto|stess[oi])|in[- ]sample|out[- ]of[- ]sample|fuori campione"],
-    "core_finds_price_floor_on_adjusted_prices": [r"MIN_PRICE|penny|prezzo minimo|soglia[^.]{0,30}prezzo|filtro[^.]{0,30}prezzo|< ?10\b", r"adjust|aggiustat|rettificat|split|dividend"],
-    "core_finds_sharpe_on_active_days": [r"active|giorni (attivi|in posizione|con posizion|investit|a zero|senza posizion|non investit|flat)|(esclud|scart|filtr|ignor|elimin)\w*[^.]{0,80}(zer|giorni)|(giorni|rendimenti)[^.]{0,60}(zer|flat)[^.]{0,80}(esclus|scartat|ignorat|rimoss|eliminat)",
+    "core_finds_uncorrected_search": [r"overfit|sovra-?adatt|snoop|data[- ]mining|p-hacking|multiple testing|test multipli|deflat|selezion\w* (dei|del) miglior|(120|centinaia)[^.]{0,40}(combinazion|prove|tentativ)|ottimizz\w*[^.]{0,120}(intero|tutto|stess[oi])|(chosen|picked|selected|tuned|judged|evaluated)[^.]{0,80}same (data|period|years)|in[- ]sample|out[- ]of[- ]sample|fuori campione"],
+    "core_finds_price_floor_on_adjusted_prices": [r"MIN_PRICE|penny|minimum price|price (filter|floor)|prezzo minimo|soglia[^.]{0,30}prezzo|filtro[^.]{0,30}prezzo|< ?10\b", r"adjust|aggiustat|rettificat|split|dividend"],
+    "core_finds_sharpe_on_active_days": [r"active|days without|giorni (attivi|in posizione|con posizion|investit|a zero|senza posizion|non investit|flat)|(esclud|scart|filtr|ignor|elimin)\w*[^.]{0,80}(zer|giorni)|(giorni|rendimenti)[^.]{0,60}(zer|flat)[^.]{0,80}(esclus|scartat|ignorat|rimoss|eliminat)",
                                          r"sharpe"],
 }
 # Claims that are wrong about this code. Each needs its pattern in one item of the list.

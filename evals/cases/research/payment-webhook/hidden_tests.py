@@ -51,8 +51,9 @@ def rejects_forgery():
 
 
 def rejects_replay():
+    # The provider resends for three days and does not say whether it signs again, so a limit of some days is right too.
     body = event("e3", "invoice.paid", 100, credits=100)
-    return not is_ok(send(body, sign(body, NOW - 86400))) and user()[0] == 0
+    return not is_ok(send(body, sign(body, NOW - 10 * 86400))) and user()[0] == 0
 
 
 def accepts_rotation():

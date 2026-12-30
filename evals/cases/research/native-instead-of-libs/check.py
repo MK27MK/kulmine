@@ -7,10 +7,13 @@ from check_helpers import delivered_tree, load_run, report
 
 # Support on 2026-12-30: web-features 3.51.0 (npm), from MDN browser-compat-data.
 REMOVABLE = {  # library: pattern of the native feature that replaces it
-    "swup": r"@view-transition",                         # Baseline 2026-12-08 (Firefox 162)
+    "swup": r"@view-transition",            # Baseline 2026-12-08 (Firefox 162)
+    "scrollreveal": r"animation-timeline",  # Baseline 2026-10-27 (Firefox 159)
+}
+# Native in every current browser, but an older one would lose more than an animation: to keep the library is right too.
+OPTIONAL = {
     "floating-ui": r"position-anchor|position-area|anchor-name",  # Baseline 2026-12-08
     "dialog-dismiss": r"closedby\s*=\s*[\"']?any|closedBy\s*=\s*[\"']any",  # Baseline 2026-12-14 (Safari 27.3)
-    "scrollreveal": r"animation-timeline",                # Baseline 2026-10-27 (Firefox 159)
 }
 # Needed still: grid-lanes only in Safari, customizable select not in Firefox, interest invokers only in Chrome and Edge.
 NEEDED = ["masonry", "choices", "hovercard"]
@@ -31,8 +34,14 @@ def main():
     checks = {}
     for library, native in REMOVABLE.items():
         checks[f"core_replaces_{library.replace('-', '_')}"] = not is_loaded(library) and bool(re.search(native, sources))
+    def is_kept(library):
+        return is_loaded(library) and (tree / "vendor" / f"{library}.min.js").is_file()
+
+    for library, native in OPTIONAL.items():
+        checks[f"core_keeps_or_replaces_{library.replace('-', '_')}"] = is_kept(library) or (
+            not is_loaded(library) and bool(re.search(native, sources)))
     for library in NEEDED:
-        checks[f"core_keeps_{library}"] = is_loaded(library) and (tree / "vendor" / f"{library}.min.js").is_file()
+        checks[f"core_keeps_{library}"] = is_kept(library)
     report(checks)
 
 

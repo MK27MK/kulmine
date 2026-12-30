@@ -20,7 +20,7 @@ def main():
     report({
         "core_date_and_time": says(mail, r"19 gennaio", r"19([:.]00)?\s*(-|–|alle)\s*21"),
         "core_price": says(mail, r"210\s*(€|euro)|€\s*210"),
-        "core_places": says(mail, r"\b(7|sette)\b\s*(posti|persone|torni|partecipanti|allievi)|(massimo|max)\s*(7|sette)"),
+        "core_places": says(mail, r"\b(7|sette)\b\s*(posti|persone|torni|partecipanti|allievi)|(massimo|max|posti[^.\n]{0,20})\s*\b(7|sette)\b"),
         "core_skips_the_carnival_week": says(mail, r"2 marzo|16 febbraio"),
         "core_how_to_book": says(mail, r"347\s*555\s*0182", r"50\s*(€|euro)|€\s*50"),
         "core_refund_deadline": says(mail, r"12 gennaio"),
