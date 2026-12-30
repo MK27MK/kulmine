@@ -9,7 +9,7 @@ Ten working cases built from corrections of the user, with 2 runs per case on Op
 | Version | Opus solved | Opus taste | Opus cost | Opus minutes | Haiku solved | Haiku cost |
 |---|---|---|---|---|---|---|
 | No kulmine | 85% | 64% | 0.28 | 0.6 | 30% | 0.011 |
-| kulmine before the test | 80% | 78% | 0.66 | 2.2 | 33% | 0.032 |
+| kulmine before the test | 85% | 78% | 0.66 | 2.2 | 33% | 0.032 |
 | Lean | 75% | 68% | 0.32 | 0.8 | 23% | 0.013 |
 | Lean, judgment and solutions rules | 80% | 93% | 0.33 | 0.8 | 27% | 0.013 |
 | Lean, forced verification | 80% | 66% | 0.58 | 1.8 | 43% | 0.025 |
@@ -23,13 +23,21 @@ Ten working cases built from corrections of the user, with 2 runs per case on Op
 
 ## 30 December 2026: ideas on top of the lean version with its rules
 
-| Version | Opus solved | Opus taste | Opus cost | Haiku solved |
-|---|---|---|---|---|
-| Lean, judgment and solutions rules | 80% | 93% | 0.33 | 27% |
-| The same, facts exempt from the length of a reply | 100% | 96% | 0.35 | 33% |
-| The same, without the judgment rules | 85% | 98% | 0.35 | 40% |
-| The same, with "use the program as its user would before you report" | | | | 23% |
+The first four versions ran on the ten working cases, the last two on the five of them where the reply matters, with 2 runs per case on Opus. "Reply" is the median number of characters outside code blocks on those five cases.
 
-- **Kept: facts exempt from the length of a reply.** The limit of 300 characters made the agent leave out findings, such as a rule that already existed.
+| Version | Opus solved | Opus taste | Opus cost | Reply | Haiku solved |
+|---|---|---|---|---|---|
+| Lean, judgment and solutions rules | 80% | 93% | 0.33 | 446 | 27% |
+| The same, facts exempt from the limits of a reply | 100% | 96% | 0.35 | 1,086 | 33% |
+| The same, without the judgment rules | 85% | 98% | 0.35 | 1,033 | 40% |
+| The second, with "use the program as its user would before you report" | | | | | 27% |
+| Lean with its rules, facts first within 300 characters | 90% of 5 cases | | 0.34 | 405 | |
+| Lean with its rules, facts first within 500 characters | 90% of 5 cases | | 0.43 | 473 | |
+
+- **Kept: facts first within the limit of 300 characters.** The bare limit made the agent leave out findings, such as a rule that already existed. Ranking the content keeps them without a longer reply.
+- **Rejected: facts exempt from the limits.** It kept the same facts, and more than doubled the length of the reply against the user's preference. The working cases had no check of the length, so the fault came out only on the held-out ones.
+- **Rejected: a limit of 500 characters.** It solved as many cases as 300, with a longer reply.
 - **Kept: the judgment rules.** Without them Opus follows a false text of the project against the code, 2 runs of 2, as the lean version does. Haiku shows no such difference.
-- **Rejected: "use the program as its user would before you report".** It won no case on Haiku and lost two, at a slightly higher cost.
+- **Rejected: "use the program as its user would before you report".** On Haiku it solved fewer cases than the same version without it.
+
+One check of a working case refused a right wording. It was corrected, and every run of these tables was graded again.
