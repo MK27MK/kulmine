@@ -16,6 +16,8 @@ Build each case twice, once by the candidate and once without any skill, each by
 
 Keep the brief for the builders in a file of the training folder and send it word for word to both, except for one line that names the skill or tells the agent to work without the KB. Put in it the case, the delivery and the tools, and leave out advice on the work, the criteria of the judges and the faults to avoid: an instruction both agents receive erases the difference the skill has to make.
 
+Start each builder where it receives its brief alone. A subagent of your session also receives the user's latest messages and the task of the session, so a remark of the user on an earlier result, or the news that judges compare it with a skill, reaches both builders. Read the attachments at the head of each transcript: a round where they hold more than the brief and the tools is void.
+
 Before you read any score, check in each agent transcript its model, the files it opened and the text it received: a result of the agent without the skill is void when words of the skill or of the user's notes reached it. Record the check in the log, with the hooks that corrected the builders' files, since they act on both results.
 
 ## Judges
