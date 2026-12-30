@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="__LANGUAGE__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training: __SKILL__</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f5f5f4, #141415); --surface: light-dark(#ffffff, #1d1d1f); --ink: light-dark(#1a1a1c, #ececee);
+  --muted: light-dark(#5c5c62, #a6a6ad); --line: light-dark(#dcdcdb, #363639); --accent: light-dark(#1f5fbf, #8ab4f5);
+  --added: light-dark(#e3f3e6, #1d3a26); --removed: light-dark(#fbe7e2, #43241d); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/24px system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1680px; margin: 0 auto; padding: 32px 20px 96px; display: flex; flex-direction: column; gap: 32px; }
+h1 { font-size: 28px; line-height: 36px; letter-spacing: -.01em; margin: 0; text-wrap: balance; }
+h2 { font-size: 20px; line-height: 28px; margin: 0; }
+h3 { font-size: 14px; line-height: 20px; margin: 0; font-weight: 600; }
+p { margin: 0; max-width: 72ch; text-wrap: pretty; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; line-height: 20px; }
+header, section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+.group { display: flex; flex-wrap: wrap; gap: 4px; }
+.group button { font: inherit; font-size: 14px; line-height: 20px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.group button:hover { border-color: var(--ink); }
+.group button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); }
+
+/* The map: a row per client, with the black box across all of them. */
+.map { display: grid; grid-template-columns: minmax(200px, 1fr) 24px minmax(320px, 1.7fr) 24px minmax(320px, 1.7fr); column-gap: 8px; }
+.map > h2 { grid-row: 1; padding-bottom: 12px; }
+.client, .pair { font: inherit; color: inherit; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 12px; cursor: pointer; min-width: 0; }
+.client { display: flex; flex-direction: column; gap: 4px; justify-content: center; grid-column: 1; }
+.client b { font-size: 16px; line-height: 24px; }
+.client span { font-size: 14px; line-height: 20px; color: var(--muted); }
+.pair { grid-column: 5; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.pair figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.pair img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border: 1px solid var(--line); border-radius: 6px; display: block; }
+.pair figcaption { font-size: 12px; line-height: 16px; color: var(--muted); }
+.is-chosen figcaption { color: var(--ink); font-weight: 600; }
+.is-current { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.client:hover, .pair:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.arrow { align-self: center; justify-self: center; width: 20px; height: 20px; color: var(--muted); }
+.box { grid-column: 3; position: relative; min-height: 420px; background: var(--surface); border: 1px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.box-inside { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.box-inside > .bar { padding: 12px; border-bottom: 1px solid var(--line); }
+.box-content { overflow: auto; padding: 16px; flex: 1; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.box-content > * + * { margin-top: 12px; }
+.box-content table { border-collapse: collapse; width: 100%; }
+.box-content :is(th, td) { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+.box-content :is(ul, ol) { padding-left: 20px; margin-bottom: 0; }
+.box-content ul.notes { list-style: none; padding: 0; margin: 0; }
+.notes li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.notes summary { cursor: pointer; }
+.notes details > div { padding: 12px 0; }
+.notes details > div > * + * { margin-top: 12px; }
+.change { display: grid; grid-template-columns: 16px minmax(0, 1fr); padding: 2px 8px; margin: 0; }
+.change.is-added { background: var(--added); }
+.change.is-removed { background: var(--removed); }
+.changes .change { margin-top: 0; }
+.empty { grid-column: 5; border-top: 1px solid var(--line); padding: 12px; color: var(--muted); font-size: 14px; line-height: 20px; align-self: stretch; display: flex; align-items: center; }
+
+/* The results of one client, side by side. */
+.materials { display: flex; gap: 8px; overflow-x: auto; }
+.materials img { height: 88px; width: auto; border-radius: 6px; border: 1px solid var(--line); display: block; }
+.brief { white-space: pre-line; }
+.results { display: grid; gap: 16px; }
+.result { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.result > .bar { justify-content: space-between; }
+.stage { position: relative; overflow: hidden; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.stage iframe { border: 0; position: absolute; left: 50%; top: 0; transform-origin: top left; background: #fff; }
+.opinions { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+@media (max-width: 1000px) {
+  .map { grid-template-columns: minmax(0, 1fr); }
+  .map > h2 { grid-column: 1 !important; grid-row: auto; padding-top: 24px; }
+  .client, .pair, .box, .empty { grid-column: 1; grid-row: auto !important; }
+  .map .inputs-title { order: 1; padding-top: 0; } .client { order: 2; } .map .box-title { order: 3; } .box { order: 4; height: 70vh; }
+  .map .outputs-title { order: 5; } .pair, .empty { order: 6; } .arrow { display: none; }
+  .pair::before { content: attr(data-client); grid-column: 1 / -1; font-weight: 600; }
+  .pair { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+}
+@media (max-width: 700px) { .results { grid-template-columns: minmax(0, 1fr) !important; } }
+@media (pointer: coarse) { .group button { min-height: 44px; } }
+</style>
+</head>
+<body>
+<main>
+<header id="rounds" data-k-section>
+  <h1 id="title"></h1>
+  <div class="group" id="round-buttons" role="group"></div>
+  <p id="state"></p>
+</header>
+<section id="map" data-k-section><div class="map"></div></section>
+<section id="client" data-k-section></section>
+<section id="reply" data-k-section hidden>
+  <div class="bar"><div class="group"><button type="button" id="reveal"></button></div><p class="small muted" id="reveal-hint"></p></div>
+  <div data-k-reply data-k-title="__SKILL__"></div>
+</section>
+</main>
+<!-- kulmine:component -->
+<script type="application/json" id="content">__CONTENT__</script>
+<script>
+const TEXT = {
+  en: {
+    title: skill => `Training of ${skill}`, round: number => `Round ${number}`, next: number => `Round ${number}, next`,
+    clients: 'Clients', black_box: 'Learned black box', results: 'Results', same_input: 'Same for every agent',
+    without: 'Without skill', in_use: 'With the skill in use', with: 'With the skill on trial', site: name => `Site ${name.toUpperCase()}`,
+    text: 'Skill', notes: 'Notes', changes: 'Changes', first: 'The first version on trial: no earlier one to compare.', no_notes: 'This skill links no note.',
+    origin: 'Origin', not_built: 'To build', message: 'Message to the agents', brief: 'Brief', computer: 'Computer', phone: 'Phone',
+    side_by_side: 'Side by side', open: 'Open alone', choose: 'Your choice for this client', equal: 'Equal', prefer: name => `Site ${name.toUpperCase()}`,
+    reveal: 'Show who built each site', reveal_hint: 'Your choices stay as they are from then on.',
+    left: count => `Choose a site for each client. Clients left: ${count}.`, judges: 'Opinion of the judges', chosen: 'your choice',
+    open_state: 'You choose without knowing which site had the skill.', void: note => `The scores of this round don't count, its sites stay as examples. ${note}`,
+    next_state: 'This version of the skill waits for its round.', won: (wins, all, needed) => `The skill won ${wins} clients of ${all}. It needed ${needed}.`,
+    built_with: (model, effort) => `Agents: ${model}${effort ? `, ${effort} effort` : ''}.`, isolated: 'Each agent received only its message and the standard texts of Claude Code.',
+  },
+  it: {
+    title: skill => `Allenamento di ${skill}`, round: number => `Giro ${number}`, next: number => `Giro ${number}, prossimo`,
+    clients: 'Clienti', black_box: 'Black box appresa', results: 'Risultati', same_input: 'Uguale per ogni agente',
+    without: 'Senza skill', in_use: 'Con la skill in uso', with: 'Con la skill in prova', site: name => `Sito ${name.toUpperCase()}`,
+    text: 'Skill', notes: 'Note', changes: 'Differenze', first: 'La prima versione in prova: manca una precedente da confrontare.', no_notes: 'Questa skill non cita note.',
+    origin: 'Origine', not_built: 'Da costruire', message: 'Messaggio agli agenti', brief: 'Brief', computer: 'Computer', phone: 'Telefono',
+    side_by_side: 'Affiancati', open: 'Apri da solo', choose: 'La tua scelta per questo cliente', equal: 'Uguali', prefer: name => `Sito ${name.toUpperCase()}`,
+    reveal: 'Mostra chi ha fatto i siti', reveal_hint: 'Da quel momento le tue scelte restano come sono.',
+    left: count => `Scegli un sito per ogni cliente. Clienti rimasti: ${count}.`, judges: 'Parere dei giudici', chosen: 'la tua scelta',
+    open_state: 'Scegli senza sapere quale sito aveva la skill.', void: note => `I punteggi di questo giro non contano, i siti restano come esempi. ${note}`,
+    next_state: 'Questa versione della skill aspetta il suo giro.', won: (wins, all, needed) => `La skill ha vinto con ${wins} clienti su ${all}. Ne servivano ${needed}.`,
+    built_with: (model, effort) => `Agenti: ${model}${effort ? `, effort ${effort}` : ''}.`, isolated: 'Ogni agente ha ricevuto solo il messaggio e i testi standard di Claude Code.',
+  },
+};
+const content = JSON.parse(document.getElementById('content').textContent);
+const text = TEXT[content.language];
+const FILES = location.pathname.split('/').pop().replace(/\.html$/, '.files/');
+const ARMS = ['without', 'in_use', 'with'];
+const STORE = `training:${content.skill}`;
+const saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
+const state = { round: content.rounds.filter(round => !round.is_next).at(-1) || content.rounds.at(-1), client: null, arm: 'with', part: 'text', width_px: innerWidth < 700 ? 390 : 1440, view: 'all' };
+
+// ---- Elements
+
+function make(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, setting] of Object.entries(attributes)) {
+    if (name.startsWith('on')) element[name] = setting;
+    else if (setting === true) element.setAttribute(name, '');
+    else if (setting !== false && setting != null) element.setAttribute(name, setting);
+  }
+  element.append(...children.filter(child => child != null));
+  return element;
+}
+
+/** Buttons of which one is pressed. */
+function choices(options, current, on_pick, label) {
+  return make('div', { class: 'group', role: 'group', 'aria-label': label }, ...options.map(([key, name]) =>
+    make('button', { type: 'button', 'aria-pressed': String(key === current), onclick: () => on_pick(key) }, name)));
+}
+
+const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|!?\[\[([^\]|]+)(?:\\?\|([^\]]+))?\]\]|\[([^\]]+)\]\(<?([^)>]+)>?\)/g;
+function inline(line) {
+  const parts = [];
+  let end = 0;
+  for (const found of line.matchAll(INLINE)) {
+    parts.push(line.slice(end, found.index));
+    const [, code, bold, note, note_name, link, address] = found;
+    if (code) parts.push(make('code', {}, code));
+    else if (bold) parts.push(make('b', {}, ...inline(bold)));
+    else if (link && /^https?:/.test(address)) parts.push(make('a', { href: address, target: '_blank', rel: 'noopener' }, link));
+    else parts.push(make('u', { title: note || address }, note_name || note || link));
+    end = found.index + found[0].length;
+  }
+  return [...parts, line.slice(end)];
+}
+
+/** The markdown of a skill or a note as elements: headings, tables, lists and paragraphs. */
+function markdown(source) {
+  const blocks = [];
+  let open = null;
+  for (const line of source.split('\n')) {
+    const heading = line.match(/^#{1,6} (.+)/), row = line.match(/^\s*\|(.+)\|\s*$/), bullet = line.match(/^\s*(?:[-*]|(\d+)\.) (.+)/);
+    if (!line.trim()) open = null;
+    else if (heading) { blocks.push(make('h3', {}, ...inline(heading[1]))); open = null; }
+    else if (row) {
+      if (/^[\s|:-]+$/.test(row[1])) continue;
+      const is_first = open?.tagName !== 'TABLE';
+      if (is_first) blocks.push(open = make('table'));
+      open.append(make('tr', {}, ...row[1].split(/(?<!\\)\|/).map(cell => make(is_first ? 'th' : 'td', {}, ...inline(cell.trim())))));
+    } else if (bullet) {
+      const tag = bullet[1] ? 'OL' : 'UL';
+      if (open?.tagName !== tag) blocks.push(open = make(tag));
+      open.append(make('li', {}, ...inline(bullet[2])));
+    } else if (open?.tagName === 'P') open.append(' ', ...inline(line));
+    else blocks.push(open = make('p', {}, ...inline(line)));
+  }
+  return blocks;
+}
+
+// ---- State of a round
+
+const clients_of = round => Object.keys(round.cases);
+const name_of = brief => brief.split('\n')[0].split(/[,.]/)[0];
+const line_of = brief => brief.split('\n')[0].slice(name_of(brief).length).replace(/^[,.\s]+/, '').split(/(?<=[a-z\d]{3})\. /)[0].replace(/\.$/, '');
+const sites_of = (round, client) => Object.entries(round.cases[client].sites);
+const is_choosing = round => !round.outcome && !round.is_next && !(saved[round.number]?.is_revealed);
+const choices_of = round => round.choices || saved[round.number]?.choices || {};
+const is_built = (round, client) => sites_of(round, client).some(([, site]) => site.workplace || round.outcome);
+
+/** The sites in the order to show: by letter while the user chooses, then by arm. */
+function ordered_sites(round, client) {
+  const sites = sites_of(round, client);
+  return is_choosing(round) ? sites : sites.sort((left, right) => ARMS.indexOf(left[1].arm) - ARMS.indexOf(right[1].arm));
+}
+
+function caption(round, client, name, site) {
+  if (is_choosing(round)) return text.site(name);
+  return text[site.arm] + (choices_of(round)[client] === name ? `, ${text.chosen}` : '');
+}
+
+const address_of = (round, client, name) => `${FILES}rounds/${round.number}/sites/${client}/${name}/`;
+
+function state_text(round) {
+  const agents = text.built_with(round.model, round.effort);
+  if (round.is_next) return `${text.next_state} ${agents}`;
+  if (round.outcome === 'void') return `${text.void(round.note || '')} ${agents}`;
+  if (is_choosing(round)) return `${text.open_state} ${agents} ${text.isolated}`;
+  const picks = choices_of(round), clients = clients_of(round);
+  const n_of_wins = clients.filter(client => round.cases[client].sites[picks[client]]?.arm === 'with').length;
+  return `${text.won(n_of_wins, clients.length, content.wins_needed || clients.length)} ${agents} ${text.isolated}`;
+}
+
+// ---- Map: clients, black box, results
+
+function arrow(row_count, column) {
+  const template = document.createElement('template');
+  template.innerHTML = `<svg class="arrow" style="grid-column:${column};grid-row:2 / span ${row_count}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 10h15M12 5l5 5-5 5"/></svg>`;
+  return template.content.firstChild;
+}
+
+function draw_map() {
+  const round = state.round, clients = clients_of(round), map = document.querySelector('.map');
+  const pick = client => () => { state.client = client; draw_map(); draw_client(); document.getElementById('client').scrollIntoView({ block: 'start' }); };
+  const rows = clients.flatMap((client, index) => {
+    const { brief } = round.cases[client], place = `grid-row:${index + 2}`, current = client === state.client ? ' is-current' : '';
+    const results = is_built(round, client)
+      ? make('button', { type: 'button', class: `pair${current}`, style: place, 'data-client': name_of(brief), onclick: pick(client) },
+        ...ordered_sites(round, client).map(([name, site]) => make('figure', { class: choices_of(round)[client] === name ? 'is-chosen' : '' },
+          make('img', { src: `${address_of(round, client, name)}cover.jpg`, alt: '', loading: 'lazy' }), make('figcaption', {}, caption(round, client, name, site)))))
+      : make('div', { class: 'empty', style: place }, text.not_built);
+    return [make('button', { type: 'button', class: `client${current}`, style: place, 'aria-pressed': String(client === state.client), onclick: pick(client) },
+      make('b', {}, name_of(brief)), make('span', {}, line_of(brief))), results];
+  });
+  map.replaceChildren(make('h2', { class: 'inputs-title', style: 'grid-column:1' }, text.clients), make('h2', { class: 'box-title', style: 'grid-column:3' }, text.black_box),
+    make('h2', { class: 'outputs-title', style: 'grid-column:5' }, text.results), ...rows, arrow(clients.length, 2), black_box(round, clients.length), arrow(clients.length, 4));
+}
+
+function black_box(round, row_count) {
+  const arms = ARMS.filter(arm => round.arms[arm]?.text);
+  if (!arms.includes(state.arm)) state.arm = arms.at(-1);
+  const box = round.arms[state.arm];
+  const redraw = change => value => { Object.assign(state, { [change]: value }); draw_map(); };
+  const parts = {
+    text: () => markdown(box.text),
+    notes: () => box.notes.length ? [make('ul', { class: 'notes' }, ...box.notes.map(note => make('li', {}, note.text === undefined
+      ? make('a', { href: `${FILES}${box.address}/${note.path}`, target: '_blank', rel: 'noopener' }, note.title)
+      : make('details', {}, make('summary', {}, note.title), make('div', {}, ...markdown(note.text))))))] : [make('p', { class: 'muted' }, text.no_notes)],
+    changes: () => [
+      ...(box.origin ? [make('p', {}, make('b', {}, `${text.origin}: `), box.origin)] : []),
+      box.changes.length ? make('div', { class: 'changes' }, ...box.changes.filter(line => !line.startsWith('@@') && line.trim().length > 1).map(line =>
+        make('p', { class: `change${line[0] === '+' ? ' is-added' : line[0] === '-' ? ' is-removed' : ''}` }, make('span', {}, line[0]), make('span', {}, ...inline(line.slice(1))))))
+        : make('p', { class: 'muted' }, text.first)],
+  };
+  return make('div', { class: 'box', style: `grid-row:2 / span ${row_count}` }, make('div', { class: 'box-inside' },
+    make('div', { class: 'bar' }, arms.length > 1 ? choices(arms.map(arm => [arm, text[arm]]), state.arm, redraw('arm'), text.black_box) : null,
+      choices(['text', 'notes', 'changes'].map(part => [part, text[part]]), state.part, redraw('part'), text.black_box)),
+    make('div', { class: 'box-content', tabindex: '0' }, ...parts[state.part]())));
+}
+
+// ---- One client: input, then the results side by side
+
+function draw_client() {
+  const round = state.round, client = state.client, { brief, materials } = round.cases[client], section = document.getElementById('client');
+  const pictures = materials.filter(file => /\.(jpe?g|png|webp|svg|avif)$/i.test(file));
+  const parts = [make('h2', {}, name_of(brief)),
+    make('details', {}, make('summary', {}, text.brief), make('p', { class: 'brief small', style: 'padding-top:8px' }, brief)),
+    make('details', {}, make('summary', {}, `${text.message}. ${text.same_input}.`), make('p', { class: 'brief small', style: 'padding-top:8px' }, content.message))];
+  if (round.outcome === 'void') parts.pop(); // Its agents received another message.
+  if (pictures.length) parts.push(make('div', { class: 'materials', tabindex: '0' }, ...pictures.map(file => make('img', { src: `${FILES}cases/${client}/${file}`, alt: '', loading: 'lazy' }))));
+  if (is_built(round, client)) {
+    const sites = ordered_sites(round, client);
+    if (!sites.some(([name]) => name === state.view)) state.view = 'all';
+    const redraw = change => value => { state[change] = value; draw_client(); };
+    parts.push(make('div', { class: 'bar' }, choices([[1440, text.computer], [390, text.phone]], state.width_px, redraw('width_px'), text.computer),
+      choices([['all', text.side_by_side], ...sites.map(([name, site]) => [name, is_choosing(round) ? text.site(name) : text[site.arm]])], state.view, redraw('view'), text.results)));
+    const shown = sites.filter(([name]) => state.view === 'all' || state.view === name);
+    parts.push(make('div', { class: 'results', style: `grid-template-columns:repeat(${shown.length}, minmax(0, 1fr))` }, ...shown.map(([name, site]) => {
+      const address = address_of(round, client, name) + content.result;
+      return make('div', { class: 'result' }, make('div', { class: 'bar' }, make('h3', {}, caption(round, client, name, site)),
+        make('a', { class: 'small', href: address, target: '_blank', rel: 'noopener' }, text.open)),
+      make('div', { class: 'stage' }, make('iframe', { src: address, title: `${name_of(brief)}, ${caption(round, client, name, site)}` })));
+    })));
+    if (is_choosing(round)) parts.push(make('div', { class: 'bar' }, make('b', {}, text.choose), choices(
+      [...sites.map(([name]) => [name, text.prefer(name)]), ['equal', text.equal]], choices_of(round)[client], site => choose(client, site), text.choose)));
+    const opinions = round.opinions?.[client] || [];
+    if (!is_choosing(round) && opinions.length) parts.push(make('h3', {}, text.judges), make('ul', { class: 'opinions small' }, ...opinions.map(opinion => {
+      const site = round.cases[client].sites[opinion.best];
+      return make('li', {}, make('b', {}, `${site ? `${text.site(opinion.best)}, ${text[site.arm].toLowerCase()}` : text.equal}. `), opinion.why);
+    })));
+  }
+  section.replaceChildren(...parts);
+  fit();
+  for (const frame of section.querySelectorAll('iframe')) frame.addEventListener('load', () => follow(frame));
+}
+
+/** Each frame keeps the size of a real window, so sections as tall as the window keep their proportions. */
+function fit() {
+  for (const stage of document.querySelectorAll('.stage')) {
+    const frame = stage.firstElementChild, height_px = state.width_px === 1440 ? 900 : 844;
+    const scale = Math.min(1, stage.clientWidth / state.width_px, Math.max(320, innerHeight - 160) / height_px);
+    stage.style.height = `${height_px * scale}px`;
+    Object.assign(frame.style, { width: `${state.width_px}px`, height: `${height_px}px`, transform: `scale(${scale})`, marginLeft: `${-(state.width_px * scale) / 2}px` });
+  }
+}
+addEventListener('resize', fit);
+
+/** Scrolling one site scrolls the others to the same share of their length. */
+let leader = null, release;
+function follow(frame) {
+  const site = frame.contentWindow;
+  site.addEventListener('scroll', () => {
+    if (leader && leader !== frame) return;
+    leader = frame;
+    const share = site.scrollY / Math.max(1, site.document.documentElement.scrollHeight - site.innerHeight);
+    for (const other of document.querySelectorAll('.stage iframe')) {
+      const root = other.contentDocument?.documentElement;
+      if (other !== frame && root) other.contentWindow.scrollTo({ top: share * (root.scrollHeight - other.contentWindow.innerHeight), behavior: 'instant' });
+    }
+    clearTimeout(release);
+    release = setTimeout(() => { leader = null; }, 120);
+  }, { passive: true });
+}
+
+// ---- The user's choices
+
+function choose(client, site) {
+  const kept = saved[state.round.number] ||= { choices: {} };
+  kept.choices[client] = site;
+  keep();
+  draw_map(); draw_client(); draw_reply();
+}
+
+function keep() { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* The choices last as long as the page. */ } }
+
+function draw_reply() {
+  const round = state.round, picks = choices_of(round), clients = clients_of(round), is_waiting = !round.outcome && !round.is_next;
+  const section = document.getElementById('reply'), button = document.getElementById('reveal');
+  section.hidden = !is_waiting || !clients.some(client => is_built(round, client));
+  if (section.hidden) return;
+  const n_left = clients.filter(client => !picks[client]).length;
+  button.hidden = n_left > 0 || !is_choosing(round);
+  button.textContent = text.reveal;
+  document.getElementById('reveal-hint').textContent = n_left ? text.left(n_left) : is_choosing(round) ? text.reveal_hint : '';
+  for (const client of clients) if (picks[client]) {
+    window.kulmine?.put(`round-${round.number}:${client}`, name_of(round.cases[client].brief), picks[client] === 'equal' ? 'equal' : picks[client].toUpperCase());
+  }
+}
+document.getElementById('reveal').onclick = () => { saved[state.round.number].is_revealed = true; keep(); draw(); };
+
+function draw() {
+  const round = state.round;
+  if (!clients_of(round).includes(state.client)) state.client = clients_of(round)[0];
+  document.getElementById('title').textContent = text.title(content.skill);
+  document.getElementById('round-buttons').replaceChildren(...choices(content.rounds.map(each => [each.number, each.is_next ? text.next(each.number) : text.round(each.number)]),
+    round.number, number => { state.round = content.rounds.find(each => each.number === number); state.view = 'all'; draw(); }, text.title(content.skill)).children);
+  document.getElementById('state').textContent = state_text(round);
+  draw_map(); draw_client(); draw_reply();
+}
+draw();
+</script>
+</body>
+</html>

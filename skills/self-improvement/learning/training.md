@@ -1,31 +1,41 @@
 # Training of a KB skill
 
-A new version of a skill of the knowledge base (KB) replaces the one in use only after it beats an agent without the skill, by the method of [measured changes](../measured-changes.md). Expect a skill to lose: written from what a model already knows, it takes choices away from the agent and adds nothing.
+A new version of a skill of the knowledge base (KB) replaces the one in use only after the user prefers its results to those of an agent without the skill, by the method of [measured changes](../measured-changes.md). Expect a skill to lose: written from what a model already knows, it takes choices away from the agent and adds nothing.
+
+A round has an input (the cases), a black box (the skill on trial with the notes it links) and an output (two results per case, one from each agent). `python3 scripts/training.py` runs each part, and its `--help` describes the files:
+
+| Command | Effect |
+|---|---|
+| `check` | prints the kinds of text an agent of each arm receives |
+| `build` | freezes the black box, then has isolated agents build every case with the skill and without it |
+| `judge` | asks isolated agents which result they prefer, as an opinion for the user |
+| `page` | writes the page with the input, the black box and the output of every round |
+| `verdict` | reads the user's choices from the page and says which side won |
 
 ## Training folder
 
-Keep the training in `training/` inside the folder of the skill: a `README.md` with the choices of this skill, which win over this file, the next version as `candidate.md`, the cases, the tools and a log of the rounds. Keep the outputs of a round outside the KB, in a folder git ignores.
+Keep the training in `training/` inside the folder of the skill, in the form `--help` gives: the next version as `candidate.md`, the cases, the messages to builders and judges, the tools, the rounds with their results, and a `README.md` with the choices of this skill, which win over this file. Create it with the user when a skill has none.
 
 ## Cases
 
-Choose the cases with the user, from the work they do, each a brief with the materials a real client would hand over. Keep them from round to round, because scores of different cases can't be compared.
+Choose the cases with the user, from the work they do, each a brief with the materials a real client would hand over. Keep them from round to round, because results on different cases can't be compared.
 
-## Round
+A brief holds the client's facts alone. A word on style, tone or level is an instruction to both agents: it erases the difference the skill has to make, and returns in every later version as a rule. This holds for the messages to builders and judges too, and for the user's remarks on earlier results: they guide you, and stay out of every text an agent of the round reads.
 
-Build each case with the candidate and without any skill, each by its own agent, with the same brief, materials, tools, model and effort. Leave advice on the work and the criteria of the judges out of the brief: an instruction both agents receive erases the difference the skill has to make. A result is void when its agent read words of the skill it was meant to work without, so check the transcripts before the scores.
+## Isolation
 
-Start each builder where it receives its brief alone. A subagent of your session also receives the user's latest messages and the task of the session, so a remark of the user on an earlier result, or the news that judges compare it with a skill, reaches both builders. Read the attachments at the head of each transcript: a round where they hold more than the brief and the tools is void.
-
-## Judges
-
-Give each case to three judges who don't know which result had the skill, in an order that changes from judge to judge. Show them each result as its user would meet it.
-
-## Verdict
-
-State the rule of victory before the round. When the candidate wins, it replaces `SKILL.md` in one commit. When it loses, `SKILL.md` stays and the lessons go into the next candidate. A skill that loses to no skill twice goes, with the agreement of the user when the words are theirs.
+Let `build` start the builders. A subagent of your session also receives the user's latest messages, the project's instructions and kulmine's rules, so its result measures them together with the skill. When `check` or `build` reports another text, find its source before you allow it: a text from Claude Code itself that reaches both agents is harmless, any other voids the round.
 
 ## Research before each candidate
 
-Open every round with research, before you write the candidate: without it the candidate holds only the model's memory, and rounds repeat the same attempt. Study the best finished works of the field that match the fixed cases, such as premium sites for premium clients, by [learning.md](learning.md), and keep the patterns you find as notes in the KB. Then write the candidate from those notes and from the lessons of the last round.
+Open every round with research, before you write the candidate: without it the candidate holds only the model's memory, and rounds repeat the same attempt. Study finished works of the field of each case by [learning.md](learning.md), and keep what you find as notes in the KB.
 
-Name in the log the works studied for the round and the notes they changed. A candidate is a hypothesis in any form: the round keeps it or discards it.
+## Candidate
+
+Write the candidate from the notes and from the results of the last round, in any form. Give the agent knowledge it lacks and leave the choices to it wherever a case has more than one right answer: steps, measures and bans make its results alike.
+
+## Verdict
+
+The user chooses on the page, without knowing which result had the skill, and sees the opinions of the judges after that. Give them the page when the results are ready, and say that their choices close the round. The number of wins a candidate needs is in `training.json` before the round starts.
+
+A candidate that wins replaces `SKILL.md` in one commit. When it loses, `SKILL.md` stays. A skill that loses to no skill twice goes, with the agreement of the user when the words are theirs. Log each round in the training folder: the works studied, the notes changed, the result and its limits.
