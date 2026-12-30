@@ -165,13 +165,13 @@ class WebApp(AppCase):
         self.assertEqual(self.get("/pages/domain-expansion/sharpe.html")[0], 200)
 
     def test_the_architecture_shows_a_part_turned_off_in_the_settings(self) -> None:
-        def verifier() -> dict:
+        def commits() -> dict:
             layers = json.loads(self.get("/api/architecture")[1])["layers"]
-            return next(part for layer in layers for part in layer["parts"] if part["name"] == "Verifier")
+            return next(part for layer in layers for part in layer["parts"] if part["name"] == "Commits")
 
-        self.assertEqual((verifier()["is_off"], verifier()["choice"]), (False, "When needed"))
-        self.post("/api/settings", {"key": "verification", "option": "off"})
-        self.assertTrue(verifier()["is_off"])
+        self.assertEqual((commits()["is_off"], commits()["choice"]), (False, "On"))
+        self.post("/api/settings", {"key": "commits", "option": "off"})
+        self.assertTrue(commits()["is_off"])
 
     def test_the_settings_screen_reads_and_writes_the_projects_choices(self) -> None:
         def choice_by_key(answer: dict) -> dict:
@@ -179,11 +179,11 @@ class WebApp(AppCase):
 
         config = self.root / ".kulmine" / "config.json"
         config.write_text('{"language": "it"}')
-        self.assertEqual(choice_by_key(json.loads(self.get("/api/settings")[1]))["verification"], "auto")
-        status, changed = self.post("/api/settings", {"key": "verification", "option": "off"})
-        self.assertEqual((status, choice_by_key(changed)["verification"]), (200, "off"))
-        self.assertEqual(json.loads(config.read_text()), {"language": "it", "settings": {"verification": "off"}})
-        self.assertEqual(self.post("/api/settings", {"key": "verification", "option": "sometimes"})[0], 400)
+        self.assertEqual(choice_by_key(json.loads(self.get("/api/settings")[1]))["manual_steps"], "adaptive")
+        status, changed = self.post("/api/settings", {"key": "manual_steps", "option": "never"})
+        self.assertEqual((status, choice_by_key(changed)["manual_steps"]), (200, "never"))
+        self.assertEqual(json.loads(config.read_text()), {"language": "it", "settings": {"manual_steps": "never"}})
+        self.assertEqual(self.post("/api/settings", {"key": "manual_steps", "option": "sometimes"})[0], 400)
         config.write_text("{")
         self.assertEqual(self.get("/api/settings")[0], 400)
 
@@ -1005,7 +1005,7 @@ class Servers(unittest.TestCase):
 
     def test_an_app_with_other_switches_gives_its_address_to_a_new_one(self) -> None:
         first = self.open()
-        second = self.open(KULMINE_VERIFY="off")
+        second = self.open(KULMINE_STYLE="off")
         self.assertNotEqual(first["pid"], second["pid"])
         self.assertEqual(first["url"], second["url"])
 

@@ -1,6 +1,6 @@
 # Harness review
 
-kulmine checks each edit of a harness file by itself, against the rules on [harness files](../../../rules/harness-files.md). This review reads the whole set (`kulmine harness` lists it) for the faults visible only across files.
+The rules on [harness files](../../../rules/harness-files.md) hold for each edit. This review reads the whole set (`kulmine harness` lists it) for the faults visible only across files.
 
 Keep an instruction only if it is a preference of the user, a fact the agent can't find by itself, such as a command or a format, or a protection of data and people. Delete the others, because each one takes a choice from the agent. Look also for passages of two files that give the same instruction, for prose a hook, a test or a type could enforce, and for paths, commands and fields the code contradicts.
 

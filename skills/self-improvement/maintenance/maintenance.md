@@ -16,7 +16,7 @@ Check each claim in docs, decisions and glossary against the code. The commit be
 
 Then follow the [harness review](../instructing-agents/harness.md), [corrections](../instructing-agents/corrections.md) and, with a knowledge base connected, its [upkeep](../kb/upkeep.md). For the other projects of the user, move each `CLAUDE.md` that `kulmine harness claude-md --everywhere` marks `move`, by the harness review, on a branch `agents-md` of its project that you leave unpushed for the user to merge.
 
-Read the logs of failed checks, `~/.kulmine/*-unresolved.jsonl`, and the failed verdicts in `~/.claude/plugins/data/kulmine-*/verify/`. Write a rule only for a mistake that several sessions of the last month repeat.
+Write a rule only for a mistake that several sessions of the last month repeat.
 
 ## Issues
 

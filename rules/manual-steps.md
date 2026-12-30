@@ -31,4 +31,4 @@ The choice is "Always": leave each merge, push and deploy to the user.
 
 ## Merges you make
 
-Merge only the work of this session, or the branches the user named. Run the tests first, and again when the merge joins commits the branch lacked. After a change in app behavior, get the pass of `kulmine:verifier` first too, unless the project turned it off: kulmine asks for it only at the end of the turn, too late for a merge. If git refuses because of uncommitted edits, leave the merge to the user. Name in your report each merge, push and deploy you made.
+Merge only the work of this session, or the branches the user named. Run the tests first, and again when the merge joins commits the branch lacked. After a change in app behavior, get the pass of `kulmine:verifier` first too. If git refuses because of uncommitted edits, leave the merge to the user. Name in your report each merge, push and deploy you made.

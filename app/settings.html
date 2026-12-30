@@ -225,7 +225,7 @@ function showForm() {
   } });
 }
 
-/** Leads to the switch the address names, as the address Claude Code opens for the verifier does. */
+/** Leads to the switch the address names. */
 function showNamedSwitch() {
   const key = location.hash.slice(1);
   if (settingByKey.has(key)) $(`#setting-${key}-name`).scrollIntoView({ block: "center" });

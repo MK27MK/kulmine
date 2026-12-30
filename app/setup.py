@@ -35,7 +35,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 PLUGIN = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "hooks/verify", "skills/self-improvement/instructing-agents/scripts",
+sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git", "skills/self-improvement/instructing-agents/scripts",
                                                     "skills/config/scripts", "skills/pages/scripts")]
 import kb  # noqa: E402
 import repository  # noqa: E402
@@ -169,8 +169,6 @@ def glossary_state(project: Project) -> State:
 
 
 def verify_state(project: Project) -> State:
-    if not settings.is_on("verification", project.root):
-        return State(NOT_NEEDED, "The verifier is off in this project")
     # A repository with several apps has the skill of each in the app's folder.
     file = VERIFY_SKILL if project.holder_of(VERIFY_SKILL) else project.first_file((f"*/{VERIFY_SKILL}",)) or VERIFY_SKILL
     return file_state(project, file, "The verifier looks for the app's start command at each check")
@@ -336,7 +334,7 @@ PARTS = (
          "Keeps each new screen in your visual identity and your interface rules.",
          "Write DESIGN.md", "Update", design_state),
     Part("verify", PROJECT, "Verify skill",
-         "Gives the verifier, the agent that tries each code change before you see it, the steps to start and use your app.",
+         "Gives the verifier, an agent that tries your app as you would, the steps to start and use it.",
          "Create the verify skill", "Update", verify_state),
     Part("linear", PROJECT, "Linear",
          "Gives each piece of work an issue with its state, its page and its result.",

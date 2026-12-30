@@ -58,7 +58,7 @@ class OnAThrowawayComputer(unittest.TestCase):
                       mock.patch.object(setup, "CLAUDE_APP_FOLDER", home / "Claude"),
                       mock.patch.object(sys, "platform", "darwin"),
                       mock.patch.dict(os.environ, {**GIT_IDENTITY, "CLAUDE_CONFIG_DIR": str(home / "claude"),
-                                                   "CLAUDE_CODE_REMOTE": "", "KULMINE_VERIFY": ""})):
+                                                   "CLAUDE_CODE_REMOTE": "", "KULMINE_STYLE": ""})):
             patch.start()
             self.addCleanup(patch.stop)
 

@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 import kb  # noqa: E402
 import note_text  # noqa: E402
-from agent_notes import ai_copy  # noqa: E402
+import ai_copy  # noqa: E402
 from asked_results import CHANGING, HANDLING, INFINITIVE, MAKING, asked_results, made_result, objects_of  # noqa: E402
 
 N_OF_KB_SKILLS = 3

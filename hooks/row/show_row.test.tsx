@@ -3,10 +3,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { RowState, SessionAnswer, SetupStep } from '../../types'
 
 const SURFACES = ['terminal', 'desktop'] as const
-const SWITCH_FILE = '/data/verify/off/s1'
 const NO_COMMENTS = { pages: 0, context: 0, glossary: 0, sessions: 0 }
-const VERIFIED = { choice: 'auto', isSwitchedOff: false } as const
-const ROW: RowState = { verification: VERIFIED, nOfComments: NO_COMMENTS, answers: [], nextStep: null }
+const ROW: RowState = { nOfComments: NO_COMMENTS, answers: [], nextStep: null }
 const PROJECT_STEP: SetupStep = {
   key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:config project', reason: '', nOfStepsLeft: 2,
 }
@@ -30,12 +28,11 @@ type CommandEnd = { exitCode: number; stdout: string; stderr?: string }
 // Stands for the engine: a project whose row script answers `project.row`, prints nothing (null, no repository) or can't
 // run ('no python3'), a `kulmine` command that ends as `commandEnd`, and a prompt box that holds `draft` or, under an open
 // dialog, takes no text (null). The transcript holds `REPLIES`, a turn's request streams the one at its index, and the user selected `selected`. After a click in a terminal the keyboard stays in the prompt box (`isPromptFocused`),
-// where a pane takes it while the box is empty. The stand-in for the script reads the switch file too, and leaves out the skipped steps.
+// where a pane takes it while the box is empty. The stand-in for the script leaves out the skipped steps.
 const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, commandEnd = { exitCode: 0, stdout: '' } as CommandEnd, laterStep = null as SetupStep | null, selected = '', isPromptFocused = false } = {}) => {
   const clock = mock.clock(on)
-  const isSwitchedOff = row !== null && row !== 'no python3' && row.verification.isSwitchedOff
   const project = { row }
-  const seen = { commands: [] as string[], switchFile: isSwitchedOff ? SWITCH_FILE : null, draft, toasts: [] as string[], comments: [] as string[], openPane: '' }
+  const seen = { commands: [] as string[], draft, toasts: [] as string[], comments: [] as string[], openPane: '' }
   const skippedKeys = new Set<string>()
   on('session.start', (_: any, start: any) => ({ cwd: start.cwd }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
@@ -57,12 +54,9 @@ const engine = async ($: any, on: any, row: Project, { draft = '' as string | nu
       }
       return { value: { stderr: '', ...commandEnd } }
     }
-    const verification = project.row && { ...project.row.verification, isSwitchedOff: seen.switchFile !== null }
     const nextStep = [project.row?.nextStep, laterStep].find(step => step && !skippedKeys.has(step.key)) ?? null
-    return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, verification, nextStep }) : '', stderr: '' } }
+    return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, nextStep }) : '', stderr: '' } }
   })
-  on('fs.write', (_: any, file: any) => { seen.switchFile = file.path; return { value: undefined } })
-  on('fs.remove', () => { seen.switchFile = null; return { value: undefined } })
   on('ui.selection', () => ({ value: selected ? { text: selected, requestId: 'r1' } : undefined }))
   on('ui.focus', { plugin: '*' }, (_: any, move: any) => {
     const holdsKeyboard = move.requestId === seen.openPane ? !seen.draft : !isPromptFocused
@@ -130,27 +124,6 @@ for (const surface of SURFACES) {
     expect(seen.draft).toBe(
       "Fix the cart\n\nAnswer the comments I left on this project's kulmine pages and on the glossary.",
     )
-    await ui.unmount()
-  })
-
-  test(`the row names the project's choice on verification (${surface})`, async ($: any, on: any) => {
-    await engine($, on, { ...ROW, verification: { ...VERIFIED, choice: 'always' } })
-    const ui = await mount($, surface)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('Always')
-    await ui.unmount()
-  })
-
-  test(`a switch turned off for the whole project opens its settings (${surface})`, async ($: any, on: any) => {
-    const { clock, project, seen } = await engine($, on, { ...ROW, verification: { ...VERIFIED, choice: 'off' } })
-    const ui = await mount($, surface)
-    expect(await labelOf(ui, 'verification-toggle')).toMatch(/Off$/)
-    await ui.press({ key: 'verification-toggle' })
-    expect(seen.commands).toEqual(['open settings#verification --open'])
-    expect(seen.toasts).toEqual(["Verifier off in the whole project: see Settings in kulmine's app"])
-    expect(seen.switchFile).toBe(null)
-    project.row = ROW
-    await clock.advance(20_000)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('When needed')
     await ui.unmount()
   })
 
@@ -233,18 +206,6 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`a resumed session keeps verification off until a press (${surface})`, async ($: any, on: any) => {
-    const { seen } = await engine($, on, { ...ROW, verification: { ...VERIFIED, isSwitchedOff: true } })
-    const ui = await mount($, surface)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('Off in this session')
-    await ui.press({ key: 'verification-toggle' })
-    expect(seen.switchFile).toBe(null)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('When needed')
-    await ui.press({ key: 'verification-toggle' })
-    expect(seen.switchFile).toBe(SWITCH_FILE)
-    expect(await labelOf(ui, 'verification-toggle')).toContain('Off in this session')
-    await ui.unmount()
-  })
 }
 
 for (const surface of SURFACES) {
@@ -368,43 +329,27 @@ test('a phone gets no button for an app it cannot reach', async ($: any, on: any
   const ui = await mount($, 'mobile')
   expect(await ui.find({ key: 'open-app' })).toBeUndefined()
   expect(await ui.find({ key: 'next-step' })).toBeUndefined()
-  expect(await labelOf(ui, 'verification-toggle')).toContain('When needed')
   project.row = { ...ROW, nextStep: PROJECT_STEP }
   await clock.advance(20_000)
   expect(await labelOf(ui, 'next-step')).toBe('Prepare the project')
-  project.row = { ...ROW, verification: { ...VERIFIED, choice: 'off' } }
-  await clock.advance(20_000)
-  await ui.press({ key: 'verification-toggle' })
-  expect(seen.toasts).toHaveLength(1)
   expect(seen.commands).toEqual([])
   await ui.unmount()
 })
 
-test('a narrow window hides the text beside the switch of the verifier', async ($: any, on: any) => {
-  await engine($, on, ROW)
-  const wideRow = await mount($, 'desktop', 120)
-  expect(await textOf(wideRow)).toContain('When needed')
-  await wideRow.unmount()
-  const narrowRow = await mount($, 'desktop', 48)
-  expect(await textOf(narrowRow)).not.toContain('When needed')
-  expect(await labelOf(narrowRow, 'verification-toggle')).toBe('Verifier: When needed')
-  await narrowRow.unmount()
-})
-
-test('a press of the switch draws the row again and no reply of the chat', async ($: any, on: any) => {
+test('a press on the row draws the row again and no reply of the chat', async ($: any, on: any) => {
   let nOfReplyDraws = 0
   on('ui.render', { component: 'AssistantMessage' }, ($: any, renderEvent: any) => {
     nOfReplyDraws += 1
     const { Text } = $.ui.resolve(renderEvent)
     return <Text>{renderEvent.props.text}</Text>
   })
-  await engine($, on, ROW)
+  await engine($, on, { ...ROW, nextStep: PROJECT_STEP })
   const reply = await $.ui.mount({
     plugin: 'kulmine', component: 'AssistantMessage', surface: 'desktop', requestId: 'r1', props: { text: 'Done.' },
   })
   const row = await mount($, 'desktop')
-  await row.press({ key: 'verification-toggle' })
-  expect(await labelOf(row, 'verification-toggle')).toContain('Off in this session')
+  await row.press({ key: 'skip-step' })
+  expect(await textOf(row)).toContain('Skipped: Prepare the project')
   expect((await reply.find({ type: 'Text' })).text).toBe('Done.')
   expect(nOfReplyDraws).toBe(1)
   await row.unmount()

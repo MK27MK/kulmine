@@ -105,16 +105,15 @@ class GuidesTest(Project):
         choose(self.root, "commits", "off")
         self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root, data_folder=blocked), "")
 
-    def test_a_project_that_turned_the_writing_checks_off_gets_no_rules_on_texts_and_names(self) -> None:
+    def test_a_project_that_turned_the_writing_rules_off_gets_no_rules_on_texts_and_names(self) -> None:
         for event in ("SessionStart", "SubagentStart"):
             self.assertIn("# Names in code", context("inject_guides.py", event, self.root, "writing"))
-        choose(self.root, "writing_checks", "off")
+        choose(self.root, "writing_rules", "off")
         self.assertEqual(run_hook("inject_guides.py", "SessionStart", self.root, "writing"), "")
 
     def test_an_agent_reads_the_rules_without_their_ids(self) -> None:
         for source in (REPLIES, *TEXT_RULES, inject_guides.COMMITS):
             with self.subTest(source):
-                self.assertTrue(hook_rules.ids_in(source))
                 self.assertEqual(hook_rules.ID.findall(inject_guides.text(source)), [])
                 self.assertEqual(inject_guides.text(source).count("\n"), hook_rules.source_text(source).count("\n"))
 
@@ -177,7 +176,7 @@ class StartTextsTest(Project):
                    HOME=str(self.root), KULMINE_CONFIG_HOME=str(self.root), CLAUDE_CODE_REMOTE=str(is_cloud).lower(),
                    CLAUDE_ENV_FILE=str(self.root / "session-env"))
         payload = json.dumps({"hook_event_name": event, "cwd": str(self.shop), "session_id": "s1", "agent_id": "a1",
-                              "agent_type": "kulmine:verifier", "transcript_path": str(self.root / "transcript.jsonl")})
+                              "agent_type": "general-purpose", "transcript_path": str(self.root / "transcript.jsonl")})
         texts = []
         for command in (hook["command"] for entry in HOOKS_BY_EVENT[event] for hook in entry["hooks"]):
             printed_json = subprocess.run(command, shell=True, input=payload, env=env, cwd=self.shop, capture_output=True,
@@ -201,9 +200,7 @@ class StartTextsTest(Project):
                                  if any(inject_guides.text(rule_file) in text for text in texts)}
                 self.assertEqual(arrived_files, set(rule_files))
                 self.assertEqual(inject_guides.steps_rules("adaptive") in texts, event == "SessionStart")
-                for words in ["Linear is not connected"] + (
-                        ["the user's latest requests"] if event == "SubagentStart" else []):
-                    self.assertTrue(any(words in text for text in texts), words)
+                self.assertTrue(any("Linear is not connected" in text for text in texts))
                 self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
 
     def test_a_long_product_file_leaves_the_other_rules_whole(self) -> None:

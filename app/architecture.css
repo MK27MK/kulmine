@@ -2,7 +2,7 @@
    colours, the buttons and the look of an open file come from `workspace.css` and `context.css`. */
 :root {
   /* The kind of a file, the one meaning of colour on this screen. Each kind has a shape too (`architecture_rows.js`). */
-  --hook: light-dark(#2f6fdf, #6f9cf0); --model: light-dark(#8a4fd8, #ad86ec); --guide: light-dark(#28875a, #5cc193); --skill: light-dark(#b5730f, #e2a64a);
+  --hook: light-dark(#2f6fdf, #6f9cf0); --guide: light-dark(#28875a, #5cc193); --skill: light-dark(#b5730f, #e2a64a);
   --subagent: light-dark(#148f8f, #4cc4c4); --module: light-dark(#d0487f, #ea7aa6);
   --edge: light-dark(#c4c4c4, #3a3a3a);
   --enter: cubic-bezier(0.32, 0.72, 0, 1); --move: cubic-bezier(0.77, 0, 0.175, 1);
@@ -40,7 +40,7 @@ a.quiet { color: inherit; text-decoration: underline; text-decoration-color: var
 #error p { margin-bottom: 16px; }
 
 /* ---- The marks: a file's kind, and the sections the user has yet to approve. */
-[data-kind="hook"] { --kind: var(--hook); } [data-kind="model"] { --kind: var(--model); } [data-kind="guide"] { --kind: var(--guide); }
+[data-kind="hook"] { --kind: var(--hook); } [data-kind="guide"] { --kind: var(--guide); }
 [data-kind="skill"] { --kind: var(--skill); } [data-kind="subagent"] { --kind: var(--subagent); } [data-kind="module"] { --kind: var(--module); }
 #off-mark .kind-mark { --kind: var(--muted); }
 /* A mark is as tall as a line, and its shape sits in the middle. */
@@ -208,7 +208,7 @@ a.state { min-width: 44px; margin: -1px 0; padding: 0 8px; border: 1px solid var
 .stage[data-size="narrow"] .rule { grid-template-columns: 12px minmax(0, 1fr); }
 .stage[data-size="narrow"] .rule-text { grid-column: 2; }
 .stage[data-size="narrow"] :is(.layer-rules, #rules .room) { scroll-margin-top: 48px; }
-#map:has(.stage[data-view="rules"]) .legend li:not([data-shows="hook"], [data-shows="model"], [data-shows="guide"], #off-mark) { display: none; }
+#map:has(.stage[data-view="rules"]) .legend li:not([data-shows="hook"], [data-shows="guide"], #off-mark) { display: none; }
 
 /* ---- The flow: the plates from the side are its floors, the moments of a session its columns. */
 .flow { display: none; padding-bottom: 32px; opacity: 0; transition: opacity var(--fade) linear, display var(--fade) allow-discrete; }

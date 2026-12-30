@@ -48,13 +48,6 @@
               "name": "Protect My KB",
               "says": "Blocks the agent's edits to My KB.",
               "rules": ["rules/kb.md"]
-            },
-            {
-              "file": "hooks/kb/check_agent_notes.py",
-              "name": "Check notes in AI KB",
-              "says": "Sends back a KB skill in AI KB outside the Agent Skills format or with a link to a missing note, and a resource with a long use.",
-              "rules": ["skills/self-improvement/learning/kb-skill.md", "skills/self-improvement/kb/resources.md"],
-              "files": ["hooks/kb/agent_notes.py"]
             }
           ]
         },
@@ -86,8 +79,7 @@
             {
               "file": "hooks/instructions/show_harness_rules.py",
               "name": "Show the guide before editing",
-              "says": "Shows the agent the guide on harness files before its first edit of one, and sends text for a `CLAUDE.md` to its `AGENTS.md`.",
-              "rules": ["rules/harness-files.md"],
+              "says": "Shows the agent the guide on harness files at its first edit of one.",
               "files": ["rules/harness-files.md", "hooks/instructions/harness_files.py"]
             },
             {
@@ -126,10 +118,15 @@
               "name": "Hide the text between tools",
               "says": "Shows only the final reply of each turn.",
               "at": {
-                "Stop": "Records whether a check sent the reply back.",
+                "Stop": "Records whether a Stop hook sent the reply back.",
                 "Render": "Hides the replies sent back and the text between tool calls."
               },
               "files": ["types/index.d.ts"]
+            },
+            {
+              "file": "rules/replies.md",
+              "name": "Replies guide",
+              "says": "Gives the agent the rules for the reply that ends its turn."
             },
             {
               "file": "hooks/guides/inject_languages.py",
@@ -161,8 +158,7 @@
           "pieces": [
             {
               "file": "skills/pages/SKILL.md",
-              "says": "Builds a page, checks it at phone and desktop width and opens it.",
-              "rules": ["skills/pages/SKILL.md"]
+              "says": "Builds a page, checks it at phone and desktop width and opens it."
             },
             {
               "file": "skills/prototyping/SKILL.md",
@@ -189,7 +185,8 @@
             {
               "file": "hooks/chat/limit_questions.py",
               "name": "Limit the questions",
-              "says": "Blocks two or more questions in the chat, for the agent to ask them on an interview page."
+              "says": "Blocks two or more questions in the chat, for the agent to ask them on an interview page.",
+              "rules": ["rules/replies.md"]
             }
           ]
         },
@@ -232,7 +229,23 @@
           ]
         },
         {
-          "setting": "context_marks",
+          "setting": "writing_rules",
+          "pieces": [
+            {
+              "file": "rules/writing.md",
+              "name": "Writing guide",
+              "says": "Gives the agent the rules for every text, from a chat message to a code comment."
+            },
+            {
+              "file": "rules/naming.md",
+              "name": "Naming guide",
+              "says": "Gives the agent the rules for the names in its code."
+            }
+          ]
+        },
+        {
+          "name": "Unreviewed context",
+          "summary": "Keeps the approval of the project's docs, decisions and glossary terms to you.",
           "pieces": [
             {
               "file": "skills/self-improvement/instructing-agents/context.md",
@@ -240,16 +253,6 @@
               "name": "Context review",
               "at": { "Tool": "The agent opens the file you want to review." },
               "says": "Opens a file for you to approve, compare and comment on, by section, paragraph or list item."
-            },
-            {
-              "file": "hooks/context/mark_unapproved_context.py",
-              "name": "Mark unreviewed sections",
-              "says": "Lists the unreviewed context for the agent, so it checks that context first.",
-              "at": {
-                "SessionStart": "Lists the unreviewed sections of PRODUCT.md, which every session starts with.",
-                "SubagentStart": "Lists the same sections for every subagent.",
-                "PostToolUse": "Lists the unreviewed sections of the file the agent just read."
-              }
             },
             {
               "file": "rules/judgment.md",
@@ -301,118 +304,15 @@
     },
     {
       "name": "Verification",
-      "summary": "Checks the agent's work before you see it.",
+      "summary": "Tries the agent's work as you would, before you merge it.",
       "parts": [
         {
-          "setting": "verification",
+          "name": "Verifier",
+          "summary": "Uses your app in place of you, on request.",
           "pieces": [
             {
               "file": "agents/verifier.md",
               "says": "Runs the app and uses it as you would. It reads your request and never the diff, so its verdict is independent."
-            },
-            {
-              "file": "hooks/verify/require_verification.py",
-              "name": "Require the verifier",
-              "says": "Keeps the turn open until the verifier passes the changed code. A model lets small changes and rough work through.",
-              "rules": ["rules/judgment.md#Verdict on finished work", "agents/verifier.md"],
-              "has_model": true,
-              "files": ["hooks/verify/code_snapshot.py", "hooks/verify/user_requests.py"],
-              "at": {
-                "SessionStart": "Records the code at the start of the session.",
-                "UserPromptSubmit": "Records the code at the start of the turn.",
-                "SubagentStart": "Gives the verifier your latest requests and the report of a failed round, word for word.",
-                "SubagentStop": "Records the verdict on the code the verifier tested.",
-                "Stop": "Asks for the verifier when a change needs it, and stops asking after three failed verdicts."
-              }
-            },
-            {
-              "file": "hooks/verify/toggle_verification.tsx",
-              "name": "Toggle the verifier",
-              "says": "Shows in the row above the prompt whether the verifier is on, and turns it off for one session.",
-              "at": { "Render": "Draws its part of the row above the prompt." }
-            }
-          ]
-        },
-        {
-          "setting": "reply_checks",
-          "pieces": [
-            {
-              "file": "hooks/stop/end_turn.py",
-              "name": "End the turn",
-              "says": "Runs the last checks and returns their findings together. While the reply checks are on, a model reads the reply too.",
-              "rules": ["rules/replies.md", "rules/judgment.md#Disagreement"],
-              "has_model": true,
-              "files": ["hooks/judge/judges.py", "hooks/judge/call_judge.py", "rules/replies.md"]
-            },
-            {
-              "file": "hooks/chat/check_final_message.py",
-              "name": "Check length and quotes",
-              "says": "Sends back a reply that is too long or misquotes you. It checks the links and the code blocks too. When a reply is too long for finished work and your message has no question mark, a model tells whether you asked for an opinion.",
-              "has_model": true,
-              "files": ["hooks/judge/call_judge.py"]
-            }
-          ]
-        },
-        {
-          "setting": "writing_checks",
-          "pieces": [
-            {
-              "file": "rules/writing.md",
-              "name": "Writing guide",
-              "says": "Gives the agent the rules for every text, from a chat message to a code comment.",
-              "rules": ["rules/writing.md"]
-            },
-            {
-              "file": "rules/naming.md",
-              "name": "Naming guide",
-              "says": "Gives the agent the rules for the names in its code.",
-              "rules": ["rules/naming.md"]
-            },
-            {
-              "file": "hooks/writing/check_written_text.py",
-              "name": "Check the names",
-              "says": "Sends back a vague name like `df`, an em dash, or a heading like \"The orders\".",
-              "files": ["hooks/writing/readable_texts.py", "hooks/writing/stand_ins.py", "hooks/writing/label_faults.py", "hooks/written_pages.py"]
-            },
-            {
-              "file": "hooks/writing/deny_published_em_dash.py",
-              "name": "Block published em dashes",
-              "says": "Blocks a commit, a pull request or a GitHub issue with an em dash in its text."
-            }
-          ]
-        },
-        {
-          "setting": "source_checks",
-          "pieces": [
-            {
-              "file": "hooks/sources/require_user_sources.py",
-              "name": "Require your sources",
-              "says": "Checks that the agent opened each source you gave.",
-              "rules": ["rules/judgment.md#Sources"],
-              "at": {
-                "PreToolUse": "Blocks every edit while a source you gave fails to open.",
-                "Stop": "Asks the agent to open a source it skipped, and to name one that failed."
-              }
-            }
-          ]
-        },
-        {
-          "name": "Claude Code docs",
-          "summary": "Makes the agent read the docs before it changes Claude Code's configuration.",
-          "pieces": [
-            {
-              "file": "hooks/docs/require_claude_docs.py",
-              "name": "Require the docs",
-              "says": "Blocks edits to Claude Code's configuration until the session has read the docs."
-            },
-            {
-              "file": "hooks/docs/mark_claude_docs_read.py",
-              "name": "Mark the docs as read",
-              "says": "Lifts the block once the session has read the docs.",
-              "at": {
-                "PostToolUse": "Records that the agent read the docs.",
-                "SubagentStop": "Records that a guide subagent read the docs."
-              }
             }
           ]
         }
@@ -455,25 +355,12 @@
           ]
         },
         {
-          "setting": "result_comments",
-          "pieces": [
-            {
-              "file": "hooks/issues/require_result_comment.py",
-              "name": "Require a result comment",
-              "says": "Blocks an issue's move, or the pull request that closes it, while the comment with the result is missing.",
-              "rules": ["skills/config/issues.md"]
-            }
-          ]
-        },
-        {
           "setting": "commits",
           "pieces": [
             {
-              "file": "hooks/git/require_commit.py",
-              "name": "Require a commit",
-              "says": "Asks the agent once to commit the files it changed.",
-              "rules": ["rules/git.md#Commits"],
-              "files": ["rules/git.md"]
+              "file": "rules/git.md",
+              "name": "Commit guide",
+              "says": "Tells the agent to commit its changes, one commit per change."
             }
           ]
         },
@@ -558,12 +445,11 @@
     { "id": "PostToolUse", "name": "After a tool", "when": "after a tool", "says": "The tool is done. A hook can send its result back with a remark." },
     { "id": "SubagentStart", "name": "Subagent starts", "when": "a subagent starts", "says": "A subagent starts with only the prompt it receives." },
     { "id": "SubagentStop", "name": "Subagent ends", "when": "a subagent ends", "says": "The subagent returns its report." },
-    { "id": "Stop", "name": "Turn ends", "when": "the turn ends", "says": "The agent wants to end the turn. A hook can send it back to work." },
+    { "id": "Stop", "name": "Turn ends", "when": "the turn ends", "says": "The agent wants to end the turn." },
     { "id": "Render", "name": "Reply shows", "when": "the reply shows", "says": "Claude Code shows the reply and the row above the prompt." }
   ],
   "returns": [
     { "from": "SubagentStop", "to": "PreToolUse", "name": "Next tool", "says": "The agent uses another tool." },
-    { "from": "Stop", "to": "PreToolUse", "name": "Sent back", "says": "A check found a problem: the agent goes back to work." },
     { "from": "Render", "to": "UserPromptSubmit", "name": "Next message", "says": "You write again, and a new turn starts." },
     { "from": "Render", "to": "SessionStart", "name": "Session summarized", "says": "Claude Code compacts a long session into a summary and starts it again." }
   ],
@@ -574,12 +460,8 @@
       { "moment": "SessionStart", "file": "hooks/guides/inject_guides.py", "says": "The agent starts with the guides, the chat rules and the commit rules." },
       { "moment": "UserPromptSubmit", "file": "hooks/kb/search_kb.py", "says": "kulmine adds your note on filters in long lists to the message." },
       { "moment": "Tool", "file": "skills/config/issues.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
-      { "moment": "PostToolUse", "file": "hooks/context/mark_unapproved_context.py", "says": "The agent reads `docs/orders.md`. Its section on time zones is unreviewed, so the agent checks the code first." },
-      { "moment": "PostToolUse", "file": "hooks/writing/check_written_text.py", "says": "The check sends back a variable called `df`, and the agent renames it `orders_in_range`." },
-      { "moment": "Stop", "file": "hooks/verify/require_verification.py", "goes_back": true, "says": "The code changed, so the hook asks for the verifier before the turn ends." },
-      { "moment": "Tool", "file": "agents/verifier.md", "says": "The verifier opens the orders page, picks two dates and sees that the last day is missing." },
-      { "moment": "SubagentStop", "file": "hooks/verify/require_verification.py", "goes_back": true, "says": "Verdict: FAIL. The agent fixes the filter, and the second verdict is a PASS." },
-      { "moment": "Stop", "file": "hooks/chat/check_final_message.py", "goes_back": true, "says": "The reply runs to 900 characters, over the limit of 300 for finished work. The agent shortens it." },
+      { "moment": "PostToolUse", "file": "hooks/git/note_commits.py", "says": "The agent commits the filter, and the commit gets a note with the session." },
+      { "moment": "Tool", "file": "agents/verifier.md", "says": "Before a merge, the verifier opens the orders page, picks two dates and sees that the last day is missing. The agent fixes the filter." },
       { "moment": "Render", "file": "hooks/chat/hide_text_between_tools.tsx", "says": "You read one short reply. The text between the tools stays hidden." }
     ]
   }

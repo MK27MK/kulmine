@@ -6,7 +6,6 @@ from __future__ import annotations
 import io
 import json
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -122,8 +121,6 @@ class HeadersTest(unittest.TestCase):
                                                              "access_token": "lin_oauth_t", "expires_at": later}})
         self.assertEqual(linear_headers.authorization("me"), "Bearer lin_api_a")
         self.assertEqual(linear_headers.authorization("bot"), "Bearer lin_oauth_t")
-        self.assertTrue(linear_headers.is_agent("bot"))
-        self.assertFalse(linear_headers.is_agent("me"))
         with self.assertRaises(LookupError):
             linear_headers.authorization("none")
 
@@ -136,79 +133,6 @@ class HeadersTest(unittest.TestCase):
         request.assert_called_once_with("c", "s")
         self.assertEqual(linear_headers.read_keys()["bot"]["access_token"], "new")
         self.assertEqual(oct(linear_headers.KEYS.stat().st_mode & 0o777), "0o600")
-
-
-class AuthorshipTest(unittest.TestCase):
-    def test_an_issue_the_app_wrote_is_a_proposal_until_a_person_edits_its_description(self):
-        by_app = {"creator": None, "botActor": {"type": "oauthClient"}, "history": {"nodes": []}}
-        self.assertTrue(linear.written_by_agent(by_app))
-        self.assertTrue(linear.written_by_agent({"creator": {"app": True}, "history": {"nodes": [
-            {"updatedDescription": True, "descriptionUpdatedBy": [{"app": True}]}]}}))
-        self.assertFalse(linear.written_by_agent({**by_app, "history": {"nodes": [
-            {"updatedDescription": True, "descriptionUpdatedBy": [{"app": False}]}]}}))
-        self.assertFalse(linear.written_by_agent({**by_app, "history": {"nodes": [
-            {"updatedDescription": True, "descriptionUpdatedBy": None, "actor": {"app": False}}]}}))
-        self.assertFalse(linear.written_by_agent({"creator": {"app": False}, "botActor": None}))
-
-    def test_no_answer_when_the_agent_acts_as_the_person(self):
-        with mock.patch.object(linear_headers, "is_agent", return_value=False):
-            self.assertEqual(linear.proposals("acme", ["ENG-1"]), [])
-
-    def test_names_only_the_issues_the_agent_wrote(self):
-        answers = {"ENG-1": {"identifier": "ENG-1", "creator": {"app": True}},
-                   "ENG-2": {"identifier": "ENG-2", "creator": {"app": False}}, "ENG-3": None}
-        with mock.patch.object(linear_headers, "is_agent", return_value=True), \
-                mock.patch.object(linear_headers, "authorization", return_value="Bearer t"), \
-                mock.patch.object(linear, "authorship", side_effect=lambda issue_id, _: answers[issue_id]):
-            self.assertEqual(linear.proposals("acme", list(answers)), ["ENG-1"])
-
-
-class FinishedWithoutCommentTest(unittest.TestCase):
-    STATES = [{"id": "s1", "name": "In Progress", "type": "started"}, {"id": "s2", "name": "In Review", "type": "started"},
-              {"id": "s3", "name": "Done", "type": "completed"}, {"id": "s4", "name": "Canceled", "type": "canceled"}]
-
-    def finished(self, target: object, comments: list[dict], current_type: str = "started") -> str | None:
-        answer = {"viewer": {"id": "agent"}, "issue": {
-            "identifier": "ENG-1", "startedAt": "2026-01-02T00:00:00.000Z", "state": {"type": current_type},
-            "team": {"states": {"nodes": self.STATES}}, "comments": {"nodes": comments}}}
-        with mock.patch.object(linear, "issue_answer", return_value=answer), \
-                mock.patch.object(linear_headers, "authorization", return_value="Bearer t"):
-            return linear.finished_without_comment("acme", "ENG-1", target)
-
-    def comment(self, day: int, user_id: str | None = "agent") -> dict:
-        return {"createdAt": f"2026-01-{day:02}T00:00:00.000Z", "user": {"id": user_id} if user_id else None,
-                "botActor": None if user_id else {"type": "app"}}
-
-    def test_a_state_that_declares_the_work_ready_waits_for_a_comment(self):
-        for target in ({"id": "s2"}, {"name": "in review"}, {"name": "Done"}, {"type": "completed"}, "Done", None):
-            with self.subTest(target):
-                self.assertEqual(self.finished(target, []), "ENG-1")
-
-    def test_other_moves_pass(self):
-        for target in ({"id": "s1"}, {"type": "started"}, {"name": "Canceled"}, {"name": "Unknown"}):
-            with self.subTest(target):
-                self.assertIsNone(self.finished(target, []))
-        self.assertIsNone(self.finished({"name": "Done"}, [], current_type="backlog"))
-
-    def test_only_a_comment_of_the_agent_since_the_start_counts(self):
-        done = {"name": "Done"}
-        self.assertIsNone(self.finished(done, [self.comment(3)]))
-        self.assertIsNone(self.finished(done, [self.comment(3, user_id=None)]))
-        self.assertEqual(self.finished(done, [self.comment(1)]), "ENG-1")
-        self.assertEqual(self.finished(done, [self.comment(3, user_id="person")]), "ENG-1")
-
-    def test_passes_without_a_credential_or_an_answer(self):
-        with mock.patch.object(linear_headers, "authorization", side_effect=LookupError):
-            self.assertIsNone(linear.finished_without_comment("acme", "ENG-1"))
-        with mock.patch.object(linear_headers, "authorization", return_value="Bearer t"), \
-                mock.patch.object(linear, "issue_answer", return_value={}):
-            self.assertIsNone(linear.finished_without_comment("acme", "ENG-1"))
-
-    def test_the_api_gets_a_personal_key_without_bearer(self):
-        for authorization, header in (("Bearer lin_api_a", "lin_api_a"), ("Bearer lin_oauth_t", "Bearer lin_oauth_t")):
-            with mock.patch.object(linear.urllib.request, "urlopen", side_effect=OSError) as urlopen:
-                self.assertEqual(linear.issue_answer(linear.PROGRESS, "ENG-1", authorization), {})
-            self.assertEqual(urlopen.call_args[0][0].get_header("Authorization"), header)
 
 
 class AccessTest(unittest.TestCase):

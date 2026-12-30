@@ -65,8 +65,8 @@ class Repository(unittest.TestCase):
     def test_the_first_edit_of_a_harness_file_in_a_session_gets_the_rules_once(self):
         self.assertIsNone(self.guide(self.root / "README.md"))
         answer = self.guide(self.root / "skills" / "checkout" / "SKILL.md")["hookSpecificOutput"]
-        self.assertEqual(answer["permissionDecision"], "deny")
-        self.assertIn("# Harness files", answer["permissionDecisionReason"])
+        self.assertNotIn("permissionDecision", answer)
+        self.assertIn("# Harness files", answer["additionalContext"])
         self.assertIsNone(self.guide(self.root / "CLAUDE.md"))
         self.assertIsNotNone(self.guide(self.root / "CLAUDE.md", session="s2"))
 

@@ -9,10 +9,8 @@ a missing script exits 0, and a script that crashes exits 1, which Claude Code s
 runs keeps its own stdin, stdout and exit code.
 
 `settings.py` knows which scripts serve a part of kulmine the project can turn off: they don't run while it is off.
-`KULMINE_HOOKS=off` turns every kulmine hook off: the Stop hook's model check sets it for the `claude -p` process it starts.
 """
 
-import os
 import runpy
 import sys
 import traceback
@@ -24,7 +22,7 @@ HOOKS = Path(__file__).resolve().parent
 
 
 def main() -> int:
-    if os.environ.get("KULMINE_HOOKS") == "off" or len(sys.argv) < 2 or settings.is_file_off(f"hooks/{sys.argv[1]}"):
+    if len(sys.argv) < 2 or settings.is_file_off(f"hooks/{sys.argv[1]}"):
         return 0
     script = (HOOKS / sys.argv[1]).resolve()
     if not script.is_file():

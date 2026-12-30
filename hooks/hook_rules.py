@@ -6,7 +6,6 @@ everywhere else:
 
 - a hook cites it in the feedback for the agent, and that citation tells the web app's list (`app/architecture.py`) that
   code checks the rule;
-- a model judge reads the ids with the rules and names the broken rule by its id (`hooks/judge/judges.py`);
 - the rules an agent gets at the start of a session go without ids: only the feedback needs them.
 
 A passage without an id has no check. An id stays with its rule when the rule is reworded or moved, since old feedback and logs
@@ -90,6 +89,5 @@ def text_of(rule_id: str) -> str:
 
 
 def cited_ids(script: Path) -> set[str]:
-    """The ids of the rules the code of a hook's script checks: it cites each in its feedback. The prompts of the judges name
-    ids for the model alone."""
-    return set() if script.name == "judges.py" else set(ID.findall(script.read_text(encoding="utf-8")))
+    """The ids of the rules the code of a hook's script checks: it cites each in its feedback."""
+    return set(ID.findall(script.read_text(encoding="utf-8")))

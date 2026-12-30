@@ -26,7 +26,7 @@ sys.path[:0] = [str(HOOKS.parent / "app"), str(HOOKS), str(HOOKS / "kb")]
 import kb  # noqa: E402
 import kb_version  # noqa: E402
 import semantic  # noqa: E402
-from agent_notes import ai_copy  # noqa: E402
+import ai_copy  # noqa: E402
 from matching_kb_skills import BUG_REPORT, every_kb_skill, kb_skills_on, line_of, names_of  # noqa: E402
 from transcript import own_words  # noqa: E402
 
@@ -39,7 +39,7 @@ OTHER_WORDS_CONTEXT = ("The words of this message name no skill of the user's KB
                        "the paths): {names}. Any other message needs none.")
 CONTEXT = ("The notes of the user's KB on this message, best match first (`kulmine kb search`), each with its summary "
            "when it has one. Read the ones on the subject before you answer: build on the user's knowledge they show, call "
-           "each thing by the user's word for it, and link the note instead of re-explaining it.\n{paths}")
+           "each thing by the user's word for it.\n{paths}")
 AGENT_CONTEXT = ("Your own notes on this message, from your branch of the user's KB (the AI copy, `kulmine kb ai "
                  "path`): an earlier session wrote them and the user approved none. Follow the ones that fit this "
                  "task, below the user's notes, and check a claim against its source before you build on it.\n"

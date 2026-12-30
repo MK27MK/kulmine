@@ -2,7 +2,7 @@
 // the tree that holds them, the pane of the open file, the search, the comments and the user's changes.
 import {markCurrent} from "/architecture_drawings.js";
 import {hideExplanation, momentWords} from "/architecture_tip.js";
-import {KINDS, kindOf, markHTML, plainName} from "/architecture_rows.js";
+import {KINDS, markHTML, plainName} from "/architecture_rows.js";
 import {rowOfRule} from "/architecture_rules.js";
 import {$, all, list, momentOrder, page, pane, state, sum, tip} from "/architecture_state.js";
 import {escapeHtml, rich, toolHTML} from "/actions.js";
@@ -119,7 +119,7 @@ export class HarnessFiles {
     const {search} = this, shownFiles = this.files.filter(file => !this.isOnlyWaiting || isWaitingFile(file) || file.path === this.openPath);
     const iconOf = ({path}) => {
       const place = state.placeByPath.get(path);
-      return place && markHTML(kindOf(place.piece));
+      return place && markHTML(place.piece.kind);
     };
     const mapRow = `<ul class="tree"><li><div class="line"><button type="button" class="file" data-map aria-current="${!this.openPath}"><span class="name">Map</span></button></div></li></ul>`;
     const fileRows = shownFiles.length ? fileTreeHTML(shownFiles, {openPath: this.openPath, isOpenByFolder: this.isOpenByFolder, iconOf})
@@ -264,7 +264,7 @@ export class HarnessFiles {
 
   /** The words over an open file: the reason Claude Code loads it, and the links to its layer and to its moments on the map. */
   aboutHTML(path) {
-    const {piece, part, layer: layerOrder} = state.placeByPath.get(path), kind = kindOf(piece), layer = state.layers[layerOrder];
+    const {piece, part, layer: layerOrder} = state.placeByPath.get(path), kind = piece.kind, layer = state.layers[layerOrder];
     const linkTo = (address, words) => `<a class="quiet" href="#${address}">${words}</a>`;
     const layerLink = linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`));
     const momentLinks = momentWords(piece).map((words, position) => linkTo(`flow/${state.moments[momentOrder(piece.moments[position].moment)].slug}`, words));
@@ -277,9 +277,9 @@ export class HarnessFiles {
     const {search} = this;
     const otherPieces = [...state.placeById.values()].filter(({piece}) => !piece.managed.length && search.isIn(`${plainName(piece)} ${piece.file} ${piece.says}`));
     const pieceRows = otherPieces.map(({piece, layer}) => `<li><div class="line"><button type="button" class="file" data-found="${escapeHtml(piece.id)}">` +
-      `${markHTML(kindOf(piece), piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer].name)}</span></button></div></li>`);
+      `${markHTML(piece.kind, piece.is_off)}<span class="name">${escapeHtml(plainName(piece))}${smallHTML(state.layers[layer].name)}</span></button></div></li>`);
     const ruleRows = [...state.ruleById.values()].filter(({rule}) => search.isIn(`${rule.id} ${rule.text}`)).map(({rule}) => `<li><div class="line"><button type="button" class="file" data-rule="${rule.id}">` +
-      `${markHTML(rule.kind, rule.is_off)}<span class="name">${rule.id}${smallHTML(plainText(rule.text))}</span></button></div></li>`);
+      `${markHTML("hook", rule.is_off)}<span class="name">${rule.id}${smallHTML(plainText(rule.text))}</span></button></div></li>`);
     return search.matchesHTML(this.files, matchGroupHTML("Rules", ruleRows) + matchGroupHTML("On the map", pieceRows));
   }
 

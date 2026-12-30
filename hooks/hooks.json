@@ -1,5 +1,5 @@
 {
-  "description": "kulmine: holds the agent to its rules with hooks. Code sends back a final message too long for its turn, a page link without one result sentence, an em dash, a misquote, unquoted answers to several questions, two questions outside an interview page; an edit with an em dash or a forbidden variable name; a commit or pull request with an em dash; work after a user's source failed to open. A model checks the rest of the final message. A harness file's first edit brings its rules; text stays out of CLAUDE.md. Changes are committed before a turn ends, each with its session. Issues reach review or done only with a comment. A scheduled task only invokes a skill. Each prompt brings notes from the user's KB; the KB and approvals are never written; a turn that changed code ends only after kulmine:verifier passes it, unless small, meant to stay rough, or verification is off; unapproved context is named; Claude Code settings stay locked until its docs are read.",
+  "description": "kulmine: gives each session its rules, languages, issue tracker and the notes of the user's KB. Blocks writes to the user's branch of the KB and to approvals, two or more questions in the chat, a page without its terms and a scheduled task that does more than invoke a skill. Records the session behind each commit and keeps personal data out of public pushes.",
   "modules": [
     "./modules.tsx"
   ],
@@ -31,15 +31,6 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"kb/open_cloud_kb.py\"",
             "timeout": 180
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
-            "timeout": 10
           }
         ]
       },
@@ -87,15 +78,6 @@
             "timeout": 10
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
-            "timeout": 30
-          }
-        ]
       }
     ],
     "SubagentStart": [
@@ -131,27 +113,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_tracker.py\"",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "^kulmine:verifier$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
-            "timeout": 30
           }
         ]
       }
@@ -183,39 +146,9 @@
             "timeout": 5
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"stop/end_turn.py\"",
-            "timeout": 280
-          }
-        ]
       }
     ],
     "PreToolUse": [
-      {
-        "matcher": "Edit|Write|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"docs/require_claude_docs.py\"",
-            "timeout": 5
-          }
-        ]
-      },
       {
         "matcher": "Edit|Write|Bash",
         "hooks": [
@@ -232,26 +165,6 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"kb/deny_kb_writes.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"writing/deny_published_em_dash.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"sources/require_user_sources.py\"",
             "timeout": 5
           }
         ]
@@ -277,32 +190,12 @@
         ]
       },
       {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"issues/require_result_comment.py\"",
-            "timeout": 15
-          }
-        ]
-      },
-      {
         "matcher": "^(mcp__scheduled-tasks__(create|update)_scheduled_task|RemoteTrigger)$",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"schedules/require_skill_invocation.py\"",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "^mcp__linear-.*__(save_issue|UpdateIssue)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"issues/require_result_comment.py\"",
-            "timeout": 15
           }
         ]
       }
@@ -313,48 +206,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"writing/check_written_text.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|Bash",
-        "hooks": [
-          {
-            "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"kb/require_page_terms.py\"",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "WebFetch|Bash|Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"docs/mark_claude_docs_read.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Read|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "^mcp__linear-.*__(get_issue|RetrieveEntities)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
-            "timeout": 10
           }
         ]
       },
@@ -374,16 +227,6 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"kb/sync_ai_branch.py\"",
-            "timeout": 120
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"kb/check_agent_notes.py\"",
             "timeout": 120
           }
         ]
@@ -415,35 +258,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"context/mark_unapproved_context.py\"",
-            "timeout": 10
-          },
-          {
-            "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"git/note_commits.py\"",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "matcher": "claude-code-guide",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"docs/mark_claude_docs_read.py\"",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "^kulmine:verifier$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"verify/require_verification.py\"",
-            "timeout": 30
           }
         ]
       }

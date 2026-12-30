@@ -8,7 +8,7 @@ Scale section of the project's `PRODUCT.md` takes the place of both. It comes fr
 file, because Claude Code starts some subagents, such as Plan, without `CLAUDE.md`.
 
 - `SessionStart` injects the guides into the main session, at start and again after a compaction. The rules on commits
-  (`COMMITS`) come along in a repository whose project keeps them on, so the agent commits before the Stop hook asks. In a cloud
+  (`COMMITS`) come along in a repository whose project keeps them on. In a cloud
   session it also puts the `kulmine` command, which the guides name, on the PATH of the shell.
 - `SubagentStart` injects the guides into every subagent, which has a system prompt of its own.
 - `UserPromptSubmit` brings the user's switch of a setting (`SWITCHED_KEYS`) to an open session, which holds the guide of
@@ -18,9 +18,8 @@ With the argument `steps`, a second hook on `SessionStart` injects the rules on 
 Only the main session gets them: it reports the work to the user.
 
 Two more hooks run on the first two events. With the argument `chat` the main session gets the rules on replies
-(`REPLIES`): the Stop hook reads every final reply against them, and an agent that writes the reply without having read them
-gets it sent back on most turns. In a cloud session (`CLAUDE_CODE_REMOTE`), which skips that check, the subagents get them
-too. With the argument `writing` every agent gets the rules on texts and names (`WRITING`, `NAMING`). Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
+(`REPLIES`), which an agent needs before it writes its first reply. In a cloud session (`CLAUDE_CODE_REMOTE`) the
+subagents get them too. With the argument `writing` every agent gets the rules on texts and names (`WRITING`, `NAMING`). Several hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters.
 """
 
 from __future__ import annotations

@@ -26,7 +26,7 @@ class RowState(unittest.TestCase):
         self.environment = {**os.environ, "HOME": str(self.home), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                             "CLAUDE_PLUGIN_DATA": str(self.home / "data"), "KULMINE_APP_HOME": str(self.home / "app"),
                             "KULMINE_CONFIG_HOME": str(self.home / "config")}
-        for switch in ("KULMINE_VERIFY", "KULMINE_HOOKS", "CLAUDE_CODE_REMOTE"):
+        for switch in ("CLAUDE_CODE_REMOTE",):
             self.environment.pop(switch, None)
 
     def run_python(self, script: str, *arguments: str, folder: Path | None = None) -> str:
@@ -80,13 +80,6 @@ class RowState(unittest.TestCase):
         self.run_python("app/session_comments.py", "mark-read", comment_id)
         self.assertEqual(self.row_state()["answers"], [])
 
-    def test_the_verifier_off_leaves_the_rest_of_the_row(self) -> None:
-        self.environment["KULMINE_VERIFY"] = "off"
-        row_state = self.row_state()
-        self.assertEqual(row_state["verification"]["choice"], "off")
-        self.assertEqual(row_state["nOfComments"], {"pages": 0, "context": 0, "glossary": 0, "sessions": 0})
-        self.assertEqual(row_state["nextStep"]["key"], "project")
-
     def test_the_row_proposes_the_steps_of_the_setup_one_at_a_time(self) -> None:
         first_step = self.row_state()["nextStep"]
         self.assertEqual(set(first_step), {"key", "words", "screen", "request", "reason", "nOfStepsLeft"})
@@ -126,7 +119,6 @@ class RowState(unittest.TestCase):
             (self.repository / ".kulmine" / "config.json").write_text(config_text)
             with self.subTest(config_text):
                 row_state = self.row_state()
-                self.assertEqual(row_state["verification"]["choice"], "auto")
                 self.assertEqual(row_state["nOfComments"]["pages"], 1)
         (self.repository / ".kulmine" / "config.json").write_text("{")
         self.assertIsNone(self.row_state()["nextStep"])

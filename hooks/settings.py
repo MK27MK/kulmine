@@ -5,7 +5,7 @@ skips those scripts and `guides/inject_guides.py` leaves those guides out. A hoo
 `chosen(key, folder)` or `is_on(key, folder)`. The web app's Settings screen shows the list and writes a choice with
 `choose`; its Architecture screen shows the same names, and the files that are off.
 
-The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"verification": "off"}}`: the
+The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"commits": "off"}}`: the
 one in the repository's main checkout (`folder_of_choices`), so that a choice reaches the worktrees too. A part the file
 leaves out takes its default, and so does every part when the file can't be read. An environment switch (`Setting.switch`)
 set to `off` turns the part off in every project, with the files `FILES_BY_SWITCH` adds to it.
@@ -49,46 +49,26 @@ class Setting(NamedTuple):
 
 
 SETTINGS = (
-    Setting("verification", VERIFICATION, "Verifier",
-            "Checks each code change before the turn ends: a separate agent uses the app as you would. \"When needed\" "
-            "skips tiny changes and work you asked to leave rough or unchecked.",
-            default="auto", options={"auto": "When needed", "always": "Always", OFF: "Off"}, switch="KULMINE_VERIFY",
-            hooks=("verify/require_verification.py",)),
-    Setting("reply_checks", VERIFICATION, "Reply checks",
-            "Returns a final reply to the agent once if it is too long, unclear or misquotes you.",
-            switch="KULMINE_STYLE", hooks=("chat/check_final_message.py", "chat/limit_questions.py")),
-    Setting("writing_checks", VERIFICATION, "Writing checks",
-            "Sends back files that break the writing rules, and code that breaks the naming rules.",
-            switch="KULMINE_STYLE",
-            hooks=("writing/check_written_text.py", "writing/deny_published_em_dash.py",
-                   "instructions/show_harness_rules.py"),
-            guides=("harness-files.md", "naming.md", "writing.md")),
-    Setting("source_checks", VERIFICATION, "Source checks",
-            "Stops the agent when a link or a file you gave doesn't open.",
-            switch="KULMINE_STYLE", hooks=("sources/require_user_sources.py",)),
     Setting("manual_steps", INTERACTION, "Manual steps",
             "Decides who merges, pushes and deploys the finished work. \"Never\": the agent takes every step it can. "
             "\"Adaptive\": the agent merges small, tested changes on your computer and leaves you the other merges, the "
             "pushes and the deploys. \"Always\": you take each of them.",
             default="adaptive", options={"never": "Never", "adaptive": "Adaptive", "always": "Always"},
             switch="KULMINE_STYLE", guides=("manual-steps.md",)),
-    Setting("context_marks", INTERACTION, "Unreviewed context",
-            "Warns the agent about unreviewed docs, decisions and glossary terms, so it checks them first. The issues the "
-            "agent wrote as its own Linear user count too.",
-            switch="KULMINE_CONTEXT", hooks=("context/mark_unapproved_context.py",)),
+    Setting("writing_rules", INTERACTION, "Writing rules",
+            "Gives the agent the rules for its texts and the names in its code, and the guide on harness files before it "
+            "edits one.",
+            switch="KULMINE_STYLE", hooks=("instructions/show_harness_rules.py",),
+            guides=("harness-files.md", "naming.md", "writing.md")),
     Setting("kb_notes", SELF_IMPROVEMENT, "KB notes",
             "Gives the agent the notes about each message and the KB skills for your tasks, from My KB and AI KB.",
             switch="KULMINE_STYLE",
-            hooks=("kb/search_kb.py", "kb/show_kb_skills.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py",
-                   "kb/check_agent_notes.py"),
+            hooks=("kb/search_kb.py", "kb/show_kb_skills.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py"),
             guides=("kb.md",)),
-    Setting("result_comments", GIT, "Result comments",
-            "Blocks an issue's move to review or done until the agent has left a comment with the result.",
-            switch="KULMINE_STYLE", hooks=("issues/require_result_comment.py",)),
     Setting("commits", GIT, "Commits",
-            "Asks the agent to commit its changes before the turn ends, on a new branch when you are on the default one. "
-            "To stop the commits for a session, tell the agent not to commit.",
-            switch="KULMINE_STYLE", hooks=("git/require_commit.py",), guides=("git.md",)),
+            "Gives the agent the rules on commits: commit each change before the reply, on a new branch when you are on the "
+            "default one. To stop the commits for a session, tell the agent not to commit.",
+            switch="KULMINE_STYLE", guides=("git.md",)),
     Setting("commit_notes", GIT, "Note on each commit",
             "Adds a git note with the session and the agent to each commit an agent makes on this computer. Ask Claude why a line "
             "of code exists, and it traces the line to your request.",
@@ -101,9 +81,9 @@ SETTINGS = (
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 # What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.
-FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/guides/inject_guides.py", "hooks/guides/inject_languages.py",
-                                     "hooks/guides/inject_tracker.py", "rules/judgment.md", "rules/replies.md",
-                                     "rules/solutions.md")}
+FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/chat/limit_questions.py", "hooks/guides/inject_guides.py",
+                                     "hooks/guides/inject_languages.py", "hooks/guides/inject_tracker.py", "rules/judgment.md",
+                                     "rules/replies.md", "rules/solutions.md")}
 
 
 class Invalid(ValueError):
