@@ -172,8 +172,8 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ids_off(), {"PUSH001", "PUSH002", "KB020", "KB021", "KB022"})
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
-        settings.choose(self.root, "writing_rules", "off")
-        self.assertTrue(self.part("writing_rules")["is_off"])
+        settings.choose(self.root, "writing_checks", "off")
+        self.assertTrue(self.part("writing_checks")["is_off"])
         self.assertFalse(self.part("commits")["is_off"])
         # The harness files are a part of their own, whose hook the writing rules turn off.
         harness_files = next(part for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]

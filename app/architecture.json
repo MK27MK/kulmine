@@ -229,7 +229,7 @@
           ]
         },
         {
-          "setting": "writing_rules",
+          "setting": "writing_checks",
           "pieces": [
             {
               "file": "rules/writing.md",

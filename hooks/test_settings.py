@@ -174,9 +174,9 @@ class HooksOff(Project):
 
     def test_a_hook_runs_until_the_project_turns_its_part_off(self) -> None:
         self.assertTrue(self.speaks())
-        settings.choose(self.root, "writing_rules", "off")
+        settings.choose(self.root, "writing_checks", "off")
         self.assertFalse(self.speaks())
-        settings.choose(self.root, "writing_rules", "on")
+        settings.choose(self.root, "writing_checks", "on")
         self.assertTrue(self.speaks())
         self.assertFalse(self.speaks(KULMINE_STYLE="off"))
 

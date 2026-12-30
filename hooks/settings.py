@@ -55,7 +55,8 @@ SETTINGS = (
             "pushes and the deploys. \"Always\": you take each of them.",
             default="adaptive", options={"never": "Never", "adaptive": "Adaptive", "always": "Always"},
             switch="KULMINE_STYLE", guides=("manual-steps.md",)),
-    Setting("writing_rules", INTERACTION, "Writing rules",
+    # The key stays the one in the configuration files of the projects, so a choice made before keeps its effect.
+    Setting("writing_checks", INTERACTION, "Writing rules",
             "Gives the agent the rules for its texts and the names in its code, and the guide on harness files before it "
             "edits one.",
             switch="KULMINE_STYLE", hooks=("instructions/show_harness_rules.py",),

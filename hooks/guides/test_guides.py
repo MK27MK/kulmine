@@ -108,7 +108,7 @@ class GuidesTest(Project):
     def test_a_project_that_turned_the_writing_rules_off_gets_no_rules_on_texts_and_names(self) -> None:
         for event in ("SessionStart", "SubagentStart"):
             self.assertIn("# Names in code", context("inject_guides.py", event, self.root, "writing"))
-        choose(self.root, "writing_rules", "off")
+        choose(self.root, "writing_checks", "off")
         self.assertEqual(run_hook("inject_guides.py", "SessionStart", self.root, "writing"), "")
 
     def test_an_agent_reads_the_rules_without_their_ids(self) -> None:
