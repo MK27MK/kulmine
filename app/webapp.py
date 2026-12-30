@@ -25,6 +25,7 @@ import hashlib
 import html
 import http.server
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -136,9 +137,11 @@ def pages(root: Path) -> list[dict]:
     found = []
     for prefix, pages_folder in page_data.FOLDER_BY_PREFIX.items():
         for page in (root / pages_folder).rglob("*.html"):
+            relative = page.relative_to(root / pages_folder)
+            if page_data.is_beside_a_page(relative.as_posix()):
+                continue
             head = page.read_text(encoding="utf-8", errors="replace")[:4000]
             title = TITLE.search(head)
-            relative = page.relative_to(root / pages_folder)
             folder = relative.parts[0] if len(relative.parts) > 1 else ""
             found.append({"path": prefix + str(relative), "type": TYPE_BY_OLD_TYPE.get(folder, folder),
                           "title": html.unescape(" ".join(title[1].split())) if title else page.stem,
@@ -272,6 +275,8 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
             return self.json(200, {"pages": marked_pages(self.store.root)})
         if path.startswith("/pages/"):
             address = urllib.parse.unquote(path.removeprefix("/pages/"))
+            if file := page_data.file_beside_page(self.store.root, address):
+                return self.send(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
             page = page_data.page_file(self.store.root, address)
             if page is None and (note_id := page_data.kept_id(self.store.root, address)):
                 # The page moved to the user's KB.

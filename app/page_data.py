@@ -52,6 +52,8 @@ PAGES = Path(".kulmine") / "pages"
 LOCAL_PAGES = Path(".kulmine") / "local"
 # The folders of a project's pages, by the start of their addresses. The last one matches every address.
 FOLDER_BY_PREFIX = {"@local/": LOCAL_PAGES, "": PAGES}
+# A page `shop.html` shows files too heavy for one HTML file, such as whole websites, from the folder `shop.files` beside it.
+FILES_SUFFIX = ".files"
 KB_ADDRESS = re.compile(r"@kb/([\w-]+)\.html")
 PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
 # The screens of the app that take comments, by the address of their store.
@@ -301,16 +303,38 @@ def place_of(root: Path, address: str) -> Path | None:
     return page if page.is_relative_to(pages_folder) else None
 
 
+def in_its_project(root: Path, address: str) -> tuple[Path | None, str]:
+    """The project an address leads to and the address inside it: `root` unless the address names another project, None for a
+    project the app doesn't know."""
+    elsewhere = PROJECT_ADDRESS.fullmatch(address)
+    if elsewhere is None:
+        return root, address
+    return next((project for project in projects() if project_id(project) == elsewhere[1]), None), elsewhere[2]
+
+
+def is_beside_a_page(address: str) -> bool:
+    """Whether the address leads into the folder of a page's files, such as `report/shop.files/`."""
+    return any(folder.endswith(FILES_SUFFIX) for folder in address.split("/")[:-1])
+
+
+def file_beside_page(root: Path, address: str) -> Path | None:
+    """The file at this address in the folder of a page's files; None when it is missing or the page is."""
+    project_root, project_address = in_its_project(root, address)
+    file = place_of(project_root, project_address) if project_root and is_beside_a_page(address) else None
+    if file is None or not file.is_file():
+        return None
+    files_folder = next(folder for folder in file.parents if folder.name.endswith(FILES_SUFFIX))
+    return file if files_folder.with_name(files_folder.name.removesuffix(FILES_SUFFIX) + ".html").is_file() else None
+
+
 def page_file(root: Path, address: str) -> Path | None:
     """The page at this address of the web app, or None if there is none."""
+    if is_beside_a_page(address):
+        return None
     if kept := KB_ADDRESS.fullmatch(address):
         return next((page for page in kept_pages() if id_in(page) == kept[1]), None)
-    if elsewhere := PROJECT_ADDRESS.fullmatch(address):
-        root = next((project for project in projects() if project_id(project) == elsewhere[1]), None)
-        address = elsewhere[2]
-        if root is None:
-            return None
-    page = place_of(root, address)
+    project_root, project_address = in_its_project(root, address)
+    page = place_of(project_root, project_address) if project_root else None
     return page if page and page.suffix == ".html" and page.is_file() else None
 
 

@@ -129,6 +129,20 @@ class WebApp(AppCase):
         self.assertEqual(served_page.count('import("/page_tools.js")'), 1)
         self.assertEqual(self.get("/pages/../../.git/config")[0], 404)
 
+    def test_a_page_shows_the_files_of_its_own_folder_and_the_screen_lists_the_page_alone(self) -> None:
+        plans = self.root / ".kulmine" / "pages" / "plan"
+        site = plans / "checkout.files" / "site"
+        site.mkdir(parents=True)
+        (site / "index.html").write_text("<!doctype html><title>Shop</title><body>Bread")
+        (site / "bread.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
+        (plans / "gone.files").mkdir()
+        (plans / "gone.files" / "a.svg").write_text("<svg/>")
+        self.assertEqual([page["path"] for page in webapp.pages(self.root)], ["plan/checkout.html"])
+        self.assertEqual(self.get("/pages/plan/checkout.files/site/index.html")[1], "<!doctype html><title>Shop</title><body>Bread")
+        self.assertEqual(self.get("/pages/plan/checkout.files/site/bread.svg")[0], 200)
+        for address in ("plan/checkout.files/site/none.svg", "plan/gone.files/a.svg", "plan/checkout.files/../../../../.git/config"):
+            self.assertEqual(self.get(f"/pages/{urllib.parse.quote(address, safe='')}")[0], 404, address)
+
     def test_the_tools_load_at_the_start_of_the_body_or_at_the_end_of_a_page_without_one(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
         head = '<head><script>const example = "<body>";</script></head>'
