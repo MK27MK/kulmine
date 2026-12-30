@@ -14,6 +14,6 @@ In `metadata`, `aliases` holds a short request for each other name of the result
 
 ## Content
 
-The text below the frontmatter is yours to shape, in any length and form, with the cases, images and words that serve the next task. When a result contradicts the skill, rewrite it.
+The text below the frontmatter is yours to shape, in any length and form, with the cases, images and words that serve the next task. Correct a wrong fact at once. A change of its approach is a candidate, which replaces the skill after it wins a round ([training.md](training.md)): a skill that only looks better to its author can work worse than none.
 
 Link the KB notes the task needs, such as its [skill notes](../kb/skill-notes.md), instead of copying them, and only notes that exist. `KB009`
