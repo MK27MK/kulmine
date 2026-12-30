@@ -2,7 +2,7 @@
 // session from the side, with the panel under it and the story of one message. A narrow window has the list of the layers, with
 // their files by name, in place of the stack and the plans.
 import {FROM_THE_SIDE, SKEW, corners, endOfName, fromAnAngle, placeOn, planWidth, rectangle} from "/architecture_plates.js";
-import {kindOf, markHTML, markPath, nameAndFile, pieceMarkup, toolWords} from "/architecture_rows.js";
+import {markHTML, markPath, nameAndFile, pieceMarkup, toolWords} from "/architecture_rows.js";
 import {$, all, clamp, drawing, index, isWide, momentOrder, session, stage, state, sum} from "/architecture_state.js";
 import {escapeHtml, rich} from "/actions.js";
 
@@ -138,8 +138,8 @@ function layOutFlow() {
 
 /** The ways back from a moment to an earlier one, the lit ones last so that they lie over the others. */
 function wayMarkups(heads) {
-  const {view, steps} = state, isAcross = isWide(), middleHead = heads[Math.floor(heads.length / 2)];
-  const isLit = way => way.start === view.moment && (view.step < 0 || Boolean(steps[view.step].goes_back));
+  const {view} = state, isAcross = isWide(), middleHead = heads[Math.floor(heads.length / 2)];
+  const isLit = way => way.start === view.moment && view.step < 0;
   const ways = state.returns.map(way => ({...way, start: momentOrder(way.from), end: momentOrder(way.to)}))
     .sort((one, other) => (one.start - one.end) - (other.start - other.end));
   return ways.map((way, order) => {
@@ -160,8 +160,8 @@ function drawSession(heads, places) {
     const height = index.offsetTop + layer.label.offsetTop + layer.nameLink.offsetTop + 10;
     return `<path class="leader" d="M${endOfName(layer) + 12} ${height}H${layer.pose.centerX}V${heads[0].offsetTop}"/>`;
   }).join("");
-  const flowMarkMarkup = ({piece, moment, left, top}) => `<path class="flow-mark" data-kind="${kindOf(piece)}" data-piece="${escapeHtml(piece.id)}" data-moment="${moments[moment].id}"
-    transform="translate(${left} ${top}) scale(${isAcross ? 1 : .8})" d="${markPath(kindOf(piece), piece.is_off)}"/>`;
+  const flowMarkMarkup = ({piece, moment, left, top}) => `<path class="flow-mark" data-kind="${piece.kind}" data-piece="${escapeHtml(piece.id)}" data-moment="${moments[moment].id}"
+    transform="translate(${left} ${top}) scale(${isAcross ? 1 : .8})" d="${markPath(piece.kind, piece.is_off)}"/>`;
   const markerMarkup = ({order, left, top}) => `<g class="marker${order === view.step ? " is-current" : ""}" style="transform: translate(${left}px, ${top}px)">
     <circle r="9"/><text y="4">${order + 1}</text></g>`;
   $(".session", drawing).innerHTML = wayMarkups(heads).join("") + layers.map(({slab}, order) => {
@@ -235,7 +235,7 @@ export function fillStory() {
   const {steps, view} = state, {says, piece} = steps[view.step], isLast = view.step === steps.length - 1;
   $(".step-count", session).textContent = `${view.step + 1} of ${steps.length}`;
   $(".bubble", session).id = `step-${view.step + 1}`;
-  $(".bubble", session).innerHTML = `<p class="who">${markHTML(kindOf(piece))}<span>${nameAndFile(piece)}</span></p><p>${rich(says)}</p>`;
+  $(".bubble", session).innerHTML = `<p class="who">${markHTML(piece.kind)}<span>${nameAndFile(piece)}</span></p><p>${rich(says)}</p>`;
   markEnds($(".controls", session));
   $(".seen:not(.is-yours)", session).classList.toggle("is-said", isLast);
 }

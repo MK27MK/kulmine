@@ -1,0 +1,1 @@
+Ogni settimana ti incollo gli appunti grezzi di una lezione e li facciamo diventare una pagina del sito più le flashcard. Vorrei farlo fare a Haiku, che costa poco: scrivi in AGENTS.md le istruzioni perché lo faccia bene da solo.

@@ -4,7 +4,7 @@ manages from the map, stand on it too, each once: in a layer of their own, or, w
 the part of kulmine they belong to.
 
 `architecture.json` holds the words. Code computes the rest, so the map can't drift from the plugin: the moments and the
-tools of a hook come from `hooks/hooks.json` and from the scripts `hooks/stop/end_turn.py` runs, the files of a skill from its
+tools of a hook come from `hooks/hooks.json`, the files of a skill from its
 folder, the person or agent that starts a skill from its frontmatter, the parts the project turned off from
 `hooks/settings.py`, and the rules with an id from `rules/`, `skills/` and `agents/` (`hooks/hook_rules.py`), each with the hooks
 that check it (`rule_checks`).
@@ -20,14 +20,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parent
-for scripts in (PLUGIN / "hooks", PLUGIN / "hooks" / "stop", PLUGIN / "hooks" / "instructions", PLUGIN / "hooks" / "judge",
+for scripts in (PLUGIN / "hooks", PLUGIN / "hooks" / "instructions",
                 PLUGIN / "skills" / "self-improvement" / "instructing-agents" / "scripts"):
     sys.path.insert(0, str(scripts))
 import approvals  # noqa: E402
-import end_turn  # noqa: E402
 import harness_files  # noqa: E402
 import hook_rules  # noqa: E402
-import judges  # noqa: E402
 import settings  # noqa: E402
 
 WORDS = HERE / "architecture.json"
@@ -52,8 +50,7 @@ def tool_names(matcher: str) -> list[str]:
 
 
 def hook_moments() -> dict[str, dict[str, list[str]]]:
-    """Each hook script, by its path in the plugin, with the moments it runs in and the tools it waits for in each. The
-    scripts the Stop hook runs count as its own moments."""
+    """Each hook script, by its path in the plugin, with the moments it runs in and the tools it waits for in each."""
     tools_by_moment_by_file: dict[str, dict[str, list[str]]] = {}
     hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
     for event, entries in hooks.items():
@@ -65,8 +62,6 @@ def hook_moments() -> dict[str, dict[str, list[str]]]:
                     continue
                 tools = tools_by_moment_by_file.setdefault(f"hooks/{script[1]}", {}).setdefault(moment, [])
                 tools.extend(name for name in tool_names(entry.get("matcher", "")) if name not in tools)
-    for script in end_turn.CHECK_SCRIPTS:
-        tools_by_moment_by_file.setdefault(f"hooks/{script}", {}).setdefault("Stop", [])
     return tools_by_moment_by_file
 
 
@@ -121,7 +116,7 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
         kind = "module"
     else:
         kind = "hook"
-    return {"file": file, "name": name or Path(file).name, "kind": kind, "has_model": words.get("has_model", False),
+    return {"file": file, "name": name or Path(file).name, "kind": kind,
             "says": words["says"], "files": files, "is_off": settings.is_file_off(file, root),
             "moments": [{"moment": moment, "tools": tools, "says": words.get("at", {}).get(moment, words["says"])}
                         for moment, tools in tools_by_moment.items()]}
@@ -152,27 +147,19 @@ def described_part(words: dict, tools_by_moment_by_file: dict[str, dict[str, lis
 # The rules of the hooks.
 
 def rule_checks(layers: list[dict], root: Path) -> dict[str, list[dict]]:
-    """The checks of each rule, by its id: the hooks whose code cites the id in its feedback, then those that ask a model
-    with the rule in its prompt. `is_off` tells a check the project turned off."""
+    """The checks of each rule, by its id: the hooks whose code cites the id in its feedback. `is_off` tells a check the
+    project turned off."""
     checks_by_rule: dict[str, list[dict]] = {}
     for hook in (piece for layer in layers for part in layer["parts"] for piece in part["pieces"]):
         scripts = [file for file in (hook["file"], *hook.get("files", [])) if file.startswith("hooks/") and file.endswith(".py")]
         for rule_id in sorted({rule_id for script in scripts for rule_id in hook_rules.cited_ids(PLUGIN / script)}):
-            checks_by_rule.setdefault(rule_id, []).append(
-                {"file": hook["file"], "has_model": False, "is_off": settings.is_file_off(hook["file"], root)})
-    for judge in judges.JUDGES:
-        is_off = settings.is_file_off(judge["hook"], root) or "setting" in judge and not settings.is_on(judge["setting"], root)
-        check = {"file": judge["hook"], "has_model": True, "is_off": is_off}
-        for rule_id in {rule_id for source in judge["sources"] for rule_id in hook_rules.ids_in(source)} - set(judge["left_out"]):
-            if check not in checks_by_rule.setdefault(rule_id, []):
-                checks_by_rule[rule_id].append(check)
+            checks_by_rule.setdefault(rule_id, []).append({"file": hook["file"], "is_off": settings.is_file_off(hook["file"], root)})
     return checks_by_rule
 
 
 def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]], root: Path) -> list[dict]:
-    """The rules in `source` (`hooks/hook_rules.py`), each with its place in the file and its checks. Without a check the rule
-    only reaches the agent, from the script `hook`. The kind, a mark of the map, comes from the checks the project keeps on:
-    "hook" for one in code, "model" for a model alone, "guide" for a rule the agent only reads."""
+    """The rules in `source` (`hooks/hook_rules.py`), each with its place in the file and its checks. The script `hook` tells
+    a rule to the agent. A rule is off once the project turned off each of its checks."""
     path, rule_ids = source.partition("#")[0], set(hook_rules.ids_in(source))
     source_rules = []
     for section in approvals.sections((PLUGIN / path).read_text(encoding="utf-8")):
@@ -180,11 +167,9 @@ def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]
             if rule["id"] not in rule_ids:
                 continue
             checks = checks_by_rule.get(rule["id"], [])
-            checks_on = [check for check in checks if not check["is_off"]]
-            kind = "guide" if not checks else "model" if all(check["has_model"] for check in checks_on or checks) else "hook"
-            is_off = not checks_on if checks else settings.is_file_off(hook, root)
-            source_rules.append({"id": rule["id"], "text": hook_rules.rule_text(rule), "path": path, "section": section.key, "heading": section.heading,
-                                 "kind": kind, "checks": checks, "told_by": hook, "is_off": is_off})
+            is_off = all(check["is_off"] for check in checks) if checks else settings.is_file_off(hook, root)
+            source_rules.append({"id": rule["id"], "text": hook_rules.rule_text(rule), "path": path, "section": section.key,
+                                 "heading": section.heading, "checks": checks, "told_by": hook, "is_off": is_off})
     return source_rules
 
 
@@ -248,7 +233,7 @@ def project_piece(files: list[str], mechanism: str, root: Path, loads: dict) -> 
     says = load["says"].format(folder=folder, name=name.lstrip("/"), paths=frontmatter_value(root / file, "paths"))
     description = re.split(r"(?<=[.!?])\s", frontmatter_value(root / file, "description"))[0]
     kind = {"skill": "skill", "command": "skill", "subagent": "subagent"}.get(mechanism, "guide")
-    return {"file": file, "name": name, "kind": kind, "has_model": False, "says": description or says, "files": files,
+    return {"file": file, "name": name, "kind": kind, "says": description or says, "files": files,
             "managed": files, "is_off": False, "moments": [{"moment": moment, "tools": [], "says": says} for moment in load["at"]]}
 
 

@@ -1,6 +1,5 @@
 // The view "Rules" of the Architecture screen: the rules of the hooks in one list, as a linter lists its own, under the layers and
-// the parts of the map. Each row has the rule's id and its text, with a mark of the map for its check: a hook for code, a hook with a
-// model for a model, a guide for a rule the agent only reads.
+// the parts of the map. Each row has the rule's id and its text, with the mark of a hook.
 import {markCurrent} from "/architecture_drawings.js";
 import {KINDS, markHTML, stateMarkup} from "/architecture_rows.js";
 import {$, all, page, rulesBox, state, sum} from "/architecture_state.js";
@@ -18,9 +17,9 @@ function partsOfRule(text) {
   return [text.slice(0, instructionEnd), text.slice(instructionEnd)];
 }
 
-function ruleMarkup({id, text, kind, is_off}) {
+function ruleMarkup({id, text, is_off}) {
   const [instruction, detail] = partsOfRule(text);
-  return `<li><button type="button" class="rule${is_off ? " is-off" : ""}" data-rule="${id}" aria-expanded="false" aria-description="${KINDS[kind].name}${is_off ? ", off" : ""}">${markHTML(kind, is_off)}<code>${id}</code>
+  return `<li><button type="button" class="rule${is_off ? " is-off" : ""}" data-rule="${id}" aria-expanded="false" aria-description="${KINDS.hook.name}${is_off ? ", off" : ""}">${markHTML("hook", is_off)}<code>${id}</code>
     <span class="rule-text">${ruleHTML(instruction)}<span class="detail">${ruleHTML(detail)}</span></span></button></li>`;
 }
 

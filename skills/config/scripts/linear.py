@@ -31,7 +31,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Collection
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -56,11 +55,6 @@ NEW_APP_URL = "https://linear.app/settings/api/applications/new?" + urllib.parse
     "oauth.redirect_uris": "http://localhost", "oauth.grant_types": ("authorization_code", "client_credentials"),
 }, doseq=True)
 NEW_KEY_URL = "https://linear.app/settings/account/security"
-AUTHORSHIP = """query($id: String!) { issue(id: $id) { identifier creator { app } botActor { type }
-  history(first: 100) { nodes { updatedDescription descriptionUpdatedBy { app } actor { app } } } } }"""
-PROGRESS = """query($id: String!) { viewer { id } issue(id: $id) { identifier startedAt state { type }
-  team { states(first: 250) { nodes { id name type } } }
-  comments(last: 100) { nodes { createdAt user { id } botActor { type } } } } }"""
 
 
 def project_root(start: Path) -> Path:
@@ -270,89 +264,6 @@ def status(root: Path) -> str | None:
     return (f"This project's Linear workspace is `{workspace}`: for its tracker use only the "
             f"`mcp__{server_name(workspace)}__*` tools. The claude.ai Linear connector and every other `linear-*` "
             f"server reach other workspaces.{identity}{SKILL_FIRST}")
-
-
-def written_by_agent(issue: dict) -> bool:
-    """Whether an app wrote the issue and no person has edited its description since, from `AUTHORSHIP`'s answer."""
-    creator = issue.get("creator")
-    if not ((creator is None and issue.get("botActor")) or (creator or {}).get("app")):
-        return False
-    for entry in (issue.get("history") or {}).get("nodes") or []:
-        if not entry.get("updatedDescription"):
-            continue
-        editors = entry.get("descriptionUpdatedBy") or ([entry["actor"]] if entry.get("actor") else [])
-        if any(not editor.get("app") for editor in editors):
-            return False
-    return True
-
-
-def issue_answer(query: str, issue_id: str, authorization: str) -> dict:
-    """Linear's answer to a query on one issue, empty when Linear gives none."""
-    request = urllib.request.Request(API_URL, data=json.dumps({"query": query, "variables": {"id": issue_id}}).encode(),
-                                     headers={"Authorization": api_header(authorization), "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=5) as response:
-            return json.load(response).get("data") or {}
-    except (OSError, ValueError):
-        return {}
-
-
-def authorship(issue_id: str, authorization: str) -> dict | None:
-    """`AUTHORSHIP`'s answer for an issue, or None when Linear does not give one."""
-    return issue_answer(AUTHORSHIP, issue_id, authorization).get("issue")
-
-
-def is_finished(state: dict) -> bool:
-    """Whether a workflow state says that the work is ready: a completed one, or a review."""
-    return state["type"] == "completed" or (state["type"] == "started" and "review" in state["name"].casefold())
-
-
-def target_state(states: list[dict], target: object) -> dict | None:
-    """The state of the team that a call names by its id, its name or its type."""
-    names = {str(name).casefold() for name in (target.values() if isinstance(target, dict) else [target])}
-    return next((state for key in ("id", "name", "type") for state in states if state[key].casefold() in names), None)
-
-
-def is_by_agent(comment: dict, viewer_id: str) -> bool:
-    """Whether the signed-in user wrote the comment, or an app, which Linear may show without a user."""
-    user = comment.get("user")
-    return user["id"] == viewer_id if user else bool(comment.get("botActor"))
-
-
-def finished_without_comment(workspace: str, issue_id: str, target: object = None) -> str | None:
-    """The identifier of an issue in progress whose work a call declares ready while the agent has written no comment
-    on it since the work started. `target` is the state the call moves the issue to, None for a pull request. None when
-    nothing is missing or Linear does not answer."""
-    try:
-        answer = issue_answer(PROGRESS, issue_id, linear_headers.authorization(workspace))
-    except (OSError, ValueError, LookupError):
-        return None
-    issue = answer.get("issue")
-    if not issue or issue["state"]["type"] != "started":
-        return None
-    if target is not None:
-        state = target_state(issue["team"]["states"]["nodes"], target)
-        if not state or not is_finished(state):
-            return None
-    # Linear writes every time in UTC and in one format, which sorts as text.
-    started_at = issue.get("startedAt") or ""
-    has_comment = any(is_by_agent(comment, answer["viewer"]["id"]) and comment["createdAt"] >= started_at
-                      for comment in issue["comments"]["nodes"])
-    return None if has_comment else issue["identifier"]
-
-
-def proposals(workspace: str, issue_ids: list[str]) -> list[str]:
-    """The identifiers of the issues among `issue_ids` that the agent's own Linear user wrote with no person's edit
-    since. Empty when the workspace's agent acts as the person. An issue Linear does not answer for is left out."""
-    if not issue_ids or not linear_headers.is_agent(workspace):
-        return []
-    try:
-        authorization = linear_headers.authorization(workspace)
-    except (OSError, ValueError, LookupError, KeyError):
-        return []
-    with ThreadPoolExecutor(max_workers=len(issue_ids)) as pool:
-        issues = pool.map(lambda issue_id: authorship(issue_id, authorization), issue_ids)
-        return [issue["identifier"] for issue in issues if issue and written_by_agent(issue)]
 
 
 def ask_personal_key(tracker: dict) -> str:

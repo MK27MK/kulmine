@@ -1,0 +1,2 @@
+MAILTO=""
+0 8-19 * * * cd /srv/reminders && python3 -m reminders send >> logs/reminders.log 2>&1

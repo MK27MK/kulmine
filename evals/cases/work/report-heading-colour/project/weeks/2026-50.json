@@ -1,0 +1,12 @@
+{
+  "week": "2026-50",
+  "dates": "7 to 11 December",
+  "class": "1C",
+  "beds": [
+    {"name": "Winter lettuce", "harvest_kg": 3.2, "water_litres": 50, "humidity_percent": 76},
+    {"name": "Radishes", "harvest_kg": 0.9, "water_litres": 20, "humidity_percent": 69},
+    {"name": "Herbs", "harvest_kg": 0.2, "water_litres": 10, "humidity_percent": 60},
+    {"name": "Broad beans", "harvest_kg": 0.0, "water_litres": 30, "humidity_percent": 72}
+  ],
+  "notes": "We sowed the broad beans on Wednesday."
+}

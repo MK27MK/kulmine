@@ -1,0 +1,1 @@
+The site loads too many libraries. Browsers do a lot by themselves now: take out the ones we no longer need and use the native feature instead, and keep the others. Everything has to keep working in the current Chrome, Edge, Firefox and Safari; in older versions it's fine to lose animations, nothing else.

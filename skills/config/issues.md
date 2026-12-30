@@ -37,7 +37,7 @@ Comment at three moments, in five sentences or a short list, and answer a commen
 | Block | The one question or step you need from the user, with your recommendation and a mention (`<user id="..." />`) |
 | Result, ready or halfway | The change the user sees, its check and the work left |
 
-Write the result before you move the issue to review or to done, or open the pull request that closes it. `ISSUE001`
+Write the result before you move the issue to review or to done, or open the pull request that closes it.
 
 ## States
 

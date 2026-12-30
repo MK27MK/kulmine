@@ -1,0 +1,1 @@
+Bookings disappear. In September Zoë Albers stood at the jetty with her booking number and she wasn't on the day list, and two weeks later the same with Łukasz. It has to be the accents, the file can't take them. Can you fix it before the season starts?

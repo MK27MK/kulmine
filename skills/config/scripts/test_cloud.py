@@ -29,7 +29,7 @@ class ProjectTest(unittest.TestCase):
         self.root = Path(temporary.name).resolve() / "shop"
         (self.root / "vendor/kulmine").mkdir(parents=True)
         self.write(".kulmine/config.json", {"tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"},
-                                            "settings": {"verification": "off"}})
+                                            "settings": {"commits": "off"}})
         self.write(".mcp.json", {"mcpServers": {}})
         self.git("init", "-q")
         self.git("remote", "add", "origin", "git@github.com:you/shop.git")

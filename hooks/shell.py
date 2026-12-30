@@ -9,7 +9,6 @@ A heredoc's body is text, not commands, and is left out. A command that does not
 
 from __future__ import annotations
 
-import glob
 import os
 import re
 import shlex
@@ -426,23 +425,3 @@ def writes_files(command: str, cwd: str) -> bool:
     return any(map(is_writing, steps_from(command, cwd)))
 
 
-def only_reads(command: str, cwd: str) -> bool:
-    """Whether every program the command runs is known to read alone, so that a file it names stays as it is. An unknown
-    program may write the file it is given."""
-    programs = {step.program for step in steps_from(command, cwd)}
-    return bool(programs) and programs <= READ_ONLY_PROGRAMS | {"", "git", "sleep"} and not writes_files(command, cwd)
-
-
-def read_paths(command: str, cwd: str) -> list[str]:
-    """The files the command prints whole or in part: the arguments of `cat`, `head`, `tail` and the like, and of a
-    `sed` that does not edit in place, with the files a pattern such as `*.md` matches."""
-    paths = []
-    for step in steps_from(command, cwd):
-        read_names = []
-        if step.program in READERS:
-            read_names = [argument for argument in step.arguments if not argument.startswith("-")]
-        elif step.program == "sed" and not is_in_place(step.program, step.arguments):
-            read_names = file_arguments(step.arguments)
-        for path in (placed(name, step.folder) for name in read_names):
-            paths += sorted(glob.glob(path)) or [path]
-    return paths

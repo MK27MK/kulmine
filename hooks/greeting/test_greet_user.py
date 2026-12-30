@@ -23,7 +23,7 @@ class Greeting(unittest.TestCase):
         self.environment = {**os.environ, "HOME": str(self.home), "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
                             "CLAUDE_PLUGIN_DATA": str(self.home / "data"), "KULMINE_APP_HOME": str(self.home / "app"),
                             "KULMINE_CONFIG_HOME": str(self.config.parent)}
-        for switch in ("KULMINE_VERIFY", "KULMINE_HOOKS", "CLAUDE_CODE_REMOTE"):
+        for switch in ("CLAUDE_CODE_REMOTE",):
             self.environment.pop(switch, None)
 
     def new_project(self, name: str) -> Path:

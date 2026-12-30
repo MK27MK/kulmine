@@ -48,7 +48,7 @@ const element = () => ({
   focus() { document.activeElement = this; },
   scrollIntoView() { this.isScrolledTo = true; },
 });
-const elements = {}, drawings = [], toasts = [], radios = ["auto", "always", "off"].map(value => ({ value }));
+const elements = {}, drawings = [], toasts = [], radios = ["never", "adaptive", "always"].map(value => ({ value }));
 const controls = () => Object.entries(elements).filter(([selector]) => selector.startsWith("#setting-"));
 elements["#switches"] = { ...element(), set innerHTML(markup) {
   drawings.push(markup);
@@ -57,7 +57,7 @@ elements["#switches"] = { ...element(), set innerHTML(markup) {
 let pollApp = null;
 globalThis.setInterval = pollCallback => { pollApp = pollCallback; };
 const document = { ...element(), visibilityState: "visible", querySelector: selector => elements[selector] ??= element(),
-  querySelectorAll: selector => selector === 'input[name="verification"]' ? radios : [] };
+  querySelectorAll: selector => selector === 'input[name="manual_steps"]' ? radios : [] };
 elements["#failure"] = { ...element(), hidden: true };
 elements["#form"] = { ...element(), hidden: true };
 const tab = element(), location = { hash: address, pathname: "/settings" };
@@ -155,59 +155,60 @@ class Switches(Screen):
 
     def test_an_address_that_names_a_switch_leads_to_it(self) -> None:
         steps = 'print(controls().filter(([, control]) => control.isScrolledTo).map(([selector]) => selector));'
-        for address, selectors in (("#verification", ["#setting-verification-name"]), ("", []), ("#telemetry", [])):
+        for address, selectors in (("#manual_steps", ["#setting-manual_steps-name"]), ("", []), ("#telemetry", [])):
             with self.subTest(address):
                 self.assertEqual(self.printed([self.answer()], steps, address=address), [selectors])
         with self.subTest("a screen already open"):
-            later_steps = 'location.hash = "#verification"; tab.onpopstate();' + steps
-            self.assertEqual(self.printed([self.answer()], later_steps), [["#setting-verification-name"]])
+            later_steps = 'location.hash = "#manual_steps"; tab.onpopstate();' + steps
+            self.assertEqual(self.printed([self.answer()], later_steps), [["#setting-manual_steps-name"]])
 
     def test_an_answer_with_another_choice_only_moves_its_control(self) -> None:
         """A new drawing would blur the focused control."""
         today = self.answer()
-        settings.choose(self.root, "reply_checks", settings.OFF)
+        settings.choose(self.root, "commit_notes", settings.OFF)
         self.assertEqual(self.printed([today, self.answer()], COME_BACK + """
-            print([drawings.length, elements["#setting-reply_checks"]["aria-checked"]]);"""), [[1, "false"]])
+            print([drawings.length, elements["#setting-commit_notes"]["aria-checked"]]);"""), [[1, "false"]])
 
     def test_the_undo_history_lasts_until_the_parts_change(self) -> None:
         today = self.answer()
         for reopened, n_of_answers_left, is_undo_disabled in ((today, 0, False), (self.answer(KULMINE_STYLE="off"), 1, True)):
-            self.assertEqual(self.printed([today, today, reopened, today], turned_off("reply_checks") + COME_BACK + """
+            self.assertEqual(self.printed([today, today, reopened, today], turned_off("commit_notes") + COME_BACK + """
                 const { disabled } = elements["#undo"];
                 await elements["#undo"].onclick(); await settled(); print([answers.length, disabled]);"""),
                              [[n_of_answers_left, is_undo_disabled]])
 
     def test_a_change_and_its_undo_name_the_part_and_the_choice(self) -> None:
         today = self.answer()
-        self.assertEqual(self.printed([today] * 4, turned_off("reply_checks") + """
+        self.assertEqual(self.printed([today] * 4, turned_off("commit_notes") + """
             await elements["#undo"].onclick(); await settled();
-            await elements["#switches"].onchange({ target: { name: "verification", value: "always" } }); await settled();
+            await elements["#switches"].onchange({ target: { name: "manual_steps", value: "always" } }); await settled();
             print(toasts.filter(Boolean));"""),
-                         [["Turned off Reply checks", "Undone: Turned off Reply checks", "Set Verifier to Always"]])
+                         [["Turned off Note on each commit", "Undone: Turned off Note on each commit",
+                          "Set Manual steps to Always"]])
 
     def test_a_refused_choice_goes_back(self) -> None:
         today = self.answer()
         self.assertEqual(self.printed([today, {"error": "The disk is full."}, today], """
             for (const radio of radios) radio.checked = radio.value === "always";
-            await elements["#switches"].onchange({ target: { name: "verification", value: "always" } }); await settled();
+            await elements["#switches"].onchange({ target: { name: "manual_steps", value: "always" } }); await settled();
             print([radios.map(radio => radio.checked), toasts.at(-1), elements["#failure"].hidden]);"""),
-                         [[[True, False, False], "Not saved. The disk is full.", True]])
+                         [[[False, True, False], "Not saved. The disk is full.", True]])
 
     def test_a_choice_stays_when_a_reading_from_before_it_arrives_later(self) -> None:
         """The click on an option may also bring the focus back to the window, and that focus starts a reading."""
         earlier = self.answer()
-        settings.choose(self.root, "verification", "always")
+        settings.choose(self.root, "manual_steps", "always")
         self.assertEqual(self.printed([earlier, earlier, self.answer()], """
             setupAnswers.unshift(new Promise(resolve => setTimeout(resolve, 20, setupAnswers[0])));
             const reading = tab.onfocus();
-            await elements["#switches"].onchange({ target: { name: "verification", value: "always" } });
-            await reading; await settled(); print(radios.map(radio => radio.checked));"""), [[False, True, False]])
+            await elements["#switches"].onchange({ target: { name: "manual_steps", value: "always" } });
+            await reading; await settled(); print(radios.map(radio => radio.checked));"""), [[False, False, True]])
 
     def test_a_stopped_app_shows_one_reason_until_it_answers_again(self) -> None:
         today = self.answer()
         print_failure = """print([elements["#reason"].innerHTML, elements["#settings"].hidden, toasts.at(-1),
             document.activeElement === elements["#retry"]]);"""
-        self.assertEqual(self.printed([today, None, None, today], turned_off("reply_checks") + print_failure
+        self.assertEqual(self.printed([today, None, None, today], turned_off("commit_notes") + print_failure
                                       + 'await elements["#retry"].onclick();' + print_failure),
                          [["kulmine&#39;s web app is not running.", True, "", True], ["", False, "", False]])
 

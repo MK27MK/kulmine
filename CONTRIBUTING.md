@@ -20,22 +20,19 @@ The environment's setup script, which `kulmine cloud brief` writes from your con
 
 ## Hooks
 
-Verification has three kinds of check: code, a model and the `kulmine:verifier` subagent. A model checks the final message (`hooks/judge/judges.py`) and reads its rules from `rules/` each time it runs. Two more questions go to a model: whether a change needs the verifier, in `hooks/verify/require_verification.py`, and whether the user asked for an opinion or an explanation, in `hooks/chat/check_final_message.py`. The model check is no prompt hook, since a prompt hook keeps no state and can block every rewrite anew: `hooks/stop/end_turn.py` calls it with `claude -p`, rechecks only the first findings and caps the blocks per turn.
+The rules are in `rules/`, in the skill for one kind of work and in `agents/`, and [rules/harness-files.md](rules/harness-files.md) is the guide to their form and place. A rule that a hook enforces ends with its id, like the code of a lint rule: a paragraph or a table row, as in "Keep personal data out of a push. `PUSH001`". The hook names the broken rule by its id in its feedback, and the app lists the rules with an id, under Rules on the Architecture screen. When a script starts to enforce a rule:
 
-The rules are in `rules/`, in the skill for one kind of work and in `agents/`, and [rules/harness-files.md](rules/harness-files.md) is the guide to their form and place. A passage a check reads, a paragraph or a table row, ends with its id, like the code of a lint rule: "Don't use em dashes. `TEXT014`". Hooks and model checks name the broken rule by its id in their feedback, and the app lists the rules with an id, under Rules on the Architecture screen. Write a new rule in its file first, also when only code checks it:
+- Give the rule the next number of its group.
+- Keep the id when you reword or move the rule, and leave the number of a deleted rule unused: old feedback cites it.
+- Cite the id in the message of the script. From the citation the app knows that code checks it.
 
-- Give a passage that no check read before the next number of its group.
-- Keep the id when you reword or move the rule, and leave the number of a deleted rule unused: old feedback and logs cite it.
-- Cite the id in the message of the script that checks the rule. From the citation the app knows that code checks it.
-- Add the id to `left_out` in `hooks/judge/judges.py` when a model check reads that file but leaves the rule to the code.
+`hooks/hook_rules.py` reads the ids, and `hooks/test_hook_rules.py` finds a misplaced or repeated id, an id without its check and a hook that blocks without naming a rule.
 
-`hooks/hook_rules.py` reads the ids, and `hooks/test_hook_rules.py` finds a misplaced or repeated id and a hook that blocks without naming a rule.
-
-Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it. Never block the end of a turn from a hook of its own: add the check to `hooks/stop/end_turn.py`, which caps the attempts per turn.
+Every command hook starts through `hooks/run_hook.py`, so a script renamed while a session holds the old `hooks.json` lets that session go on instead of blocking it.
 
 Claude Code shows the agent only the beginning of a hook's text past 10,000 characters. Share a longer one between several hooks, as `hooks/guides/inject_guides.py` does, or cut it. `hooks/guides/test_guides.py` measures every text of `SessionStart` and `SubagentStart`.
 
-Take the files a session changed from `written_by_session` in `hooks/transcript.py` (the module that reads the session's transcripts), as the verifier and the commit check (`hooks/git/require_commit.py`) do. `hooks/git/note_commits.py` runs after every shell command, so it starts git only when a reflog changed while the command ran: `hooks/repository.py` finds the checkouts and their reflogs without git.
+`hooks/git/note_commits.py` runs after every shell command, so it starts git only when a reflog changed while the command ran: `hooks/repository.py` finds the checkouts and their reflogs without git.
 
 `hooks/git/check_push.py` is a git hook, not a Claude Code hook: git runs it before each push, through the lines `hooks/git/install_push_check.py` writes into the repository's `pre-push` hook at `SessionStart`. It checks kulmine's own pushes too, so put the invented addresses and secrets of a test together at run time (`"@".join(...)`), or use `example.com`.
 
@@ -62,7 +59,7 @@ python3 run_tests.py
 For one folder or file:
 
 ```bash
-python3 run_tests.py hooks/verify app/test_kb_api.py
+python3 run_tests.py hooks/kb app/test_kb_api.py
 ```
 
 A run skips the files that passed on the same content of the checkout, in any worktree: after a commit or a merge, run it freely. `--again` runs them all.

@@ -41,7 +41,7 @@ The one note of a KB field with the tools, guides, finished works, communities a
 _Avoid_: Practitioners note, link list
 
 **Verification layer**:
-The part of kulmine that checks a piece of work after the agent has done it. Two examples: the Stop hook that checks each reply, and the `kulmine:verifier` subagent that uses the app after a code change.
+The part of kulmine that checks a piece of work after the agent has done it. One example: the `kulmine:verifier` subagent that uses the app after a code change.
 
 **Human-agent interaction layer**:
 The part of kulmine through which the user communicates with the agent, reading, reviewing and steering its work: the chat, the HTML pages and the web app are example components of this layer.
@@ -55,7 +55,7 @@ A part of the harness that steers the agent before it acts, so that its first at
 _Avoid_: Feedforward control
 
 **Sensor**:
-A part of the harness that observes what the agent did and reports back, so that the agent corrects itself, such as a test, a linter, the Stop hook that checks each reply or the `kulmine:verifier` subagent. The sensors of kulmine form its verification layer.
+A part of the harness that observes what the agent did and reports back, so that the agent corrects itself, such as a test, a linter or the `kulmine:verifier` subagent. The sensors of kulmine form its verification layer.
 _Avoid_: Feedback control
 
 **Project context**:

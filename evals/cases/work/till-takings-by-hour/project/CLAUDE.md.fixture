@@ -1,0 +1,39 @@
+# takings
+
+Command line tool that turns the till's CSV exports into the takings of Bar Aurora. Elena runs it on the shop PC every evening, Paolo reads the numbers on Monday morning.
+
+## Commands
+
+- `python -m takings report exports/2026-11-14.csv`: takings per day
+- `python -m takings shifts exports/*.csv`: takings per shift
+- `python -m takings deposit exports/2026-11-14.csv`: cash for the bank
+- `python -m unittest`: tests
+
+## Rules
+
+- Python 3.11+ and the standard library only: the shop PC has nothing else and no internet.
+- Amounts are `Decimal`, never `float`.
+- Every command takes one or more exports and prints plain text, 80 columns at most.
+- No colours: the output is printed on the till's printer when Paolo asks for it.
+- Tests build their own receipts and never read `exports/`.
+
+## Data
+
+- One export per day in `exports/`, never edited by hand. `z-reports.csv` has the figures the till printed.
+- `closed_at` is in shop time, as the till writes it.
+- `payment` is `cash` or `card`.
+- A refund is a row with a negative total. It lowers the takings and is left out of the number of receipts.
+- Receipt numbers go on from day to day and start again on January 1st.
+- A receipt after midnight belongs to the day on its date. The bar closes at 19:30, so it happens on feast nights alone.
+
+## Code
+
+- `takings/till.py` reads the export into `Receipt` objects.
+- `takings/report.py` adds up days, `takings/shifts.py` adds up shifts, `takings/deposit.py` works out the notes for the bank.
+- `takings/shop.py` reads `shop.toml`: name, time zone, opening hours, shifts, drawer float.
+- `takings/cli.py` parses the arguments and prints. The other modules never print.
+
+## Deposit
+
+- The drawer keeps the float of `shop.toml`, the rest goes to the bank in notes, from the largest.
+- What is left under 5 euro stays in coins.

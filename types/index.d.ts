@@ -1,6 +1,5 @@
 export type MessageIds = string[]
 export type Replies = string[][]
-export type Verification = { choice: 'auto' | 'always' | 'off'; isSwitchedOff: boolean }
 export type CommentPlace = 'pages' | 'context' | 'glossary' | 'sessions'
 // A step of the setup. The user carries it out on `screen`, a screen of the web app, or sends `request` to the agent: the other
 // one is empty. A part the project shows a `reason` for comes once no step is left.
@@ -11,7 +10,7 @@ export type SessionAnswer = { id: string; quote: string; comment: string; answer
 // a pane. `text` stays empty until a save fails, which puts the user's words back in the field.
 export type CommentDraft = { quote: string; isPassage: boolean; isInPane: boolean; text: string }
 export type RowState = {
-  verification: Verification; nOfComments: Record<CommentPlace, number>; answers: SessionAnswer[]
+  nOfComments: Record<CommentPlace, number>; answers: SessionAnswer[]
   nextStep: SetupStep | null
 }
 

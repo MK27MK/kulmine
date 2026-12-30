@@ -53,7 +53,7 @@ Every colour comes from the variables at the top of `@app/workspace.css`, each w
 The texts follow `@rules/writing.md`.
 
 - Label a button with its verb and its object, as in "Approve all".
-- Start the description of a part of kulmine with a verb, as in "Checks the agent's work before you see it."
+- Start the description of a part of kulmine with a verb, as in "Uses your app in place of you, on request."
 - Use one word for one thing on every screen: "to review", "My KB" for the user's knowledge base, "AI KB" for the agent's.
 - Call a note or a folder "renamed" when its name changes, "moved" when its parent folder does, and both when both do. Show the old name or folder and the new one, and count a folder as one difference.
 - Leave out a subtitle that repeats the title.

@@ -13,20 +13,18 @@ const star = polygon(...Array.from({length: 10}, (_, order) => {
 /** Each kind with its name, its effect in a few words, and its shape around the point 0 0, about 10 px wide. */
 export const KINDS = {
   hook: {name: "Hook", effect: "runs by itself", shape: circle(4.5)},
-  model: {name: "Hook with a model", effect: "asks a model", shape: polygon([0, -5.75], [5.75, 0], [0, 5.75], [-5.75, 0])},
   guide: {name: "Guide", effect: "rules the agent reads", shape: polygon([-4, -4], [4, -4], [4, 4], [-4, 4])},
   skill: {name: "Skill", effect: "a method to follow", shape: polygon([0, -5], [5.25, 4], [-5.25, 4])},
   subagent: {name: "Subagent", effect: "a separate agent", shape: polygon([0, 5], [5.25, -4], [-5.25, -4])},
   module: {name: "Mod", effect: "changes Claude Code's interface", shape: star},
 };
-export const kindOf = piece => piece.has_model ? "model" : piece.kind;
 /** The outline of a mark for the `d` of a path, with a hole in it for a file that is off. */
 export const markPath = (kind, isOff) => KINDS[kind].shape(1) + (isOff ? KINDS[kind].shape(.5) : "");
 /** The mark before a name. */
 export const markHTML = (kind, isOff = false) => `<span class="kind-mark" data-kind="${kind}"><svg viewBox="-6 -6 12 12" aria-hidden="true"><path d="${markPath(kind, isOff)}"/></svg></span>`;
 
 const WORDS_BY_TOOL = {Edit: "edits", Write: "edits", NotebookEdit: "edits", Bash: "commands", Read: "reads", WebFetch: "web pages", Agent: "subagents",
-  AskUserQuestion: "questions", "kulmine:verifier": "the verifier", "claude-code-guide": "the docs guide"};
+  AskUserQuestion: "questions"};
 export const toolWords = tools => [...new Set(tools.map(tool => WORDS_BY_TOOL[tool] ?? tool))].join(", ");
 
 // ---- The plain name of a piece and its file.
@@ -46,7 +44,7 @@ export const commaSeparated = names => names.map((name, order) => `<span class="
 
 /** The row of a piece, with a room that `drawMarks` fills beside the files the user manages. */
 export const pieceMarkup = (piece, wordsMarkup) => `<button type="button" class="piece${piece.is_off ? " is-off" : ""}" data-piece="${escapeHtml(piece.id)}"
-  aria-expanded="false">${markHTML(kindOf(piece), piece.is_off)}${wordsMarkup}${piece.managed.length ? '<span class="to-review"></span>' : ""}</button>`;
+  aria-expanded="false">${markHTML(piece.kind, piece.is_off)}${wordsMarkup}${piece.managed.length ? '<span class="to-review"></span>' : ""}</button>`;
 export const namedPiece = piece => pieceMarkup(piece, `<span class="title">${escapeHtml(nameWithState(piece))}</span><span class="path">${breakable(pathOf(piece))}</span>`);
 
 // ---- The layers and their rooms.

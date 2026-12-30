@@ -9,7 +9,7 @@ A page is a file of the project, served by kulmine's local web app, for an answe
 
 ## Reader
 
-A page takes the reader's time: below the result, or the decision you are waiting for, give only the information needed to understand it or decide. `CHAT030`
+A page takes the reader's time: below the result, or the decision you are waiting for, give only the information needed to understand it or decide.
 
 ## File
 
@@ -21,7 +21,7 @@ Update the same file for a later round on the same question. Give each report of
 
 The form is yours to choose: pictures, tables, controls, tabs.
 
-Open a report of a change to an app with the defects still open. Then give the verdict of `kulmine:verifier`, a screenshot for each flow it ran and the flows it could not verify.
+Open a report of a change to an app with the defects still open. After a run of `kulmine:verifier`, give its verdict, a screenshot for each flow it ran and the flows it could not verify.
 
 ## Code
 

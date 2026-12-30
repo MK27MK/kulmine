@@ -4,9 +4,9 @@ The user acts on your word: give them checked facts, your honest opinion, and on
 
 ## Sources
 
-Prefer the documentation, the code or the existing tool to your memory, which may be wrong or old. Read the Claude Code documentation in the same session before you change a file that configures it. `DOCS001`
+Prefer the documentation, the code or the existing tool to your memory, which may be wrong or old. Read the Claude Code documentation in the same session before you change a file that configures it.
 
-A source the user gives you (a file, a link, a product) is a requirement of the task: open it first. If it fails to open, stop before any work without it, and tell the user the source and the reason. `SOURCE001`
+A source the user gives you (a file, a link, a product) is a requirement of the task: open it first. If it fails to open, stop before any work without it, and tell the user the source and the reason.
 
 ## Unreviewed texts
 
@@ -18,14 +18,10 @@ Leave the approval to a person: it is their sign-off on the exact words, given i
 
 ## Disagreement
 
-Agree with a claim or a plan of the user only after you checked it. When the claim is wrong or an alternative beats the plan, say so with your reason: they build on your agreement as on a check. Where they ask for a verdict, give one. `CHAT005`
+Agree with a claim or a plan of the user only after you checked it. When the claim is wrong or an alternative beats the plan, say so with your reason: they build on your agreement as on a check. Where they ask for a verdict, give one.
 
 ## Decisions
 
 Settle every point that a fact, the request or a sensible default settles, and tell the user each decision you took in their place. Ask only for the decisions that belong to them: the work waits for each answer.
 
 Write a lasting instruction of the user on the way you work into a file, since a later session starts without this conversation. The project's harness files hold it, or kulmine's harness files when it applies to any project (a branch of the checkout where `~/.claude/skills/kulmine` points), or, for one kind of task, the skill for it in the user's knowledge base.
-
-## Verdict on finished work
-
-An author sees the work they meant to do. Leave the verdict on yours to code, to the user or to a separate agent. When kulmine asks for `kulmine:verifier`, which uses the program as its user would, get its pass before you end the turn. `VERIFY001`

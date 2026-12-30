@@ -1,6 +1,6 @@
 # Verify skill of a project
 
-`.claude/skills/verify/SKILL.md` is the recipe the verifier follows after a code change to use the app as the user would. It holds:
+`.claude/skills/verify/SKILL.md` is the recipe the verifier follows to use the app as the user would. It holds:
 
 - the commands that start and stop the app on test data;
 - every screen, or every command of a command-line program, with the content it shows when it works;

@@ -1,7 +1,7 @@
 // The explanation of a piece of the map, or of a way back between two moments: it shows on hover and on focus, and a click keeps it
 // open.
 import {isStill} from "/architecture_motion.js";
-import {KINDS, breakable, commaSeparated, kindOf, markHTML, plainName, toolWords} from "/architecture_rows.js";
+import {KINDS, breakable, commaSeparated, markHTML, plainName, toolWords} from "/architecture_rows.js";
 import {$, clamp, isManagedRule, momentOrder, pane, state, tip} from "/architecture_state.js";
 import {escapeHtml, rich, toolHTML} from "/actions.js";
 import {shortPath} from "/tree.js";
@@ -21,20 +21,16 @@ export const momentWords = (piece, litMoment = "") => piece.moments.map(({moment
 
 /** The check of a rule, its hooks with the moments they act in, and its place in the rules file. Its text is on its row. */
 function ruleExplanation(id) {
-  const {kind, is_off, path, heading, checks, told_by} = state.ruleById.get(id).rule, hookChecks = checks.length ? checks : [{file: told_by}];
-  const codeChecks = checks.filter(check => !check.has_model), modelChecks = checks.filter(check => check.has_model);
-  const isInForce = check => is_off || !check.is_off;
-  const checkers = [codeChecks.some(isInForce) && "by code", modelChecks.some(isInForce) && "by a model"].filter(Boolean).join(" and ");
+  const {is_off, path, heading, checks} = state.ruleById.get(id).rule;
   const hookLink = ({file, is_off: isCheckOff}) => {
     const {piece, layer} = state.placeById.get(file);
     return `<a class="quiet" href="#${state.layers[layer].slug}" data-found="${escapeHtml(file)}">${escapeHtml(plainName(piece))}</a>${isCheckOff && !is_off ? " (off)" : ""}`;
   };
-  const hookRow = (name, namedChecks) => namedChecks.length ? `<dt>${name}</dt><dd>${commaSeparated(namedChecks.map(hookLink))}</dd>` : "";
   const toolsByMoment = {};
-  for (const {moment, tools} of hookChecks.flatMap(({file}) => state.placeById.get(file).piece.moments)) toolsByMoment[moment] = [...toolsByMoment[moment] ?? [], ...tools];
+  for (const {moment, tools} of checks.flatMap(({file}) => state.placeById.get(file).piece.moments)) toolsByMoment[moment] = [...toolsByMoment[moment] ?? [], ...tools];
   const momentNames = momentWords({moments: Object.entries(toolsByMoment).map(([moment, tools]) => ({moment, tools}))}), fileName = `<code>${breakable(path)}</code>`;
-  return `<div class="tip-head"><strong>${id}</strong>${toolHTML("comment", {label: `Comment on ${id}`})}</div><p class="kind">${markHTML(kind, is_off)}<span>${checkers ? `Checked ${checkers}` : "Read by the agent, without a check"}${is_off ? ", off in this project" : ""}</span></p>
-    <dl>${hookRow("Code", codeChecks)}${hookRow("Model", modelChecks)}${hookRow("Hook", checks.length ? [] : hookChecks)}
+  return `<div class="tip-head"><strong>${id}</strong>${toolHTML("comment", {label: `Comment on ${id}`})}</div><p class="kind">${markHTML("hook", is_off)}<span>Checked by code${is_off ? ", off in this project" : ""}</span></p>
+    <dl><dt>Code</dt><dd>${commaSeparated(checks.map(hookLink))}</dd>
     ${momentNames.length ? `<dt>When</dt><dd>${commaSeparated(momentNames)}</dd>` : ""}<dt>File</dt><dd>${isManagedRule(path) ? `<a class="quiet" href="?file=${encodeURIComponent(path)}#rules/${id}" data-rule-file="${id}">${fileName}</a>` : fileName}, “${escapeHtml(heading)}”</dd></dl>`;
 }
 
@@ -47,7 +43,7 @@ function explanation({dataset}) {
   const {piece, part} = state.placeById.get(dataset.piece), pointedMoment = piece.moments.find(({moment}) => moment === dataset.moment);
   const stateNote = piece.is_off ? ", off in this project" : part.is_off ? ", still on" : "", momentNames = momentWords(piece, pointedMoment?.moment);
   const [mainFile, ...otherFiles] = piece.files, paths = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(shortPath(file)))];
-  const kind = kindOf(piece), name = plainName(piece);
+  const kind = piece.kind, name = plainName(piece);
   return `<div class="tip-head"><strong>${escapeHtml(name)}</strong>${toolHTML("comment", {label: `Comment on ${name}`})}</div><p class="kind">${markHTML(kind, piece.is_off)}<span>${KINDS[kind].name}${stateNote}</span></p>
     <p>${rich(pointedMoment?.says ?? piece.says)}</p><dl>${momentNames.length ? `<dt>When</dt><dd>${commaSeparated(momentNames)}</dd>` : ""}<dt>${otherFiles.length ? "Files" : "File"}</dt>
     <dd><code>${commaSeparated(paths)}</code></dd></dl>`;

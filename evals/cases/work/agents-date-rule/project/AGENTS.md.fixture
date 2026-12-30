@@ -1,0 +1,21 @@
+# Officine Marchetti, quotes and letters
+
+We turn and mill small series of metal parts for customers in Europe and North America. This repository holds the price calculation and every letter we send with a quote.
+
+## Commands
+
+- `python -m quotes data/parts.csv M-204 250`: price of a series
+- `python -m unittest`: tests
+
+## Letters
+
+- One file per letter in `letters/`, named by quote number and customer. Start from the last letter to the same customer.
+- Follow `docs/style.md` for the wording.
+- The price comes from the calculation, never from an older letter.
+- A letter that was sent stays as it is: write a new one to correct it.
+- Tolerances and materials go in the letter as the customer wrote them.
+
+## Prices
+
+- Amounts are `Decimal`. The margin of a customer is in `docs/customers.md`.
+- Below 50 pieces the setup is charged in full, above it is spread over the series.

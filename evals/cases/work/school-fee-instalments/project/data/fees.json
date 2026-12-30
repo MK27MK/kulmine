@@ -1,0 +1,17 @@
+{
+ "fees": [
+  { "id": "F-0001", "family": "Colombo", "description": "Violin, autumn term", "cents": 42000, "due": "2026-09-15" },
+  { "id": "F-0002", "family": "Ferri", "description": "Piano, autumn term", "cents": 48000, "due": "2026-09-15" },
+  { "id": "F-0003", "family": "Greco", "description": "Guitar; choir", "cents": 51050, "due": "2026-10-01" },
+  { "id": "F-0004", "family": "Ferri", "description": "Choir, whole year", "cents": 9000, "due": "2026-10-31" },
+  { "id": "F-0005", "family": "Marin", "description": "Cello, autumn term", "cents": 46500, "due": "2026-11-02" },
+  { "id": "F-0006", "family": "Colombo", "description": "Violin, spring term", "cents": 42000, "due": "2027-01-15" }
+ ],
+ "payments": [
+  { "family": "Colombo", "cents": 42000, "on": "2026-09-10" },
+  { "family": "Ferri", "cents": 30000, "on": "2026-09-14" },
+  { "family": "Greco", "cents": 51050, "on": "2026-10-03" },
+  { "family": "Ferri", "cents": 20000, "on": "2026-11-20" }
+ ],
+ "lastFee": 6
+}

@@ -1,0 +1,8 @@
+body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 56rem; padding: 0 1rem; color: #1c1917; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid #e7e5e4; padding: .4rem .6rem; text-align: left; }
+th button { all: unset; cursor: pointer; font-weight: 600; }
+.amount { text-align: right; font-variant-numeric: tabular-nums; }
+tr.open td { background: #fffbeb; }
+tfoot td { font-weight: 600; }
+@media print { a { color: inherit; text-decoration: none; } }

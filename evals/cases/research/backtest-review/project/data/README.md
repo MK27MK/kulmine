@@ -1,0 +1,3 @@
+- `prices.csv`: daily closes, adjusted for splits and dividends.
+- `fundamentals.csv`: quarterly earnings per share.
+- `universe.csv`: the members of the index.

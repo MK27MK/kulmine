@@ -1,0 +1,1 @@
+Da quando il corso base è al sabato mattina i ritiri sono un terzo di prima, si vede benissimo con python3 -m corsi ritiri. Mi scrivi in docs/nota-direttivo.md mezza pagina per il direttivo, con i numeri? Lunedì votano se tenere il sabato anche l'anno prossimo

@@ -14,6 +14,6 @@ Settle an open point with the most sensible default, and name your choices and a
 
 ## Check and report
 
-Run all the project's tests once, on the final code. Then start `kulmine:verifier` with the issue and your worktree path, unless the project config has `settings.verification` at `off`.
+Run all the project's tests once, on the final code. Then start `kulmine:verifier` with the issue and your worktree path.
 
 End with the issue ID, its branch or pull request, its result or its question for the user, and the issue you opened for each fault you left.

@@ -91,15 +91,10 @@ class Architecture(unittest.TestCase):
                          "give each of these hooks a piece of its own in app/architecture.json")
 
     def test_the_moments_of_a_hook_come_from_the_registered_hooks(self) -> None:
-        self.assertEqual(self.moments("hooks/writing/check_written_text.py"), {"PostToolUse": ["Edit", "Write", "Bash"]})
-        self.assertEqual(self.moments("hooks/issues/require_result_comment.py"), {"PreToolUse": ["Bash", "Linear"]})
-        self.assertEqual(list(self.moments("hooks/verify/require_verification.py")),
-                         ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop"])
-        self.assertEqual(self.moments("hooks/verify/require_verification.py")["SubagentStop"], ["kulmine:verifier"])
+        self.assertEqual(self.moments("hooks/instructions/show_harness_rules.py"), {"PreToolUse": ["Edit", "Write", "NotebookEdit"]})
         self.assertEqual(self.moments("hooks/git/note_commits.py"), {"PostToolUse": ["Bash"]})
         self.assertEqual(self.moments("hooks/schedules/require_skill_invocation.py"), {"PreToolUse": ["scheduled tasks"]})
         self.assertEqual(self.moments("hooks/kb/open_cloud_kb.py")["PostToolUse"], ["add_repo", "Bash"])
-        self.assertEqual(self.moments("hooks/chat/check_final_message.py"), {"Stop": []})
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})
 
@@ -158,38 +153,29 @@ class Architecture(unittest.TestCase):
 
     def test_a_rule_says_who_checks_it(self) -> None:
         rules = self.rules()
-        for rule_id, kind, files in (
-                ("CHAT013", "hook", ["hooks/chat/check_final_message.py"]),
-                ("TEXT002", "model", ["hooks/stop/end_turn.py"]),
-                ("NAME007", "hook", ["hooks/writing/check_written_text.py"]), ("NAME001", "guide", []),
-                ("KB009", "hook", ["hooks/kb/check_agent_notes.py"]), ("TASK004", "guide", [])):
+        for rule_id, files in (
+                ("CHAT002", ["hooks/chat/limit_questions.py"]), ("PUSH001", ["hooks/git/install_push_check.py"]),
+                ("APPROVAL001", ["hooks/context/deny_approval_writes.py"]), ("KB019", ["hooks/kb/deny_kb_writes.py"]),
+                ("TASK001", ["hooks/schedules/require_skill_invocation.py"])):
             with self.subTest(rule_id):
-                self.assertEqual((rules[rule_id]["kind"], [check["file"] for check in rules[rule_id]["checks"]]), (kind, files))
-        self.assertEqual(rules["TASK004"]["told_by"], "hooks/schedules/require_skill_invocation.py")
-        self.assertEqual((rules["TEXT014"]["path"], rules["TEXT014"]["section"], rules["TEXT014"]["text"]),
-                         ("rules/writing.md", "Writing › Sentences", "Don't use em dashes."))
+                self.assertEqual([check["file"] for check in rules[rule_id]["checks"]], files)
+                self.assertEqual(rules[rule_id]["told_by"], files[0])
+        self.assertEqual((rules["PUSH001"]["path"], rules["PUSH001"]["section"]), ("rules/git.md", "Git › Pushes"))
 
     def test_a_rule_is_off_once_the_project_turned_off_each_of_its_checks(self) -> None:
         def ids_off() -> set[str]:
             return {rule_id for rule_id, rule in self.rules().items() if rule["is_off"]}
         self.assertEqual(ids_off(), set())
-        settings.choose(self.root, "writing_checks", "off")
-        # The model still reads the final message against the writing rules, and code still finds its em dashes.
-        self.assertIn("NAME001", ids_off())
-        self.assertFalse({"TEXT002", "TEXT005", "TEXT014"} & ids_off())
-        self.assertEqual([self.rules()[rule_id]["kind"] for rule_id in ("TEXT005", "TEXT014", "NAME007")], ["model", "hook", "hook"])
-        settings.choose(self.root, "reply_checks", "off")
-        self.assertLessEqual({"TEXT002", "TEXT014", "CHAT005", "CHAT013"}, ids_off())
-        self.assertFalse({"KB019", "PUSH001", "COMMIT001"} & ids_off())
-        for key in ("push_check", "commits"):
-            settings.choose(self.root, key, "off")
-        self.assertLessEqual({"PUSH001", "COMMIT001"}, ids_off())
+        settings.choose(self.root, "push_check", "off")
+        self.assertEqual(ids_off(), {"PUSH001", "PUSH002"})
+        settings.choose(self.root, "kb_notes", "off")
+        self.assertEqual(ids_off(), {"PUSH001", "PUSH002", "KB020", "KB021", "KB022"})
 
     def test_a_part_the_project_turned_off_shows_off(self) -> None:
         settings.choose(self.root, "writing_checks", "off")
         self.assertTrue(self.part("writing_checks")["is_off"])
-        self.assertFalse(self.part("verification")["is_off"])
-        # The harness files are a part of their own, whose hook the writing checks turn off.
+        self.assertFalse(self.part("commits")["is_off"])
+        # The harness files are a part of their own, whose hook the writing rules turn off.
         harness_files = next(part for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]
                              if part["name"] == "Harness files")
         self.assertFalse(harness_files["is_off"])

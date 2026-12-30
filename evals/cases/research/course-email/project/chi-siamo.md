@@ -1,0 +1,1 @@
+Sono Elena, ho aperto la bottega nel 2019 in quella che dal 1954 era la falegnameria di via del Pratello. Ho imparato a Faenza, due anni in bottega da un maestro (niente diploma, a chi me lo chiede lo dico).

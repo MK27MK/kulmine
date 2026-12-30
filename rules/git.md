@@ -4,7 +4,7 @@ Each piece of work has its own branch and commits, so the user can merge or undo
 
 ## Commits
 
-Commit every change you make, code or text, unprompted, before your final reply. `COMMIT001`
+Commit every change you make, code or text, unprompted, before your final reply.
 
 Work on a branch of its own, or on the branch of the issue, and in a worktree when the user or another session has uncommitted edits in the checkout.
 

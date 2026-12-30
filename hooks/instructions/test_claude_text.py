@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Text stays out of each `CLAUDE.md`: the deny of an edit that brings it in, the move of one named file, and the list of the
-files to move in every project. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
+"""The move of the text of a `CLAUDE.md` into its `AGENTS.md`: of one named file, and the list of the files to move in every
+project. Run with `python3 -I -m unittest discover -s hooks/instructions`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HARNESS = HERE / "harness_files.py"
-HOOK = HERE / "show_harness_rules.py"
 
 
 class ClaudeTextCase(unittest.TestCase):
@@ -47,69 +46,26 @@ class ClaudeTextCase(unittest.TestCase):
                               text=True, check=True, env=self.environment).stdout.splitlines()
 
 
-class EditedClaudeFile(ClaudeTextCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.deny_reason("AGENTS.md", session="s1", content="- Sell pears.\n")  # The rules come once, with this first edit.
-
-    def deny_reason(self, path: str | Path, session: str = "s1", **tool_input: object) -> str | None:
-        event = {"session_id": session, "cwd": str(self.shop), "hook_event_name": "PreToolUse",
-                 "tool_name": "Write" if "content" in tool_input else "Edit", "tool_input": {"file_path": str(path), **tool_input}}
-        printed_text = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True, check=True,
-                                      env=self.environment).stdout
-        return json.loads(printed_text)["hookSpecificOutput"]["permissionDecisionReason"] if printed_text else None
-
-    def test_text_goes_to_the_agents_md_beside_it(self) -> None:
-        for path in ("CLAUDE.md", "clients/fruit/CLAUDE.md"):
-            deny_reason = self.deny_reason(path, content="# Shop\n\n- Sell pears.\n")
-            self.assertIn(f"`{(self.shop / path).with_name('AGENTS.md')}`", deny_reason)
-            self.assertIn("`@AGENTS.md`", deny_reason)
-            self.assertNotIn("--move", deny_reason)
-
-    def test_the_import_and_a_comment_go_through(self) -> None:
-        self.assertIsNone(self.deny_reason("CLAUDE.md", content="@AGENTS.md\n"))
-        self.assertIsNone(self.deny_reason("CLAUDE.md", content="<!-- Shared with every agent. -->\n@AGENTS.md\n"))
-        self.assertIsNone(self.deny_reason(".claude/CLAUDE.md", content="@../AGENTS.md\n"))
-
-    def test_an_edit_of_a_file_with_text_asks_for_the_move_of_that_text(self) -> None:
-        claude_file = self.write("CLAUDE.md", "- Sell pears.\n- Weigh them.\n")
-        edits = ({"old_string": "- Weigh them.", "new_string": "- Weigh them.\n- Wrap them."},
-                 {"old_string": "pears", "new_string": "apples"})
-        for edit in edits:
-            self.assertIn(f"kulmine harness claude-md --move {claude_file}", self.deny_reason("CLAUDE.md", **edit))
-
-    def test_an_edit_that_takes_text_out_goes_through(self) -> None:
-        self.write("CLAUDE.md", "- Sell pears.\n- Weigh them.\n")
-        self.assertIsNone(self.deny_reason("CLAUDE.md", old_string="- Weigh them.\n", new_string=""))
-        self.assertIsNone(self.deny_reason("CLAUDE.md", old_string="- Sell pears.\n- Weigh them.\n", new_string="@AGENTS.md\n"))
-
-    def test_the_first_edit_of_a_session_gets_the_place_and_the_rules_together(self) -> None:
-        deny_reason = self.deny_reason("CLAUDE.md", session="s2", content="- Sell pears.\n")
-        self.assertIn("AGENTS.md", deny_reason.partition("# Harness files")[0])
-        self.assertIn("## Place", deny_reason)
-        self.assertIsNone(self.deny_reason("AGENTS.md", session="s2", content="- Sell pears.\n"))
-
-    def test_private_copied_ignored_and_linked_files_stay_out(self) -> None:
-        self.write(".gitignore", "notes/\n")
-        self.write("docs/shop.md", "- Sell pears.\n")
-        (self.shop / "docs" / "CLAUDE.md").symlink_to("shop.md")
-        self.write("till/CLAUDE.md", "- Count the coins.\n")
-        (self.shop / "till" / "AGENTS.md").symlink_to("CLAUDE.md")
-        for path in ("CLAUDE.local.md", "vendor/till/CLAUDE.md", "docs/CLAUDE.md", "till/CLAUDE.md", "notes/CLAUDE.md", "docs/shop.md",
-                     self.home / ".claude" / "CLAUDE.md"):
-            self.assertIsNone(self.deny_reason(path, content="- Sell apples.\n"), path)
-
-    def test_another_project_than_the_one_of_the_session_counts_too(self) -> None:
-        blog = self.home / "blog"
-        self.git("init", "-q", str(blog), folder=self.home)
-        self.assertIn(str(blog / "AGENTS.md"), self.deny_reason(blog / "CLAUDE.md", content="- Write posts.\n"))
-
-    def test_the_command_of_the_deny_moves_that_file_alone(self) -> None:
+class OneFile(ClaudeTextCase):
+    def test_the_move_of_a_named_file_moves_that_file_alone(self) -> None:
         self.write("clients/fruit/CLAUDE.md", "- Sell pears.\n")
         claude_file = self.write("CLAUDE.md", "- Run the tests.\n")
         self.assertEqual(self.harness("--move", str(claude_file), folder=self.home), ["CLAUDE.md -> AGENTS.md"])
         self.assertEqual((self.shop / "AGENTS.md").read_text(), "- Run the tests.\n")
         self.assertEqual(self.harness(), ["clients/fruit/CLAUDE.md"])
+
+    def test_private_copied_ignored_and_linked_files_never_move(self) -> None:
+        self.write(".gitignore", "notes/\n")
+        self.write("docs/shop.md", "- Sell pears.\n")
+        (self.shop / "docs" / "CLAUDE.md").symlink_to("shop.md")
+        self.write("till/CLAUDE.md", "- Count the coins.\n")
+        (self.shop / "till" / "AGENTS.md").symlink_to("CLAUDE.md")
+        for path in ("CLAUDE.local.md", "vendor/till/CLAUDE.md", "notes/CLAUDE.md", self.home / ".claude" / "CLAUDE.md"):
+            self.write(path, "- Sell apples.\n")
+        for path in ("CLAUDE.local.md", "vendor/till/CLAUDE.md", "docs/CLAUDE.md", "till/CLAUDE.md", "notes/CLAUDE.md", "docs/shop.md",
+                     self.home / ".claude" / "CLAUDE.md"):
+            with self.subTest(path), self.assertRaises(subprocess.CalledProcessError):
+                self.harness("--move", str(self.shop / path))
 
 
 class EveryProject(ClaudeTextCase):

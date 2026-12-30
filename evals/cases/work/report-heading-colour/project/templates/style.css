@@ -1,0 +1,56 @@
+/* Built by build.py from templates/style.css and theme.json. */
+:root {
+  --text: $text;
+  --muted: $muted;
+  --accent: $accent;
+  --background: $background;
+  --line: $line;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+  font: 17px/1.6 $font;
+  margin: 0 auto;
+  max-width: 46rem;
+  padding: 2rem 1rem;
+}
+
+h1, h2, h3 {
+  color: var(--accent);
+  line-height: 1.2;
+}
+
+a {
+  color: var(--accent);
+}
+
+h2 a {
+  text-decoration: none;
+}
+
+nav {
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 1rem;
+}
+
+.bar {
+  background: var(--accent);
+  height: .6rem;
+}
+
+.date, .unit {
+  color: var(--muted);
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+td, th {
+  border-bottom: 1px solid var(--line);
+  padding: .3rem .5rem;
+  text-align: left;
+}

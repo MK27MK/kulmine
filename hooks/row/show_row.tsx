@@ -2,7 +2,6 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderInput, Timer } from 'claude-code'
 
 import type { CommentPlace, RowState } from '../../types'
-import { drawVerification } from '../verify/toggle_verification'
 import { addToPrompt } from './add_to_prompt'
 import { COMMENT_PANE, closeField,drawCommentButton, drawCommentField } from './comment_on_reply'
 import { drawStep, endUndo } from './propose_step'
@@ -10,8 +9,8 @@ import { drawAnswer, drawAnswersButton } from './read_answers'
 import { openApp } from './run_kulmine'
 
 // kulmine's row above the prompt, in every project under git: a button that opens the web app, the next step of the setup, a
-// button that comments on a reply of the agent, one that asks the agent to answer the user's comments, one that shows the
-// answers, and the switch of the verifier. The field for a comment and an answer open under the row. It has the look of
+// button that comments on a reply of the agent, one that asks the agent to answer the user's comments and one that shows the
+// answers. The field for a comment and an answer open under the row. It has the look of
 // the web app: black, white and grey, one main button, the secondary text muted.
 
 // The content of the row, from `row_state.py`. Null where there is no row: outside a repository, or where the script
@@ -57,7 +56,7 @@ async function refreshRow($: EngineInterface) {
   nOfRefreshes += 1
   const refreshNumber = nOfRefreshes
   const newRowState = await readRowState($)
-  // A refresh that started later, such as the one after a press of the switch, has newer data.
+  // A refresh that started later, such as the one after a press of a button, has newer data.
   if (refreshNumber !== nOfRefreshes) return
   if (JSON.stringify(newRowState) === JSON.stringify(await read($, rowState))) return
   await update($, rowState, () => newRowState).catch(() => undefined)
@@ -101,7 +100,7 @@ export const register: Register = on => {
     const shownState = await read($, rowState)
     if (renderEvent.props.hasSurvey || !shownState) return next(renderEvent)
 
-    const { verification, nOfComments: nOfCommentsByPlace, answers = [], nextStep } = shownState
+    const { nOfComments: nOfCommentsByPlace, answers = [], nextStep } = shownState
     const { Box, Button } = $.ui.resolve(renderEvent)
     const isNarrow = renderEvent.props.bodyColumns < NARROW_COLUMNS
     const refresh = () => refreshRow($)
@@ -124,9 +123,6 @@ export const register: Register = on => {
           />
         )}
         {drawAnswersButton($, renderEvent, answers)}
-        <Box flexGrow={1} />
-        {/* Null in a state that an earlier version of kulmine stored, until the first refresh. */}
-        {verification && drawVerification($, renderEvent, verification, isNarrow, refresh)}
       </Box>
     )
     const commentField = await drawCommentField($, renderEvent, refresh)
