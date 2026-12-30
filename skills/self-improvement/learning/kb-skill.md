@@ -4,13 +4,13 @@ A KB skill teaches you one kind of task. It is a folder in `skills/`, at the top
 
 ## Frontmatter
 
-Name the folder with the words of a request for the task, in the KB language, since the user's requests find it by search. Use lowercase letters, digits and hyphens, as in `skills/create-website/SKILL.md`, and repeat the folder's name in `name`.
+Name the folder in English after the task, as in `skills/creating-websites/SKILL.md` or `skills/copywriting/SKILL.md`, in lowercase letters, digits and hyphens, and repeat the folder's name in `name`.
 
 Write in `description` one English sentence of at most 30 words that opens with "Use when" and names the tasks, not the content of the skill: `Use when creating or redoing a website.`
 
 Put any other field under `metadata`, as a string.
 
-In `metadata`, `aliases` holds a short request for each other name of the result: `aliases: "build a website, make a landing page"`. A skill the user wrote keeps their words and `author: user`.
+In `metadata`, `aliases` holds short requests for the task in the user's language and in English, since their requests find the skill by search: `aliases: "build a website, make a landing page"`. A skill the user wrote keeps their words and `author: user`.
 
 ## Content
 
