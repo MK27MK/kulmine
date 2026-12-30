@@ -44,4 +44,4 @@ Headless runs have no user to answer a question or a permission prompt, and no a
 
 ## Cost
 
-One run costs about 0.01 to 0.03 dollars on Haiku and 0.3 to 0.7 on Opus. `--max-usd` caps it at 0.5.
+One run costs about 0.01 to 0.03 dollars on Haiku and 0.3 to 0.7 on Opus. `--max-usd` caps it at 0.5: raise it to 3 on Opus, or it stops good runs.
