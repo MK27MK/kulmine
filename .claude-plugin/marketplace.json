@@ -4,7 +4,7 @@
   "owner": {
     "name": "kulmine contributors"
   },
-  "description": "Checks the agent's work, answers on HTML pages and adds skills for ambitious projects.",
+  "description": "Guides the agent's work, answers on HTML pages and adds skills for ambitious projects.",
   "plugins": [
     {
       "name": "kulmine",

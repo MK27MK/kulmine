@@ -7,7 +7,7 @@ Answers KMN-173, the user's request to make kulmine's harness files (the files t
 - Each subject has one file in `rules/`: judgment, solutions, the user's knowledge base, Git, manual steps, replies, writing, names in code, harness files.
 - A rule for one kind of work, such as a page or a scheduled task, is in the skill for that work.
 - Each file reads like a text for a colleague: paragraphs with the reason of a rule beside it, a list only for parallel items, a table only for attributes.
-- A passage a check reads ends with its id, such as `TEXT014`. The folders in `hooks/` hold only code.
+- A passage a hook enforces ends with its id, such as `PUSH001`. The folders in `hooks/` hold only code.
 
 ## Options
 
