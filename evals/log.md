@@ -51,4 +51,23 @@ The final reply rule, on eleven working cases with 2 runs per case on Opus. A se
 
 - **Deleted: the verification before a merge.** It ran in two of the eleven cases. There both versions passed every check, and the cost went from 0.40 to 0.20 dollars and from 1.29 to 0.37. The one run that failed is in a case where neither version verified, so it is chance. In one case the verifier also led the agent to fix the layout on a phone, which no check measures.
 
+## 30 December 2026: final comparison on the held-out cases
+
+Eight cases nobody read while writing the changes, on Opus, with 4 runs per case, 2 without kulmine. On these totals an earlier version showed the replies that had doubled in length, so they steered one change of the reply rule. The rule itself was written and chosen on the working cases.
+
+| Version | Solved | Taste | Cost | Minutes | Reply |
+|---|---|---|---|---|---|
+| No kulmine | 81% | 41% | 0.24 | 0.6 | 1,386 |
+| kulmine before the test | 97% | 92% | 0.65 | 2.2 | 400 |
+| New, with the verification before a merge | 84% | 91% | 0.47 | 1.2 | 379 |
+| New | 94% | 97% | 0.32 | 0.7 | 346 |
+
+- **Kept: the new version.** Against the one before it solves one run less out of 32, passes more checks of taste, 4 cases won and none lost, and halves the cost. Against no kulmine it wins 3 cases and loses 1.
+- **Limit of the test.** Eight cases show large effects only: a difference of a few points in the solved runs is chance.
+- **Haiku.** With 3 runs per case, a version with facts exempt from the limits solved 46%, kulmine before the test 50%, no kulmine 38%, at about half the cost of kulmine before the test. The last version was not tested on it.
+
+## Texts without a test
+
+The skills an agent opens for one kind of task, and the rules on names in code, manual steps and Git, have no measured win yet. KMN-184 tracks them.
+
 One check of a working case refused a right wording. It was corrected, and every run of these tables was graded again.
