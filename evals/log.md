@@ -78,6 +78,22 @@ Five tasks that rest on expertise (review of a backtest, libraries a browser rep
 - **Rejected: a rule that asks to read how the best practitioners do a task before starting it.** The agent opened or searched a source in 4 runs of 10 with the rule, and in 2 without it: it judges that it knows the subject already. The rule invites to research and does not bring its result into the work.
 - **Limit of the cases.** Opus passes nearly every check of these cases by itself, so the judge decides. Six checks refused right wordings or a choice the request allows. They were corrected before the verdict.
 
+## 30 December 2026: skills written from expert sources
+
+The same five tasks, on Opus with 3 runs per case. Five agents, blind to the cases, each wrote the skill for one task from the sources of its experts. Five others wrote the same skills from memory, to separate the value of the research from the value of having a skill. Every agent opened the skill of its task.
+
+| Version | Opus solved | Preference checks | Opus cost | Pairs against New: won, lost |
+|---|---|---|---|---|
+| New | 87% | 100% | 0.47 | |
+| New, with skills from expert sources | 67% | 57% | 0.61 | 14, 1 |
+| New, with skills from memory | 53% | 61% | 0.57 | 13, 2 |
+
+Between the two kinds of skill, the one from expert sources won 6 pairs, lost 8 and tied 1.
+
+- **Rejected: a skill from expert research for every task.** The judge prefers the longer and fuller results of both kinds of skill, which break more checks: an email over the length asked, instructions over 80 lines, tools changed without a request. Research adds nothing to a skill from memory, except on the libraries a browser replaces, where it won 3 pairs of 3. Browser support changes after a model is trained, so a task on recent facts is the next hypothesis, with one case behind it.
+- **The preference of the judge did not hold in use.** It preferred the instructions for a weaker model written with the expert skill 3 times of 3. Haiku then followed the six sets of instructions on new lecture notes: it passed every check in 6 runs of 12 with the skill and in 10 of 12 without. A wrong date in the notes causes all six failures with the skill: Haiku merged the lesson into the old one with that date, or stopped to ask. With the right date both pass 6 of 6. Three sets for each version can't prove that the skill does harm, only that its advantage is not there.
+- **Limit of the sources.** The network let the agents read repositories, papers and search extracts, and few pages of the experts themselves.
+
 ## Texts without a test
 
 The skills an agent opens for one kind of task, and the rules on names in code, manual steps and Git, have no measured win yet. KMN-184 tracks them.

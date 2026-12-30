@@ -25,6 +25,8 @@ Leave the cases in `evals/cases/heldout/` unread, and have a separate agent buil
 
 Compare three versions with `evals/bench.py`: the one in use, the new one, and the agent without kulmine. Use the model the user works with. A cheaper one only screens, since its verdict does not carry over: forced verification helped Haiku and not Opus. Run each case at least twice, and read the replies and the diffs behind a surprising result before you believe it.
 
+When someone will use the result, such as instructions another agent follows or code another program calls, measure it in use. The pairwise judge alone doesn't decide: it favors the fuller text, and it preferred 3 times of 3 the instructions that then worked no better.
+
 ## Verdict
 
 Keep the change when it wins more cases than it loses, by a margin that one lucky run can't explain, loses none of the held-out ones, and its cost is worth the gain. On a tie, the shorter and cheaper version stays: a tie deletes a rule.
