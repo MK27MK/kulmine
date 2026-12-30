@@ -74,14 +74,6 @@ def authorization(workspace: str, keys: dict | None = None) -> str:
     return "Bearer " + credential["access_token"]
 
 
-def is_agent(workspace: str) -> bool:
-    """Whether the agent acts in `workspace` as its own Linear user."""
-    try:
-        return isinstance(read_keys().get(workspace), dict)
-    except (OSError, ValueError):
-        return False
-
-
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         sys.exit("usage: linear_headers.py WORKSPACE")
