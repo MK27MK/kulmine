@@ -461,7 +461,7 @@
       { "moment": "UserPromptSubmit", "file": "hooks/kb/search_kb.py", "says": "kulmine adds your note on filters in long lists to the message." },
       { "moment": "Tool", "file": "skills/config/issues.md", "says": "The agent opens the issue `Orders: filter by date` before it touches the code." },
       { "moment": "PostToolUse", "file": "hooks/git/note_commits.py", "says": "The agent commits the filter, and the commit gets a note with the session." },
-      { "moment": "Tool", "file": "agents/verifier.md", "says": "Before a merge, the verifier opens the orders page, picks two dates and sees that the last day is missing. The agent fixes the filter." },
+      { "moment": "Tool", "file": "agents/verifier.md", "says": "You ask for a check: the verifier opens the orders page, picks two dates and sees that the last day is missing. The agent fixes the filter." },
       { "moment": "Render", "file": "hooks/chat/hide_text_between_tools.tsx", "says": "You read one short reply. The text between the tools stays hidden." }
     ]
   }

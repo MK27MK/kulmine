@@ -40,4 +40,15 @@ The first four versions ran on the ten working cases, the last two on the five o
 - **Kept: the judgment rules.** Without them Opus follows a false text of the project against the code, 2 runs of 2, as the lean version does. Haiku shows no such difference.
 - **Rejected: "use the program as its user would before you report".** On Haiku it solved fewer cases than the same version without it.
 
+## 30 December 2026: verification before a merge
+
+The final reply rule, on eleven working cases with 2 runs per case on Opus. A sentence in `rules/manual-steps.md` still asked for the pass of the verifier before the agent merged a change in behavior.
+
+| Version | Opus solved | Opus taste | Opus cost | Reply |
+|---|---|---|---|---|
+| With the sentence | 95% | 93% | 0.45 | 403 |
+| Without the sentence | 91% | 88% | 0.34 | 429 |
+
+- **Deleted: the verification before a merge.** It ran in two of the eleven cases. There both versions passed every check, and the cost went from 0.40 to 0.20 dollars and from 1.29 to 0.37. The one run that failed is in a case where neither version verified, so it is chance. In one case the verifier also led the agent to fix the layout on a phone, which no check measures.
+
 One check of a working case refused a right wording. It was corrected, and every run of these tables was graded again.

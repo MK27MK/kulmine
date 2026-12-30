@@ -16,7 +16,7 @@ The cases are in `evals/cases/`, and `evals/README.md` explains their format. Wh
 
 - the prompt is what the user would type, without a hint of the failure, in a small project that looks real;
 - the check runs the result instead of looking for one wording, and a right and a plausible wrong solution prove it;
-- the agent without the change fails it at least sometimes: a case every version passes measures nothing.
+- the agent without the change fails it at least sometimes: a case every version passes measures nothing;
 - the preferences the change could touch have a check too, such as the length of a reply: without one, a change that breaks them looks like a win.
 
 Leave the cases in `evals/cases/heldout/` unread, and have a separate agent build them and run them: a change written with their content in mind wins on them and nowhere else.
