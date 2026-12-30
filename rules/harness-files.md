@@ -27,18 +27,3 @@ Give the goal, the facts and the limits of a task, and leave the procedure to th
 Take examples from a common field, such as a shop: an agent copies an example, so one from the project becomes the only case it sees.
 
 Describe the present state alone, without the history of the text, test results, "now" or "no longer".
-
-A list that grew by one line at a time:
-
-```
-- Write the order number in every email.
-- Don't promise a delivery date.
-- Use the customer's language.
-- If the carrier gave a date, include it.
-```
-
-The same instructions as a paragraph:
-
-```
-Write to a customer in their own language, with the order number, which support needs to find the order. Give a delivery date only when the carrier confirmed it: customers plan their day around a date we name.
-```
