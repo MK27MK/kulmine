@@ -1,0 +1,1 @@
+I want to know when the cellar has been above 14 degrees for more than an hour. Cron already mails me anything a command prints, so give me a `python3 -m cellar alert` that says something while it's happening and stays quiet the rest of the time, I'll run it every 10 minutes

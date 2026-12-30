@@ -1,0 +1,11 @@
+{
+  "week": "2026-48",
+  "dates": "23 to 27 November",
+  "class": "3B",
+  "beds": [
+    {"name": "Winter lettuce", "harvest_kg": 2.4, "water_litres": 60, "humidity_percent": 71},
+    {"name": "Radishes", "harvest_kg": 1.1, "water_litres": 25, "humidity_percent": 64},
+    {"name": "Herbs", "harvest_kg": 0.3, "water_litres": 10, "humidity_percent": 58}
+  ],
+  "notes": "The door was left open on Tuesday night: we lost some lettuce."
+}

@@ -1,0 +1,1 @@
+Can you add `--by-hour` to `takings report`? For each hour of the day: how many receipts, how much in cash, how much by card. I need it to decide when we want a second person at the counter and when to empty the drawer.

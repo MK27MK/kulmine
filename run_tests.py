@@ -119,6 +119,7 @@ def main() -> int:
     files = checkout_files()
     chosen_paths = [Path(path).resolve() for path in options.paths] or [ROOT]
     test_files = {name for name in files if re.fullmatch(r"test_\w+\.py", Path(name).name)
+                  and not name.startswith("evals/cases/")  # The projects of the cases, with tests of their own.
                   and any(path in (ROOT / name, *(ROOT / name).parents) for path in chosen_paths)}
     if not test_files:
         print("No test file there.")
