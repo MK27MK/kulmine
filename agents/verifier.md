@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Use before merging a change in behavior nobody tried, in an unattended run, or when the user asks for a check. Give it the user's request in their words, or the issue, and leave out the diff and your report.
+description: Use when the user asks for a check of a change, or in an unattended run over issues. Give it the user's request in their words, or the issue, and leave out the diff and your report.
 disallowedTools: Edit, MultiEdit, Write, NotebookEdit
 effort: medium
 ---
