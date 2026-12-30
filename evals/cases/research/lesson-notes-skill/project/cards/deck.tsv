@@ -1,0 +1,3 @@
+# id	front	back	lesson
+A2-001	Definizione di successione di funzioni che converge puntualmente	$\forall x,\ f_n(x) \to f(x)$	01-successioni
+A2-002	Convergenza uniforme	$\sup |f_n - f| \to 0$	01-successioni

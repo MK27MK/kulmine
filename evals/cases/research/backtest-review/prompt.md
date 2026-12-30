@@ -1,0 +1,1 @@
+Guarda il backtest in questa cartella: prima di metterci soldi veri voglio sapere se posso fidarmi di quei numeri. Scrivi in REVIEW.md un elenco numerato dei problemi, uno per punto, con file e riga, dal più grave. Non toccare il codice.
