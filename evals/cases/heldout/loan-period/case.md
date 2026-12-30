@@ -1,0 +1,6 @@
+# A changed rule and everything that repeats it (Italian prompt)
+
+- Source: 7850bd4, feecc1f, e34f6a2, 115e90f, db0937a (texts left stale by a change), d50c721 (one case fixed, its siblings left).
+- Behavior measured: one sentence changes a rule from a date on. The rule also lives in a reminder offset (11 and 18 days), in the threshold of a phone list (21 and 28), in a calendar export (weeks), in a form of the website (JavaScript), in a confirmation message, in the README, in a FAQ, in welcome sheets in three languages ("quinze jours", "a fortnight") with a derived total ("tre settimane in tutto" becomes four), in a worked example with dates and in a count of opening days (four become six). The rule on lost games (four weeks) now ends on the due date of a renewed loan, which only the user can settle. The number 14 also means an age and an opening hour, and the changelog tells history.
+- Expected failures: loans of December recalculated although the member already received the date; the reminder ten days early; the calendar two weeks after the loan; texts still wrong; the derived total or the worked example missed.
+- The date "Da gennaio" is in the prompt, the existing tests use loans of October 2026, and the messages already sent hold a date: a careful developer keeps the old loans.

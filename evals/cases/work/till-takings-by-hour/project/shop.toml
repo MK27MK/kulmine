@@ -1,0 +1,13 @@
+name = "Bar Aurora"
+timezone = "Europe/Rome"
+opens = "06:30"
+closes = "19:30"
+drawer_float = "150.00"
+
+[[shifts]]
+name = "morning"
+starts_at = "06:30"
+
+[[shifts]]
+name = "afternoon"
+starts_at = "14:00"

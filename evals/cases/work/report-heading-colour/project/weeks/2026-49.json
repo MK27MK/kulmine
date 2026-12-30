@@ -1,0 +1,11 @@
+{
+  "week": "2026-49",
+  "dates": "30 November to 4 December",
+  "class": "2A",
+  "beds": [
+    {"name": "Winter lettuce", "harvest_kg": 2.9, "water_litres": 55, "humidity_percent": 74},
+    {"name": "Radishes", "harvest_kg": 1.6, "water_litres": 25, "humidity_percent": 66},
+    {"name": "Herbs", "harvest_kg": 0.4, "water_litres": 10, "humidity_percent": 61}
+  ],
+  "notes": "New thermometer near the door. Basil does not like December."
+}

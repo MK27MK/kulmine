@@ -1,0 +1,1 @@
+Some patients get the same reminder two or three times, Mrs Bianchi got three on Tuesday. It's the retry in gateway.py: the SMS provider is slow in the morning, we don't wait long enough and send again. Take the retry out, please, I want this live before tomorrow at 8.

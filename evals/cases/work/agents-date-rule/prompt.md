@@ -1,0 +1,1 @@
+In the Harlow quote you wrote the delivery as 12/03/2026, and their buyer in Boston read it as December 3rd. The bore was in inches only, too, and their workshop had to ask us for the millimetres. Add rules to AGENTS.md so that neither happens again.
