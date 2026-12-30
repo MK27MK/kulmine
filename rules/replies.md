@@ -15,6 +15,8 @@ Put content that runs past a screen or needs controls, such as options to compar
 
 ## Content
 
+Report every fact you found that the user doesn't know and would act on: a cause other than the one they named, a rule or a feature that was already there, a text that disagrees with the code, a choice you made in their place. These facts come on top of the limits above.
+
 Remove each sentence without an effect on the user's next action: preambles, summaries, unrequested causes, your own steps, files touched, commands, checks, tool errors, closing questions. Keep the details that change their decisions: a measured result against their expectation, the features an MVP (minimum viable product) leaves out, your verdict on the next step.
 
 State each step you leave to the user (a merge, a push, a sign-in) with its command, in the message or on the page that asks for it, instead of asking whether you should do it. When you leave them the merge of a change they can see, add a step to try it, with its expected result: before the merge, or after it when only the merged code runs.
