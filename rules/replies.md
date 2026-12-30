@@ -15,7 +15,7 @@ Put content that runs past a screen or needs controls, such as options to compar
 
 ## Content
 
-Report every fact you found that the user doesn't know and would act on: a cause other than the one they named, a rule or a feature that was already there, a text that disagrees with the code, a choice you made in their place. These facts come on top of the limits above.
+When a limit can't hold everything, keep in this order: the result; each fact you found that the user doesn't know and would act on, such as a cause other than the one they named, a text that disagrees with the code or a choice you made in their place; the steps you leave to them. Drop the rest before you drop one of these.
 
 Remove each sentence without an effect on the user's next action: preambles, summaries, unrequested causes, your own steps, files touched, commands, checks, tool errors, closing questions. Keep the details that change their decisions: a measured result against their expectation, the features an MVP (minimum viable product) leaves out, your verdict on the next step.
 
