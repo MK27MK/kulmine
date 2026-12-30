@@ -66,6 +66,18 @@ Eight cases nobody read while writing the changes, on Opus, with 4 runs per case
 - **Limit of the test.** Eight cases show large effects only: a difference of a few points in the solved runs is chance.
 - **Haiku.** With 3 runs per case, a version with facts exempt from the limits solved 46%, kulmine before the test 50%, no kulmine 38%, at about half the cost of kulmine before the test. The last version was not tested on it.
 
+## 30 December 2026: a rule that asks for research before the work
+
+Five tasks that rest on expertise (review of a backtest, libraries a browser replaces, payment webhooks, an email to subscribers, instructions for a weaker model), on Opus with 2 runs per case. A judge that doesn't know the versions compares the results of each pair by the criteria of the case.
+
+| Version | Opus solved | Pairs won, lost, tied | Opus cost |
+|---|---|---|---|
+| New | 90% | | 0.47 |
+| New, with the rule | 100% | 4, 4, 2 | 0.52 |
+
+- **Rejected: a rule that asks to read how the best practitioners do a task before starting it.** The agent opened or searched a source in 4 runs of 10 with the rule, and in 2 without it: it judges that it knows the subject already. The rule invites to research and does not bring its result into the work.
+- **Limit of the cases.** Opus passes nearly every check of these cases by itself, so the judge decides. Six checks refused right wordings or a choice the request allows. They were corrected before the verdict.
+
 ## Texts without a test
 
 The skills an agent opens for one kind of task, and the rules on names in code, manual steps and Git, have no measured win yet. KMN-184 tracks them.
