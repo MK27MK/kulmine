@@ -37,6 +37,27 @@ say = lambda **event: print(json.dumps(event), flush=True)
 servers = [{"name": "mail"}] if os.environ.get("SERVER") else []
 say(type="system", subtype="init", mcp_servers=servers, plugins=[{"path": plugin, "source": "kb@inline"}] if plugin else [])
 say(type="assistant", message={"content": [{"type": "text", "text": "ok"}]})
+steps = []
+if "Study" in message:
+    for id, group in (("oven", "best"), ("stall", "ordinary")):
+        steps.append({"type": "tool_use", "name": "WebFetch", "input": {"url": f"https://{id}.test"}})
+        (project / "works" / id).mkdir(parents=True)
+        (project / "works" / id / "d00.jpg").write_text(id)
+    works = [{"id": id, "url": f"https://{id}.test", "name": id, "group": group, "found_in": "a prize"}
+             for id, group in (("oven", "best"), ("stall", "ordinary"))]
+    (project / "works.json").write_text(json.dumps(works))
+    (project / "note.md").write_text("Ovens in sight.")
+    say(type="assistant", message={"content": steps[: 1 if os.environ.get("UNSEEN") else 2]})
+if "Improve" in message:
+    skill = project / "kb/skills/selling-bread/SKILL.md"
+    given = sorted(str(file.relative_to(project)) for file in project.rglob("*") if file.is_file())
+    version = os.environ.get("VERSION", "one")
+    skill.write_text("---\nname: changed\n---\nSee [ovens](../../baking/ovens.html) "
+                     f"and [{version}](../../baking/{version}.md).")
+    (project / f"kb/baking/{version}.md").write_text("# " + version)
+    given += sys.argv[sys.argv.index("--disallowedTools") + 1].split(",")
+    say(type="result", result=" ".join(given), total_cost_usd=1, duration_ms=60000)
+    sys.exit()
 if "Build" in message:
     (project / "index.html").write_text("<title>Shop</title>" + ("with" if plugin else "without"))
 best = "X" if (project / "X").is_dir() else None
@@ -57,10 +78,13 @@ class Rounds(unittest.TestCase):
         self.folder = self.kb / "skills" / "selling-bread" / "training"
         self.write("skills/selling-bread/training/candidate.md",
                    "---\nname: selling-bread\n---\nSee [ovens](../../../baking/ovens.html) and [[baking/Flour|flour]].")
-        self.write("skills/selling-bread/training/training.json", json.dumps({"result": "index.html", "judges": 2, "wins_needed": 1}))
+        self.write("skills/selling-bread/training/training.json", json.dumps({"result": "index.html", "judges": 2, "wins_needed": 1,
+            "research": {"best": 1, "ordinary": 1, "evidence": ["d00.jpg"]}}))
+        self.write("skills/selling-bread/training/research.md", "Study {field}: {best} and {ordinary}.")
+        self.write("skills/selling-bread/training/write.md", "Improve the skill.")
         self.write("skills/selling-bread/training/prompt.md", "---\nid: a\n---\nBuild a shop.\n\n{brief}")
         self.write("skills/selling-bread/training/judge.md", "Compare.\n\n{brief}")
-        self.write("skills/selling-bread/training/cases/bakery/brief.md", "---\nid: b\n---\nForno, a bakery.")
+        self.write("skills/selling-bread/training/cases/bakery/brief.md", "---\nid: b\nfield: bakeries\n---\nForno, a bakery.")
         self.write("skills/selling-bread/training/cases/bakery/img/bread.jpg", "bread")
         self.write("baking/ovens.html", '<title>Ovens</title><img src="oven.svg"><a href="../diary.md">diary</a>')
         self.write("baking/oven.svg", "<svg/>")
@@ -97,8 +121,43 @@ class Rounds(unittest.TestCase):
                                  "baking/ovens.html", "baking/oven.svg", "baking/Flour.md"})
         self.assertIn("(../../baking/ovens.html)", (box / "skills/selling-bread/SKILL.md").read_text())
 
+    def prepare(self) -> None:
+        self.run_command("research")
+        self.run_command("write")
+
+    def test_the_writer_gets_the_studies_and_starts_every_version_from_the_same_skill(self) -> None:
+        with self.assertRaises(SystemExit):
+            self.run_command("write")
+        self.run_command("research")
+        self.assertIn("0 fields to study", self.run_command("research"))
+        given = self.run_command("write")
+        self.assertIn("research/bakery/note.md", given)
+        self.assertNotIn("brief.md", given)
+        self.assertIn("WebSearch", given)
+        self.assertNotIn("diary", given)
+        self.assertNotIn("last-round.md", given)
+        versions = self.folder / ".rounds/1/versions"
+        skill = (versions / "1/skills/selling-bread/SKILL.md").read_text()
+        self.assertTrue(skill.startswith("---\nname: selling-bread\n---\n"))
+        self.assertIn("](../../baking/one.md)", skill)
+        with mock.patch.dict(os.environ, {"VERSION": "two"}):
+            self.assertNotIn("one.md", self.run_command("write"))
+        self.assertTrue((versions / "1/baking/one.md").is_file())
+        self.assertFalse((versions / "2/baking/one.md").exists())
+        self.assertFalse((self.kb / "baking/one.md").exists())
+
+    def test_a_study_of_a_work_the_agent_never_opened_fails(self) -> None:
+        with mock.patch.dict(os.environ, {"UNSEEN": "1"}), self.assertRaises(SystemExit):
+            self.run_command("research")
+        self.assertFalse((self.folder / ".rounds/1/preparation.json").exists())
+
     def test_a_round_goes_from_the_cases_to_the_choice_of_the_user(self) -> None:
-        self.run_command("build", "--origin", "A study of ovens.")
+        with self.assertRaises(SystemExit):
+            self.run_command("build")
+        self.prepare()
+        (self.folder / ".rounds/1/versions/1/baking/one.md").write_text("Corrected by the user.")
+        self.run_command("build")
+        self.assertTrue(self.record()["arms"]["with"]["is_edited_by_hand"])
         sites = self.record()["cases"]["bakery"]["sites"]
         self.assertEqual({site["arm"] for site in sites.values()}, {"with", "without"})
         for name, site in sites.items():
@@ -110,11 +169,11 @@ class Rounds(unittest.TestCase):
         reasons_by_site = {opinion["best"]: opinion["why"] for opinion in self.record()["opinions"]["bakery"]}
         self.assertEqual(reasons_by_site, {"a": "A is clear.", "b": "B is clear."})
         shutil.rmtree(self.folder / "cases" / "bakery")
-        self.write("skills/selling-bread/training/cases/florist/brief.md", "Fiori, a florist.")
+        self.write("skills/selling-bread/training/cases/florist/brief.md", "---\nfield: florists\n---\nFiori, a florist.")
         self.assertIn("0 results to build", self.run_command("build"))
         self.run_command("page")
         self.assertTrue((self.page.with_suffix(".files") / "rounds/1/cases/bakery/img/bread.jpg").is_file())
-        self.assertIn("A study of ovens.", self.page.read_text())
+        self.assertIn("Ovens in sight.", self.page.read_text())
         self.assertTrue((self.page.with_suffix(".files") / "rounds/1/sites/bakery/a/index.html").is_file())
         with self.assertRaises(SystemExit):
             self.run_command("verdict")
@@ -122,11 +181,16 @@ class Rounds(unittest.TestCase):
         with mock.patch.object(training, "choices_on_page", return_value={"bakery": with_skill}):
             self.assertIn("it won", self.run_command("verdict"))
         self.assertEqual(self.record()["outcome"], "won")
+        self.assertEqual((self.kb / "baking/one.md").read_text(), "Corrected by the user.")
+        self.assertIn("(../../baking/one.md)", (self.kb / "skills/selling-bread/SKILL.md").read_text())
+        self.run_command("research")
+        self.assertIn("last-round.md", self.run_command("write"))
 
     def test_a_text_or_a_connector_of_another_session_stops_the_round_before_a_result(self) -> None:
+        self.prepare()
         for variable, sign in (("LEAK", "I liked the other shop"), ("SERVER", "mail")):
             with self.subTest(variable), mock.patch.dict(os.environ, {variable: "1"}), self.assertRaises(SystemExit) as stopped:
-                self.run_command("build", "--origin", "A study.")
+                self.run_command("build")
             self.assertIn(sign, str(stopped.exception))
         self.assertEqual(list(self.folder.glob(".rounds/1/sites/*")), [])
 

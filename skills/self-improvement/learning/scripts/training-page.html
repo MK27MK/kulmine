@@ -53,7 +53,11 @@ a { color: var(--accent); }
 .box-content :is(ul, ol) { padding-left: 20px; margin-bottom: 0; }
 .box-content ul.notes { list-style: none; padding: 0; margin: 0; }
 .notes li { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.notes summary { cursor: pointer; }
+.box-content summary { cursor: pointer; }
+.box-content > details { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.box-content > details > div { padding-top: 12px; }
+.box-content > details > div > * + * { margin-top: 12px; }
+.steps { padding-left: 32px; overflow-wrap: anywhere; }
 .notes details > div { padding: 12px 0; }
 .notes details > div > * + * { margin-top: 12px; }
 .change { display: grid; grid-template-columns: 16px minmax(0, 1fr); padding: 2px 8px; margin: 0; }
@@ -107,26 +111,26 @@ const TEXT = {
     title: skill => `Training of ${skill}`, round: number => `Round ${number}`, next: number => `Round ${number}, next`,
     clients: 'Clients', black_box: 'Learned black box', results: 'Results', same_input: 'Same for every agent',
     without: 'Without skill', in_use: 'With the skill in use', with: 'With the skill on trial', site: name => `Site ${name.toUpperCase()}`,
-    text: 'Skill', notes: 'Notes', changes: 'Changes', first: 'The first version on trial: no earlier one to compare.', no_notes: 'This skill links no note.',
+    text: 'Skill', notes: 'Notes', changes: 'Changes', research: 'Research', no_research: 'No study of this round is recorded.', best: 'Recognized', ordinary: 'Ordinary', found_in: 'Found in', steps: count => `Steps of the agent: ${count}`, by_hand: 'Someone changed this version by hand after the agent wrote it.', first: 'The first version on trial: no earlier one to compare.', no_notes: 'This skill links no note.',
     origin: 'Origin', not_built: 'To build', message: 'Message to the agents', brief: 'Brief', computer: 'Computer', phone: 'Phone',
     side_by_side: 'Side by side', open: 'Open alone', choose: 'Your choice for this client', equal: 'Equal', prefer: name => `Site ${name.toUpperCase()}`,
     reveal: 'Show who built each site', reveal_hint: 'Your choices stay as they are from then on.',
     left: count => `Choose a site for each client. Clients left: ${count}.`, judges: 'Opinion of the judges', chosen: 'your choice',
     open_state: 'You choose without knowing which site had the skill.', void: note => `The scores of this round don't count, its sites stay as examples. ${note}`,
-    next_state: 'This version of the skill waits for its round.', won: (wins, all, needed) => `The skill won ${wins} clients of ${all}. It needed ${needed}.`,
+    next_state: { research: 'The research of this round is still to do. The skill below is its starting point.', write: 'The research is done, the new version of the skill is still to write.', build: 'This version of the skill waits for your go.' }, won: (wins, all, needed) => `The skill won ${wins} clients of ${all}. It needed ${needed}.`,
     built_with: (model, effort) => `Agents: ${model}${effort ? `, ${effort} effort` : ''}.`, isolated: 'Each agent received only its message and the standard texts of Claude Code.',
   },
   it: {
     title: skill => `Allenamento di ${skill}`, round: number => `Giro ${number}`, next: number => `Giro ${number}, prossimo`,
     clients: 'Clienti', black_box: 'Black box appresa', results: 'Risultati', same_input: 'Uguale per ogni agente',
     without: 'Senza skill', in_use: 'Con la skill in uso', with: 'Con la skill in prova', site: name => `Sito ${name.toUpperCase()}`,
-    text: 'Skill', notes: 'Note', changes: 'Differenze', first: 'La prima versione in prova: manca una precedente da confrontare.', no_notes: 'Questa skill non cita note.',
+    text: 'Skill', notes: 'Note', changes: 'Differenze', research: 'Ricerca', no_research: 'Di questo giro non resta traccia della ricerca.', best: 'Riconosciuti', ordinary: 'Comuni', found_in: 'Trovato in', steps: count => `Passi dell'agente: ${count}`, by_hand: 'Qualcuno ha cambiato a mano questa versione dopo la scrittura.', first: 'La prima versione in prova: manca una precedente da confrontare.', no_notes: 'Questa skill non cita note.',
     origin: 'Origine', not_built: 'Da costruire', message: 'Messaggio agli agenti', brief: 'Brief', computer: 'Computer', phone: 'Telefono',
     side_by_side: 'Affiancati', open: 'Apri da solo', choose: 'La tua scelta per questo cliente', equal: 'Uguali', prefer: name => `Sito ${name.toUpperCase()}`,
     reveal: 'Mostra chi ha fatto i siti', reveal_hint: 'Da quel momento le tue scelte restano come sono.',
     left: count => `Scegli un sito per ogni cliente. Clienti rimasti: ${count}.`, judges: 'Parere dei giudici', chosen: 'la tua scelta',
     open_state: 'Scegli senza sapere quale sito aveva la skill.', void: note => `I punteggi di questo giro non contano, i siti restano come esempi. ${note}`,
-    next_state: 'Questa versione della skill aspetta il suo giro.', won: (wins, all, needed) => `La skill ha vinto con ${wins} clienti su ${all}. Ne servivano ${needed}.`,
+    next_state: { research: 'La ricerca di questo giro è ancora da fare. La skill qui sotto è il punto di partenza.', write: 'La ricerca è fatta, la nuova versione della skill è ancora da scrivere.', build: 'Questa versione della skill aspetta il tuo via.' }, won: (wins, all, needed) => `La skill ha vinto con ${wins} clienti su ${all}. Ne servivano ${needed}.`,
     built_with: (model, effort) => `Agenti: ${model}${effort ? `, effort ${effort}` : ''}.`, isolated: 'Ogni agente ha ricevuto solo il messaggio e i testi standard di Claude Code.',
   },
 };
@@ -221,7 +225,7 @@ const address_of = (round, client, name) => `${FILES}rounds/${round.number}/site
 
 function state_text(round) {
   const agents = text.built_with(round.model, round.effort);
-  if (round.is_next) return `${text.next_state} ${agents}`;
+  if (round.is_next) return `${text.next_state[round.step]} ${agents}`;
   if (round.outcome === 'void') return `${text.void(round.note || '')} ${agents}`;
   if (is_choosing(round)) return `${text.open_state} ${agents} ${text.isolated}`;
   const picks = choices_of(round), clients = clients_of(round);
@@ -264,7 +268,10 @@ function black_box(round, row_count) {
     notes: () => box.notes.length ? [make('ul', { class: 'notes' }, ...box.notes.map(note => make('li', {}, note.text === undefined
       ? make('a', { href: `${FILES}${box.address}/${note.path}`, target: '_blank', rel: 'noopener' }, note.title)
       : make('details', {}, make('summary', {}, note.title), make('div', {}, ...markdown(note.text))))))] : [make('p', { class: 'muted' }, text.no_notes)],
+    research: () => Object.keys(round.research || {}).length ? Object.entries(round.research).map(([client, study]) => study_part(round, client, study))
+      : [make('p', { class: 'muted' }, text.no_research)],
     changes: () => [
+      ...(box.is_edited_by_hand ? [make('p', {}, text.by_hand)] : []),
       ...(box.origin ? [make('p', {}, make('b', {}, `${text.origin}: `), box.origin)] : []),
       box.changes.length ? make('div', { class: 'changes' }, ...box.changes.filter(line => !line.startsWith('@@') && line.trim().length > 1).map(line =>
         make('p', { class: `change${line[0] === '+' ? ' is-added' : line[0] === '-' ? ' is-removed' : ''}` }, make('span', {}, line[0]), make('span', {}, ...inline(line.slice(1))))))
@@ -272,9 +279,26 @@ function black_box(round, row_count) {
   };
   return make('div', { class: 'box', style: `grid-row:2 / span ${row_count}` }, make('div', { class: 'box-inside' },
     make('div', { class: 'bar' }, arms.length > 1 ? choices(arms.map(arm => [arm, text[arm]]), state.arm, redraw('arm'), text.black_box) : null,
-      choices(['text', 'notes', 'changes'].map(part => [part, text[part]]), state.part, redraw('part'), text.black_box)),
+      choices(['text', 'notes', 'research', 'changes'].map(part => [part, text[part]]), state.part, redraw('part'), text.black_box)),
     make('div', { class: 'box-content', tabindex: '0' }, ...parts[state.part]())));
 }
+
+/** The study of one field: its note, the works by group with the evidence, the steps of its agent. */
+function study_part(round, client, study) {
+  const work_part = work => make('li', {}, make('a', { href: work.url, target: '_blank', rel: 'noopener' }, work.name),
+    make('span', { class: 'muted' }, ` ${text.found_in}: `), /^https?:/.test(work.found_in)
+      ? make('a', { href: work.found_in, target: '_blank', rel: 'noopener' }, new URL(work.found_in).hostname) : work.found_in);
+  return make('details', {}, make('summary', {}, make('b', {}, study.field)), make('div', {},
+    ...['best', 'ordinary'].flatMap(group => [make('h3', {}, text[group]), make('ul', {}, ...study.works.filter(work => work.group === group).map(work_part))]),
+    ...markdown(study.note.replace(/!\[[^\]]*\]\([^)]*\)/g, '')), pictures_of(`${FILES}rounds/${round.number}/research/${client}/`, study.note), steps_part(study.steps)));
+}
+
+function pictures_of(address, note) {
+  const pictures = [...note.matchAll(/!\[([^\]]*)\]\(<?([^)>]+)>?\)/g)];
+  return pictures.length ? make('div', { class: 'materials', tabindex: '0' }, ...pictures.map(([, name, file]) => make('img', { src: address + file, alt: name, loading: 'lazy' }))) : null;
+}
+
+const steps_part = steps => make('details', { class: 'small' }, make('summary', {}, text.steps(steps.length)), make('ol', { class: 'steps' }, ...steps.map(step => make('li', {}, step))));
 
 // ---- One client: input, then the results side by side
 
@@ -297,7 +321,8 @@ function draw_client() {
       const address = address_of(round, client, name) + content.result;
       return make('div', { class: 'result' }, make('div', { class: 'bar' }, make('h3', {}, caption(round, client, name, site)),
         make('a', { class: 'small', href: address, target: '_blank', rel: 'noopener' }, text.open)),
-      make('div', { class: 'stage' }, make('iframe', { src: address, title: `${name_of(brief)}, ${caption(round, client, name, site)}` })));
+      make('div', { class: 'stage' }, make('iframe', { src: address, title: `${name_of(brief)}, ${caption(round, client, name, site)}` })),
+      !is_choosing(round) && site.steps ? steps_part(site.steps) : null);
     })));
     if (is_choosing(round)) parts.push(make('div', { class: 'bar' }, make('b', {}, text.choose), choices(
       [...sites.map(([name]) => [name, text.prefer(name)]), ['equal', text.equal]], choices_of(round)[client], site => choose(client, site), text.choose)));
