@@ -23,7 +23,7 @@ Run `kulmine setup skip <key>` only on the user's word: it declines a part for t
 | `cloud` | [cloud-sessions.md](cloud-sessions.md) |
 | `maintenance` | The row on maintenance in [scheduled-tasks.md](scheduled-tasks.md). Without the tool `create_scheduled_task`, ask the user to type `/kulmine:config maintenance` in the Claude desktop app. |
 
-Write every missing file first, then ask all their open questions together with `kulmine:interviewing`. Commit the files, and give the user the address `kulmine review` prints, to approve them.
+Write every missing file first, then ask all their open questions together with `kulmine:scoping`. Commit the files, and give the user the address `kulmine review` prints, to approve them.
 
 ## User's work
 

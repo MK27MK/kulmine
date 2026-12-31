@@ -179,8 +179,8 @@
           "summary": "Asks two or more questions on one page, with a recommended answer for each.",
           "pieces": [
             {
-              "file": "skills/interviewing/SKILL.md",
-              "says": "Asks until nothing ambiguous is left. The finished interview is the spec."
+              "file": "skills/scoping/SKILL.md",
+              "says": "Aligns the agent with you before the work: goal, result, limits and decisions. It asks you only the points left open, and none with `no-questions`."
             },
             {
               "file": "hooks/chat/limit_questions.py",
