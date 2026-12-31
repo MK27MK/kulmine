@@ -68,7 +68,7 @@ The desktop app follows every update of kulmine by itself:
 
 The dock, in the middle at the bottom of the window, leads to the four sections of the project:
 
-- **Pages** shows the project's kulmine pages as cards, which you open, rename or delete.
+- **Pages** shows the project's kulmine pages as cards, which you open, pin before the others, rename or delete.
 - **Context** holds the project context (docs, decisions and every other markdown file outside the harness files) in a folder tree on the left and the open file on the right, for you to approve, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms, and the Search tab (⇧⌘F) lists every passage of their text with the words you type. One press closes or opens all the folders.
 - **KB** is your knowledge base (KB), the folder of notes you and the agent share.
 - **Architecture** holds your project's harness files in the same tree on the left, with the open file on the right. Its map shows the layers of kulmine, each file at its part and at the moment of a session in which it acts, and has [the switches](#switches) that disable them. The Rules view of the map lists the rules the hooks hold the agent to, each with an id, as a linter does: which hook checks it and whether it is on in your project. The Setup view lists the parts to set up, each with its state and its button. Open a harness file to approve it, compare it with the text you approved, comment on it, disable a part or delete the file.

@@ -265,6 +265,32 @@ class WebApp(AppCase):
         self.assertEqual([entry["path"] for entry in response_body["pages"]], ["plan/checkout.html"])
         self.assertTrue(page.exists())
 
+    def test_the_pinned_pages_come_first_and_keep_their_pin(self) -> None:
+        def listed(response_body: dict) -> list[tuple[str, bool]]:
+            return [(page["path"], page["is_pinned"]) for page in response_body["pages"]]
+
+        def pin(path: str, is_pinned: bool = True) -> list[tuple[str, bool]]:
+            status, response_body = self.post("/api/pages/pin", {"path": path, "is_pinned": is_pinned})
+            self.assertEqual((status, response_body["correction"]), (200, ""))
+            return listed(response_body)
+
+        pages_folder = self.root / ".kulmine" / "pages"
+        for age_seconds, name in enumerate(("new", "middle", "old")):
+            page = pages_folder / f"{name}.html"
+            page.write_text(f"<!doctype html><title>{name}</title>")
+            os.utime(page, (2_000_000_000 - age_seconds,) * 2)
+        plan = "plan/checkout.html"
+        self.assertEqual(pin("old.html"), [("old.html", True), ("new.html", False), ("middle.html", False), (plan, False)])
+        both_pinned = [("middle.html", True), ("old.html", True), ("new.html", False), (plan, False)]
+        self.assertEqual(pin("middle.html"), both_pinned)
+        self.assertEqual(listed(self.post("/api/pages/rename", {"path": "old.html", "title": "Oldest"})[1]), both_pinned)
+        self.post("/api/pages/delete", {"path": "old.html"})
+        self.assertEqual(listed(self.post("/api/pages/restore", {"path": "old.html"})[1]), both_pinned)
+        self.assertEqual(listed(json.loads(self.get("/api/pages")[1])), both_pinned)
+        self.assertEqual([page["path"] for page in webapp.pages(self.root)][:3], ["new.html", "middle.html", "old.html"])
+        self.assertEqual(pin("old.html", is_pinned=False)[0:2], [("middle.html", True), ("new.html", False)])
+        self.assertEqual(self.post("/api/pages/pin", {"path": "../../.git/config", "is_pinned": True})[0], 404)
+
     def test_a_page_git_ignores_shows_beside_a_page_of_the_same_name(self) -> None:
         local_page = self.root / ".kulmine" / "local" / "plan" / "checkout.html"
         local_page.parent.mkdir(parents=True)
