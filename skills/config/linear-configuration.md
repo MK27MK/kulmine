@@ -9,8 +9,8 @@ kulmine gives each project its own MCP server, `linear-<workspace>`, since the c
 
 The user creates the credential in a form. Open it for them:
 
-- `kulmine open 'settings#linear' --open` connects the project to a team.
-- `kulmine open 'settings#linear_sign_in' --open` signs this computer in to the project's workspace, as `kulmine linear` does in a terminal.
+- `kulmine open 'architecture#setup/linear' --open` connects the project to a team.
+- `kulmine open 'architecture#setup/linear_sign_in' --open` signs this computer in to the project's workspace, as `kulmine linear` does in a terminal.
 
 ## Your steps
 

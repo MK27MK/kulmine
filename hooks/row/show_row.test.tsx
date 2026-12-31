@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import type { RowState, SessionAnswer, SetupStep } from '../../types'
+import type { ModuleFile, RowState, SessionAnswer, SetupStep } from '../../types'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const NO_COMMENTS = { pages: 0, context: 0, glossary: 0, sessions: 0 }
@@ -9,7 +9,7 @@ const PROJECT_STEP: SetupStep = {
   key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:config project', reason: '', nOfStepsLeft: 2,
 }
 const LINEAR_STEP: SetupStep = {
-  key: 'linear', words: 'Connect Linear', screen: '/settings#linear', request: '', reason: '', nOfStepsLeft: 1,
+  key: 'linear', words: 'Connect Linear', screen: '/architecture#setup/linear', request: '', reason: '', nOfStepsLeft: 1,
 }
 const SECURITY_PART: SetupStep = {
   key: 'security', words: 'Write SECURITY.md', screen: '', request: '/kulmine:config security',
@@ -31,7 +31,7 @@ type CommandEnd = { exitCode: number; stdout: string; stderr?: string }
 // where a pane takes it while the box is empty. The stand-in for the script leaves out the skipped steps.
 const engine = async ($: any, on: any, row: Project, { draft = '' as string | null, commandEnd = { exitCode: 0, stdout: '' } as CommandEnd, laterStep = null as SetupStep | null, selected = '', isPromptFocused = false } = {}) => {
   const clock = mock.clock(on)
-  const project = { row }
+  const project = { row, disabledModules: [] as ModuleFile[] }
   const seen = { commands: [] as string[], draft, toasts: [] as string[], comments: [] as string[], openPane: '' }
   const skippedKeys = new Set<string>()
   on('session.start', (_: any, start: any) => ({ cwd: start.cwd }))
@@ -55,7 +55,8 @@ const engine = async ($: any, on: any, row: Project, { draft = '' as string | nu
       return { value: { stderr: '', ...commandEnd } }
     }
     const nextStep = [project.row?.nextStep, laterStep].find(step => step && !skippedKeys.has(step.key)) ?? null
-    return { value: { exitCode: 0, stdout: project.row ? JSON.stringify({ ...project.row, nextStep }) : '', stderr: '' } }
+    const interfaceState = { disabledModules: project.disabledModules, row: project.row && { ...project.row, nextStep } }
+    return { value: { exitCode: 0, stdout: JSON.stringify(interfaceState), stderr: '' } }
   })
   on('ui.selection', () => ({ value: selected ? { text: selected, requestId: 'r1' } : undefined }))
   on('ui.focus', { plugin: '*' }, (_: any, move: any) => {
@@ -146,7 +147,7 @@ for (const surface of SURFACES) {
     const ui = await mount($, surface)
     expect(await textOf(ui)).toContain('1 step left')
     await ui.press({ key: 'next-step' })
-    expect(seen.commands).toEqual(['open settings#linear --open'])
+    expect(seen.commands).toEqual(['open architecture#setup/linear --open'])
     expect(seen.draft).toBe('')
     await ui.unmount()
   })
@@ -322,6 +323,52 @@ test('the row follows the comments while the session is open', async ($: any, on
   await clock.advance(20_000)
   expect(await ui.find({ key: 'answer-comments' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('a module the project disables leaves an open session with the next refresh, and comes back', async ($: any, on: any) => {
+  const { clock, project } = await engine($, on, { ...withComments({ pages: 1 }), nextStep: LINEAR_STEP })
+  const ui = await mount($, 'desktop')
+  const shownKeys = async () => {
+    const keys = ['open-app', 'next-step', 'answer-comments', 'comment']
+    const buttons = await Promise.all(keys.map(key => ui.find({ key })))
+    return keys.filter((_, position) => buttons[position])
+  }
+  const disable = async (...files: ModuleFile[]) => {
+    project.disabledModules = files
+    await clock.advance(20_000)
+  }
+  await disable('hooks/row/show_row.tsx')
+  expect(await shownKeys()).toEqual(['comment'])
+  await disable('hooks/row/comment_on_reply.tsx')
+  expect(await shownKeys()).toEqual(['open-app', 'next-step', 'answer-comments'])
+  await disable()
+  expect(await shownKeys()).toEqual(['open-app', 'next-step', 'answer-comments', 'comment'])
+  await ui.unmount()
+})
+
+test('the chat shows every text while the project has the module that hides them disabled', async ($: any, on: any) => {
+  on('ui.render', { component: 'AssistantMessage' }, ($: any, reply: any) => {
+    const { Text } = $.ui.resolve(reply)
+    return <Text>{reply.props.text}</Text>
+  })
+  const { clock, project } = await engine($, on, ROW)
+  await $.turn.start({ turnId: 'turn', text: 'go' })
+  for (const index of [1, 2]) {
+    for await (const _ of $.turn.step({ turnId: 'turn', index, model: 'opus', messageCount: 1 })) void _
+  }
+  await $.turn.complete({ turnId: 'turn', reason: 'answer', answer: REPLIES[2], durationMs: 1 })
+  const textBetweenTools = await $.ui.mount({
+    plugin: 'kulmine', component: 'AssistantMessage', surface: 'desktop', requestId: 'm1', props: { text: REPLIES[1], isFirstOfReply: true },
+  })
+  const isShown = async () => (await textBetweenTools.findAll({ type: 'Text' })).length > 0
+  expect(await isShown()).toBe(false)
+  project.disabledModules = ['hooks/chat/hide_text_between_tools.tsx']
+  await clock.advance(20_000)
+  expect(await isShown()).toBe(true)
+  project.disabledModules = []
+  await clock.advance(20_000)
+  expect(await isShown()).toBe(false)
+  await textBetweenTools.unmount()
 })
 
 test('a phone gets no button for an app it cannot reach', async ($: any, on: any) => {

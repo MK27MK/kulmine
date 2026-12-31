@@ -26,6 +26,7 @@ import kb  # noqa: E402
 import linear_headers  # noqa: E402
 import personal_data  # noqa: E402
 import settings  # noqa: E402
+import switches  # noqa: E402
 
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.com",
                 "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.com"}
@@ -282,7 +283,7 @@ class States(OnAThrowawayComputer):
         self.assertEqual(self.statuses()["cloud"], NOT_NEEDED)
 
     def test_the_desktop_app_is_there_once_installed_on_a_mac(self) -> None:
-        self.assertEqual(self.action("desktop"), {"words": "Install the app", "screen": "/settings#desktop", "request": ""})
+        self.assertEqual(self.action("desktop"), {"words": "Install the app", "screen": "/architecture#setup/desktop", "request": ""})
         self.install_app()
         self.assertEqual(self.states()["desktop"], setup.State(READY, str(self.applications / desktop.APP_NAME)))
         self.assertEqual(self.action("desktop")["words"], "")
@@ -293,7 +294,7 @@ class States(OnAThrowawayComputer):
         self.assertEqual(self.states()["private_words"].status, MISSING)
         personal_data.change_words(["Acme", "Borealis"])
         self.assertEqual(self.states()["private_words"], setup.State(READY, "2 names on your list"))
-        settings.choose(self.root, "push_check", settings.OFF)
+        switches.turn(self.root, "push_check", is_on=False)
         self.assertEqual(self.states()["private_words"].status, NOT_NEEDED)
 
     def test_the_backup_misses_the_first_piece_the_notes_lack(self) -> None:
@@ -359,7 +360,7 @@ class NextStep(OnAThrowawayComputer):
         self.set_up_project()
         self.assertEqual((self.next_step()["key"], self.next_action()["screen"]), ("kb", "/kb#settings"))
         self.run_command("skip", "kb")
-        self.assertEqual((self.next_step()["key"], self.next_action()["screen"]), ("linear_sign_in", "/settings#linear_sign_in"))
+        self.assertEqual((self.next_step()["key"], self.next_action()["screen"]), ("linear_sign_in", "/architecture#setup/linear_sign_in"))
 
     def test_a_ready_project_gets_a_suggestion_with_its_reason_until_the_user_declines_it(self) -> None:
         self.write("web/Login.tsx", "export const Login = () => null")
@@ -441,8 +442,8 @@ class Command(OnAThrowawayComputer):
         self.assertIn("KB backup", self.run_command("--all")[1])
 
     def test_the_terminal_names_the_command_that_opens_a_screen(self) -> None:
-        self.assertEqual(setup.way_to(setup.Action("Connect Linear", "/settings#linear")),
-                         "Open its screen: kulmine open 'settings#linear'")
+        self.assertEqual(setup.way_to(setup.Action("Connect Linear", "/architecture#setup/linear")),
+                         "Open its screen: kulmine open 'architecture#setup/linear'")
 
     def test_a_program_reads_every_part_with_its_state(self) -> None:
         listed_parts = json.loads(self.run_command("--json")[1])["parts"]

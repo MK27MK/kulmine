@@ -1,5 +1,5 @@
 {
-  "description": "kulmine: gives each session its rules, languages, issue tracker and the notes of the user's KB. Blocks writes to the user's branch of the KB and to approvals, two or more questions in the chat, a page without its terms and a scheduled task that does more than invoke a skill. Records the session behind each commit and keeps personal data out of public pushes.",
+  "description": "kulmine: gives each session its rules, languages, issue tracker and the notes of the user's KB. Blocks writes to the user's branch of the KB and to approvals, two or more questions in the chat, a page without its terms, a scheduled task that does more than invoke a skill and the pieces of kulmine the user disabled. Records the session behind each commit and keeps personal data out of public pushes.",
   "modules": [
     "./modules.tsx"
   ],
@@ -135,6 +135,11 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\"",
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"guides/inject_guides.py\" chat writing",
+            "timeout": 5
           }
         ]
       },
@@ -148,7 +153,51 @@
         ]
       }
     ],
+    "UserPromptExpansion": [
+      {
+        "matcher": "^kulmine:",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"disabled/block_disabled_pieces.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
+      {
+        "matcher": "Skill|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"disabled/block_disabled_pieces.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Read(//**/skills/**)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"disabled/block_disabled_pieces.py\"",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*skills/*)",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.py\" \"disabled/block_disabled_pieces.py\"",
+            "timeout": 5
+          }
+        ]
+      },
       {
         "matcher": "Edit|Write|Bash",
         "hooks": [

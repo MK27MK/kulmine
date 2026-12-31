@@ -18,6 +18,7 @@ sys.path.insert(0, str(HERE))
 import architecture  # noqa: E402
 import hook_rules  # noqa: E402
 import settings  # noqa: E402
+import switches  # noqa: E402
 
 PLUGIN = architecture.PLUGIN
 # The verbs a hook's name starts with. A new hook may add its own, in the imperative.
@@ -44,10 +45,13 @@ class Architecture(unittest.TestCase):
         self.pieces = [piece for part in self.parts for piece in part["pieces"]]
 
     def part(self, key: str) -> dict:
-        """The part of the setting `key`, as the project has it now."""
-        words = [part.get("setting") for layer in self.words["layers"] for part in layer["parts"]]
-        parts = [part for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]]
-        return parts[words.index(key)]
+        """The part with the switch `key`, as the project has it now."""
+        return next(part for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"] if part["switch"]["key"] == key)
+
+    def piece(self, file: str) -> dict:
+        """The piece `file`, as the project has it now."""
+        return next(piece for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"] for piece in part["pieces"]
+                    if piece["file"] == file)
 
     def moments(self, file: str) -> dict[str, list[str]]:
         """The moments the piece `file` acts in, with the tools it waits for in each."""
@@ -98,32 +102,66 @@ class Architecture(unittest.TestCase):
         self.assertEqual(self.moments("skills/critique/SKILL.md"), {"UserPromptSubmit": []})
         self.assertEqual(self.moments("skills/pages/SKILL.md"), {"Tool": []})
 
-    def test_the_layers_and_the_settings_are_those_of_the_settings_screen(self) -> None:
-        self.assertEqual([layer["name"] for layer in self.map["layers"]], list(settings.LAYERS))
-        for layer in self.words["layers"]:
-            keys = [part["setting"] for part in layer["parts"] if "setting" in part]
-            self.assertEqual(sorted(keys), sorted(setting.key for setting in settings.SETTINGS if setting.layer == layer["name"]))
+    def test_every_node_of_the_map_has_a_key_of_its_own_that_no_earlier_setting_had(self) -> None:
+        """A key an earlier version of kulmine wrote in a project's file would give the old choice a new meaning."""
+        layers = self.words["layers"]
+        keys = [node["key"] for node in (*layers, *(part for layer in layers for part in layer["parts"]))]
+        self.assertEqual(len(set(keys)), len(keys))
+        first_switches = {"kb_notes", "writing_checks", "commits", "commit_notes", "push_check"}
+        self.assertLessEqual(first_switches, set(keys))
+        for key in set(keys) - first_switches:
+            self.assertRegex(key, r"^(layer|part):[a-z-]+$")
 
-    def test_a_part_with_a_setting_says_what_the_settings_screen_says(self) -> None:
-        for key, setting in settings.SETTING_BY_KEY.items():
-            with self.subTest(key):
-                part = self.part(key)
-                self.assertEqual((part["name"], part["summary"]), (setting.label, setting.description))
-        for words in (part for layer in self.words["layers"] for part in layer["parts"]):
-            self.assertEqual({"setting", "name", "summary"} & set(words),
-                             {"setting"} if "setting" in words else {"name", "summary"})
+    def test_each_option_of_a_part_says_what_it_does(self) -> None:
+        self.assertEqual({part["setting"] for layer in self.words["layers"] for part in layer["parts"] if "setting" in part},
+                         set(settings.SETTING_BY_KEY))
+        settings.choose(self.root, "manual_steps", "always")
+        setting = self.part("part:manual-steps")["setting"]
+        self.assertEqual((setting["key"], setting["option"]), ("manual_steps", "always"))
+        self.assertEqual([option["option"] for option in setting["options"]], ["never", "adaptive", "always"])
+        self.assertTrue(all(option["label"] and option["description"] for option in setting["options"]))
 
-    def test_each_file_of_a_setting_is_in_its_part_or_shows_off_with_it(self) -> None:
-        for setting in settings.SETTINGS:
-            for option in (settings.OFF, setting.default):
-                # An environment switch turns off most settings, and the project's choice the others.
-                if not setting.switch:
-                    settings.choose(self.root, setting.key, option)
-                with mock.patch.dict(os.environ, {setting.switch: option} if setting.switch else {}):
-                    pieces = [piece for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]
-                              for piece in part["pieces"] if set(piece["files"]) & set(setting.files)]
-                    self.assertTrue(pieces, setting.key)
-                    self.assertEqual({piece["is_off"] for piece in pieces}, {option == settings.OFF}, setting.key)
+    def test_every_piece_has_a_switch_or_the_reason_why_it_has_none(self) -> None:
+        for piece in self.pieces:
+            with self.subTest(piece["file"]):
+                self.assertNotEqual(bool(piece["switch"]), bool(piece["always_on"]))
+                # The words for a kind say the loss of a guide or a skill, next to the words on its job, and of no other file.
+                self.assertTrue(piece["always_on"] or piece["off_says"])
+                self.assertFalse(piece["kind"] == "guide" and not piece["file"].startswith("rules/") and piece["off_says"] == self.words["off"]["guide"])
+        self.assertEqual({piece["file"] for piece in self.pieces if piece["always_on"]},
+                         {"hooks/guides/inject_guides.py", "hooks/disabled/block_disabled_pieces.py"})
+
+    def test_the_only_piece_of_a_part_shares_its_switch(self) -> None:
+        for part in self.parts:
+            for piece in filter(lambda piece: piece["switch"], part["pieces"]):
+                self.assertEqual(piece["switch"]["key"], part["switch"]["key"] if len(part["pieces"]) == 1 else piece["file"])
+
+    def test_the_time_a_change_counts_from_follows_the_way_each_kind_reaches_a_session(self) -> None:
+        for file, effect in (
+                ("hooks/kb/deny_kb_writes.py", "call"), ("hooks/git/note_commits.py", "call"), ("hooks/kb/search_kb.py", "message"),
+                ("hooks/kb/show_kb_skills.py", "start"), ("hooks/kb/open_cloud_kb.py", "start"), ("hooks/git/install_push_check.py", "push"),
+                ("rules/judgment.md", "message"), ("skills/pages/SKILL.md", "use"), ("skills/config/issues.md", "use"),
+                ("agents/verifier.md", "use"), ("hooks/row/show_row.tsx", "interface")):
+            self.assertEqual(self.piece(file)["effect"], effect, file)
+        effect_ids = [effect["id"] for effect in self.map["effects"]]
+        self.assertLessEqual({piece["effect"] for piece in self.pieces}, set(effect_ids))
+        self.assertEqual(effect_ids[-1], "start", "the latest comes last: the toast of a group names it")
+
+    def test_the_map_shows_the_state_of_each_switch_and_its_cause(self) -> None:
+        switches.turn(self.root, "part:chat", is_on=False)
+        replies = self.piece("rules/replies.md")
+        self.assertEqual((replies["is_off"], replies["switch"]["is_on"], replies["switch"]["off_with"]), (True, False, "part:chat"))
+        self.assertFalse(self.part("part:chat")["switch"]["is_on"])
+        self.assertTrue(self.piece("skills/pages/SKILL.md")["switch"]["is_on"])
+        with mock.patch.dict(os.environ, {"KULMINE_STYLE": "off"}):
+            self.assertEqual(self.piece("rules/writing.md")["switch"]["variable"], "KULMINE_STYLE")
+
+    def test_the_map_names_the_pieces_that_stay_off_after_enable_all(self) -> None:
+        self.assertEqual(self.map["stays_off"], [])
+        for key in ("skills/config/SKILL.md", "all"):
+            switches.turn(self.root, key, is_on=False)
+        self.assertEqual(set(architecture.snapshot(self.root)["stays_off"]), {
+            "skills/config/SKILL.md", "skills/config/issues.md", "skills/config/project-files.md", "skills/config/cloud-sessions.md"})
 
     def test_the_story_uses_pieces_in_the_moments_they_act_in(self) -> None:
         for step in self.map["story"]["steps"]:
@@ -135,11 +173,6 @@ class Architecture(unittest.TestCase):
 
     def test_each_moment_has_the_words_that_follow_when_beside_a_file(self) -> None:
         self.assertEqual([moment["name"] for moment in self.map["moments"] if not moment.get("when")], [])
-
-    def test_a_guide_goes_off_with_the_part_it_serves(self) -> None:
-        settings.choose(self.root, "kb_notes", "off")
-        self.assertEqual({piece["file"]: piece["is_off"] for piece in self.part("kb_notes")["pieces"]},
-                         {"hooks/kb/search_kb.py": True, "hooks/kb/show_kb_skills.py": True, "rules/kb.md": True})
 
     def rules(self) -> dict[str, dict]:
         """Each rule on the map, by its id, as the project has it now."""
@@ -156,30 +189,20 @@ class Architecture(unittest.TestCase):
         for rule_id, files in (
                 ("CHAT002", ["hooks/chat/limit_questions.py"]), ("PUSH001", ["hooks/git/install_push_check.py"]),
                 ("APPROVAL001", ["hooks/context/deny_approval_writes.py"]), ("KB019", ["hooks/kb/deny_kb_writes.py"]),
-                ("TASK001", ["hooks/schedules/require_skill_invocation.py"])):
+                ("TASK001", ["hooks/schedules/require_skill_invocation.py"]), ("OFF001", ["hooks/disabled/block_disabled_pieces.py"])):
             with self.subTest(rule_id):
                 self.assertEqual([check["file"] for check in rules[rule_id]["checks"]], files)
                 self.assertEqual(rules[rule_id]["told_by"], files[0])
         self.assertEqual((rules["PUSH001"]["path"], rules["PUSH001"]["section"]), ("rules/git.md", "Git › Pushes"))
 
-    def test_a_rule_is_off_once_the_project_turned_off_each_of_its_checks(self) -> None:
+    def test_a_rule_is_off_once_the_project_disabled_each_of_its_checks(self) -> None:
         def ids_off() -> set[str]:
             return {rule_id for rule_id, rule in self.rules().items() if rule["is_off"]}
         self.assertEqual(ids_off(), set())
-        settings.choose(self.root, "push_check", "off")
+        switches.turn(self.root, "push_check", is_on=False)
         self.assertEqual(ids_off(), {"PUSH001", "PUSH002"})
-        settings.choose(self.root, "kb_notes", "off")
+        switches.turn(self.root, "kb_notes", is_on=False)
         self.assertEqual(ids_off(), {"PUSH001", "PUSH002", "KB020", "KB021", "KB022"})
-
-    def test_a_part_the_project_turned_off_shows_off(self) -> None:
-        settings.choose(self.root, "writing_checks", "off")
-        self.assertTrue(self.part("writing_checks")["is_off"])
-        self.assertFalse(self.part("commits")["is_off"])
-        # The harness files are a part of their own, whose hook the writing rules turn off.
-        harness_files = next(part for layer in architecture.snapshot(self.root)["layers"] for part in layer["parts"]
-                             if part["name"] == "Harness files")
-        self.assertFalse(harness_files["is_off"])
-        self.assertTrue(harness_files["pieces"][0]["is_off"])
 
 
 class HarnessFilesOnTheMap(unittest.TestCase):

@@ -1,4 +1,4 @@
-// The parts of kulmine on the Settings screen: the next step on top, then the project's parts and the user's, each with its state
+// The parts of kulmine to set up, on the Architecture screen: the next step on top, then the project's parts and the user's, each with its state
 // and its action. The states and the words come from `setup.py`, the source of the row above the prompt and of the terminal too.
 import {escapeHtml, iconHTML, rich} from "/actions.js";
 import {plural} from "/tree.js";
@@ -39,7 +39,7 @@ function nextHTML({next, suggestion}) {
 function partHTML({key, name, benefit, status, detail, action, is_skipped: isSkipped}) {
   const {word, icon} = MARK_BY_STATUS[status], isDone = status === "ready", isSet = isDone || status === "written";
   const explanation = isSet ? detail : isSkipped ? `Skipped. ${benefit}` : benefit;
-  return `<div class="part to-set-up" data-part="${key}"><span class="mark-of-state is-${status}" role="img" aria-label="${word}">${icon ? iconHTML(icon) : ""}</span>
+  return `<div class="setup-row" data-part="${key}"><span class="mark-of-state is-${status}" role="img" aria-label="${word}">${icon ? iconHTML(icon) : ""}</span>
     <div><h3>${escapeHtml(name)}</h3><p>${rich(explanation)}</p></div><div class="control">${actionHTML(action, isDone || isSkipped ? "quiet" : "", name)}</div></div>`;
 }
 
@@ -47,7 +47,7 @@ function partHTML({key, name, benefit, status, detail, action, is_skipped: isSki
 function uncommittedHTML({files, request, link}) {
   if (!files.length) return "";
   const names = files.map(file => `\`${file}\``).join(", ");
-  return `<div class="part to-set-up"><span></span><div><h3>${plural(files.length, "file")} to commit</h3><p>${rich(names)}</p></div>
+  return `<div class="setup-row"><span></span><div><h3>${plural(files.length, "file")} to commit</h3><p>${rich(names)}</p></div>
     <div class="control">${actionHTML({words: "Commit", link, request}, "", plural(files.length, "file"))}</div></div>`;
 }
 
@@ -55,7 +55,7 @@ export function setupHTML(setup) {
   const groups = OWNERS.map(({owner, title, whose, icon}) => {
     const parts = setup.parts.filter(part => part.owner === owner && MARK_BY_STATUS[part.status]);
     return parts.length ? `<section aria-label="${title}"><h2>${iconHTML(icon)}${title}</h2><p class="whose">${whose}</p>
-      <div class="parts">${parts.map(partHTML).join("")}${owner === "project" ? uncommittedHTML(setup.uncommitted) : ""}</div></section>` : "";
+      <div class="setup-rows">${parts.map(partHTML).join("")}${owner === "project" ? uncommittedHTML(setup.uncommitted) : ""}</div></section>` : "";
   });
   return nextHTML(setup) + groups.join("");
 }

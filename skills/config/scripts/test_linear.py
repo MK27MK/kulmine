@@ -186,13 +186,21 @@ class StatusTest(unittest.TestCase):
             self.assertIn("`mcp__linear-acme__*`", linear.status(root))
             self.assertIn("Load the `kulmine:config` skill", linear.status(root))
 
+    def test_leaves_out_the_rules_on_issues_the_project_disabled(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={"acme": "k"}):
+            root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
+                           mcp={"mcpServers": {"linear-acme": {}}})
+            linear.switches.turn(root, "skills/config/issues.md", is_on=False)
+            self.assertIn("`mcp__linear-acme__*`", linear.status(root))
+            self.assertNotIn("issues.md", linear.status(root))
+
     def test_asks_to_connect_when_the_key_or_the_server_is_missing(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={}):
             root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
                            mcp={"mcpServers": {"linear-acme": {}}})
-            self.assertIn("`kulmine open 'settings#linear_sign_in' --open`", linear.status(root))
+            self.assertIn("`kulmine open 'architecture#setup/linear_sign_in' --open`", linear.status(root))
             (root / ".kulmine/config.json").write_text(json.dumps({"tracker": {"kind": "linear", "team": "ENG"}}))
-            self.assertIn("`kulmine open 'settings#linear' --open`", linear.status(root))
+            self.assertIn("`kulmine open 'architecture#setup/linear' --open`", linear.status(root))
             self.assertIn("Load the `kulmine:config` skill", linear.status(root))
 
     def test_a_cloud_session_gets_the_workspace_and_no_command_to_run(self):

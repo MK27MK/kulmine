@@ -70,6 +70,7 @@ The texts follow `@rules/writing.md`.
 
 - Name in `label` the thing a tool acts on, as in "Delete Cart": a screen reader reads the tools without the rows around them.
 - Take the controls from `@app/workspace.css`, and the toast, the tooltip and the side panel from `@app/shared.js`. The pages under `/pages/` use the second file too.
+- Draw a choice between on and off as a switch, `.switch`, and one with more options as a button with the name of the current one, `.state`, whose press goes to the next. The card of `@app/architecture_switches.js` beside them describes each option and says from when a press counts. It opens under the pointer, with the focus, or at the first tap of a finger, which changes nothing.
 - Give every change an Undo, with `Changes` of `@app/changes.js`, in place of a question before it.
 - Draw the HTML of a markdown file as GitHub draws it. Show a hidden comment or a script, too, as one muted, expandable line: GitHub hides them, and an agent reads them.
 

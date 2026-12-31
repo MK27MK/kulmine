@@ -1,4 +1,4 @@
-// The pieces of the forms that set up a part of kulmine, on the Settings screen and on the KB screen (knowledge base). Their
+// The pieces of the forms that set up a part of kulmine, on the Architecture screen and on the KB screen (knowledge base). Their
 // styles are in `workspace.css`, under `.setup-form`.
 import {escapeHtml, iconHTML, rich} from "/actions.js";
 

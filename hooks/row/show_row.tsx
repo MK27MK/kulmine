@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderInput, Timer } from 'claude-code'
 
-import type { CommentPlace, RowState } from '../../types'
+import type { CommentPlace, InterfaceState, RowState } from '../../types'
 import { addToPrompt } from './add_to_prompt'
-import { COMMENT_PANE, closeField,drawCommentButton, drawCommentField } from './comment_on_reply'
+import { COMMENT_PANE, closeField, drawCommentButton, drawCommentField } from './comment_on_reply'
+import { isModuleDisabled, takeDisabledModules } from './disabled_modules'
 import { drawStep, endUndo } from './propose_step'
 import { drawAnswer, drawAnswersButton } from './read_answers'
 import { openApp } from './run_kulmine'
@@ -11,10 +12,11 @@ import { openApp } from './run_kulmine'
 // kulmine's row above the prompt, in every project under git: a button that opens the web app, the next step of the setup, a
 // button that comments on a reply of the agent, one that asks the agent to answer the user's comments and one that shows the
 // answers. The field for a comment and an answer open under the row. It has the look of
-// the web app: black, white and grey, one main button, the secondary text muted.
+// the web app: black, white and grey, one main button, the secondary text muted. The project may disable this module and keep the
+// comments of `comment_on_reply.tsx`, or the other way round: the row then has the controls of the one that is on.
 
-// The content of the row, from `row_state.py`. Null where there is no row: outside a repository, or where the script
-// can't run. A write draws the row again, and nothing else.
+// The content of the row, from `row_state.py`. Null where there is no row, and where the script can't run. A write draws the row
+// again, and nothing else.
 const rowState = atom({ plugin: 'kulmine', key: 'rowState' } as const, null as RowState | null)
 
 // How often the session looks for new comments and for a finished step: the user acts in the browser, and no event tells the
@@ -37,13 +39,13 @@ const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width=
 @media (prefers-color-scheme:dark){path{stroke:#ebebeb}}</style>
 <path d="m2.5 17 6-10.5 4 7M10 17l7-12 4.5 12M4 20.5h16"/></svg>`
 
-async function readRowState($: EngineInterface): Promise<RowState | null> {
+async function readInterfaceState($: EngineInterface): Promise<InterfaceState | null> {
   try {
     const { stdout } = await $.process.run(
       ['python3', `${$.plugin.root}/hooks/run_hook.py`, 'row/row_state.py'],
       { env: await $.process.hookEnv() },
     )
-    return stdout ? JSON.parse(stdout) : null
+    return JSON.parse(stdout)
   } catch {
     return null
   }
@@ -55,9 +57,11 @@ let refreshTimer: Timer | null = null
 async function refreshRow($: EngineInterface) {
   nOfRefreshes += 1
   const refreshNumber = nOfRefreshes
-  const newRowState = await readRowState($)
+  const interfaceState = await readInterfaceState($)
   // A refresh that started later, such as the one after a press of a button, has newer data.
   if (refreshNumber !== nOfRefreshes) return
+  if (interfaceState) await takeDisabledModules($, interfaceState.disabledModules)
+  const newRowState = interfaceState?.row ?? null
   if (JSON.stringify(newRowState) === JSON.stringify(await read($, rowState))) return
   await update($, rowState, () => newRowState).catch(() => undefined)
 }
@@ -106,15 +110,17 @@ export const register: Register = on => {
     const refresh = () => refreshRow($)
     const places = (Object.keys(NAME_BY_PLACE) as CommentPlace[]).filter(place => nOfCommentsByPlace[place])
     const nOfComments = places.reduce((sum, place) => sum + nOfCommentsByPlace[place], 0)
+    const isRowOn = !(await isModuleDisabled($, 'hooks/row/show_row.tsx'))
+    const isCommentOn = !(await isModuleDisabled($, 'hooks/row/comment_on_reply.tsx'))
     const requestForAnswers = `Answer the comments I left on ${places.map(place => NAME_BY_PLACE[place]).join(' and on ')}.`
 
     // A narrow window takes the controls to a second line.
     const row = (
       <Box key="kulmine-row" flexWrap="wrap" alignItems="center" columnGap={1}>
-        {drawOpenButton($, renderEvent)}
-        {await drawStep($, renderEvent, nextStep, isNarrow, refresh)}
-        {drawCommentButton($, renderEvent)}
-        {nOfComments > 0 && (
+        {isRowOn && drawOpenButton($, renderEvent)}
+        {isRowOn && (await drawStep($, renderEvent, nextStep, isNarrow, refresh))}
+        {isCommentOn && drawCommentButton($, renderEvent)}
+        {isRowOn && nOfComments > 0 && (
           <Button
             key="answer-comments"
             hotkey="c"
@@ -125,7 +131,7 @@ export const register: Register = on => {
         {drawAnswersButton($, renderEvent, answers)}
       </Box>
     )
-    const commentField = await drawCommentField($, renderEvent, refresh)
+    const commentField = isCommentOn && (await drawCommentField($, renderEvent, refresh))
     const answer = await drawAnswer($, renderEvent, answers, refresh)
     if (!commentField && !answer) return row
     return (

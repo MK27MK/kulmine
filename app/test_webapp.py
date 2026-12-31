@@ -12,6 +12,7 @@ _os.environ["KULMINE_CACHE"] = _CACHE.name
 
 import contextlib
 import http.server
+import io
 import json
 import os
 import re
@@ -90,7 +91,7 @@ class AppCase(unittest.TestCase):
 class WebApp(AppCase):
     def test_every_screen_is_served_with_the_navigation(self) -> None:
         for screen, title in [("/", "Pages"), ("/context", "Context"), ("/glossary", "Context"), ("/kb", "KB"),
-                              ("/architecture", "Architecture"), ("/settings", "Settings"), ("/review", "Context"),
+                              ("/architecture", "Architecture"), ("/settings", "Architecture"), ("/review", "Context"),
                               ("/vault", "KB"), ("/flow", "Architecture")]:
             status, page = self.get(screen)
             self.assertEqual(status, 200, screen)
@@ -178,34 +179,42 @@ class WebApp(AppCase):
                          {"plan/checkout.html": "plan", "domain-expansion/sharpe.html": "self-improvement"})
         self.assertEqual(self.get("/pages/domain-expansion/sharpe.html")[0], 200)
 
-    def test_the_architecture_shows_a_part_turned_off_in_the_settings(self) -> None:
-        def commits() -> dict:
-            layers = json.loads(self.get("/api/architecture")[1])["layers"]
-            return next(part for layer in layers for part in layer["parts"] if part["name"] == "Commits")
-
-        self.assertEqual((commits()["is_off"], commits()["choice"]), (False, "On"))
-        self.post("/api/settings", {"key": "commits", "option": "off"})
-        self.assertTrue(commits()["is_off"])
-
-    def test_the_settings_screen_reads_and_writes_the_projects_choices(self) -> None:
-        def choice_by_key(answer: dict) -> dict:
-            return {setting["key"]: setting["choice"] for layer in answer["layers"] for setting in layer["settings"]}
-
+    def test_the_architecture_turns_the_pieces_of_kulmine_on_and_off(self) -> None:
         config = self.root / ".kulmine" / "config.json"
         config.write_text('{"language": "it"}')
-        self.assertEqual(choice_by_key(json.loads(self.get("/api/settings")[1]))["manual_steps"], "adaptive")
-        status, changed = self.post("/api/settings", {"key": "manual_steps", "option": "never"})
-        self.assertEqual((status, choice_by_key(changed)["manual_steps"]), (200, "never"))
-        self.assertEqual(json.loads(config.read_text()), {"language": "it", "settings": {"manual_steps": "never"}})
-        self.assertEqual(self.post("/api/settings", {"key": "manual_steps", "option": "sometimes"})[0], 400)
-        config.write_text("{")
-        self.assertEqual(self.get("/api/settings")[0], 400)
+
+        def switch_of_commits(answer: dict) -> bool:
+            return next(part["switch"]["is_on"] for layer in answer["layers"] for part in layer["parts"] if part["name"] == "Commits")
+
+        self.assertTrue(switch_of_commits(json.loads(self.get("/api/architecture")[1])))
+        status, changed = self.post("/api/switches", {"key": "layer:git", "is_on": False})
+        self.assertEqual((status, switch_of_commits(changed["map"]), changed["earlier"]), (200, False, {"layer:git": None}))
+        self.assertEqual(json.loads(config.read_text()), {"language": "it", "settings": {"layer:git": "off"}})
+        status, undone = self.post("/api/switches", {"choices": changed["earlier"]})
+        self.assertEqual((status, switch_of_commits(undone["map"]), undone["earlier"]), (200, True, {"layer:git": "off"}))
+        self.assertEqual(json.loads(config.read_text()), {"language": "it"})
+        self.assertEqual(self.post("/api/switches", {"key": "telemetry", "is_on": False})[0], 400)
+
+    def test_the_architecture_picks_the_option_of_a_part(self) -> None:
+        config = self.root / ".kulmine" / "config.json"
+        status, changed = self.post("/api/switches", {"setting": "manual_steps", "option": "never"})
+        self.assertEqual((status, changed["earlier"]), (200, {"manual_steps": None}))
+        self.assertEqual(json.loads(config.read_text()), {"settings": {"manual_steps": "never"}})
+        self.assertEqual(self.post("/api/switches", {"setting": "manual_steps", "option": "sometimes"})[0], 400)
+
+    def test_the_architecture_says_why_the_choices_cannot_be_read(self) -> None:
+        self.assertEqual(json.loads(self.get("/api/architecture")[1])["problem"], "")
+        (self.root / ".kulmine" / "config.json").write_text("{")
+        status, page = self.get("/api/architecture")
+        self.assertEqual(status, 200)
+        self.assertIn("config.json", json.loads(page)["problem"])
+        self.assertEqual(self.post("/api/switches", {"key": "all", "is_on": False})[0], 400)
 
     def test_choices_saved_at_the_same_moment_are_all_kept(self) -> None:
-        keys = [setting.key for setting in webapp.settings.SETTINGS if "off" in setting.options]
+        keys = ["commits", "commit_notes", "push_check", "part:chat", "layer:verification", "skills/pages/SKILL.md"]
         config = self.root / ".kulmine" / "config.json"
         for _ in range(20):
-            windows = [threading.Thread(target=self.post, args=("/api/settings", {"key": key, "option": "off"})) for key in keys]
+            windows = [threading.Thread(target=self.post, args=("/api/switches", {"key": key, "is_on": False})) for key in keys]
             for window in windows:
                 window.start()
             for window in windows:
@@ -214,16 +223,29 @@ class WebApp(AppCase):
             config.unlink()
 
     def test_a_request_without_a_json_object_gets_a_reason(self) -> None:
-        paths = ("/api/settings", "/api/page-data", "/api/pages/rename", "/api/context/delete", "/api/kb/connect")
+        paths = ("/api/switches", "/api/page-data", "/api/pages/rename", "/api/context/delete", "/api/kb/connect")
         for path in paths:
             for body in ([], "off", None, 5):
                 status, answer = self.post(path, body)
                 self.assertEqual((status, answer), (400, {"error": "The request must hold a JSON object."}), (path, body))
 
-    def test_the_command_opens_a_form_of_the_settings(self) -> None:
-        with mock.patch.object(webapp, "start", return_value=0) as start:
-            webapp.main(["open", "settings#linear", "--root", str(self.root), "--no-open"])
-        self.assertEqual(start.call_args.args[1], "settings#linear")
+    def test_the_command_opens_the_setup_also_by_the_name_of_the_screen_it_joined(self) -> None:
+        for screen, address in (("architecture#setup", "architecture#setup"), ("architecture#setup/linear", "architecture#setup/linear"),
+                                ("settings", "architecture#setup"), ("settings#linear", "architecture#setup/linear")):
+            with self.subTest(screen), mock.patch.object(webapp, "address", return_value="http://127.0.0.1:1/"), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(webapp.main(["open", screen, "--root", str(self.root), "--no-open"]), 0)
+                self.assertEqual(printed.getvalue(), f"Architecture of {self.root.name}: http://127.0.0.1:1/{address}\n")
+
+    def test_an_address_of_the_settings_leads_to_the_setup_and_leaves_its_form_to_the_browser(self) -> None:
+        """A browser adds the `#` of the old address to a new one without any."""
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *_: object) -> None:
+                return None
+
+        with self.assertRaises(urllib.error.HTTPError) as answer:
+            urllib.request.build_opener(Stay).open(self.url + "/settings")
+        self.assertEqual((answer.exception.code, answer.exception.headers["Location"]), (302, "/architecture?setup"))
 
     def test_the_pages_screen_renames_deletes_and_restores_a_page(self) -> None:
         page = self.root / ".kulmine" / "pages" / "plan" / "checkout.html"
@@ -978,8 +1000,7 @@ class Servers(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve() / "shop"
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        switches = {setting.switch for setting in webapp.settings.SETTINGS}
-        self.environment = {name: value for name, value in os.environ.items() if name not in switches}
+        self.environment = {name: value for name, value in os.environ.items() if name not in webapp.switches.KEYS_BY_VARIABLE}
         self.environment["KULMINE_APP_HOME"] = str(Path(folder.name) / "state")
         self.addCleanup(self.stop_server)
 

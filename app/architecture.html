@@ -24,8 +24,9 @@
 <script src="/workspace.js"></script>
 <div id="overview"><main id="map">
   <header class="top"><div class="bar"><span id="back"></span><h2>Map</h2>
-    <div class="seg" id="views" role="group" aria-label="View"><button type="button" aria-pressed="true">Layers</button><button type="button" aria-pressed="false">Flow</button><button type="button" aria-pressed="false">Rules</button></div></div>
-    <ul class="legend" id="legend" aria-label="Kinds of files"></ul>
+    <div class="seg" id="views" role="group" aria-label="View"><button type="button" aria-pressed="true">Layers</button><button type="button" aria-pressed="false">Flow</button><button type="button" aria-pressed="false">Rules</button><button type="button" aria-pressed="false">Setup<span class="count" id="n-steps"></span></button></div></div>
+    <div class="under-bar"><ul class="legend" id="legend" aria-label="Kinds of files"></ul>
+      <div class="all-switches" id="all-switches" role="group" aria-label="All of kulmine"></div></div>
     <p class="lead" id="lead" hidden></p>
   </header>
   <p class="empty" id="loading" role="status">Loading…</p>
@@ -39,11 +40,15 @@
     <div id="plans" data-ui-ignore="same-class grid"></div>
     <!-- A rule's row is as tall as its text. -->
     <section id="rules" aria-label="Rules" data-ui-ignore="same-class grid"></section>
+    <section id="setup" aria-label="Setup"><div id="setup-list"></div>
+      <div id="setup-form" hidden><button type="button" id="setup-back" class="btn quiet back"><span data-icon="back"></span>Setup</button><div id="setup-form-content"></div></div></section>
   </div>
 </main></div>
 <!-- A card ends with any content: a line of text, a button, a table of changes. -->
 <aside id="pane" tabindex="-1" aria-label="Open file" data-ui-ignore="inset" hidden></aside>
 <div id="tip" role="tooltip" hidden></div>
+<!-- The states of the switch or of the button under the pointer. -->
+<div id="card" role="tooltip" hidden></div>
 <script src="/nav.js"></script>
 <script src="/projects.js"></script>
 <script type="module" src="/architecture_screen.js"></script>

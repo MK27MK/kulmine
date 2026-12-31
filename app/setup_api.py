@@ -2,7 +2,7 @@
 connects Linear, signs in to it and chooses the languages and the private names, the install of the desktop app, and the skipped
 parts.
 
-A change answers with the new state and its own id. The Undo of the Settings screen sends the id back to `/api/setup/restore`,
+A change answers with the new state and its own id. The Undo of the Architecture screen sends the id back to `/api/setup/restore`,
 which writes the earlier text of each file the change touched, and answers with the id for the Redo.
 
 A credential the user pastes in a form stays in the memory of this server until the user picks the team. It then goes into the

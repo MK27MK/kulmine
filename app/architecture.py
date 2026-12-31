@@ -5,8 +5,7 @@ the part of kulmine they belong to.
 
 `architecture.json` holds the words. Code computes the rest, so the map can't drift from the plugin: the moments and the
 tools of a hook come from `hooks/hooks.json`, the files of a skill from its
-folder, the person or agent that starts a skill from its frontmatter, the parts the project turned off from
-`hooks/settings.py`, and the rules with an id from `rules/`, `skills/` and `agents/` (`hooks/hook_rules.py`), each with the hooks
+folder, the person or agent that starts a skill from its frontmatter, the state of each switch from `hooks/switches.py`, and the rules with an id from `rules/`, `skills/` and `agents/` (`hooks/hook_rules.py`), each with the hooks
 that check it (`rule_checks`).
 `test_architecture.py` fails when the map misses a file that acts on the agent, or a rule of the plugin.
 """
@@ -27,6 +26,7 @@ import approvals  # noqa: E402
 import harness_files  # noqa: E402
 import hook_rules  # noqa: E402
 import settings  # noqa: E402
+import switches  # noqa: E402
 
 WORDS = HERE / "architecture.json"
 MANIFEST = Path(".claude-plugin") / "plugin.json"
@@ -34,8 +34,9 @@ HOOK_SCRIPT = re.compile(r'run_hook\.py" "([^"]+)"')
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---", re.S)
 # A matcher for one tool, whichever server gives it.
 ONE_TOOL = re.compile(r"\^mcp__\.\*__(\w+)\$")
-# Claude Code fires `PostToolUseFailure` after a failed command and `PostToolUse` after the others: the map shows one moment.
-MOMENT_BY_EVENT = {"PostToolUseFailure": "PostToolUse"}
+# The events the map shows as one moment: Claude Code fires `PostToolUseFailure` after a failed command and `PostToolUse` after the
+# others, and `UserPromptExpansion` for a message that is a command.
+MOMENT_BY_EVENT = {"PostToolUseFailure": "PostToolUse", "UserPromptExpansion": "UserPromptSubmit"}
 
 
 def tool_names(matcher: str) -> list[str]:
@@ -95,9 +96,32 @@ def skill_files(skill: Path) -> list[str]:
     return [str(file.relative_to(PLUGIN)) for file in (skill, *files)]
 
 
-def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, list[str]]], root: Path) -> dict:
-    """One file of a part, with its kind, its name, the files that go with it and the moments it acts in, in the order of
-    the hooks: `snapshot` puts them in that of the session."""
+# ---------------------------------------------------------------------------------------------------------------------
+# The pieces, the parts and their switches.
+
+def switch_state(key: str, project_switches: switches.Switches) -> dict:
+    """A switch for the screen: its state, and the reason of a state the project's own choice doesn't give. `is_on` of a group is its
+    own state, whatever the pieces inside chose for themselves."""
+    switch = switches.tree()[key]
+    return {"key": key, "is_on": project_switches.is_on(key), "is_protection": project_switches.is_protected(switch),
+            "off_with": project_switches.cause_of(key), "variable": project_switches.variable_of(key),
+            "followers": switches.Switches({}).followers_outside(key)}
+
+
+def effect_of(kind: str, file: str, tools_by_moment: dict[str, list[str]]) -> str:
+    """The time from which a change of the piece's switch counts, an id of `effects` in `architecture.json`. A guide follows your
+    messages, because `hooks/guides/inject_guides.py` tells an open session. A hook follows its latest moment."""
+    if file.startswith("rules/"):
+        return "message"
+    if kind != "hook":
+        return "interface" if kind == "module" else "use"
+    return "start" if "SessionStart" in tools_by_moment else "message" if "UserPromptSubmit" in tools_by_moment else "call"
+
+
+def described_piece(words: dict, off_words: dict, tools_by_moment_by_file: dict[str, dict[str, list[str]]],
+                    project_switches: switches.Switches) -> dict:
+    """One file of a part, with its kind, its name, the files that go with it, the moments it acts in, in the order of the hooks
+    (`snapshot` puts them in that of the session), and its state."""
     file, name, files = words["file"], words.get("name"), [words["file"], *words.get("files", [])]
     tools_by_moment = tools_by_moment_by_file.get(file) or {moment: [] for moment in words.get("at", {})}
     if file.endswith("/SKILL.md"):
@@ -117,49 +141,54 @@ def described_piece(words: dict, tools_by_moment_by_file: dict[str, dict[str, li
     else:
         kind = "hook"
     return {"file": file, "name": name or Path(file).name, "kind": kind,
-            "says": words["says"], "files": files, "is_off": settings.is_file_off(file, root),
+            "says": words["says"], "files": files, "is_off": not project_switches.is_on(file),
+            "switch": None if "always_on" in words else switch_state(file, project_switches), "always_on": words.get("always_on", ""),
+            "off_says": words.get("off") or off_words.get(kind, ""),
+            "effect": words.get("effect") or effect_of(kind, file, tools_by_moment),
             "moments": [{"moment": moment, "tools": tools, "says": words.get("at", {}).get(moment, words["says"])}
                         for moment, tools in tools_by_moment.items()]}
 
 
-def described_pieces(words: list[dict], tools_by_moment_by_file: dict[str, dict[str, list[str]]], root: Path) -> list[dict]:
-    """The files of a part, without the ones that are gone: in a checkout of kulmine the user may delete a file from the map."""
-    return [described_piece(piece, tools_by_moment_by_file, root) for piece in words if (PLUGIN / piece["file"]).is_file()]
+def described_setting(key: str, root: Path) -> dict:
+    """The options of a part with more to choose than on and off, and the project's choice."""
+    setting = settings.SETTING_BY_KEY[key]
+    return {"key": key, "option": settings.chosen(key, root),
+            "options": [{"option": name, **option._asdict()} for name, option in setting.options.items()]}
 
 
-def described_part(words: dict, tools_by_moment_by_file: dict[str, dict[str, list[str]]],
-                   checks_by_rule: dict[str, list[dict]], root: Path) -> dict:
-    """One part of a layer. A part with a setting takes its name and its summary from it, and shows the project's choice."""
-    pieces = described_pieces(words["pieces"], tools_by_moment_by_file, root)
+def described_part(words: dict, off_words: dict, tools_by_moment_by_file: dict[str, dict[str, list[str]]],
+                   checks_by_rule: dict[str, list[dict]], project_switches: switches.Switches, root: Path) -> dict:
+    """One part of a layer, without the files that are gone: in a checkout of kulmine the user may delete a file from the map. The
+    one piece of a part takes the switch of the part, so the screen has one switch for the two."""
+    pieces = [described_piece(piece, off_words, tools_by_moment_by_file, project_switches) for piece in words["pieces"]
+              if (PLUGIN / piece["file"]).is_file()]
+    if len(words["pieces"]) == 1 and pieces and pieces[0]["switch"]:
+        pieces[0]["switch"] = {**pieces[0]["switch"], "key": words["key"]}
     rules = [rule for piece in words["pieces"] for source in piece.get("rules", [])
-             for rule in described_rules(source, piece["file"], checks_by_rule, root)]
+             for rule in described_rules(source, piece["file"], checks_by_rule, project_switches)]
     # Two hooks may share a rules file, whose order the reader finds in the list too.
     rules.sort(key=lambda rule: (rule["path"], hook_rules.ids_in(rule["path"]).index(rule["id"])))
-    if "setting" not in words:
-        return {"name": words["name"], "summary": words["summary"], "is_off": False, "choice": None, "pieces": pieces, "rules": rules}
-    setting = settings.SETTING_BY_KEY[words["setting"]]
-    option = settings.chosen(setting.key, root)
-    return {"name": setting.label, "summary": setting.description, "is_off": option == settings.OFF,
-            "choice": {**setting.options, settings.OFF: "Off"}[option], "pieces": pieces, "rules": rules}
+    return {"name": words["name"], "summary": words["summary"], "switch": switch_state(words["key"], project_switches),
+            "setting": described_setting(words["setting"], root) if "setting" in words else None, "pieces": pieces, "rules": rules}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The rules of the hooks.
 
-def rule_checks(layers: list[dict], root: Path) -> dict[str, list[dict]]:
+def rule_checks(layers: list[dict], project_switches: switches.Switches) -> dict[str, list[dict]]:
     """The checks of each rule, by its id: the hooks whose code cites the id in its feedback. `is_off` tells a check the
-    project turned off."""
+    project disabled."""
     checks_by_rule: dict[str, list[dict]] = {}
     for hook in (piece for layer in layers for part in layer["parts"] for piece in part["pieces"]):
         scripts = [file for file in (hook["file"], *hook.get("files", [])) if file.startswith("hooks/") and file.endswith(".py")]
         for rule_id in sorted({rule_id for script in scripts for rule_id in hook_rules.cited_ids(PLUGIN / script)}):
-            checks_by_rule.setdefault(rule_id, []).append({"file": hook["file"], "is_off": settings.is_file_off(hook["file"], root)})
+            checks_by_rule.setdefault(rule_id, []).append({"file": hook["file"], "is_off": not project_switches.is_on(hook["file"])})
     return checks_by_rule
 
 
-def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]], root: Path) -> list[dict]:
+def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]], project_switches: switches.Switches) -> list[dict]:
     """The rules in `source` (`hooks/hook_rules.py`), each with its place in the file and its checks. The script `hook` tells
-    a rule to the agent. A rule is off once the project turned off each of its checks."""
+    a rule to the agent. A rule is off once the project disabled each of its checks."""
     path, rule_ids = source.partition("#")[0], set(hook_rules.ids_in(source))
     source_rules = []
     for section in approvals.sections((PLUGIN / path).read_text(encoding="utf-8")):
@@ -167,7 +196,7 @@ def described_rules(source: str, hook: str, checks_by_rule: dict[str, list[dict]
             if rule["id"] not in rule_ids:
                 continue
             checks = checks_by_rule.get(rule["id"], [])
-            is_off = all(check["is_off"] for check in checks) if checks else settings.is_file_off(hook, root)
+            is_off = all(check["is_off"] for check in checks) if checks else not project_switches.is_on(hook)
             source_rules.append({"id": rule["id"], "text": hook_rules.rule_text(rule), "path": path, "section": section.key,
                                  "heading": section.heading, "checks": checks, "told_by": hook, "is_off": is_off})
     return source_rules
@@ -234,7 +263,7 @@ def project_piece(files: list[str], mechanism: str, root: Path, loads: dict) -> 
     description = re.split(r"(?<=[.!?])\s", frontmatter_value(root / file, "description"))[0]
     kind = {"skill": "skill", "command": "skill", "subagent": "subagent"}.get(mechanism, "guide")
     return {"file": file, "name": name, "kind": kind, "says": description or says, "files": files,
-            "managed": files, "is_off": False, "moments": [{"moment": moment, "tools": [], "says": says} for moment in load["at"]]}
+            "managed": files, "is_off": False, "switch": None, "always_on": "", "moments": [{"moment": moment, "tools": [], "says": says} for moment in load["at"]]}
 
 
 def project_layer(paths: list[str], words: dict, root: Path) -> dict | None:
@@ -251,20 +280,22 @@ def project_layer(paths: list[str], words: dict, root: Path) -> dict | None:
         # The files about the whole project come before those about one folder, and CLAUDE.md before the file it may import.
         pieces.sort(key=lambda piece: (bool(folder_of(piece["file"])), Path(piece["file"]).name == "AGENTS.md"))
         if pieces:
-            parts.append({"name": part["name"], "summary": part["summary"], "is_off": False, "choice": None, "pieces": pieces, "rules": []})
-    return {"name": words["name"], "summary": words["summary"], "is_project": True, "parts": parts} if parts else None
+            parts.append({"name": part["name"], "summary": part["summary"], "switch": None, "setting": None, "pieces": pieces, "rules": []})
+    return {"name": words["name"], "summary": words["summary"], "is_project": True, "switch": None, "parts": parts} if parts else None
 
 
 def snapshot(root: Path) -> dict:
-    """The whole map, as the project around `root` has it: its layers, the moments of a session, the ways back from one moment to an earlier one, and the story of one turn. In each piece `managed` names the
-    project's harness files behind it."""
+    """The whole map, as the project around `root` has it: its layers and the switch for all of kulmine, the moments of a session, the
+    ways back from one moment to an earlier one, and the story of one turn. In each piece `managed` names the project's harness files
+    behind it."""
     words = json.loads(WORDS.read_text(encoding="utf-8"))
     tools_by_moment_by_file = hook_moments()
     events = {event for tools_by_moment in tools_by_moment_by_file.values() for event in tools_by_moment}
     moment_ids = [moment["id"] for moment in words["moments"]]
-    checks_by_rule = rule_checks(words["layers"], root)
-    layers = [{"name": layer["name"], "summary": layer["summary"], "is_project": False,
-               "parts": [described_part(part, tools_by_moment_by_file, checks_by_rule, root) for part in layer["parts"]]}
+    project_switches = switches.of_project(root)
+    checks_by_rule = rule_checks(words["layers"], project_switches)
+    layers = [{"name": layer["name"], "summary": layer["summary"], "is_project": False, "switch": switch_state(layer["key"], project_switches),
+               "parts": [described_part(part, words["off"], tools_by_moment_by_file, checks_by_rule, project_switches, root) for part in layer["parts"]]}
               for layer in words["layers"]]
     paths = approvals.context_files(root, is_harness=True)
     is_own_map = is_kulmine(root)
@@ -274,6 +305,8 @@ def snapshot(root: Path) -> dict:
         paths = [path for path in paths if path not in piece["managed"]]
     if (own_layer := project_layer(paths, words["project"], root)) is not None:
         layers.insert(0, own_layer)
-    return {"layers": layers,
+    after_enabling_all = project_switches.enabled(switches.ALL)
+    return {"layers": layers, "switch": switch_state(switches.ALL, project_switches), "effects": words["effects"],
+            "stays_off": [piece.key for piece in after_enabling_all.pieces(switches.ALL) if not after_enabling_all.is_on(piece.key)],
             "moments": [{**moment, "event": moment["id"] if moment["id"] in events else None} for moment in words["moments"]],
             "returns": words["returns"], "story": words["story"]}

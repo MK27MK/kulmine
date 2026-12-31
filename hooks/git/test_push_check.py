@@ -25,7 +25,7 @@ sys.path.insert(0, str(HERE.parent))
 import check_push  # noqa: E402
 import personal_data  # noqa: E402
 import privacy  # noqa: E402
-from settings import choose  # noqa: E402
+from switches import turn  # noqa: E402
 
 ADDRESS = "@".join(("jane.roe", "roe-family.net"))
 PUBLIC_ADDRESS = "123+jane@users.noreply.github.com"
@@ -228,7 +228,7 @@ class Pushes(Repository):
         self.assertTrue(self.push()[0])
 
     def test_the_setting_turns_the_check_off(self) -> None:
-        choose(self.root, "push_check", "off")
+        turn(self.root, "push_check", is_on=False)
         self.commit("team.md", f"{ADDRESS}\n")
         self.assertEqual(self.push(), (True, ""))
 

@@ -55,8 +55,8 @@ code, .code { font: 13px/20px var(--mono); }
 .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 8px 0 var(--dock-room); padding: 8px 8px var(--dock-room); display: flex; flex-direction: column; gap: 16px; }
 .scroll > * { flex: none; }
 :is(#pane, .pane) { min-height: 0; overflow: auto; scroll-padding: 72px 0 var(--dock-room); background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } :is(#pane, .pane) > * { flex: none; }
-/* The dock stands at the foot of the list, off the text of the open file: 266 px fit the narrowest list. Without a list, as while the
-   user connects a KB, it stays in the middle. */
+/* The dock stands at the foot of the list, off the text of the open file: 237 px, its width on a touch screen, fit the narrowest list.
+   Without a list, as while the user connects a KB, it stays in the middle. */
 .workspace:not(.narrow, .is-connecting) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); gap: 0; } .workspace:not(.narrow, .is-connecting) > .dock :is(a, button) { width: 40px; }
 @media (pointer: coarse) { .workspace:not(.narrow, .is-connecting) > .dock :is(a, button) { width: 44px; } }
 .workspace:not(.narrow, .is-connecting) > :is(#pane, #tiles) { --dock-room: 24px; }

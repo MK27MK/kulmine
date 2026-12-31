@@ -11,7 +11,7 @@ Read the file for your case before you act.
 
 | Case | File |
 |---|---|
-| An argument (`$ARGUMENTS`), a part of kulmine, Settings changes to commit | [setup.md](setup.md) |
+| An argument (`$ARGUMENTS`), a part of kulmine to set up, enable or disable, app changes to commit | [setup.md](setup.md) |
 | Code to edit, a piece of work, the next task or a page, in a project with a tracker | [issues.md](issues.md) |
 | Vision, users, priorities, scope, scale, look or threats | [project-files.md](project-files.md) |
 | Task that runs at a set time | [scheduled-tasks.md](scheduled-tasks.md) |

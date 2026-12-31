@@ -105,8 +105,8 @@ export class HarnessFiles {
     page.classList.toggle("is-only-waiting", this.isOnlyWaiting && this.files.length > 0);
     $("#only-waiting").setAttribute("aria-pressed", this.isOnlyWaiting);
     $("#all-files").setAttribute("aria-pressed", !this.isOnlyWaiting);
-    // The filter is about files, and the list of the rules has none.
-    for (const button of all("#show button")) button.disabled = !this.version || state.view.name === "rules";
+    // The filter is about files, and the lists of the rules and of the parts to set up have none.
+    for (const button of all("#show button")) button.disabled = !this.version || ["rules", "setup"].includes(state.view.name);
     for (const mark of all("[data-piece]", page)) {
       const {managed} = state.placeById.get(mark.dataset.piece).piece, counts = this.countsOf(managed);
       mark.classList.toggle("is-waiting", Boolean(counts) && isWaitingFile(counts));
@@ -119,7 +119,7 @@ export class HarnessFiles {
     const {search} = this, shownFiles = this.files.filter(file => !this.isOnlyWaiting || isWaitingFile(file) || file.path === this.openPath);
     const iconOf = ({path}) => {
       const place = state.placeByPath.get(path);
-      return place && markHTML(place.piece.kind);
+      return place && markHTML(place.piece.kind, place.piece.is_off);
     };
     const mapRow = `<ul class="tree"><li><div class="line"><button type="button" class="file" data-map aria-current="${!this.openPath}"><span class="name">Map</span></button></div></li></ul>`;
     const fileRows = shownFiles.length ? fileTreeHTML(shownFiles, {openPath: this.openPath, isOpenByFolder: this.isOpenByFolder, iconOf})
@@ -269,7 +269,7 @@ export class HarnessFiles {
     const layerLink = linkTo(layer.slug, escapeHtml(`${part.name} in ${layer.name}`));
     const momentLinks = momentWords(piece).map((words, position) => linkTo(`flow/${state.moments[momentOrder(piece.moments[position].moment)].slug}`, words));
     const places = [layerLink, momentLinks.length && `When: ${momentLinks.join(", ")}`].filter(Boolean).map(place => `<span>${place}</span>`).join("");
-    return `<section class="about-file"><p>${markHTML(kind)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}</span></p><p class="places">${places}</p></section>`;
+    return `<section class="about-file"><p>${markHTML(kind, piece.is_off)}<span><span class="unseen">${KINDS[kind].name}. </span>${rich(piece.moments[0]?.says ?? piece.says)}${piece.is_off ? " <b>Off in this project.</b>" : ""}</span></p><p class="places">${places}</p></section>`;
   }
 
   // ---- The search, among the files, the hook rules and the other pieces of the map.

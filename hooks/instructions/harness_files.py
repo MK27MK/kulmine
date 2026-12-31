@@ -101,12 +101,14 @@ def guides_hook():
 
 
 def given_files(root: Path) -> list[Path]:
-    """kulmine's files with the rules the sessions of the project at `root` get: the ones of a part the project turned off
-    stay out, and so do the skills only the user starts and, in a project without a tracker, the rules on issues."""
+    """kulmine's files with the rules the sessions of the project at `root` get: the ones the project disabled stay out, and
+    so do the skills only the user starts and, in a project without a tracker, the rules on issues."""
     sys.path.insert(0, str(PLUGIN / "hooks"))
     import settings  # noqa: PLC0415
+    import switches  # noqa: PLC0415
 
-    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md")) if not settings.is_file_off(f"rules/{guide.name}", root)]
+    project_switches = switches.of_project(root)
+    guides = [guide for guide in sorted((PLUGIN / "rules").glob("*.md")) if project_switches.is_on(f"rules/{guide.name}")]
     try:
         has_tracker = bool(settings.read_config(root).get("tracker"))
     except settings.Invalid:
@@ -114,7 +116,7 @@ def given_files(root: Path) -> list[Path]:
     skills = [skill for skill in sorted((PLUGIN / "skills").glob("*/SKILL.md"))
               if not STARTED_BY_USER.search(skill.read_text(encoding="utf-8").partition("\n---\n")[0])]
     skill_files = [file for skill in skills for file in sorted(skill.parent.glob("*.md")) if has_tracker or file != ISSUE_RULES]
-    return guides + skill_files
+    return guides + [file for file in skill_files if project_switches.is_on(switches.owner_of(file.relative_to(PLUGIN).as_posix()))]
 
 
 def given_lines(root: Path) -> list[str]:
@@ -124,7 +126,10 @@ def given_lines(root: Path) -> list[str]:
     import inject_languages  # noqa: PLC0415
     import inject_tracker  # noqa: PLC0415
 
-    _, *project_choice = guides_hook().solutions_rules(root, is_main_session=True)
+    inject_guides = guides_hook()
+    _, *project_choice = inject_guides.solutions_rules(root, is_main_session=True)
+    if not inject_guides.switches.is_on(inject_guides.SOLUTIONS, root):
+        project_choice = []
     given = (inject_tracker.linear.status(inject_tracker.project(root)), inject_languages.languages(root), *project_choice)
     return [line for line in given if line]
 

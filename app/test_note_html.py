@@ -98,7 +98,7 @@ def browser() -> str | None:
 
 def report_of(content_by_path: dict[str, tuple[str, bytes]], answer: Callable[[str, dict], dict] | None = None) -> dict:
     """The JSON the page at `/` reports. `content_by_path` gives the media type and the content of each file, and `answer` the
-    answer to a POST from its path and its body."""
+    answer to a POST from its path and its body: one with an `error` refuses it."""
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             media_type, content = content_by_path.get(self.path, ("text/plain", b""))
@@ -106,7 +106,8 @@ def report_of(content_by_path: dict[str, tuple[str, bytes]], answer: Callable[[s
 
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            self.send(200, "application/json", json.dumps(answer(self.path, body)).encode())
+            content = answer(self.path, body)
+            self.send(400 if "error" in content else 200, "application/json", json.dumps(content).encode())
 
         def send(self, status: int, media_type: str, content: bytes) -> None:
             self.send_response(status)

@@ -3,7 +3,8 @@
 
 `PreToolUse` on `Edit|Write|Bash`: denies a write to `.kulmine/approvals.json` (a file tool, a Bash step that names
 the file and writes, a copy onto it) and a call to the pages' approve endpoints, with the rule on approvals of
-`rules/judgment.md` as the reason. No off switch: the guard keeps an approval a person's.
+`rules/judgment.md` as the reason. The guard keeps an approval a person's, so it stays on when the user disables a group of
+kulmine's pieces, and only its own switch stops it (`protects` in `app/architecture.json`).
 """
 
 import json

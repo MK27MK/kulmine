@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Print the content of kulmine's row above the prompt (`show_row.tsx`) as JSON, or nothing outside a repository.
+"""Print the state of kulmine's part of the interface as JSON: the modules the project disabled (`hooks/switches.py`), and the
+content of the row above the prompt (`show_row.tsx`), null outside a repository or with nothing left to draw.
 
-    {"nOfComments": {"pages": 2, "context": 0, "glossary": 1, "sessions": 0},
-     "answers": [{"id": "3f9a1c0b7d2e", "quote": "The tests pass.", "comment": "Which ones?", "answer": "The cart's."}],
-     "nextStep": {"key": "kb", "words": "Choose your notes folder", "screen": "/kb#settings", "request": "", "reason": "",
-                  "nOfStepsLeft": 3}}
+    {"disabledModules": ["hooks/chat/hide_text_between_tools.tsx"],
+     "row": {"nOfComments": {"pages": 2, "context": 0, "glossary": 1, "sessions": 0},
+             "answers": [{"id": "3f9a1c0b7d2e", "quote": "The tests pass.", "comment": "Which ones?", "answer": "The cart's."}],
+             "nextStep": {"key": "kb", "words": "Choose your notes folder", "screen": "/kb#settings", "request": "", "reason": "",
+                          "nOfStepsLeft": 3}}}
 
 `nOfComments` counts, for each place, the comments of the user on
 this project that wait for the agent. `answers` holds the unread answers to the comments on the project's
@@ -27,7 +29,9 @@ import repository  # noqa: E402
 import session_comments  # noqa: E402
 import settings  # noqa: E402
 import setup  # noqa: E402
+import switches  # noqa: E402
 
+ROW, COMMENTS = "hooks/row/show_row.tsx", "hooks/row/comment_on_reply.tsx"
 SOURCE_BY_PLACE = {"pages": "page", "context": "context", "glossary": "glossary", "sessions": "session"}
 
 
@@ -66,11 +70,21 @@ def suggested_step(root: Path) -> dict | None:
                                "nOfStepsLeft": 0}
 
 
+def row(root: Path, disabled_modules: list[str]) -> dict | None:
+    """The content of the row in the project whose checkout is `root`: the counts and the next step belong to the row, and the
+    answers to the comments on replies."""
+    if {ROW, COMMENTS} <= set(disabled_modules):
+        return None
+    is_row_on = ROW not in disabled_modules
+    return {"nOfComments": n_of_comments_by_place(root) if is_row_on else dict.fromkeys(SOURCE_BY_PLACE, 0),
+            "answers": session_comments.unread_answers(root) if COMMENTS not in disabled_modules else [],
+            "nextStep": (next_step(root) or suggested_step(root)) if is_row_on else None}
+
+
 def main() -> None:
-    root = repository.checkout(os.getcwd())
-    if root is not None:
-        print(json.dumps({"nOfComments": n_of_comments_by_place(root),
-                          "answers": session_comments.unread_answers(root), "nextStep": next_step(root) or suggested_step(root)}))
+    root, project_switches = repository.checkout(os.getcwd()), switches.of_project()
+    disabled_modules = [key for key in switches.tree() if key.endswith(".tsx") and not project_switches.is_on(key)]
+    print(json.dumps({"disabledModules": disabled_modules, "row": root and row(root, disabled_modules)}))
 
 
 if __name__ == "__main__":

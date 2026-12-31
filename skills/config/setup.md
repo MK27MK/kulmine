@@ -9,7 +9,7 @@
 | `commit` | [App changes](#app-changes) |
 | A question on the parts left | None: name the unfinished parts, `missing` or with open questions, each with its `benefit` |
 
-Do in one go all unfinished parts of the step. In each `action`, a `request` is your work, a `screen` is the user's. Report the result in one sentence, with the next step and its `benefit`, or the address `kulmine open settings` prints when none is left.
+Do in one go all unfinished parts of the step. In each `action`, a `request` is your work, a `screen` is the user's. Report the result in one sentence, with the next step and its `benefit`, or the address `kulmine open 'architecture#setup'` prints when none is left.
 
 Run `kulmine setup skip <key>` only on the user's word: it declines a part for them. Give the user a `kulmine` command with the full path `command -v kulmine` prints, since their terminal may lack the short one.
 
@@ -30,6 +30,12 @@ Write every missing file first, then ask all their open questions together with 
 Open the screen with `kulmine open '<screen without its first slash>' --open`, and name the choice or the sign-in to make there. Leave secrets to the screen: one typed in the chat stays in the transcript.
 
 After `linear` or `linear_sign_in`, do "Your steps" in [linear-configuration.md](linear-configuration.md).
+
+## Disabled pieces
+
+The user turns pieces of kulmine on and off on the Architecture screen (`kulmine open architecture --open`): everything, a layer, a part or one file. The choice reaches open sessions too.
+
+Do the work without a piece the user disabled, leave its file unread, and enable it only when they ask. `OFF001`
 
 ## App changes
 

@@ -1,22 +1,28 @@
 {
   "layers": [
     {
+      "key": "layer:self-improvement",
       "name": "Self-improvement",
       "summary": "Teaches the agent with your notes and corrections, and you with its explanations.",
       "parts": [
         {
-          "setting": "kb_notes",
+          "key": "kb_notes",
+          "name": "KB notes",
+          "summary": "Gives the agent the notes about each message and the KB skills for your tasks, from My KB and AI KB.",
+          "also": ["hooks/kb/open_cloud_kb.py", "hooks/kb/require_page_terms.py"],
           "pieces": [
             {
               "file": "hooks/kb/search_kb.py",
               "name": "Search the KB",
               "says": "Lists the notes for your message, from My KB and AI KB: the KB skills for the task in your request, or the notes on the concept in your question. It searches by word, and by meaning once its model is installed.",
+              "off": "Your messages bring no notes: the agent finds one only when it searches the KB by itself.",
               "files": ["app/semantic.py", "hooks/kb/matching_kb_skills.py", "hooks/kb/asked_results.py"]
             },
             {
               "file": "hooks/kb/show_kb_skills.py",
               "name": "Show KB skills",
-              "says": "Tells a new session the KB skills in My KB and AI KB with the tasks each is for, so the agent follows the right one when you ask for that task."
+              "says": "Tells a new session the KB skills in My KB and AI KB with the tasks each is for, so the agent follows the right one when you ask for that task.",
+              "off": "A new session starts without the list of your KB skills, so the agent may do a task without the skill you have for it."
             },
             {
               "file": "rules/kb.md",
@@ -26,6 +32,7 @@
           ]
         },
         {
+          "key": "part:ai-kb",
           "name": "AI KB",
           "summary": "Holds the agent's notes. You copy its changes to My KB, one by one or all at once.",
           "pieces": [
@@ -33,6 +40,7 @@
               "file": "hooks/kb/open_cloud_kb.py",
               "name": "Open the KB in the cloud",
               "says": "Opens the KB in a cloud session, whose computer starts without it.",
+              "off": "A cloud session works without your KB.",
               "at": {
                 "SessionStart": "Opens the KB in the cloud, or asks the agent to attach its repository.",
                 "PostToolUse": "Opens the KB in the cloud once the agent has attached its repository, and lists the notes about the message you sent before."
@@ -41,17 +49,21 @@
             {
               "file": "hooks/kb/sync_ai_branch.py",
               "name": "Sync AI KB",
-              "says": "Pushes the agent's commits to GitHub and pulls the ones made in the cloud or on another computer."
+              "says": "Pushes the agent's commits to GitHub and pulls the ones made in the cloud or on another computer.",
+              "off": "The agent's commits in AI KB wait on this computer for the backup of the web app, and a cloud session loses the ones it made."
             },
             {
               "file": "hooks/kb/deny_kb_writes.py",
               "name": "Protect My KB",
               "says": "Blocks the agent's edits to My KB.",
+              "off": "Nothing stops the agent from editing My KB.",
+              "protects": true,
               "rules": ["rules/kb.md"]
             }
           ]
         },
         {
+          "key": "part:learning",
           "name": "Learning a field",
           "summary": "Teaches you and the agent a field while you get your result.",
           "pieces": [
@@ -62,17 +74,20 @@
             {
               "file": "hooks/kb/show_open_runs.py",
               "name": "Show open runs",
-              "says": "Tells a new session the tasks with several phases under way in the project, so the agent resumes them from the decisions already taken."
+              "says": "Tells a new session the tasks with several phases under way in the project, so the agent resumes them from the decisions already taken.",
+              "off": "A new session doesn't know the tasks under way, and may ask you again for decisions you already took."
             },
             {
               "file": "hooks/kb/require_page_terms.py",
               "name": "Require a page's terms",
               "says": "Sends back a self-improvement page without its terms and their notes.",
+              "off": "A self-improvement page may reach you without its terms and their notes.",
               "rules": ["skills/self-improvement/teaching/page.md"]
             }
           ]
         },
         {
+          "key": "part:harness-files",
           "name": "Harness files",
           "summary": "Keeps the files that instruct the agent few, clear and free of repeats.",
           "pieces": [
@@ -80,17 +95,20 @@
               "file": "hooks/instructions/show_harness_rules.py",
               "name": "Show the guide before editing",
               "says": "Shows the agent the guide on harness files at its first edit of one.",
+              "off": "The agent edits harness files without their guide.",
               "files": ["rules/harness-files.md", "hooks/instructions/harness_files.py"]
             },
             {
               "file": "skills/self-improvement/instructing-agents/harness.md",
               "name": "Harness review",
               "at": { "Tool": "The agent reviews all harness files when you ask." },
-              "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice."
+              "says": "Reads all harness files together and fixes the faults that span several, like a rule written twice.",
+              "off": "The agent has no method to review the harness files together, and can't open this file."
             }
           ]
         },
         {
+          "key": "part:corrections",
           "name": "Your corrections",
           "summary": "Fixes the instruction behind each mistake you comment on or correct.",
           "pieces": [
@@ -98,6 +116,7 @@
               "file": "hooks/row/comment_on_reply.tsx",
               "name": "Comment on a reply",
               "says": "Lets you comment on a reply of the agent from the row above the prompt while its turn goes on, and shows you the answer there.",
+              "off": "The row above the prompt has no button to comment on a reply, and shows no answers to your comments.",
               "files": ["hooks/row/read_answers.tsx", "app/session_comments.py"],
               "at": { "Render": "Draws the field for your comment and the agent's answer under the row." }
             }
@@ -106,10 +125,12 @@
       ]
     },
     {
+      "key": "layer:interaction",
       "name": "Human-agent interaction",
       "summary": "Shows you the agent's work in the chat, on pages and in the web app, and brings your answers back to the agent.",
       "parts": [
         {
+          "key": "part:chat",
           "name": "Chat",
           "summary": "Gives you the result and your next step in one short reply, in your language.",
           "pieces": [
@@ -117,6 +138,7 @@
               "file": "hooks/chat/hide_text_between_tools.tsx",
               "name": "Hide the text between tools",
               "says": "Shows only the final reply of each turn.",
+              "off": "Every text of a turn shows, and the command you set for each final reply stays still.",
               "at": {
                 "Stop": "Records whether a Stop hook sent the reply back.",
                 "Render": "Hides the replies sent back and the text between tool calls."
@@ -132,6 +154,7 @@
               "file": "hooks/guides/inject_languages.py",
               "name": "Pass on your languages",
               "says": "Tells the agent the languages you set for the chat, the work and the tracker.",
+              "off": "The agent picks the language of the chat, the work and the issues by itself.",
               "at": {
                 "UserPromptSubmit": "Adds your languages to each message.",
                 "SubagentStart": "Gives every subagent your languages."
@@ -153,6 +176,7 @@
           ]
         },
         {
+          "key": "part:pages",
           "name": "Pages",
           "summary": "Puts anything long or interactive on a page you open in the web app.",
           "pieces": [
@@ -175,6 +199,7 @@
           ]
         },
         {
+          "key": "part:scoping",
           "name": "Scoping",
           "summary": "Aligns the agent with you before the work starts. Questions are optional.",
           "pieces": [
@@ -186,11 +211,13 @@
               "file": "hooks/chat/limit_questions.py",
               "name": "Limit the questions",
               "says": "Blocks two or more questions in the chat, for the agent to ask them on an interview page.",
+              "off": "The agent may ask you several questions at once in the chat.",
               "rules": ["rules/replies.md"]
             }
           ]
         },
         {
+          "key": "part:project-files",
           "name": "Project files",
           "summary": "Gives the agent your direction for the project from three files: PRODUCT.md, DESIGN.md and SECURITY.md.",
           "pieces": [
@@ -198,7 +225,8 @@
               "file": "skills/config/project-files.md",
               "name": "Project files",
               "at": { "Tool": "The agent follows it when you state or change your direction." },
-              "says": "Writes and updates with you the vision and the priorities, the look of the interface and the threats."
+              "says": "Writes and updates with you the vision and the priorities, the look of the interface and the threats.",
+              "off": "The agent has no method to write or update PRODUCT.md, DESIGN.md and SECURITY.md, and can't open this file."
             },
             {
               "file": "rules/solutions.md",
@@ -209,15 +237,19 @@
               "file": "hooks/guides/inject_guides.py",
               "name": "Load the guides",
               "says": "Gives the agent the guides it needs before its first step.",
+              "always_on": "It has no switch, because it carries the guides: it loads the ones that are on, and tells an open session about each you turn on or off.",
               "at": {
                 "SessionStart": "Loads the guides, the chat, writing and commit rules and your choice on manual steps. In the cloud it adds the `kulmine` command.",
                 "SubagentStart": "Gives every subagent the guides.",
-                "UserPromptSubmit": "Applies a new choice in Settings to an open session from your next message."
+                "UserPromptSubmit": "Tells an open session about each guide you turned on or off, with your next message."
               }
             }
           ]
         },
         {
+          "key": "part:manual-steps",
+          "name": "Manual steps",
+          "summary": "Decides who merges, pushes and deploys the finished work.",
           "setting": "manual_steps",
           "pieces": [
             {
@@ -229,7 +261,10 @@
           ]
         },
         {
-          "setting": "writing_checks",
+          "key": "writing_checks",
+          "name": "Writing rules",
+          "summary": "Gives the agent the rules for its texts and the names in its code, and the guide on harness files before it edits one.",
+          "also": ["hooks/instructions/show_harness_rules.py"],
           "pieces": [
             {
               "file": "rules/writing.md",
@@ -244,6 +279,7 @@
           ]
         },
         {
+          "key": "part:context",
           "name": "Unreviewed context",
           "summary": "Keeps the approval of the project's docs, decisions and glossary terms to you.",
           "pieces": [
@@ -252,7 +288,8 @@
               "files": ["commands/context-review.md"],
               "name": "Context review",
               "at": { "Tool": "The agent opens the file you want to review." },
-              "says": "Opens a file for you to approve, compare and comment on, by section, paragraph or list item."
+              "says": "Opens a file for you to approve, compare and comment on, by section, paragraph or list item.",
+              "off": "The agent has no method to open a text for your review, and can't open this file. You still review on the Context screen."
             },
             {
               "file": "rules/judgment.md",
@@ -263,11 +300,14 @@
               "file": "hooks/context/deny_approval_writes.py",
               "name": "Protect your approvals",
               "says": "Blocks the agent from approving docs for you.",
+              "off": "Nothing stops the agent from approving docs for you.",
+              "protects": true,
               "rules": ["rules/judgment.md#Unreviewed texts"]
             }
           ]
         },
         {
+          "key": "part:glossary",
           "name": "Glossary",
           "summary": "Gives each thing one name, for you and the agent.",
           "pieces": [
@@ -278,8 +318,9 @@
           ]
         },
         {
+          "key": "part:web-app",
           "name": "Web app",
-          "summary": "Holds the project's pages, context, KB and settings in one app on your computer.",
+          "summary": "Holds the project's pages, context, KB and this map in one app on your computer.",
           "pieces": [
             {
               "file": "skills/config/SKILL.md",
@@ -290,23 +331,38 @@
               "file": "hooks/row/show_row.tsx",
               "name": "Show kulmine's row",
               "says": "Adds a row above the prompt: a button that opens the app, the next step of the setup, and a button that asks the agent to answer your comments.",
+              "off": "The row above the prompt goes, except for the button to comment on a reply, which has its own switch.",
               "files": ["hooks/modules.tsx", "hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
               "at": { "Render": "Draws the row above the prompt." }
             },
             {
+              "file": "hooks/disabled/block_disabled_pieces.py",
+              "name": "Block what you disabled",
+              "says": "Keeps the agent from the skills, the subagents and the files you disabled, and stops their commands when you type one.",
+              "at": {
+                "UserPromptSubmit": "Stops the command of a skill you disabled, and tells you where to enable it.",
+                "PreToolUse": "Stops the agent before it starts a skill or a subagent you disabled, or reads its file."
+              },
+              "always_on": "It has no switch, because it holds your choices on this screen: without it, a skill you disabled would go on working.",
+              "rules": ["skills/config/setup.md"]
+            },
+            {
               "file": "hooks/greeting/greet_user.py",
               "name": "Greet you in a new project",
-              "says": "Tells you once per project that kulmine is on, with the number of setup steps left and the first one."
+              "says": "Tells you once per project that kulmine is on, with the number of setup steps left and the first one.",
+              "off": "kulmine doesn't greet you in a new project. The row above the prompt still proposes the setup."
             }
           ]
         }
       ]
     },
     {
+      "key": "layer:verification",
       "name": "Verification",
       "summary": "Tries the agent's work as you would, before you merge it.",
       "parts": [
         {
+          "key": "part:verifier",
           "name": "Verifier",
           "summary": "Uses your app in place of you, on request.",
           "pieces": [
@@ -319,10 +375,12 @@
       ]
     },
     {
+      "key": "layer:git",
       "name": "Issue tracking and Git",
       "summary": "Tracks the work in Linear and records each change in Git.",
       "parts": [
         {
+          "key": "part:issues",
           "name": "Issues",
           "summary": "Ties every piece of work to an issue, from start to finish.",
           "pieces": [
@@ -330,7 +388,8 @@
               "file": "skills/config/issues.md",
               "name": "Issues",
               "at": { "Tool": "The agent follows it before it edits the code." },
-              "says": "Finds or opens the issue before the work starts, keeps its pages inside it and moves it to Done."
+              "says": "Finds or opens the issue before the work starts, keeps its pages inside it and moves it to Done.",
+              "off": "The agent has no rules on issues, so a piece of work may start and end without an issue. It can't open this file."
             },
             {
               "file": "skills/implement-todos/SKILL.md",
@@ -340,6 +399,7 @@
               "file": "hooks/guides/inject_tracker.py",
               "name": "Name the Linear workspace",
               "says": "Tells the agent the Linear tools of this project's workspace.",
+              "off": "The agent has to find the project's Linear workspace by itself, and may use another one.",
               "at": {
                 "SessionStart": "Gives the session the project's workspace.",
                 "SubagentStart": "Gives every subagent the workspace."
@@ -350,12 +410,15 @@
               "files": ["commands/cloud-sessions.md"],
               "name": "Cloud sessions",
               "at": { "Tool": "The agent follows it when you ask for cloud sessions." },
-              "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB."
+              "says": "Leads you through a project's cloud environment, so its cloud sessions have kulmine, Linear and your KB.",
+              "off": "The agent has no method to set up a project's cloud sessions, and can't open this file."
             }
           ]
         },
         {
-          "setting": "commits",
+          "key": "commits",
+          "name": "Commits",
+          "summary": "Gives the agent the rules on commits: commit each change before the reply, on a new branch when you are on the default one. To stop the commits for a session, tell the agent not to commit.",
           "pieces": [
             {
               "file": "rules/git.md",
@@ -365,21 +428,29 @@
           ]
         },
         {
-          "setting": "commit_notes",
+          "key": "commit_notes",
+          "name": "Note on each commit",
+          "summary": "Adds a git note with the session and the agent to each commit an agent makes on this computer. Ask Claude why a line of code exists, and it traces the line to your request.",
           "pieces": [
             {
               "file": "hooks/git/note_commits.py",
               "name": "Record each commit's session",
-              "says": "Records the session and the subagent behind each commit in a git note."
+              "says": "Records the session and the subagent behind each commit in a git note.",
+              "off": "New commits carry no note: a line leads back to your request only while Claude Code keeps the transcript of its session."
             }
           ]
         },
         {
-          "setting": "push_check",
+          "key": "push_check",
+          "name": "Personal data in pushes",
+          "summary": "Stops a push to a public repository that would publish a private email address, a secret, a path of your home folder or a name of your own list. It holds in your terminal too.",
+          "protects": true,
           "pieces": [
             {
               "file": "hooks/git/install_push_check.py",
               "name": "Install the push check",
+              "off": "Pushes go out unchecked, the ones you type in a terminal too.",
+              "effect": "push",
               "says": "Adds the check for personal data to the repository's `pre-push` hook. Git runs it before each push, and it stops a push that would publish some.",
               "rules": ["rules/git.md#Pushes"],
               "files": ["hooks/git/check_push.py", "hooks/git/personal_data.py"]
@@ -387,6 +458,7 @@
           ]
         },
         {
+          "key": "part:schedules",
           "name": "Scheduled tasks",
           "summary": "Keeps the instructions of a scheduled task in a skill.",
           "pieces": [
@@ -394,11 +466,13 @@
               "file": "hooks/schedules/require_skill_invocation.py",
               "name": "Require a skill",
               "says": "Blocks a scheduled task with a prompt other than a skill's name and its arguments.",
+              "off": "A scheduled task may keep its instructions in its own prompt, outside the files you review.",
               "rules": ["skills/config/scheduled-tasks.md"]
             }
           ]
         },
         {
+          "key": "part:maintenance",
           "name": "Maintenance",
           "summary": "Brings docs, harness files and issues in line with the code and tidies AI KB, on demand or every two days.",
           "pieces": [
@@ -412,9 +486,22 @@
       ]
     }
   ],
+  "off": {
+    "guide": "The agent works without these rules.",
+    "skill": "Neither the agent nor you can start it, though Claude Code still lists it.",
+    "subagent": "The agent can't start it, though Claude Code still lists it."
+  },
+  "effects": [
+    { "id": "call", "from": "at once", "says": "At once, in open sessions too." },
+    { "id": "interface", "from": "within 20 seconds", "says": "Within 20 seconds, in open sessions too." },
+    { "id": "use", "when_on": "message", "from": "from the next use", "says": "From the next use, in open sessions too. The agent may go on following a text it has already read." },
+    { "id": "push", "from": "from the next push", "says": "From the next push. A repository without the check gets it when a session starts there." },
+    { "id": "message", "from": "from your next message", "says": "From your next message, in open sessions too." },
+    { "id": "start", "from": "from the next session", "says": "From the next session. An open one keeps the text it got at its start." }
+  ],
   "project": {
     "name": "Your project",
-    "summary": "Holds the project's harness files, the files that instruct the agent.",
+    "summary": "Holds the project's harness files, the files that instruct the agent. They have no switch here: open one to disable a part of it or to delete it.",
     "parts": [
       { "mechanism": "instructions", "name": "Instructions", "summary": "Give the agent facts and rules about the project or one of its folders." },
       { "mechanism": "rule", "name": "Rules", "summary": "Apply to the whole project or to some of its files." },

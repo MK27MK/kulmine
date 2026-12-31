@@ -9,8 +9,8 @@
                                         Its screens: the Pages screen, context (the review of
                                         the docs, the decisions and the glossary), kb (My KB, your notes, beside AI
                                         KB, the agent's notes), architecture (the harness files, to review on the
-                                        map of kulmine's layers and of the moments of a session),
-                                        settings (the parts of kulmine the project turns on and off), and each page:
+                                        map of kulmine's layers and of the moments of a session, with a switch for
+                                        each part of kulmine; architecture#setup: the parts to set up), and each page:
                                         SCREEN can be a page's file in .kulmine/pages or
                                         .kulmine/local
 

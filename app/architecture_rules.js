@@ -1,7 +1,8 @@
 // The view "Rules" of the Architecture screen: the rules of the hooks in one list, as a linter lists its own, under the layers and
 // the parts of the map. Each row has the rule's id and its text, with the mark of a hook.
 import {markCurrent} from "/architecture_drawings.js";
-import {KINDS, markHTML, stateMarkup} from "/architecture_rows.js";
+import {partHeader} from "/architecture_rooms.js";
+import {KINDS, markHTML} from "/architecture_rows.js";
 import {$, all, page, rulesBox, state, sum} from "/architecture_state.js";
 import {escapeHtml, rich} from "/actions.js";
 import {plural} from "/tree.js";
@@ -25,7 +26,7 @@ function ruleMarkup({id, text, is_off}) {
 
 function partMarkup(part) {
   const headings = [...new Set(part.rules.map(rule => rule.heading))];
-  return `<section class="room" id="rules-${part.slug}" data-k-section><header><h3>${escapeHtml(part.name)}</h3>${stateMarkup(part)}</header>
+  return `<section class="room" id="rules-${part.slug}" data-k-section>${partHeader(part)}
     ${headings.map(heading => `${headings.length > 1 ? `<h4>${escapeHtml(heading)}</h4>` : ""}<ul>${part.rules.filter(rule => rule.heading === heading).map(ruleMarkup).join("")}</ul>`).join("")}</section>`;
 }
 

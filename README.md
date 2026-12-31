@@ -40,9 +40,9 @@ While it builds, the chat stays short: the result, followed by the link when the
 
 Every change lands in a commit, and the commit leads back to its agent. The agent commits its own changes, on a new branch when you are on the default one. On your computer a git note names the session and the subagent behind each commit (`git log --notes=kulmine`), except for the commits of a quiet script or a background command. The commit message stays as written, and the notes stay on your computer. `kulmine blame FILE:LINE` goes from a line of code to its session, your request behind it and the command to reopen the session. It traces older commits too, for as long as Claude Code keeps the transcripts: 30 days, unless you raise `cleanupPeriodDays` in its settings.
 
-"Manual steps" in Settings decides who merges, pushes and deploys the finished work. With "Adaptive", the default, the agent merges a small, tested change into the default branch on your computer, and gives you the command for every larger merge, push and deploy. With "Never" it takes those too, and with "Always" each one waits for you. The choice also holds for the nightly Todo run and for maintenance. Under every choice you keep the steps only you can take, the irreversible ones, the messages to other people and the steps Claude Code's permissions deny the agent.
+"Manual steps" on the Architecture screen decides who merges, pushes and deploys the finished work. With "Adaptive", the default, the agent merges a small, tested change into the default branch on your computer, and gives you the command for every larger merge, push and deploy. With "Never" it takes those too, and with "Always" each one waits for you. The choice also holds for the nightly Todo run and for maintenance. Under every choice you keep the steps only you can take, the irreversible ones, the messages to other people and the steps Claude Code's permissions deny the agent.
 
-A push to a public repository stops when it would publish personal data: a private email address, a secret, a path of your home folder, or a word from your own list, such as the name of a client or of another project. The check reads the files, the message, the author and the committer of every commit the push would publish, and names the commit, the file and the line to fix. Git itself runs it, from the repository's `pre-push` hook, so it holds for the pushes you type in a terminal too. The first session in a repository installs it there and keeps the hook the repository already has. Fill the list once in Settings: the form proposes the names of your private projects, and the list stays in `~/.config/kulmine/private-words.txt`, on your computer. A clean push says so in one line, a push to a private repository goes through unread, and `kulmine privacy allow CODE` lets a false alarm through. kulmine's own refs, the session notes among them, never reach a public repository, even with `--mirror`.
+A push to a public repository stops when it would publish personal data: a private email address, a secret, a path of your home folder, or a word from your own list, such as the name of a client or of another project. The check reads the files, the message, the author and the committer of every commit the push would publish, and names the commit, the file and the line to fix. Git itself runs it, from the repository's `pre-push` hook, so it holds for the pushes you type in a terminal too. The first session in a repository installs it there and keeps the hook the repository already has. Fill the list once with "Private names", in the setup on the Architecture screen: the form proposes the names of your private projects, and the list stays in `~/.config/kulmine/private-words.txt`, on your computer. A clean push says so in one line, a push to a private repository goes through unread, and `kulmine privacy allow CODE` lets a false alarm through. kulmine's own refs, the session notes among them, never reach a public repository, even with `--mirror`.
 
 Project context no person approved (docs, decisions, issues, glossary terms) counts as a proposal, and the agent checks its claims against the code before building on them. You approve a whole section or one of its paragraphs, items or rows, compare it with the text you approved before, or leave a comment for the agent in kulmine's web app (`kulmine review`, or ask the agent to open the file). Harness files get the same review.
 
@@ -66,13 +66,12 @@ The desktop app follows every update of kulmine by itself:
 - In an app that is open, a new version of a screen loads where you were, once it has no unsaved text and no open panel, such as **Comments**.
 - When the app itself changed, it asks you to restart as you come back to it, then reopens your projects and pages. After **Later**, the restart waits in the **kulmine** menu.
 
-The dock at the bottom of the app's window leads to the five sections of the project:
+The dock at the bottom of the app's window leads to the four sections of the project:
 
 - **Pages** shows the project's kulmine pages as cards, which you open, rename or delete.
 - **Context** holds the project context (docs, decisions and every other markdown file outside the harness files) in a folder tree on the left and the open file on the right, for you to approve, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms.
 - **KB** is your knowledge base (KB), the folder of notes you and the agent share.
-- **Architecture** holds your project's harness files in a folder tree on the left, with the open file on the right. Its map shows the layers of kulmine, each file at its part and at the moment of a session in which it acts. The Rules view of the map lists the rules the hooks hold the agent to, each with an id, as a linter does: which hook checks it and whether it is on in your project. Open a harness file to approve it, compare it with the text you approved, comment on it, disable a part or delete the file.
-- **Settings** shows the parts to set up, each with its state and its button, and turns the behaviors on and off.
+- **Architecture** holds your project's harness files in a folder tree on the left, with the open file on the right. Its map shows the layers of kulmine, each file at its part and at the moment of a session in which it acts, and has [the switches](#switches) that disable them. The Rules view of the map lists the rules the hooks hold the agent to, each with an id, as a linter does: which hook checks it and whether it is on in your project. The Setup view lists the parts to set up, each with its state and its button. Open a harness file to approve it, compare it with the text you approved, comment on it, disable a part or delete the file.
 
 Connect the KB once with `kulmine kb connect`, which offers the folders Obsidian has opened, or from the app. Any folder of markdown notes works, and Obsidian can still open it. kulmine reads every note in it, which `self-improvement` builds on before it explains something, except the folders you exclude, like health records or a diary (`kulmine kb exclude FOLDER`, or from the app). A self-improvement page links each technical term to your note on it: hover to read and edit the note, follow its links to other notes and go back, save it into the KB, or keep the note the agent proposes when you have none.
 
@@ -108,7 +107,7 @@ claude plugin install kulmine@kulmine
 
 Add `--scope local` for a single project. Update: `claude plugin update kulmine@kulmine`.
 
-In a new session, follow the step above the prompt or type `/kulmine:config`. `kulmine open settings` and `kulmine setup` show every part this project can use.
+In a new session, follow the step above the prompt or type `/kulmine:config`. `kulmine open 'architecture#setup'` and `kulmine setup` show every part this project can use.
 
 Skills alone, for other agents: `npx skills add MK27MK/kulmine`.
 
@@ -116,7 +115,7 @@ To contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Configuration
 
-The Settings screen holds the parts to set up and the behaviors to turn off. Claude runs the `kulmine` commands of this page when you ask. To type them in your own terminal, link the plugin's `bin/kulmine` into your `PATH`.
+The Architecture screen holds the parts to set up and the switches. Claude runs the `kulmine` commands of this page when you ask. To type them in your own terminal, link the plugin's `bin/kulmine` into your `PATH`.
 
 The project's choices are in `.kulmine/config.json` at the root of the repository, for its worktrees too. You can write it by hand, and every key is optional:
 
@@ -131,10 +130,32 @@ The project's choices are in `.kulmine/config.json` at the root of the repositor
 
 - `language` takes a language code for the issues (`tracker`), for code, docs, commits and pull requests (`work`), and for the chat and the pages (`chat`). `adaptive` follows your last message.
 - `tracker` names your Linear team and its workspace. After you write the team, `kulmine linear` signs in from a terminal and fills in the workspace, for [a Linear user of the agent's own or for yours](skills/config/linear-configuration.md).
-- `settings` holds each behavior you turned off or tuned.
+- `settings` holds who takes the [manual steps](rules/manual-steps.md) (`manual_steps`: `never`, `adaptive` or `always`) and your choice on each [switch](#switches), `on` or `off`.
 - `setup.skipped` holds the project's parts kulmine no longer proposes. The skipped parts of your own, such as the KB, are in `~/.config/kulmine/config.json`.
 
 The environment variable `KULMINE_STYLE=off` turns off, in every project, the guides and the behaviors on the style of the work.
+
+### Switches
+
+On the Architecture screen each file of kulmine has a switch, and so do its part and its layer. "Disable all" and "Enable all" change everything. The card beside a switch says what you lose when you turn it off and from when a press counts, and every change has an undo. On a touch screen the first tap opens the card and the next one changes the switch.
+
+| Kind of file | A change counts |
+|---|---|
+| Hook | From the next time it would run. A text it gave at the start of a session stays in the open ones |
+| Guide | From your next message |
+| Skill, subagent, file inside a skill | Off from the next use, on from your next message. The agent may go on following a text it has already read |
+| Mod | Within 20 seconds |
+| Push check | From the next push |
+
+The changes reach open sessions too. The closest choice wins: a file follows its own switch, else the one of its part, of its layer, of everything. A group you enable again brings its files back as they were, so one you had disabled by itself stays off.
+
+Three protections stay on when you disable a group: the block on edits to My KB, the one on approvals and the check for personal data in pushes. Disable each with its own switch. Two hooks have no switch: the one that loads the guides and the one that holds back a disabled skill, which carry out your choices.
+
+By hand, the key of a switch under `settings` is `all`, the `key` of a layer or a part in [app/architecture.json](app/architecture.json), or the path of the file:
+
+```json
+{"settings": {"all": "off", "part:pages": "on", "skills/critique/SKILL.md": "on"}}
+```
 
 ### Project files
 

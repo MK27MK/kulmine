@@ -1,24 +1,19 @@
 #!/usr/bin/env python3
-"""The parts of kulmine a project turns on and off: its choices, their defaults, and the hooks they stop. Run with
-`python3 -I -m unittest discover -s hooks`."""
+"""The project's configuration file and the options that tune kulmine: the choices, their defaults and the file that holds them. Run
+with `python3 -I -m unittest discover -s hooks`."""
 
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 HOOKS = Path(__file__).resolve().parent
 sys.path.insert(0, str(HOOKS))
 import settings  # noqa: E402
-
-SWITCHES = {setting.switch for setting in settings.SETTINGS if setting.switch}
-FILES = {file for setting in settings.SETTINGS for file in setting.files}.union(*settings.FILES_BY_SWITCH.values())
 
 
 class Project(unittest.TestCase):
@@ -28,11 +23,6 @@ class Project(unittest.TestCase):
         self.root = Path(folder.name).resolve() / "shop"
         (self.root / "src").mkdir(parents=True)
         self.config = self.root / ".kulmine" / "config.json"
-        environment = mock.patch.dict(os.environ)
-        environment.start()
-        self.addCleanup(environment.stop)
-        for switch in SWITCHES:
-            os.environ.pop(switch, None)
 
     def write_config(self, text: str) -> None:
         self.config.parent.mkdir(exist_ok=True)
@@ -47,10 +37,10 @@ class Choices(Project):
 
     def test_a_choice_reaches_the_subfolders_and_keeps_the_rest_of_the_file(self) -> None:
         self.write_config('{"language": "it", "tracker": {"kind": "linear", "team": "SHOP"}}')
-        settings.choose(self.root / "src", "commits", "off")
-        self.assertFalse(settings.is_on("commits", self.root / "src"))
+        settings.choose(self.root / "src", "manual_steps", "never")
+        self.assertEqual(settings.chosen("manual_steps", self.root / "src"), "never")
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {
-            "language": "it", "tracker": {"kind": "linear", "team": "SHOP"}, "settings": {"commits": "off"}})
+            "language": "it", "tracker": {"kind": "linear", "team": "SHOP"}, "settings": {"manual_steps": "never"}})
 
     def test_a_choice_taken_back_leaves_the_file_as_it_was(self) -> None:
         for text in ('{\n    "language": {"tracker": "it"},\n\n    "settings": {"commits": "off"}\n}', '{"language":{"tracker":"it"}}\n',
@@ -67,15 +57,16 @@ class Choices(Project):
         self.assertFalse(self.config.exists())
 
     def test_the_default_leaves_the_file(self) -> None:
-        settings.choose(self.root, "manual_steps", "always")
-        settings.choose(self.root, "commit_notes", "off")
+        self.write_config('{"settings": {"commit_notes": "off", "manual_steps": "always"}}')
         settings.choose(self.root, "manual_steps", "adaptive")
         self.assertEqual(json.loads(self.config.read_text(encoding="utf-8")), {"settings": {"commit_notes": "off"}})
-        settings.choose(self.root, "commit_notes", "on")
-        self.assertEqual(settings.read_config(self.root), {})
+
+    def test_a_change_returns_the_earlier_choices_for_its_undo(self) -> None:
+        self.assertEqual(settings.choose(self.root, "manual_steps", "always"), {"manual_steps": None})
+        self.assertEqual(settings.choose(self.root, "manual_steps", "never"), {"manual_steps": "always"})
 
     def test_a_choice_no_setting_offers_is_refused(self) -> None:
-        for key, option in (("manual_steps", "sometimes"), ("telemetry", "on")):
+        for key, option in (("manual_steps", "sometimes"), ("manual_steps", "off"), ("commits", "off")):
             with self.assertRaises(settings.Invalid):
                 settings.choose(self.root, key, option)
         self.assertFalse(self.config.exists())
@@ -89,18 +80,9 @@ class Choices(Project):
             self.assertEqual(self.config.read_text(encoding="utf-8"), broken)
 
     def test_an_unknown_option_in_the_file_gives_the_default(self) -> None:
-        for choices in ('"off"', '{"manual_steps": "sometimes"}', '{"manual_steps": ["off"]}'):
+        for choices in ('"off"', '{"manual_steps": "sometimes"}', '{"manual_steps": "off"}', '{"manual_steps": ["off"]}'):
             self.write_config(f'{{"settings": {choices}}}')
             self.assertEqual(settings.chosen("manual_steps", self.root), "adaptive")
-
-    def test_the_environment_switch_wins_over_the_file(self) -> None:
-        settings.choose(self.root, "manual_steps", "always")
-        os.environ["KULMINE_STYLE"] = "off"
-        self.assertEqual(settings.chosen("manual_steps", self.root), "off")
-        snapshot = settings.snapshot(self.root)
-        manual_steps = next(setting for layer in snapshot["layers"] for setting in layer["settings"]
-                            if setting["key"] == "manual_steps")
-        self.assertEqual((manual_steps["choice"], manual_steps["switch"]), ("always", "KULMINE_STYLE"))
 
 
 class ChoicesOfARepository(Project):
@@ -125,8 +107,7 @@ class ChoicesOfARepository(Project):
                     self.assertEqual(settings.chosen("manual_steps", worktree), "always")
                     settings.choose(worktree, "manual_steps", "never")
                     self.assertEqual(settings.chosen("manual_steps", self.root / "src"), "never")
-                    snapshot = settings.snapshot(worktree)
-                    self.assertEqual((snapshot["project"], snapshot["file"]), ("shop", str(self.config)))
+                    self.assertEqual(settings.project_name(worktree), "shop")
 
     def test_an_empty_file_git_tracks_stays(self) -> None:
         self.write_config("{}\n")
@@ -159,43 +140,6 @@ class ChoicesOfARepository(Project):
                 settings.choose(checkout, "manual_steps", "always")
                 self.assertTrue((checkout / ".kulmine" / "config.json").is_file())
         self.assertEqual(settings.chosen("manual_steps", self.root), "never")
-
-
-class HooksOff(Project):
-    def speaks(self, **environment: str) -> bool:
-        """Whether the hook on harness files speaks, at the first edit of a new session."""
-        self.n_of_sessions = getattr(self, "n_of_sessions", 0) + 1
-        event = {"session_id": f"s{self.n_of_sessions}", "cwd": str(self.root), "tool_input": {"file_path": "AGENTS.md"}}
-        completed = subprocess.run(
-            [sys.executable, str(HOOKS / "run_hook.py"), "instructions/show_harness_rules.py"], input=json.dumps(event),
-            capture_output=True, text=True, check=True, cwd=self.root / "src",
-            env={**os.environ, "CLAUDE_PLUGIN_DATA": str(self.root / "plugin"), **environment})
-        return bool(completed.stdout)
-
-    def test_a_hook_runs_until_the_project_turns_its_part_off(self) -> None:
-        self.assertTrue(self.speaks())
-        settings.choose(self.root, "writing_checks", "off")
-        self.assertFalse(self.speaks())
-        settings.choose(self.root, "writing_checks", "on")
-        self.assertTrue(self.speaks())
-        self.assertFalse(self.speaks(KULMINE_STYLE="off"))
-
-    def test_every_file_a_switch_turns_off_exists(self) -> None:
-        for file in FILES:
-            self.assertTrue((HOOKS.parent / file).is_file(), file)
-
-    def test_every_hook_a_switch_turns_off_is_registered(self) -> None:
-        registered = "".join((HOOKS / file).read_text(encoding="utf-8") for file in (
-            "hooks.json", "modules.tsx", "row/show_row.tsx", "git/install_push_check.py"))
-        for file in FILES:
-            if file.startswith("hooks/"):
-                self.assertIn(file.partition("/")[2].partition(".tsx")[0], registered)
-
-    def test_the_style_switch_turns_every_guide_off(self) -> None:
-        guides = {str(guide.relative_to(HOOKS.parent)) for guide in (HOOKS.parent / "rules").rglob("*.md")}
-        self.assertEqual({guide for guide in guides if settings.is_file_off(guide, self.root)}, set())
-        os.environ["KULMINE_STYLE"] = "off"
-        self.assertEqual({guide for guide in guides if not settings.is_file_off(guide, self.root)}, set())
 
 
 if __name__ == "__main__":
