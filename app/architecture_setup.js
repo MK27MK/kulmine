@@ -1,7 +1,7 @@
 // The view "Setup" of the Architecture screen: the next step, the parts of kulmine to set up in the project and on this computer, and
 // the forms that set them up, each at an address of its own, such as `#setup/linear`.
 import {watchFailure} from "/changes.js";
-import {keepFocus} from "/kb_tree.js";
+import {keepFocus} from "/tree.js";
 import {drawForm} from "/setup_forms.js";
 import {setupHTML} from "/setup_list.js";
 import {post, read, toast} from "/shared.js";

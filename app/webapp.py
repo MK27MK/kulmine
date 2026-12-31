@@ -56,6 +56,7 @@ import projects  # noqa: E402
 import review  # noqa: E402
 import settings  # noqa: E402
 import switches  # noqa: E402
+import text_search  # noqa: E402
 import kb  # noqa: E402
 import kb_api  # noqa: E402
 import kb_backup  # noqa: E402
@@ -75,12 +76,12 @@ SCREENS = {"/": HERE / "pages.html", "/context": HERE / "context.html", "/kb": H
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow", "/settings": "/architecture?setup"}
 SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
-           "/context_pane.js", "/context_tree.js", "/file_tree.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
+           "/context_pane.js", "/context_tree.js", "/file_tree.js", "/file_list.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_rules.js", "/architecture_plates.js",
            "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js", "/architecture_rooms.js", "/architecture_switches.js",
            "/architecture_setup.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
-           "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/kb_text_search.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
+           "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/text_search.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
            "/page_tools.js", "/shared.js", "/passages.js", "/formula_text.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js",
            "/note_drawing.js", "/note_html.js", "/note_links.js", "/note_folds.js", "/note_find.js", "/note_passages.js", "/note_comments.js",
@@ -271,6 +272,9 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
             return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/css")
         if path == "/api/pages":
             return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
+        if path == "/api/review/search-text":
+            asked = urllib.parse.parse_qs(query)
+            return self.json(200, text_search.search_review(self.store, asked.get("q", [""])[0], asked.get("side") == ["harness"]))
         if path == "/api/projects":
             return self.json(200, projects.snapshot(self.store.root))
         if path == "/api/marks":

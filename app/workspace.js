@@ -3,8 +3,8 @@
 // first frame has the user's width.
 {
   const NARROW_PX = 860;
-  // The narrowest list has the width of the dock at its foot.
-  const SIDE_PX = {min: 272, start: 320, max: 640};
+  // The narrowest list has room for the tools of a title row and for the button of the projects.
+  const SIDE_PX = {min: 320, start: 320, max: 640};
   const KEY_STEP_PX = 16;
   const WIDTH_KEY = "kulmine.side-width";
   const root = document.documentElement, side = document.querySelector("#side");

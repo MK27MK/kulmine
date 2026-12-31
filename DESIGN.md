@@ -39,7 +39,8 @@ Every colour comes from the variables at the top of `@app/workspace.css`, each w
 ## Layout
 
 - Keep one order in a title row: Undo, Redo, the tools of the screen, Comments.
-- Browse files in one tree at the left, with the open file beside it, on every screen that manages files.
+- Browse files in one tree at the left, with the open file beside it, on every screen that manages files. Over each tree put the same controls: the Files and Search tabs with Collapse all beside them, the search field, the filter.
+- Keep the dock in the middle of the window, and the button of the projects at the top left.
 - Use rows on a phone where a wide window has cards, and one pane at a time where it has two.
 - Leave room for the dock, `--dock-room`, under the last line of a page.
 

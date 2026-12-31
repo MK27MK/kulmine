@@ -407,7 +407,7 @@ li > :is(.switch, .state) { margin-right: 8px; }
 #overview { padding-left: var(--tree-width); }
 #pane { position: fixed; z-index: 30; top: 0; right: var(--comments-room, 0px); bottom: 0; left: calc(var(--projects-width, 0px) + var(--tree-width)); overscroll-behavior: contain; }
 .narrow #side { right: var(--comments-room, 0px); width: auto; } .narrow #overview { padding-left: 0; } .narrow #pane { left: var(--projects-width, 0px); }
-.narrow #map { padding-bottom: var(--dock-room); }
+#map { padding-bottom: var(--dock-room); }
 #pane:focus { outline: none; }
 #pane .panehead { padding-left: 8px; }
 .about-file { display: grid; gap: 4px; color: var(--muted); font: 13px/20px var(--sans); }

@@ -3,9 +3,9 @@
 import {escapeHtml, iconHTML} from "/actions.js";
 import {fieldHTML, formHTML, onSubmit, picksHTML, quietHTML, submitHTML} from "/forms.js";
 import {paneHeadHTML} from "/kb_note.js";
-import {NAME, isUnder, keepFocus} from "/kb_tree.js";
+import {NAME, isUnder} from "/kb_tree.js";
 import {closeOnEscape, post, read, toast} from "/shared.js";
-import {LOADING, plural} from "/tree.js";
+import {LOADING, keepFocus, plural} from "/tree.js";
 
 const MINUTES = [0, 5, 10, 30, 60];
 const SNIPPETS_FILE = "<code>.kulmine/latex-snippets.js</code>";

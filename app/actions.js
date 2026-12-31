@@ -102,6 +102,7 @@ export const ACTIONS = {
   toMine: {icon: "toMine", name: "Copy to My KB"},
   toAi: {icon: "toAi", name: "Copy to AI KB"},
   close: {icon: "close", name: "Close", key: "Esc"},
+  projects: {icon: "sidebar", name: "Projects", key: "["},
   removeProject: {icon: "close", name: "Remove from the sidebar"},
   back: {icon: "back", name: "Back"},
   stepBack: {icon: "arrowLeft", name: "Back"},

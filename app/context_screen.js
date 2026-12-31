@@ -1,5 +1,5 @@
 // The Context screen: the project's glossary and its docs and decisions on the left, the open one on the right
-// (`context_glossary.js` for the glossary, `context_file.js` for a file). This file keeps the user's choices, draws the list and
+// (`context_glossary.js` for the glossary, `context_file.js` for a file). This file draws the list (`file_list.js`) and
 // reads the project again when it changes. The files that instruct the agent are on the Architecture screen.
 import {iconHTML} from "/actions.js";
 import {GLOSSARY, countWaiting, isWaitingFile, marksHTML, partOfId} from "/context_part.js";
@@ -7,12 +7,10 @@ import {Changes, watchReview} from "/changes.js";
 import {startReviewComments} from "/context_comments.js";
 import {FilePane} from "/context_file.js";
 import {GlossaryPane} from "/context_glossary.js";
-import {Search, fileRowHTML} from "/context_search.js";
-import {fileTreeHTML, redrawList} from "/file_tree.js";
+import {fileRowHTML} from "/context_search.js";
+import {FileList} from "/file_list.js";
 import {hideTip, read, toast} from "/shared.js";
 import {byName, failureHTML} from "/tree.js";
-
-const CHOICES_KEY = "kulmine.context.choices";
 
 const $ = (selector, element = document) => element.querySelector(selector);
 const listPane = $("#list"), openPane = $("#pane");
@@ -22,39 +20,19 @@ let harnessPaths = [];
 let projectVersion = "";
 let openPath = "";
 
-// ---- The user's choices kept from one visit to the next. The address holds the open file.
-const savedChoices = (() => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY)) || {}; } catch { return {}; } })();
-const ui = {isOnlyWaiting: savedChoices.isOnlyWaiting ?? true, isOpenByFolder: savedChoices.isOpenByFolder || {}};
-const keepChoices = () => localStorage.setItem(CHOICES_KEY, JSON.stringify(ui));
-
 // ---- The list.
-function drawList() {
+function filesHTML() {
   const glossary = files.find(({path}) => path === GLOSSARY), markdownFiles = files.filter(({path}) => path !== GLOSSARY);
-  const isShown = file => !ui.isOnlyWaiting || isWaitingFile(file) || file.path === openPath, shownFiles = markdownFiles.filter(isShown);
+  const isShown = file => !fileList.isOnlyWaiting || isWaitingFile(file) || file.path === openPath, shownFiles = markdownFiles.filter(isShown);
   // The glossary keeps its row also before its first term, which creates the file.
   const glossaryRow = glossary && !isShown(glossary) ? ""
     : `<ul class="tree">${fileRowHTML(GLOSSARY, {icon: iconHTML("glossary"), label: "Glossary", marks: glossary ? marksHTML(glossary) : "", isOpen: openPath === GLOSSARY})}</ul>`;
-  const fileRows = shownFiles.length ? fileTreeHTML(shownFiles, {openPath, isOpenByFolder: ui.isOpenByFolder}) : markdownFiles.length ? "" : '<p class="empty">No docs yet.</p>';
-  redrawList(listPane, search.query.trim() ? search.matchesHTML(files)
-    : glossaryRow + (fileRows && `<div class="group"><h3>Files</h3>${fileRows}</div>`) || '<p class="empty">Nothing to review.</p>');
-  $("#n-waiting").textContent = files.reduce((total, file) => total + countWaiting(file), 0) || "";
-  $("#only-waiting").setAttribute("aria-pressed", ui.isOnlyWaiting);
-  $("#all-files").setAttribute("aria-pressed", !ui.isOnlyWaiting);
+  const fileRows = shownFiles.length ? fileList.treeHTML(shownFiles) : markdownFiles.length ? "" : '<p class="empty">No docs yet.</p>';
+  return glossaryRow + (fileRows && `<div class="group"><h3>Files</h3>${fileRows}</div>`) || '<p class="empty">Nothing to review.</p>';
 }
 
-function toggleFolder(row) {
-  ui.isOpenByFolder[row.dataset.toggle] = row.getAttribute("aria-expanded") !== "true";
-  keepChoices();
-  drawList();
-}
-
-function showOnlyWaiting(isOnlyWaiting) {
-  if (ui.isOnlyWaiting === isOnlyWaiting) return;
-  ui.isOnlyWaiting = isOnlyWaiting;
-  keepChoices();
-  drawList();
-  if (openPath) paneOf(openPath).draw();
-}
+const fileList = new FileList({side: "context", choicesKey: "kulmine.context.choices", isOnlyWaiting: true, openPath: () => openPath, open: (path, options) => open(path, options),
+  filesHTML, matchesHTML: () => fileList.search.matchesHTML(files), onFilter: () => { if (openPath) paneOf(openPath).draw(); }, showList: () => open("")});
 
 // ---- The open file.
 /** Opens a file, at the section or the term `key` when it is given. The empty path shows the list alone in a narrow window. */
@@ -65,12 +43,12 @@ async function open(path, {key = "", isPushed = true} = {}) {
   if (isPushed && path !== openPath) history.pushState(null, "", path ? `#${encodeURIComponent(path)}` : location.pathname);
   openPath = path;
   document.body.classList.toggle("has-open", Boolean(path));
-  drawList();
+  fileList.draw();
   listPane.querySelector('[aria-current="true"]')?.scrollIntoView({block: "nearest"});
   if (!path) {
     openPane.innerHTML = '<p class="empty">Select a file.</p>';
     // The row of the closed file takes the focus, or the search when the row is gone.
-    if (isFocusInPane) ([...listPane.querySelectorAll(".file")].find(({dataset}) => dataset.file === closedPath) ?? search.field).focus({preventScroll: true});
+    if (isFocusInPane) ([...listPane.querySelectorAll(".file")].find(({dataset}) => dataset.file === closedPath) ?? fileList.field).focus({preventScroll: true});
     return;
   }
   if (!key) openPane.scrollTop = 0;
@@ -84,7 +62,8 @@ function takeFiles({files: reviewedFiles, version, project}) {
   projectVersion = version;
   $("#project").textContent = project;
   document.title = `Context | ${project}`;
-  drawList();
+  $("#n-waiting").textContent = files.reduce((total, file) => total + countWaiting(file), 0) || "";
+  fileList.draw();
 }
 
 /** Follows a link of the open file to the file at `path`, on the screen of that file. */
@@ -109,12 +88,12 @@ async function readFiles() {
 
 async function readAgain() {
   await readFiles();
+  fileList.refreshMatches();
   if (openPath) await paneOf(openPath).refresh();
 }
 
-const search = new Search({field: $("#search"), side: "context", list: listPane, draw: drawList, toggle: toggleFolder});
 const changes = new Changes({undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => openPath, open, refresh: async () => { if (openPath) await paneOf(openPath).refresh(); }});
-const screen = {isOnlyWaiting: () => ui.isOnlyWaiting, showOnlyWaiting, make: change => changes.make(change), open, openLink, nextPath, readFiles, takeFiles,
+const screen = {isOnlyWaiting: () => fileList.isOnlyWaiting, showOnlyWaiting: isOnlyWaiting => fileList.showOnlyWaiting(isOnlyWaiting), make: change => changes.make(change), open, openLink, nextPath, readFiles, takeFiles,
   commentOn: (firstPiece, options) => comments.writeOn(firstPiece, options), tint: () => comments.tint()};
 const filePane = new FilePane(openPane, screen), glossaryPane = new GlossaryPane(openPane, screen);
 const paneOf = path => path === GLOSSARY ? glossaryPane : filePane;
@@ -125,17 +104,14 @@ const comments = startReviewComments({side: "context", button: $("#comments"), f
 // ---- Clicks and keys.
 listPane.addEventListener("click", event => {
   const control = event.target.closest("button");
-  if (control?.dataset.toggle) toggleFolder(control);
-  else if (control?.dataset.act === "retry") start();
-  else if (control) open(control.dataset.file, {key: control.dataset.key});
+  if (control?.dataset.act === "retry") start();
+  else if (control) fileList.pick(control);
 });
 openPane.addEventListener("click", event => {
   if (event.target.closest("[data-act=close]")) open("");
   // An open file reads itself again; before one is open, the button starts the screen again.
   else if (event.target.closest("[data-act=retry]") && !openPath) start();
 });
-$("#only-waiting").addEventListener("click", () => showOnlyWaiting(true));
-$("#all-files").addEventListener("click", () => showOnlyWaiting(false));
 addEventListener("keydown", event => { if (!event.isComposing && (event.metaKey || event.ctrlKey) && event.key === "Enter") event.target.form?.requestSubmit(); });
 
 // ---- The start, and the changes the agent makes meanwhile.

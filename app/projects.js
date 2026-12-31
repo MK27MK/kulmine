@@ -1,4 +1,4 @@
-// The sidebar with the user's projects, on the left of every screen, and the dock's button that shows and hides it. Each
+// The sidebar with the user's projects, on the left of every screen, and the button at the top left of the window that shows and hides it. Each
 // project has its own server, so opening a project goes to another address. The server writes the projects in the screen's
 // `<head>` as `window.kulmineProjects`, so the first frame already has the sidebar. In kulmine's desktop app the user
 // chooses a folder in the system's own dialog; in a browser the user types its path.
@@ -15,14 +15,23 @@
 
   const sidebarStyle = document.createElement("style");
   sidebarStyle.textContent = `
-:root[data-projects="beside"] { --projects-width: 208px; padding-left: var(--projects-width); }
-/* Under the dock, whose button closes the sidebar on a narrow window too. */
+:root { --projects-button-room: 40px; }
+@media (pointer: coarse) { :root { --projects-button-room: 44px; } }
+:root[data-projects="beside"] { --projects-width: 208px; --projects-button-room: 0px; padding-left: var(--projects-width); }
+/* The button keeps its place whether it stands in the header of the sidebar or before the title of the screen. */
+.projects-button.k-tool { position: fixed; z-index: 41; left: 8px; top: 8px; }
+/* In a narrow window an open file has the way back to the list there, and the list has the button. */
+:root:not([data-projects]) .workspace.narrow.has-open:not(.is-connecting) > .projects-button { display: none; }
+/* A screen that scrolls as a whole takes the button along, off its text. */
+:root:not([data-projects]) body:not(.workspace) > .projects-button { position: absolute; }
+@media (max-width: 1311px) { :root:not([data-projects="beside"]) body:not(.workspace) > main { padding-top: 56px; } }
 .projects { position: fixed; z-index: 39; left: 0; top: 0; bottom: 0; width: 208px; display: flex; flex-direction: column; background: var(--bg); border-right: 1px solid var(--line);
   color: var(--fg); font: 14px/20px var(--sans); }
 :root:not([data-projects]) .projects { display: none; }
+/* On a narrow window the dock covers the foot of the sidebar. */
 :root[data-projects="over"] .projects { box-shadow: 0 0 32px rgb(0 0 0 / .24); padding-bottom: var(--dock-room); }
-.projects header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; }
-.projects h2 { margin: 0; font: 500 12px/16px var(--sans); color: var(--muted); }
+.projects header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px; }
+.projects h2 { flex: 1; margin: 0; padding-left: 48px; font: 500 12px/16px var(--sans); color: var(--muted); }
 .projects ul { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; list-style: none; margin: 0; padding: 0 8px 8px; }
 .projects li { position: relative; }
 .projects .project { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
@@ -43,7 +52,7 @@
   .projects li:is(:hover, :focus-within):has(.remove) .project { padding-right: 40px; }
 }
 @media (hover: none) { .projects li:has(.remove) .project { padding-right: 40px; } }
-@media print { .projects { display: none; } :root[data-projects] { --projects-width: 0px; padding-left: 0; } }`;
+@media print { .projects, .projects-button { display: none; } :root[data-projects] { --projects-width: 0px; padding-left: 0; } }`;
   document.head.append(sidebarStyle);
 
   const sidebar = document.createElement("aside");
@@ -60,11 +69,10 @@
   // ---- Showing and hiding the sidebar. On a narrow window it opens over the screen, closed at first.
   const toggleButton = document.createElement("button");
   toggleButton.type = "button";
-  toggleButton.setAttribute("aria-label", "Projects");
   toggleButton.setAttribute("aria-controls", "projects");
-  Object.assign(toggleButton.dataset, {tip: "Projects", key: "["});
-  toggleButton.innerHTML = '<span data-icon="sidebar"></span>';
-  document.querySelector(".dock").prepend(toggleButton, document.createElement("hr"));
+  toggleButton.className = "k-tool projects-button";
+  toggleButton.dataset.tool = "projects";
+  document.body.prepend(toggleButton);
 
   function setShown(isShown) {
     if (isShown) pageRoot.dataset.projects = NARROW.matches ? "over" : "beside";
@@ -81,7 +89,7 @@
   NARROW.addEventListener("change", applySavedChoice);
   toggleButton.addEventListener("click", toggleSidebar);
   document.addEventListener("pointerdown", event => {
-    if (pageRoot.dataset.projects === "over" && !event.target.closest(".projects, .dock")) setShown(false);
+    if (pageRoot.dataset.projects === "over" && !event.target.closest(".projects, .projects-button")) setShown(false);
   });
 
   // ---- The projects. When two share a name, each row also shows the name of its parent folder.
