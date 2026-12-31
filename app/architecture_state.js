@@ -36,12 +36,12 @@ export const state = {
 };
 
 export const isWide = () => stage.clientWidth >= 736;
-/** The part of the window left to the map, for the cards over it: between the tree and the open file or the comments, over the dock
- * of a narrow window. */
+/** The part of the window left to the map, for the cards over it: between the tree, or the projects in a narrow window, and the open
+ * file or the comments, over the dock of a narrow window. */
 export function freeArea() {
   const {paddingRight} = getComputedStyle(document.body), marginPx = 8, treeBox = $("#side").getBoundingClientRect(), isNarrow = document.body.classList.contains("narrow");
   const paneStart = pane.hidden ? Infinity : pane.getBoundingClientRect().left || Infinity;
-  return {left: (isNarrow ? 0 : treeBox.right) + marginPx, top: marginPx, right: Math.min(document.documentElement.clientWidth - parseFloat(paddingRight), paneStart) - marginPx,
+  return {left: (isNarrow ? document.body.getBoundingClientRect().left : treeBox.right) + marginPx, top: marginPx, right: Math.min(document.documentElement.clientWidth - parseFloat(paddingRight), paneStart) - marginPx,
     bottom: innerHeight - (isNarrow ? parseFloat(getComputedStyle($(".dock") ?? document.body).height) || 0 : 0) - marginPx};
 }
 /** Whether the user manages the rules file at this path from the map: a project may have a file of its own at the path of one of
