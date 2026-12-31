@@ -21,6 +21,7 @@ from test_kb_sides import KELLY, SHARPE, TwoSides  # noqa: E402
 from test_note_html import browser, report_of  # noqa: E402
 
 QUOTE = "Return over volatility"
+SKILL_ID, SECOND_ID = "k7f3m2q9x4ab", "b8g4n3r2y5cd"
 
 
 class Comments(TwoSides):
@@ -94,17 +95,38 @@ class Comments(TwoSides):
         draft.write_text(f"---\nid: k7f3m2q9x4ab\n---\n{draft.read_text()}")
         self.assertEqual(self.comments()[comment_id]["note"], "k7f3m2q9x4ab")
 
-    def test_a_comment_kept_under_the_second_id_of_a_skill_takes_its_own(self) -> None:
-        skill, skill_id, second_id = "skills/selling/SKILL.md", "k7f3m2q9x4ab", "b8g4n3r2y5cd"
-        file = self.agent_kb / skill
-        file.parent.mkdir(parents=True)
-        file.write_text(f"---\nid: {second_id}\nname: selling\ndescription: Use when selling.\nmetadata:\n  id: {skill_id}\n---\n{QUOTE}.\n")
-        comment_id = self.comment(skill, AI)
+    def comment_under_second_id(self) -> tuple[str, Path]:
+        """A comment on a skill of the agent's with two ids, stored under the second one as an older kulmine did, and the
+        skill's folder."""
+        folder = self.agent_kb / "skills/selling"
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nid: {SECOND_ID}\nname: selling\ndescription: Use when selling.\nmetadata:\n"
+                                         f"  id: {SKILL_ID}\n---\n{QUOTE}.\n")
+        comment_id = self.comment("skills/selling/SKILL.md", AI)
         with page_data.changed_json(kb_comments.STORE) as stored:
             for collections in stored.values():
-                collections["comments"][comment_id]["note"] = second_id
+                collections["comments"][comment_id]["note"] = SECOND_ID
+        return comment_id, folder
+
+    def place(self, comment_id: str) -> tuple[str, str, bool]:
         comment = self.comments()[comment_id]
-        self.assertEqual((comment["path"], comment["note"], comment["is_gone"]), (skill, skill_id, False))
+        return comment["path"], comment["note"], comment["is_gone"]
+
+    def test_a_comment_kept_under_the_second_id_of_a_skill_takes_its_own(self) -> None:
+        comment_id, _ = self.comment_under_second_id()
+        self.assertEqual(self.place(comment_id), ("skills/selling/SKILL.md", SKILL_ID, False))
+
+    def test_a_comment_kept_under_the_second_id_follows_a_skill_renamed_outside_the_app(self) -> None:
+        comment_id, folder = self.comment_under_second_id()
+        folder.rename(folder.with_name("trading"))
+        self.assertEqual([correction["place"] for correction in self.waiting()], [str(self.agent_kb / "skills/trading/SKILL.md")])
+        self.assertEqual(self.place(comment_id), ("skills/trading/SKILL.md", SKILL_ID, False))
+
+    def test_the_note_whose_own_id_it_is_comes_before_a_skill_with_it_as_second_id(self) -> None:
+        comment_id, folder = self.comment_under_second_id()
+        folder.rename(folder.with_name("trading"))
+        (self.agent_kb / "Owner.md").write_text(f"---\nid: {SECOND_ID}\n---\n{QUOTE}.\n")
+        self.assertEqual(self.place(comment_id), ("Owner.md", SECOND_ID, False))
 
     def test_a_deleted_note_keeps_its_comments_for_the_undo(self) -> None:
         unanswered, answered = self.comment(), self.comment()

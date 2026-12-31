@@ -130,6 +130,11 @@ class Version:
             paths.setdefault(note_id, []).append(path)
         return paths
 
+    def paths_holding_id(self, note_id: str) -> list[str]:
+        """The notes whose own id this is, or else the skills that hold it as their second one (`note_text.ids_of`)."""
+        return self.paths_by_id().get(note_id) or [
+            path for path in self.notes if kb.is_skill_file(path) and note_id in note_text.ids_of(path, self.text(path))]
+
     def path_like(self, path: str) -> str | None:
         """The version's own spelling of `path`, whose case and accents a disk may write another way."""
         return path if path in self.files else self.path_by_comparable.get(kb.comparable(path))

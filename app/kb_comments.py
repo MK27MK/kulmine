@@ -74,7 +74,7 @@ class Notes:
             return path
         # Only a deleted note, or one renamed or moved outside the app, needs a reading of the whole side.
         version = self.version_of(side)
-        if version and (paths := version.paths_by_id().get(note_id)):
+        if version and (paths := version.paths_holding_id(note_id)):
             return min(paths)
         # The user may have removed the id.
         return path if ids_there == [] else None
