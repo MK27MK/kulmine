@@ -51,26 +51,33 @@ class Notes:
     def is_private(self, path: str) -> bool:
         return any(kb_version.is_under(path, folder) for folder in self.private_folders)
 
-    def id_at(self, side: str, path: str) -> str | None:
-        """The id of the note at `path`, "" for a note without one; None when the file is missing."""
+    def ids_at(self, side: str, path: str) -> list[str] | None:
+        """The ids written in the note at `path`, its own first; None when the file is missing."""
         try:
             text = (self.folder_by_side[side] / path).read_text(encoding="utf-8", errors="replace")
         except OSError:
             return None
-        return note_text.id_of(path, text)
+        return note_text.ids_of(path, text)
+
+    def id_at(self, side: str, path: str) -> str:
+        """The id of the note at `path`; "" for a note without one, or a missing file."""
+        return next(iter(self.ids_at(side, path) or []), "")
 
     def path_of(self, comment: dict) -> str | None:
         """The present path of the commented note; None when its side no longer has the note."""
         side, path, note_id = comment["side"], comment["path"], comment.get("note") or ""
-        id_there = self.id_at(side, path)
-        if id_there is not None and id_there == note_id or not note_id:
-            return path if id_there is not None else None
+        ids_there = self.ids_at(side, path)
+        if not note_id:
+            return path if ids_there is not None else None
+        # Any id of the note will do: the comment may keep the one an older kulmine read.
+        if ids_there and note_id in ids_there:
+            return path
         # Only a deleted note, or one renamed or moved outside the app, needs a reading of the whole side.
         version = self.version_of(side)
         if version and (paths := version.paths_by_id().get(note_id)):
             return min(paths)
         # The user may have removed the id.
-        return path if id_there == "" else None
+        return path if ids_there == [] else None
 
 
 def with_every_collection(collections: dict) -> dict[str, dict]:
@@ -138,7 +145,7 @@ def on_present_note(comment: dict, notes: Notes) -> dict:
         raise page_data.Invalid("This note is no longer in the KB.")
     if notes.is_private(path):
         raise page_data.Invalid("This note is private, so the agent would never read the comment.")
-    return {**comment, "path": path, "note": notes.id_at(side, path) or ""}
+    return {**comment, "path": path, "note": notes.id_at(side, path)}
 
 
 def follow(kb: Path, steps: Iterable[Step]) -> None:

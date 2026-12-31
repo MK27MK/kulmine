@@ -4,7 +4,8 @@ frontmatter, its body and the links it holds.
 A note keeps the same id wherever it is moved and whatever it is called, in the user's version of the KB and in the
 agent's: a line `id: k7f3m2q9x4ab` in the frontmatter of a markdown note, `<meta name="kulmine:id">` in an HTML page. The
 open Agent Skills format gives a skill (`kb.is_skill_file`) a closed list of fields, and `metadata` for any other: its
-`description` is its summary, and its `metadata` holds the id and the aliases.
+`description` is its summary, and its `metadata` holds the id and the aliases. A field `id` in a skill comes from elsewhere
+(`ids_of`), and goes at the next write of the id.
 Every function returns the text it leaves alone exactly as it was. Standard library only, Python 3.9 or later.
 """
 
@@ -188,16 +189,21 @@ def is_html(path: str) -> bool:
     return path.casefold().endswith((".html", ".htm"))
 
 
-def id_of(path: str, text: str) -> str:
-    """The note's id; "" when it has none."""
+def ids_of(path: str, text: str) -> list[str]:
+    """The ids written in the note, its own first. A skill has its own in `metadata`: the field `id` counts only without
+    it, since an older kulmine added one to skills, and a note that becomes a skill may bring its own."""
     if is_html(path):
         match = HTML_ID.search(text)
-        return html.unescape(match.group(1)) if match else ""
+        return [html.unescape(match.group(1))] if match else []
     fields = split_fields(text)[0]
-    for key, lines in fields:
-        if key == "id":
-            return kb.unquote(lines[0].partition(":")[2])
-    return metadata_of(fields).get("id", "") if kb.is_skill_file(path) else ""
+    metadata_id = metadata_of(fields).get("id", "") if kb.is_skill_file(path) else ""
+    field_id = next((kb.unquote(lines[0].partition(":")[2]) for key, lines in fields if key == "id"), "")
+    return [note_id for note_id in (metadata_id, field_id) if note_id]
+
+
+def id_of(path: str, text: str) -> str:
+    """The note's id; "" when it has none."""
+    return next(iter(ids_of(path, text)), "")
 
 
 def with_id(path: str, text: str, note_id: str) -> str:

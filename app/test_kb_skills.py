@@ -117,6 +117,14 @@ class SkillsOnTheScreen(KBWithSkills):
         self.sides.redo()
         self.assertIn("name: sketch-a-mark\n", self.text("skills/sketch-a-mark/SKILL.md"))
 
+    def test_a_renamed_skill_with_a_second_id_on_one_side_stays_one_note(self) -> None:
+        self.sides.copy([LOGO_ID], "ai")
+        self.rename("Sketch a mark")
+        file = self.kb / LOGO_SKILL
+        file.write_text(file.read_text().replace("---\n", f"---\nid: {FONTS_ID}\n", 1))
+        pair = self.sides.comparison().pair_by_key[LOGO_ID]
+        self.assertEqual((pair.mine, pair.ai), (LOGO_SKILL, "skills/sketch-a-mark/SKILL.md"))
+
     def test_a_name_the_format_or_another_skill_refuses_changes_nothing(self) -> None:
         self.assertEqual(self.rename("Draw a LOGO"), "")
         for name, reason in (("create website", "create-website already exists in skills."), ("!!!", "letters or numbers")):
@@ -405,6 +413,15 @@ class SkillText(unittest.TestCase):
         without_metadata = "---\nname: draw-a-logo\ndescription: Use when drawing a logo.\n---\nBody.\n"
         self.assertEqual(note_text.with_id(LOGO_SKILL, without_metadata, FONTS_ID),
                          without_metadata.replace("logo.\n---", f'logo.\nmetadata:\n  id: "{FONTS_ID}"\n---'))
+
+    def test_the_id_in_the_metadata_wins_over_a_field(self) -> None:
+        text = self.TEXT.replace("---\n", f"---\nid: {FONTS_ID}\n", 1)
+        self.assertEqual(note_text.ids_of(LOGO_SKILL, text), [LOGO_ID, FONTS_ID])
+        self.assertEqual(note_text.id_of(LOGO_SKILL, text), LOGO_ID)
+        self.assertEqual(note_text.with_id(LOGO_SKILL, text, LOGO_ID), self.TEXT.replace(LOGO_ID, f'"{LOGO_ID}"'))
+        self.assertEqual(note_text.id_of("Brand/Logo.md", note_text.fitted("Brand/Logo.md", text, LOGO_SKILL)), LOGO_ID)
+        # A skill whose only id is the field keeps it.
+        self.assertEqual(note_text.id_of(LOGO_SKILL, text.replace(f"  id: {LOGO_ID}\n", "")), FONTS_ID)
 
     def test_a_folded_description_and_a_clippers_description_are_read_apart(self) -> None:
         self.assertEqual(kb.frontmatter("---\nname: a\ndescription: >-\n  Use when\n  drawing.\n---\n")["summary"], "Use when drawing.")

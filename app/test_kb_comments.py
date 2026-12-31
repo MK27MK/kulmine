@@ -94,6 +94,18 @@ class Comments(TwoSides):
         draft.write_text(f"---\nid: k7f3m2q9x4ab\n---\n{draft.read_text()}")
         self.assertEqual(self.comments()[comment_id]["note"], "k7f3m2q9x4ab")
 
+    def test_a_comment_kept_under_the_second_id_of_a_skill_takes_its_own(self) -> None:
+        skill, skill_id, second_id = "skills/selling/SKILL.md", "k7f3m2q9x4ab", "b8g4n3r2y5cd"
+        file = self.agent_kb / skill
+        file.parent.mkdir(parents=True)
+        file.write_text(f"---\nid: {second_id}\nname: selling\ndescription: Use when selling.\nmetadata:\n  id: {skill_id}\n---\n{QUOTE}.\n")
+        comment_id = self.comment(skill, AI)
+        with page_data.changed_json(kb_comments.STORE) as stored:
+            for collections in stored.values():
+                collections["comments"][comment_id]["note"] = second_id
+        comment = self.comments()[comment_id]
+        self.assertEqual((comment["path"], comment["note"], comment["is_gone"]), (skill, skill_id, False))
+
     def test_a_deleted_note_keeps_its_comments_for_the_undo(self) -> None:
         unanswered, answered = self.comment(), self.comment()
         kb_comments.answer(answered, "The risk.")
