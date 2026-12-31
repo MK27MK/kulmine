@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deny an `AskUserQuestion` call with two or more questions: they belong in an interview page, one at a time.
+"""Deny an `AskUserQuestion` call with two or more questions: they belong in a scoping page, one at a time.
 
 `PreToolUse` on `AskUserQuestion`.
 """

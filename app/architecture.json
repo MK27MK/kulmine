@@ -205,12 +205,12 @@
           "pieces": [
             {
               "file": "skills/scoping/SKILL.md",
-              "says": "Settles the goal, the result, the limits and the decisions of a piece of work. It asks you only the points your project leaves open, on one page with a recommended answer for each. With `/kulmine:scoping no-questions` the agent decides them and lists its choices for you to correct."
+              "says": "Defines the goal of the session with you before the work. Two or more questions arrive on one page. With `/kulmine:scoping no-questions` the agent defines the goal itself, without questions."
             },
             {
               "file": "hooks/chat/limit_questions.py",
               "name": "Limit the questions",
-              "says": "Blocks two or more questions in the chat, for the agent to ask them on an interview page.",
+              "says": "Blocks two or more questions in the chat, for the agent to ask them on a scoping page.",
               "off": "The agent may ask you several questions at once in the chat.",
               "rules": ["rules/replies.md"]
             }
