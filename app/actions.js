@@ -28,6 +28,7 @@ const DRAWINGS = {
   dash: '<path d="M6 12h12"/>',
   trash: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16Z"/>',
+  pin: '<path d="M12 15.5V21"/><path d="M9.5 3.5V9l-3 4v2.5h11V13l-3-4V3.5"/><path d="M8 3.5h8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   // The cursor in a name field, as in the File Explorer of Windows.
   rename: '<path d="M6 4h1.5A2.5 2.5 0 0 1 10 6.5 2.5 2.5 0 0 1 12.5 4H14M6 20h1.5a2.5 2.5 0 0 0 2.5-2.5 2.5 2.5 0 0 0 2.5 2.5H14M10 6.5v11"/><path d="M6 8H4.5A1.5 1.5 0 0 0 3 9.5v5A1.5 1.5 0 0 0 4.5 16H6M14 8h5.5A1.5 1.5 0 0 1 21 9.5v5a1.5 1.5 0 0 1-1.5 1.5H14"/>',
@@ -92,6 +93,8 @@ export const ACTIONS = {
   delete: {icon: "trash", name: "Delete"},
   edit: {icon: "pencil", name: "Edit"},
   rename: {icon: "rename", name: "Rename"},
+  pin: {icon: "pin", name: "Pin"},
+  unpin: {icon: "pin", name: "Unpin"},
   add: {icon: "plus", name: "New"},
   note: {icon: "noteFromText", name: "Save as note"},
   move: {icon: "move", name: "Move to…"},
