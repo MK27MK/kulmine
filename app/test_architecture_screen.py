@@ -128,17 +128,18 @@ class Switches(Screen):
     def test_the_card_of_a_control_says_what_each_state_does_and_from_when(self) -> None:
         report = self.report("""
             for (const [name, selector] of Object.entries({piece: '[data-switch="skills/handoff/SKILL.md"]', setting: '[data-setting="manual_steps"]',
-              part: '[data-switch="part:context"]', fixed: '[data-fixed="hooks/guides/inject_guides.py"]', all: '[data-all="off"]'})) {
+              part: '[data-switch="part:context"]', skill: '[data-switch="skills/config/SKILL.md"]', fixed: '[data-fixed="hooks/guides/inject_guides.py"]', all: '[data-all="off"]'})) {
               await rest(selector);
               report[name] = card();
             }
             await rest("h2");
             report.away = card();""", "#human-agent-interaction")
         for name, phrases in {
-                "piece": ["Now: On Writes a very short brief", "Off Neither the agent nor you can start it.", "From the next use, in open sessions too."],
+                "piece": ["Now: On Writes a very short brief", "Off Neither the agent nor you can start it, though Claude Code still lists it.", "From the next use, in open sessions too."],
                 "setting": ["Never The agent takes every step it can", "Now: Adaptive The agent merges small, tested changes",
                             "Always You take each merge", "Press for Always, from your next message, in open sessions too."],
-                "part": ["Its 2 pieces stop. Protect your approvals, a protection, stays on.", "1 piece at once, 1 from the next use and 1 from your next message, in open sessions too."],
+                "part": ["Its 2 pieces stop. Protect your approvals, a protection, stays on.", "1 piece from the next use and 1 from your next message, in open sessions too."],
+                "skill": ["Project files, Issues and Cloud sessions stop too."],
                 "fixed": ["it carries the guides"],
                 "all": ["Protect My KB, Protect your approvals and Personal data in pushes are protections and stay on"]}.items():
             for phrase in phrases:

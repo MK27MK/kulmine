@@ -470,8 +470,8 @@
     "hook": "kulmine skips it.",
     "guide": "The agent works without these rules.",
     "file": "The agent can't open this file.",
-    "skill": "Neither the agent nor you can start it.",
-    "subagent": "The agent can't start it.",
+    "skill": "Neither the agent nor you can start it, though Claude Code still lists it.",
+    "subagent": "The agent can't start it, though Claude Code still lists it.",
     "module": "Claude Code's interface goes without it."
   },
   "effects": [

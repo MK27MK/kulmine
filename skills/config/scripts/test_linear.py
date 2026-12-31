@@ -186,6 +186,14 @@ class StatusTest(unittest.TestCase):
             self.assertIn("`mcp__linear-acme__*`", linear.status(root))
             self.assertIn("Load the `kulmine:config` skill", linear.status(root))
 
+    def test_leaves_out_the_rules_on_issues_the_project_disabled(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={"acme": "k"}):
+            root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
+                           mcp={"mcpServers": {"linear-acme": {}}})
+            linear.switches.turn(root, "skills/config/issues.md", is_on=False)
+            self.assertIn("`mcp__linear-acme__*`", linear.status(root))
+            self.assertNotIn("issues.md", linear.status(root))
+
     def test_asks_to_connect_when_the_key_or_the_server_is_missing(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={}):
             root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
