@@ -7,9 +7,9 @@ import {byName, folderOf} from "/tree.js";
 
 const folderNode = () => ({folders: new Map(), files: []});
 
-/** The HTML of the tree of `files`. `isOpenByFolder` holds the folders the user opened or closed, by path, and `iconOf(file)`
- * gives the icon of a file, undefined for the one of a note. */
-export function fileTreeHTML(files, {openPath, isOpenByFolder, iconOf = () => undefined}) {
+/** The HTML of the tree of `files`. `isFolderOpen(path, reasons)` tells whether a folder is open, as
+ * `OpenFolders.isOpen` in `tree.js` does, and `iconOf(file)` gives the icon of a file, undefined for the one of a note. */
+export function fileTreeHTML(files, {openPath, isFolderOpen, iconOf = () => undefined}) {
   const root = folderNode();
   for (const file of files) {
     let folder = root;
@@ -32,7 +32,7 @@ export function fileTreeHTML(files, {openPath, isOpenByFolder, iconOf = () => un
     }
     const filesInside = filesIn(folder), [n_of_waiting, n_of_comments] = [countWaiting, file => file.comments].map(countIn => filesInside.reduce((total, file) => total + countIn(file), 0));
     // Until the user opens or closes it, a folder is open when it holds something to review, a comment or the open file.
-    const isOpen = isOpenByFolder[path] ?? filesInside.some(file => isWaitingFile(file) || file.path === openPath);
+    const isOpen = isFolderOpen(path, {isOpenByItself: filesInside.some(isWaitingFile), holdsSelected: filesInside.some(file => file.path === openPath)});
     return `<li><div class="line"><button type="button" class="folder" data-toggle="${escapeHtml(path)}" aria-expanded="${isOpen}">${CHEVRON}` +
       `<span class="name">${escapeHtml(label)}</span>${isOpen ? "" : commentsMarkHTML(n_of_comments)}${n_of_waiting ? `<span class="count">${n_of_waiting}</span>` : ""}</button></div>` +
       `${isOpen ? nodeHTML(folder, `${path}/`) : ""}</li>`;
@@ -40,12 +40,4 @@ export function fileTreeHTML(files, {openPath, isOpenByFolder, iconOf = () => un
   const nodeHTML = (folder, prefix) => `<ul class="tree">${[...folder.folders].sort(([firstName], [secondName]) => byName(firstName, secondName)).map(child => folderHTML(child, prefix)).join("")}` +
     `${folder.files.sort((firstFile, secondFile) => byName(firstFile.path, secondFile.path)).map(file => fileRowHTML(file.path, {icon: iconOf(file), marks: marksHTML(file), isOpen: file.path === openPath})).join("")}</ul>`;
   return nodeHTML(root, "");
-}
-
-/** Writes the rows of `list` again, at the same scroll and with the focus on the same row. */
-export function redrawList(list, listHTML) {
-  const {scrollTop} = list, focused = list.contains(document.activeElement) ? JSON.stringify({...document.activeElement.dataset}) : "";
-  list.innerHTML = listHTML;
-  list.scrollTop = scrollTop;
-  if (focused) [...list.querySelectorAll("button")].find(({dataset}) => JSON.stringify({...dataset}) === focused)?.focus({preventScroll: true});
 }

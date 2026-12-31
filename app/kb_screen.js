@@ -1,19 +1,19 @@
 // The knowledge base (KB) screen: one tree for the user's KB and the agent's on the left (`kb_tree.js`), the open file on the
 // right (`kb_note.js`), alone or beside others in tiles (`kb_tiles.js`), its settings (`kb_settings.js`). This file keeps the user's choices, reads the KB again when it
 // changes, and turns clicks, keys and drags into the operations of `/api/kb/change`.
-import {ACTIONS, drawTools, escapeHtml, iconHTML, menuRowHTML} from "/actions.js";
+import {drawTools, escapeHtml, iconHTML, menuRowHTML} from "/actions.js";
 import {openFolderPicker} from "/folder_picker.js";
 import {startNoteComments} from "/kb_comments.js";
 import {NotePane, fileAt, folderPaneHTML, loadEditor, pagePaneHTML, paneHeadHTML} from "/kb_note.js";
 import {drawConnection, drawSettings} from "/kb_settings.js";
 import * as steps from "/kb_steps.js";
-import {DEFAULT_KINDS, KBModel, NAME, OpenFolders, currentKinds, foldersAround, isUnder, keepFocus, listHTML, titleOf} from "/kb_tree.js";
-import {TextSearch} from "/kb_text_search.js";
+import {DEFAULT_KINDS, KBModel, NAME, currentKinds, isUnder, listHTML, titleOf} from "/kb_tree.js";
+import {TextSearch} from "/text_search.js";
 import {Tiles, nearestSide} from "/kb_tiles.js";
 import {snippetExtension} from "/latex_snippets.js";
 import {askReason} from "/reason_menu.js";
 import {closeOnEscape, hideTip, hideToast, post, read, toast} from "/shared.js";
-import {LOADING, comparable, failureHTML, moveInTree, nameOf, plural} from "/tree.js";
+import {LOADING, OpenFolders, comparable, drawFoldTool, failureHTML, foldersAround, keepFocus, matchesText, moveInTree, nameOf, plural} from "/tree.js";
 import {folderOf, isKbSkill, shownPath} from "/kb_tree.js";
 
 const POLL_MS = 3000;
@@ -72,26 +72,14 @@ function drawList() {
   const {scrollTop} = listPane;
   keepFocus(listPane, () => { listPane.innerHTML = ui.tab === "text" ? textSearch.listHTML : listHTML(model, ui, projects); });
   listPane.scrollTop = scrollTop;
-  updateFoldTool();
+  // The matches of a search among the files stay open.
+  drawFoldTool($("#fold-all"), listPane, {isDisabled: ui.tab === "files" && Boolean(ui.query.trim())});
   if (ui.tab === "text") {
     $("#n-of-matches").textContent = textSearch.summary;
     return;
   }
   const n_of_matches = ui.query.trim() && !ui.isSearching ? listPane.querySelectorAll(".file").length : null;
-  $("#n-of-matches").textContent = n_of_matches === null ? "" : `${n_of_matches || "No"} ${n_of_matches === 1 ? "match" : "matches"}`;
-}
-
-/** The tool beside the tabs closes every folder, or opens them all once they are closed. */
-function updateFoldTool() {
-  const tool = $("#fold-all"), foldRows = [...listPane.querySelectorAll(".tree .folder[aria-expanded]")];
-  // The matches of a search among the files stay open.
-  tool.disabled = !foldRows.length || ui.tab === "files" && Boolean(ui.query.trim());
-  const isAnyOpen = !foldRows.length || foldRows.some(row => row.getAttribute("aria-expanded") === "true"), action = isAnyOpen ? "collapseAll" : "expandAll";
-  if (tool.dataset.tool === action) return;
-  const {icon, name} = ACTIONS[action];
-  Object.assign(tool.dataset, {tool: action, tip: name});
-  tool.setAttribute("aria-label", name);
-  tool.innerHTML = iconHTML(icon);
+  $("#n-of-matches").textContent = n_of_matches === null ? "" : matchesText(n_of_matches);
 }
 
 function foldAll() {
@@ -436,7 +424,11 @@ function searchFor(query) {
   }, SEARCH_DELAY_MS);
 }
 
-const textSearch = new TextSearch(() => { if (model && ui.tab === "text") drawList(); });
+const textSearch = new TextSearch({
+  address: "/api/kb/search-text", fileWord: "note", draw: () => { if (model && ui.tab === "text") drawList(); },
+  hint: 'Type words to find them in the text of your notes. Put “quotes” around an exact phrase.',
+  describe: ({side, path}) => ({name: titleOf(path), folder: folderOf(path), mark: side === "ai" ? `<span class="only-ai">${NAME.ai}</span>` : ""}),
+});
 
 /** Shows a tab of the list: `files` or `text`, the search of the text of the notes. */
 function showTab(tab, {isFieldFocused = false} = {}) {
@@ -587,7 +579,7 @@ function togglePrivate(folder) {
 
 // ---- The clicks, by the `data-act` of the control.
 function toggleFolder(row) {
-  if (row.dataset.note) return textSearch.toggle(row.dataset.note);
+  if (row.dataset.passages) return textSearch.toggle(row.dataset.passages);
   ui.folders.set(ui.view, row.dataset.toggle, row.getAttribute("aria-expanded") !== "true");
   keepChoices();
   drawList();
@@ -930,7 +922,7 @@ function showConnection(kbState) {
   tile.pane.close();
   Object.assign(tile, {selected: null, openNote: null});
   document.body.classList.add("is-connecting");
-  // The dock moves to the middle, where a message about the earlier step would cover it.
+  // A message about the earlier step would cover the form.
   hideToast();
   drawConnection(notePane, kbState, async isConnected => {
     document.body.classList.remove("is-connecting");

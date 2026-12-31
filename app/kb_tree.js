@@ -106,50 +106,6 @@ export class KBModel {
   }
 }
 
-// ---- The focus through a redraw.
-const CONTROLS = "button, a[href], input, select, textarea";
-/** The attributes that tell a control from the others, without the ones that change with its state. */
-const identityOf = ({localName, type, dataset: {tip, key, count, ...identity}}) => JSON.stringify([localName, type, identity]);
-
-/** Redraws the content of `element` with `draw`. The control that had the focus gets it back, or else the button now in its
- * place, so that the next Tab goes on from there. */
-export function keepFocus(element, draw) {
-  const focusedControl = document.activeElement, controlsIn = selector => [...element.querySelectorAll(selector)].filter(control => !control.disabled);
-  if (!element.contains(focusedControl) || !focusedControl.matches(CONTROLS)) return draw();
-  const index = controlsIn("button, a[href]").indexOf(focusedControl), identity = identityOf(focusedControl), {selectionStart} = focusedControl;
-  draw();
-  if (focusedControl.isConnected) return;
-  const twin = controlsIn(CONTROLS).find(control => identityOf(control) === identity), buttons = controlsIn("button, a[href]");
-  (twin || buttons[Math.min(Math.max(index, 0), buttons.length - 1)] || element).focus({preventScroll: true});
-  if (twin?.matches("textarea")) twin.setSelectionRange(selectionStart, selectionStart);
-}
-
-// ---- The open folders.
-/** The folders of the tree the user opened and closed, as this browser keeps them. Each view of the tree, the differences or the folders
- * of one KB, has its own: `isOpenByPath` holds the folders the user pressed, by `view:path`, and `isAllOpenByView` the last press of
- * Expand all or Collapse all, which the folders pressed later leave. */
-export class OpenFolders {
-  constructor({isOpenByPath = {}, isAllOpenByView = {}} = {}) { Object.assign(this, {isOpenByPath, isAllOpenByView}); }
-
-  /** Without a choice of the user, the folders around the open file (`holdsSelected`) are open, and of the others the ones the
-   * view opens by itself. */
-  isOpen(view, path, {isOpenByItself = false, holdsSelected = false} = {}) {
-    return this.isOpenByPath[`${view}:${path}`] ?? (holdsSelected || (this.isAllOpenByView[view] ?? isOpenByItself));
-  }
-
-  set(view, path, isOpen) { this.isOpenByPath[`${view}:${path}`] = isOpen; }
-
-  /** Opens or closes every folder, the ones around the file at `selectedPath` too. */
-  setAll(view, isOpen, selectedPath = "") {
-    for (const key of Object.keys(this.isOpenByPath)) if (key.startsWith(`${view}:`)) delete this.isOpenByPath[key];
-    this.isAllOpenByView[view] = isOpen;
-    if (!isOpen) for (const path of foldersAround(selectedPath)) this.set(view, path, false);
-  }
-}
-
-/** The folders around a path, the outermost first: `a` and `a/b` for `a/b/c`. */
-export const foldersAround = path => path.split("/").slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join("/"));
-
 // ---- The marks of a row: one icon for each kind of difference, in the colour of its author, and the author's name when the
 // agent is not the only one.
 const markHTML = (tip, className, icon) => `<span class="mark${className}" role="img" aria-label="${escapeHtml(tip)}" data-tip="${escapeHtml(tip)}">${icon}</span>`;

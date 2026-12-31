@@ -164,7 +164,7 @@ const BAR_PX = 48;
  * sides and from the edge. A layer that fills the window counts for nothing, because it leaves no free part. */
 export function takenAt(edge) {
   const {clientWidth} = document.documentElement;
-  // The sidebar of the projects moves the page, and the middle of the page, to the right.
+  // The sidebar of the projects moves the page, and the middle of the page, to the right. The dock stays in the middle of the window.
   const pageStart = parseFloat(getComputedStyle(document.documentElement).paddingLeft);
   const taken = {left: 0, right: 0, depth: 0};
   // The box with the page's news, `.k-news`, rises above kulmine's strip by itself, and a tooltip moves out of the way of the toast.
@@ -178,7 +178,7 @@ export function takenAt(edge) {
     const [nearEdgeOffset, farEdgeOffset] = edge === "top" ? [top, bottom] : [innerHeight - bottom, innerHeight - top];
     if (nearEdgeOffset >= BAR_PX || farEdgeOffset <= 0 || !width) continue;
     // A bar in the middle of the page, like the app's dock, leaves its sides too small to use.
-    const isCentred = Math.abs(left + right - pageStart - clientWidth) < BAR_PX;
+    const isCentred = [0, pageStart].some(start => Math.abs(left + right - start - clientWidth) < BAR_PX);
     if (width > clientWidth / 2 || isCentred) taken.depth = Math.max(taken.depth, farEdgeOffset < innerHeight / 2 ? farEdgeOffset : 0);
     else if (left + right > clientWidth) taken.right = Math.max(taken.right, clientWidth - left);
     else taken.left = Math.max(taken.left, right);

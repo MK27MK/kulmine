@@ -19,7 +19,6 @@
 #pane .paper { --gutter: 48px; display: grid; grid-template-columns: minmax(0, 688px); justify-content: center; gap: 48px; padding: 32px 24px; }
 .reading { display: grid; gap: 16px; align-content: start; } .reading > :not(.document, .terms, .part) { margin-left: var(--gutter); }
 .document, .terms { --k-note-size: 16px; }
-.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .is-plain { font: 14px/22px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---- A part: a section of a file or a term. */

@@ -90,7 +90,7 @@ class Forms(unittest.TestCase):
             "folders": [NOTES], "new_folder": "/New", "has_folder_window": False}}, """
             const middleOf = selector => { const {left, right} = find(selector).getBoundingClientRect(); return (left + right) / 2; };
             report.title = find(".setup-form h1").textContent;
-            report.distance = Math.abs(middleOf(".dock") - middleOf("#pane"));
+            report.distance = Math.abs(middleOf(".dock") - frame.contentDocument.documentElement.clientWidth / 2);
             report.isClear = parseFloat(frame.contentWindow.getComputedStyle(find("#pane")).paddingBottom) > find(".dock").offsetHeight;""")
         self.assertEqual(report["title"], "Choose your notes folder")
         self.assertLess(report["distance"], 1)

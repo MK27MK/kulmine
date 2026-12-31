@@ -2,12 +2,12 @@
 // The user edits every part of a note here (name, summary, aliases, other properties, body), and each part saves itself.
 import {CHEVRON, drawTools, escapeHtml, iconHTML, toolHTML} from "/actions.js";
 import {stepsHTML} from "/kb_steps.js";
-import {NAME, PLACE_KINDS, isImage, isNote, isPage, keepFocus, moreToolHTML, otherSide, rowHTML, singleStory, titleOf} from "/kb_tree.js";
+import {NAME, PLACE_KINDS, isImage, isNote, isPage, moreToolHTML, otherSide, rowHTML, singleStory, titleOf} from "/kb_tree.js";
 import {differences, mergeLines} from "/note_changes.js";
 import {create, plainLines} from "/note_lines.js";
 import {askReason} from "/reason_menu.js";
 import {openAddress, post, tellFailure, toast} from "/shared.js";
-import {BACK, LOADING, comparable, failureHTML, followHeadHeight, nameOf, plural} from "/tree.js";
+import {BACK, LOADING, comparable, failureHTML, followHeadHeight, keepFocus, nameOf, plural} from "/tree.js";
 import {folderOf, isKbSkill} from "/kb_tree.js";
 
 const SAVE_DELAY_MS = 500;

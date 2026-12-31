@@ -11,18 +11,18 @@
    per KB: the colour says whose text it is, on tree marks, column heads, highlighted passages and copy tools. A sign or a word
    beside it says the same without the colour. */
 :root { --mine: light-dark(#1d5fd1, #82b1ff); --ai: light-dark(#a34700, #f2a65f); --accent: light-dark(#2844c4, #9db0ff);
-  --match: color-mix(in srgb, var(--fg) 16%, transparent);
   --mine-bg: color-mix(in srgb, var(--mine) 10%, transparent); --ai-bg: color-mix(in srgb, var(--ai) 11%, transparent);
   --mine-text: color-mix(in srgb, var(--mine) 22%, transparent); --ai-text: color-mix(in srgb, var(--ai) 24%, transparent); }
-.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lead { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .k-tool.take { color: var(--mine); } .k-tool.send { color: var(--ai); }
 @media (hover: hover) and (pointer: fine) { .k-tool.take:hover:not(:disabled) { background: var(--mine-bg); color: var(--mine); } .k-tool.send:hover:not(:disabled) { background: var(--ai-bg); color: var(--ai); } }
 .is-connecting.workspace { grid-template-columns: minmax(0, 1fr); } .is-connecting #side { display: none; }
+/* The form starts under the button of the projects. */
+.narrow.is-connecting .paper { padding-top: 56px; }
 
 /* ---- The tree. */
-#list:focus, :is(#pane, .pane):focus { outline: none; }
+:is(#pane, .pane):focus { outline: none; }
 .kinds { display: grid; } .kinds-head { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); text-align: left; }
 .kind { display: flex; align-items: center; } .kind label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px; border-radius: 8px; cursor: pointer; } .kind label span:first-of-type { flex: 1; }
 .kind input { width: 16px; height: 16px; margin: 0; accent-color: var(--fg); } .kind label .icon { color: var(--muted); }
@@ -41,10 +41,7 @@
 @media (hover: none) { .line > .more { position: static; opacity: 1; } .line:has(> .more) .marks { margin-left: 8px; transform: none !important; } .line:has(> .more) .count { visibility: visible !important; } }
 .dragging .more { opacity: 0 !important; }
 
-/* ---- The tabs of the list, and the passages the search of the text finds. */
-.tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .tabs .seg { flex: 1; }
-.passages .name { color: var(--fg); } .passages .tree .name { color: var(--muted); } .passages .tree [aria-current="true"] .name { color: var(--fg); }
-.passages mark { background: var(--match); text-decoration: none; } .passages .only-ai { font-size: 12px; line-height: 16px; color: var(--ai); }
+.passages .only-ai { font-size: 12px; line-height: 16px; color: var(--ai); }
 
 /* ---- The tiles, one for each open file (`kb_tiles.js`). A tile alone fills the room, without a frame. */
 :root { --dragon-radius: 12px; --dragon-background: var(--surface); --dragon-foreground: var(--fg); --dragon-muted: var(--muted); --dragon-border: var(--line); --dragon-active-border: var(--faint);

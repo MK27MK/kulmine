@@ -14,14 +14,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import kb  # noqa: E402
 import kb_api  # noqa: E402
-import kb_text_search  # noqa: E402
 from kb_compare import AI, MINE  # noqa: E402
+import text_search  # noqa: E402
 from test_kb_sides import KELLY, SHARPE, VOLATILITY, TwoSides  # noqa: E402
 
 
 class TextSearch(TwoSides):
     def notes(self, query: str) -> dict[str, dict]:
-        return {note["path"]: note for note in self.sides.search_text(query)["notes"]}
+        return {note["path"]: note for note in self.sides.search_text(query)["files"]}
 
     def write(self, folder: Path, path: str, text: str) -> None:
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
@@ -39,7 +39,7 @@ class TextSearch(TwoSides):
         self.assertEqual(self.notes("odds returns"), {})
         self.assertEqual(list(self.notes('"the odds"')), [KELLY])
         self.assertEqual(self.notes('"odds the"'), {})
-        self.assertEqual(self.sides.search_text(' " ')["notes"], [])
+        self.assertEqual(self.sides.search_text(' " ')["files"], [])
 
     def test_a_word_may_be_in_the_name_alone_when_another_is_in_the_text(self) -> None:
         self.assertEqual(list(self.notes("kelly odds")), [KELLY])
@@ -79,14 +79,14 @@ class TextSearch(TwoSides):
 
     def test_too_many_passages_are_cut_and_still_counted(self) -> None:
         self.write(self.kb, "Many.md", "needle\n" * 5)
-        with mock.patch.object(kb_text_search, "MAX_PASSAGES", 3):
+        with mock.patch.object(text_search, "MAX_PASSAGES", 3):
             found = self.sides.search_text("needle")
-        self.assertEqual((len(found["notes"][0]["passages"]), found["n_of_matches"], found["is_cut"]), (3, 5, True))
+        self.assertEqual((len(found["files"][0]["passages"]), found["n_of_matches"], found["is_cut"]), (3, 5, True))
 
     def test_the_route_answers_with_the_passages(self) -> None:
         kb_api._sides_by_kb.clear()
         found = json.loads(self.get(f"/api/kb/search-text?q={urllib.parse.quote('risk in')}")[1])
-        self.assertEqual([note["path"] for note in found["notes"]], [VOLATILITY])
+        self.assertEqual([note["path"] for note in found["files"]], [VOLATILITY])
 
 
 if __name__ == "__main__":

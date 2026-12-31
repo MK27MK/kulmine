@@ -50,7 +50,7 @@ Project context no person approved (docs, decisions, issues, glossary terms) cou
 
 All of it lives in one app on your computer, with your projects in the sidebar. The **Open kulmine** button above the prompt opens the app on the project of the session, and so does `kulmine open` in a terminal. Beside it the row proposes the next step of the setup, until you have taken or skipped them all, then any part your project gives a reason for, such as a threat model once the code has a login. The **Comment** button opens a field for a comment on the agent's last reply, on an earlier one or on the passage you selected: the agent gets no message, and its turn goes on. Another button counts your comments on the project, from the app and from its sessions, and puts the request to answer them in your prompt box. The answers to your comments on a session appear in the row until you mark them as read.
 
-A project joins the sidebar the first time you open it, or when you press **+** and choose its folder. The `[` key hides the sidebar. The cross beside a project takes it out of the sidebar and leaves its files where they are.
+A project joins the sidebar the first time you open it, or when you press **+** and choose its folder. The button at the top left of the window, or the `[` key, hides the sidebar. The cross beside a project takes it out of the sidebar and leaves its files where they are.
 
 The app opens in your browser. On macOS it can have a window of its own, where each page opens in a tab and ⌘1 to ⌘9 switch between projects:
 
@@ -66,12 +66,12 @@ The desktop app follows every update of kulmine by itself:
 - In an app that is open, a new version of a screen loads where you were, once it has no unsaved text and no open panel, such as **Comments**.
 - When the app itself changed, it asks you to restart as you come back to it, then reopens your projects and pages. After **Later**, the restart waits in the **kulmine** menu.
 
-The dock at the bottom of the app's window leads to the four sections of the project:
+The dock, in the middle at the bottom of the window, leads to the four sections of the project:
 
-- **Pages** shows the project's kulmine pages as cards, which you open, rename or delete.
-- **Context** holds the project context (docs, decisions and every other markdown file outside the harness files) in a folder tree on the left and the open file on the right, for you to approve, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms.
+- **Pages** shows the project's kulmine pages as cards, which you open, pin before the others, rename or delete.
+- **Context** holds the project context (docs, decisions and every other markdown file outside the harness files) in a folder tree on the left and the open file on the right, for you to approve, comment on or delete. The glossary is one of them, with its terms to approve, add, edit and delete. One search covers files, sections and terms, and the Search tab (⇧⌘F) lists every passage of their text with the words you type. One press closes or opens all the folders.
 - **KB** is your knowledge base (KB), the folder of notes you and the agent share.
-- **Architecture** holds your project's harness files in a folder tree on the left, with the open file on the right. Its map shows the layers of kulmine, each file at its part and at the moment of a session in which it acts, and has [the switches](#switches) that disable them. The Rules view of the map lists the rules the hooks hold the agent to, each with an id, as a linter does: which hook checks it and whether it is on in your project. The Setup view lists the parts to set up, each with its state and its button. Open a harness file to approve it, compare it with the text you approved, comment on it, disable a part or delete the file.
+- **Architecture** holds your project's harness files in the same tree on the left, with the open file on the right. Its map shows the layers of kulmine, each file at its part and at the moment of a session in which it acts, and has [the switches](#switches) that disable them. The Rules view of the map lists the rules the hooks hold the agent to, each with an id, as a linter does: which hook checks it and whether it is on in your project. The Setup view lists the parts to set up, each with its state and its button. Open a harness file to approve it, compare it with the text you approved, comment on it, disable a part or delete the file.
 
 Connect the KB once with `kulmine kb connect`, which offers the folders Obsidian has opened, or from the app. Any folder of markdown notes works, and Obsidian can still open it. kulmine reads every note in it, which `self-improvement` builds on before it explains something, except the folders you exclude, like health records or a diary (`kulmine kb exclude FOLDER`, or from the app). A self-improvement page links each technical term to your note on it: hover to read and edit the note, follow its links to other notes and go back, save it into the KB, or keep the note the agent proposes when you have none.
 

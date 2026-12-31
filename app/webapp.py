@@ -56,6 +56,7 @@ import projects  # noqa: E402
 import review  # noqa: E402
 import settings  # noqa: E402
 import switches  # noqa: E402
+import text_search  # noqa: E402
 import kb  # noqa: E402
 import kb_api  # noqa: E402
 import kb_backup  # noqa: E402
@@ -65,6 +66,8 @@ SERVERS = page_data.HOME / "servers"
 IDLE_SECONDS = 30 * 60
 HEADER = glossary.HEADER
 TITLE = page_data.TITLE
+# The collection of a page's store with its pin on the Pages screen.
+PINNED = "pinned"
 CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
@@ -75,12 +78,12 @@ SCREENS = {"/": HERE / "pages.html", "/context": HERE / "context.html", "/kb": H
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
                         "/flow": "/architecture#flow", "/settings": "/architecture?setup"}
 SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
-           "/context_pane.js", "/context_tree.js", "/file_tree.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
+           "/context_pane.js", "/context_tree.js", "/file_tree.js", "/file_list.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_rules.js", "/architecture_plates.js",
            "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js", "/architecture_rooms.js", "/architecture_switches.js",
            "/architecture_setup.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
-           "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/kb_text_search.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
+           "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/text_search.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
            "/page_tools.js", "/shared.js", "/passages.js", "/formula_text.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
            "/page_store.js", "/selection_toolbar.js", "/actions.js", "/note_lines.js", "/note_document.js", "/note_changes.js",
            "/note_drawing.js", "/note_html.js", "/note_links.js", "/note_folds.js", "/note_find.js", "/note_passages.js", "/note_comments.js",
@@ -167,6 +170,17 @@ def project_image(root: Path, address: str) -> Path | None:
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return None
     return image if trackable_paths.strip() else None
+
+
+def pages_on_screen(root: Path) -> list[dict]:
+    """The pages in the order of the Pages screen: the ones the user pinned (`is_pinned`) before the others, each group the newest first."""
+    listed_pages = [{**page, "is_pinned": bool(page_data.read(page_data.page_file(root, page["path"])).get(PINNED))} for page in pages(root)]
+    return sorted(listed_pages, key=lambda page: not page["is_pinned"])
+
+
+def pin_page(page: Path, is_pinned: bool) -> None:
+    """Pin or unpin the page. The pin is in the page's store, so it outlives a new version, a new title and a stay in the trash."""
+    page_data.write(page, PINNED, "page", "set" if is_pinned else "delete", {})
 
 
 def marked_pages(root: Path) -> list[dict]:
@@ -270,7 +284,10 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
         if path in STYLES:
             return self.send(200, (HERE / path.removeprefix("/")).read_bytes(), "text/css")
         if path == "/api/pages":
-            return self.json(200, {"project": self.store.root.name, "pages": pages(self.store.root)})
+            return self.json(200, {"project": self.store.root.name, "pages": pages_on_screen(self.store.root)})
+        if path == "/api/review/search-text":
+            asked = urllib.parse.parse_qs(query)
+            return self.json(200, text_search.search_review(self.store, asked.get("q", [""])[0], asked.get("side") == ["harness"]))
         if path == "/api/projects":
             return self.json(200, projects.snapshot(self.store.root))
         if path == "/api/marks":
@@ -364,8 +381,8 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
         self.json(200, kb.snapshot())
 
     def change_page(self) -> None:
-        """Renames, deletes or restores a page of the Pages screen: `{path, title}`, answered with the project's pages and
-        the id of the correction the change makes."""
+        """Renames, deletes, restores or pins a page of the Pages screen: `{path, title, is_pinned}`, answered with the
+        project's pages and the id of the correction the change makes, empty for a pin."""
         body = self.posted(HEADER)
         if body is None:
             return
@@ -379,6 +396,9 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
                 page = page_data.page_file(root, relative)
                 if page is None:
                     return self.json(404, {"error": "This page no longer exists. Reload the page."})
+                if self.path == "/api/pages/pin":
+                    pin_page(page, body.get("is_pinned") is True)
+                    return self.json(200, {"project": root.name, "pages": pages_on_screen(root), "correction": ""})
                 old_title, new_title = page_data.title_of(page), ""
                 if self.path == "/api/pages/rename":
                     rename_page(page, str(body.get("title") or ""))
@@ -390,7 +410,7 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
                 correction_id = corrections.record(root, page, corrections.TITLE, old_title, new_title)
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        self.json(200, {"project": root.name, "pages": pages(root), "correction": correction_id})
+        self.json(200, {"project": root.name, "pages": pages_on_screen(root), "correction": correction_id})
 
     def explain_correction(self) -> None:
         """Keeps the user's reason for a change they made to the agent's work: `{id, reason}`."""

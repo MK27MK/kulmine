@@ -28,6 +28,8 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; margin-top: 24px; } .pages:empty { display: none; }
 .types[hidden] + .pages { margin-top: 0; }
 .card { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+/* The pin of a pinned page is filled, and stays in view beside the hidden tools. */
+.tools [data-act="unpin"] { color: var(--fg); } .tools [data-act="unpin"] svg { fill: currentColor; }
 /* The whole card opens the page: the link's box covers the card, under the card's own tools. */
 .open { color: inherit; text-decoration: none; } .open::after { content: ""; position: absolute; inset: 0; z-index: 1; }
 .open:focus-visible { outline: none; } .card:has(.open:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
@@ -42,13 +44,13 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
 .rename { position: relative; z-index: 2; margin: 9px 9px -3px; padding: 2px 6px; border: 1px solid var(--field); border-radius: 4px; background: var(--bg); font: 600 14px/20px var(--sans); }
 
 @media (hover: hover) and (pointer: fine) {
-  .card, .types button { transition: border-color var(--fast), color var(--fast); } .tools { opacity: 0; transition: opacity var(--fast); }
+  .card, .types button { transition: border-color var(--fast), color var(--fast); } .tools > :not([data-act="unpin"]) { opacity: 0; transition: opacity var(--fast); }
   .card:hover, .types button:hover:not([aria-pressed="true"]) { border-color: var(--faint); } .types button:hover:not([aria-pressed="true"]) { color: var(--fg); }
-  .card:is(:hover, :has(:focus-visible)) .tools { opacity: 1; }
+  .card:is(:hover, :has(:focus-visible)) .tools > * { opacity: 1; }
 }
 @media (pointer: coarse) { .types { gap: 12px 8px; } .types button::after { inset: -7px -1px; } .rename { font-size: 16px; } }
 @media (forced-colors: active) { .types [aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; } }
-@media (prefers-reduced-motion: reduce) { .card, .types button, .tools { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .card, .types button, .tools > * { transition: none; } }
 
 @media (max-width: 760px) { .pages { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* ---- On a phone the pages are the rows of one list. */
@@ -75,7 +77,7 @@ h2 { font: 600 14px/20px var(--sans); margin: 0; }
   <p class="empty" id="no-pages" role="status">Loading…</p>
 </main>
 <script type="module">
-import { escapeHtml, rich, toolHTML } from "/actions.js";
+import { ACTIONS, escapeHtml, rich, toolHTML } from "/actions.js";
 import { Changes, watchFailure } from "/changes.js";
 import { openFinder, saveMark } from "/later.js";
 import { hideToast, post, read } from "/shared.js";
@@ -97,7 +99,7 @@ $("#later").addEventListener("click", () => openFinder({
   },
 }));
 
-// ---- The pages, the newest first.
+// ---- The pages, the pinned ones first, then the newest.
 // A page type is the folder it sits in, like `user-story`: shown as "User story", unless its name keeps its hyphen.
 const HYPHENATED_TYPES = new Set(["self-improvement"]);
 const typeLabel = type => {
@@ -117,16 +119,19 @@ function newCard({ path, type }) {
   card.innerHTML = `<div class="preview"><iframe loading="lazy" tabindex="-1" aria-hidden="true" title=""></iframe></div>
     <h2><a class="open" href="${escapeHtml(address)}" target="_blank" rel="noopener"></a></h2>
     <div class="about"><span class="when">${type && `<span class="type">${escapeHtml(typeLabel(type))}</span> `}<time></time></span>
-      <span class="tools">${toolHTML("rename")}${toolHTML("delete", { key: "⌘⌫" })}</span></div>`;
+      <span class="tools">${toolHTML("rename")}${toolHTML("delete", { key: "⌘⌫" })}${toolHTML("pin")}</span></div>`;
   return card;
 }
 
-function fillCard(card, { title, modified }) {
+function fillCard(card, { title, modified, is_pinned: isPinned }) {
   const link = $(".open", card), modifiedAt = new Date(modified * 1000), time = $("time", card);
   link.textContent = title;
   link.setAttribute("aria-label", `${title}, opens in a new tab`);
   $('[data-act="rename"]', card).setAttribute("aria-label", `Rename ${title}`);
   $('[data-act="delete"]', card).setAttribute("aria-label", `Delete ${title}`);
+  const pinTool = $('[data-act="pin"], [data-act="unpin"]', card), action = isPinned ? "unpin" : "pin", { name } = ACTIONS[action];
+  Object.assign(pinTool.dataset, { act: action, tip: name });
+  pinTool.setAttribute("aria-label", `${name} ${title}`);
   if (time.dateTime === modifiedAt.toISOString()) return;
   time.dateTime = modifiedAt.toISOString();
   time.textContent = modifiedAt.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -136,8 +141,9 @@ function fillCard(card, { title, modified }) {
 /** Draws the filter and the cards. A card that stays keeps its element, and with it the preview and the focus. */
 function showPages() {
   const focused = document.activeElement, isFilterFocused = $("#types").contains(focused);
-  const focusedCard = focused.closest(".card"), focusedPlace = shownCards().indexOf(focusedCard);
-  const types = [...new Set(pages.map(({ type }) => type))];
+  const isFocusByKeyboard = focused.matches(":focus-visible"), focusedCard = focused.closest(".card"), focusedPlace = shownCards().indexOf(focusedCard);
+  // The type of the newest page comes first, so a pin leaves the filter as it is.
+  const types = [...new Set([...pages].sort((first, second) => second.modified - first.modified).map(({ type }) => type))];
   // A type without pages left shows all of them, and shows again when an undo brings one of its pages back.
   const shownType = types.includes(chosenType) ? chosenType : null;
   $("#no-pages").textContent = pages.length ? "" : "No pages yet. Ask the agent for a plan, a report or a scoping page.";
@@ -160,9 +166,17 @@ function showPages() {
     const card = cardByPath.get(page.path);
     fillCard(card, page);
     card.hidden = shownType !== null && page.type !== shownType;
-    if (grid.children[place] !== card) grid.insertBefore(card, grid.children[place] ?? null);
+    if (grid.children[place] === card) return;
+    // A preview loads again when its card moves: a card that goes down moves alone, and leaves the ones after it in place.
+    if (grid.children[place + 1] === card) grid.append(grid.children[place]);
+    else grid.insertBefore(card, grid.children[place] ?? null);
   });
-  if (!focusedCard || focusedCard.isConnected) return;
+  if (!focusedCard) return;
+  if (focusedCard.isConnected) {
+    // A card that moves loses the focus. The screen follows it only for the keyboard, and stays still under a pointer.
+    if (document.activeElement !== focused) focused.focus({ preventScroll: !isFocusByKeyboard });
+    return;
+  }
   // The focus goes from a deleted page to the next page.
   const nextCard = shownCards()[focusedPlace] ?? shownCards().at(-1);
   (nextCard ? $(focused.dataset.act ? `[data-act="${focused.dataset.act}"]` : ".open", nextCard) : heading).focus({ preventScroll: true });
@@ -176,7 +190,7 @@ $("#types").addEventListener("click", event => {
   showPages();
 });
 
-// ---- Renaming and deleting a page. A deleted page waits in the trash of the app, out of the project, until an undo puts it
+// ---- Pinning, renaming and deleting a page. A deleted page waits in the trash of the app, out of the project, until an undo puts it
 // back.
 const changes = new Changes({ undoButton: $("#undo"), redoButton: $("#redo"), openPath: () => "", refresh: load });
 
@@ -194,6 +208,11 @@ function deletePage({ path, title }) {
     await changePage("restore", { path });
     if (document.activeElement === document.body) $(".open", cardByPath.get(path)).focus({ preventScroll: true });
   } });
+}
+
+function pinPage({ path, title, is_pinned: wasPinned }) {
+  const pin = isPinned => changePage("pin", { path, is_pinned: isPinned });
+  changes.make({ label: `${wasPinned ? "Unpinned" : "Pinned"} ${title}`, run: () => pin(!wasPinned), takeBack: () => pin(wasPinned) });
 }
 
 function startRename(card) {
@@ -225,7 +244,9 @@ function startRename(card) {
 grid.addEventListener("click", event => {
   const tool = event.target.closest("button[data-act]"), card = tool?.closest(".card");
   if (!card) return;
-  if (tool.dataset.act === "rename") startRename(card); else deletePage(pageOf(card));
+  if (tool.dataset.act === "rename") startRename(card);
+  else if (tool.dataset.act === "delete") deletePage(pageOf(card));
+  else pinPage(pageOf(card));
 });
 document.addEventListener("keydown", event => {
   const card = event.target.closest?.(".card"), isDelete = event.key === "Delete" || event.key === "Backspace" && (event.metaKey || event.ctrlKey);

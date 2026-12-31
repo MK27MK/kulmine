@@ -6,10 +6,14 @@
   --faint: light-dark(#a6a6a6, #575757); --line: light-dark(#e2e2e2, #262626); --soft: light-dark(#efefef, #1d1d1d);
   /* The edge of a field, dark enough to show where to write. */
   --field: light-dark(#8a8a8a, #707070);
+  /* The words a search found. */
+  --match: color-mix(in srgb, var(--fg) 16%, transparent);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; --mono: ui-monospace, Menlo, monospace;
   --k-tool-ink: var(--muted); --fast: 120ms; }
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
+/* A text for a screen reader alone. */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/20px var(--sans); }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; } abbr { text-decoration: none; }
@@ -50,16 +54,12 @@ code, .code { font: 13px/20px var(--mono); }
 .workspace { padding-right: var(--comments-room, 0px); }
 #side { position: relative; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); }
 .sidehead { flex: none; display: grid; gap: 8px; padding: 8px; }
-.titlerow { display: flex; align-items: center; } .titlerow h1 { flex: 1; margin: 0; padding-left: 8px; font: 600 16px/20px var(--sans); }
+/* The button of the projects (`projects.js`) stands before the title while their sidebar is closed. */
+.titlerow { display: flex; align-items: center; padding-left: var(--projects-button-room, 0px); } .titlerow h1 { flex: 1; margin: 0; padding-left: 8px; font: 600 16px/20px var(--sans); }
 .titlerow h1 small { display: block; font: 400 12px/16px var(--sans); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding: 8px 0 var(--dock-room); padding: 8px 8px var(--dock-room); display: flex; flex-direction: column; gap: 16px; }
 .scroll > * { flex: none; }
 :is(#pane, .pane) { min-height: 0; overflow: auto; scroll-padding: 72px 0 var(--dock-room); background: var(--surface); display: flex; flex-direction: column; padding-bottom: var(--dock-room); } :is(#pane, .pane) > * { flex: none; }
-/* The dock stands at the foot of the list, off the text of the open file: 237 px, its width on a touch screen, fit the narrowest list.
-   Without a list, as while the user connects a KB, it stays in the middle. */
-.workspace:not(.narrow, .is-connecting) > .dock { left: calc(var(--projects-width, 0px) + min(var(--side-width, 320px), 50vw) / 2); gap: 0; } .workspace:not(.narrow, .is-connecting) > .dock :is(a, button) { width: 40px; }
-@media (pointer: coarse) { .workspace:not(.narrow, .is-connecting) > .dock :is(a, button) { width: 44px; } }
-.workspace:not(.narrow, .is-connecting) > :is(#pane, #tiles) { --dock-room: 24px; }
 .panehead { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; min-height: 57px; padding: 8px 16px 8px 24px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .panehead .what { flex: 1; color: var(--muted); } .workspace:not(.narrow) .to-list { display: none; }
 .paper { padding: 24px; display: grid; gap: 16px; align-content: start; }
@@ -70,6 +70,7 @@ code, .code { font: 13px/20px var(--mono); }
 @media (hover: hover) and (pointer: fine) { #resizer:hover:not(.is-dragged)::after { background: var(--faint); transition: background-color var(--fast); } }
 
 /* ---- The tree. */
+#list:focus { outline: none; }
 .group h3 { font: 500 12px/16px var(--sans); color: var(--muted); padding: 0 8px; margin: 0 0 4px; }
 .tree { list-style: none; margin: 0; padding: 0; } .tree .tree { margin-left: 16px; border-left: 1px solid var(--line); } .tree .tree > li { padding-left: 4px; }
 .line { display: flex; align-items: center; border-radius: 8px; }
@@ -81,6 +82,10 @@ code, .code { font: 13px/20px var(--mono); }
 .file[aria-current="true"], .folder[aria-current="true"] { background: var(--surface); border-color: var(--line); color: var(--fg); }
 .marks { display: flex; align-items: center; gap: 4px; margin-left: 8px; } .mark { display: grid; color: var(--muted); }
 @media (hover: hover) and (pointer: fine) { .folder:hover, .file:hover { background: var(--soft); } }
+/* ---- The tabs of the list, and the passages the search of the text finds. */
+.tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .tabs .seg { flex: 1; }
+.passages .name { color: var(--fg); } .passages .tree .name { color: var(--muted); } .passages .tree [aria-current="true"] .name { color: var(--fg); }
+.passages mark { border-radius: 3px; background: var(--match); color: var(--fg); text-decoration: none; }
 .notice { display: grid; gap: 8px; justify-items: start; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); } .notice p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 .empty { color: var(--muted); padding: 32px 8px; margin: 0; text-align: center; text-wrap: balance; }
 .empty p { margin: 0; } :is(#pane, .pane) .empty .btn { margin-top: 16px; color: var(--fg); }
