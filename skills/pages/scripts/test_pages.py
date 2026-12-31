@@ -42,8 +42,8 @@ class InlineTest(unittest.TestCase):
 class PathTest(unittest.TestCase):
     def test_path_is_slugged_and_created(self):
         with tempfile.TemporaryDirectory() as d:
-            p = pages.page_path(Path(d), "Interview", "Export annotations!")
-            self.assertEqual(p, Path(d) / ".kulmine/local/interview/export-annotations.html")
+            p = pages.page_path(Path(d), "Scoping", "Export annotations!")
+            self.assertEqual(p, Path(d) / ".kulmine/local/scoping/export-annotations.html")
             self.assertTrue(p.parent.is_dir())
 
     def test_tracker_ignores_working_copies(self):
@@ -239,7 +239,7 @@ const document = new Proxy(() => {}, {
 ROUNDS = """
 for (const questions of rounds) {
   eval(component);
-  window.kulmine.interview(document, { questions });
+  window.kulmine.scoping(document, { questions });
   console.log(JSON.stringify(window.kulmine.compose("Reply")));
   questions.forEach(() => pick?.(0));
 }

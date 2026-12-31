@@ -33,12 +33,12 @@ Write mathematics in LaTeX, `\(…\)` inline and `\[…\]` on its own line. Rend
 
 ## User choices
 
-Put `<!-- kulmine:component -->` before your scripts. The stamp command puts `component.html` there, with an interview, option buttons and the reply, explained at the top of its script.
+Put `<!-- kulmine:component -->` before your scripts. The stamp command puts `component.html` there, with the scoping questions, option buttons and the reply, explained at the top of its script.
 
 When the user writes "done", the reply is the `latest` document of `kulmine page data <file> replies`. If it is missing, ask them to paste the copied reply.
 
 ## Check and delivery
 
-1. In the Browser pane at 390 and 720 px wide, run `scripts/check.js` with the JavaScript tool, on every question of an interview too, until it returns []. For an elaborate interface, [interface-check.md](interface-check.md) has scripts for layout and motion.
+1. In the Browser pane at 390 and 720 px wide, run `scripts/check.js` with the JavaScript tool, on every question of a scoping page too, until it returns []. For an elaborate interface, [interface-check.md](interface-check.md) has scripts for layout and motion.
 2. Run `python3 "${CLAUDE_SKILL_DIR}/scripts/pages.py" stamp <file>` before every update.
 3. Run `kulmine open <file> --no-open` and give the user the address it prints.

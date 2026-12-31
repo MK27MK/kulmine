@@ -140,7 +140,7 @@ function showPages() {
   const types = [...new Set(pages.map(({ type }) => type))];
   // A type without pages left shows all of them, and shows again when an undo brings one of its pages back.
   const shownType = types.includes(chosenType) ? chosenType : null;
-  $("#no-pages").textContent = pages.length ? "" : "No pages yet. Ask the agent for a plan, a report or an interview.";
+  $("#no-pages").textContent = pages.length ? "" : "No pages yet. Ask the agent for a plan, a report or a scoping page.";
   $("#no-pages").hidden = pages.length > 0;
 
   const chipHTML = (label, count, type) => `<button type="button"${type === null ? "" : ` data-type="${escapeHtml(type)}"`} aria-pressed="${type === shownType}">${escapeHtml(label)} <span class="count">${count}</span></button>`;
