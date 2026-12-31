@@ -146,7 +146,7 @@ const CONTROL = "[data-switch], [data-setting], [data-all], [data-fixed]";
 export const controlAt = target => target?.closest?.(CONTROL);
 const selectorOf = ({dataset}) => ["switch", "setting", "all", "fixed"].filter(name => dataset[name]).map(name => `[data-${name}="${CSS.escape(dataset[name])}"]`)[0];
 
-let shownControl = null, waiting = 0;
+let shownControl = null, waiting = 0, isRedrawn = false;
 export const isCardShown = () => Boolean(shownControl);
 
 /** Puts the card under its control, or over it, inside the part of the window the map has for itself. */
@@ -175,9 +175,10 @@ export function hideCard() {
   card.hidden = true;
 }
 
-/** Keeps the card beside the control the keyboard reached, which scrolls into view on its own, and hides any other once the page moves. */
+/** Hides the card once the user moves the page. It stays beside the control the keyboard reached, which scrolls into view on its own,
+ * and through a redraw, after which the browser scrolls to hold the page still. */
 export function scrollCard() {
-  if (shownControl?.matches(":focus-visible")) placeCard();
+  if (shownControl && (isRedrawn || shownControl.matches(":focus-visible"))) placeCard();
   else hideCard();
 }
 
@@ -193,6 +194,9 @@ export function pointAtControl(target) {
 export function keepCard(draw) {
   const selector = shownControl && selectorOf(shownControl);
   draw();
+  isRedrawn = true;
+  // The scroll that follows the redraw comes with the next frame.
+  requestAnimationFrame(() => requestAnimationFrame(() => { isRedrawn = false; }));
   const control = selector && all(selector, page).find(candidate => candidate.checkVisibility());
   if (control) showCard(control);
   else hideCard();
