@@ -117,7 +117,7 @@ const TEXT = {
     reveal: 'Show who built each site', reveal_hint: 'Your choices stay as they are from then on.',
     left: count => `Choose a site for each client. Clients left: ${count}.`, judges: 'Opinion of the judges', chosen: 'your choice',
     open_state: 'You choose without knowing which site had the skill.', void: note => `The scores of this round don't count, its sites stay as examples. ${note}`,
-    next_state: { research: 'The research of this round is still to do. The skill below is its starting point.', write: 'The research is done, the new version of the skill is still to write.', build: 'This version of the skill waits for your go.' }, won: (wins, all, needed) => `The skill won ${wins} clients of ${all}. It needed ${needed}.`,
+    next_state: { research: 'The research of this round is still to do. The skill below is its starting point.', write: 'The research is done, the new version of the skill is still to write.', build: 'This version of the skill waits for your go.' }, won: (wins, all, needed) => `The skill won ${wins} clients of ${all}. It needed ${needed}.`, accepted: 'You accepted it as a win.',
     built_with: (model, effort) => `Agents: ${model}${effort ? `, ${effort} effort` : ''}.`, isolated: 'Each agent received only its message and the standard texts of Claude Code.',
   },
   it: {
@@ -130,7 +130,7 @@ const TEXT = {
     reveal: 'Mostra chi ha fatto i siti', reveal_hint: 'Da quel momento le tue scelte restano come sono.',
     left: count => `Scegli un sito per ogni cliente. Clienti rimasti: ${count}.`, judges: 'Parere dei giudici', chosen: 'la tua scelta',
     open_state: 'Scegli senza sapere quale sito aveva la skill.', void: note => `I punteggi di questo giro non contano, i siti restano come esempi. ${note}`,
-    next_state: { research: 'La ricerca di questo giro è ancora da fare. La skill qui sotto è il punto di partenza.', write: 'La ricerca è fatta, la nuova versione della skill è ancora da scrivere.', build: 'Questa versione della skill aspetta il tuo via.' }, won: (wins, all, needed) => `La skill ha vinto con ${wins} clienti su ${all}. Ne servivano ${needed}.`,
+    next_state: { research: 'La ricerca di questo giro è ancora da fare. La skill qui sotto è il punto di partenza.', write: 'La ricerca è fatta, la nuova versione della skill è ancora da scrivere.', build: 'Questa versione della skill aspetta il tuo via.' }, won: (wins, all, needed) => `La skill ha vinto con ${wins} clienti su ${all}. Ne servivano ${needed}.`, accepted: 'L\'hai accettata tu come vittoria.',
     built_with: (model, effort) => `Agenti: ${model}${effort ? `, effort ${effort}` : ''}.`, isolated: 'Ogni agente ha ricevuto solo il messaggio e i testi standard di Claude Code.',
   },
 };
@@ -230,7 +230,7 @@ function state_text(round) {
   if (is_choosing(round)) return `${text.open_state} ${agents} ${text.isolated}`;
   const picks = choices_of(round), clients = clients_of(round);
   const n_of_wins = clients.filter(client => round.cases[client].sites[picks[client]]?.arm === 'with').length;
-  return `${text.won(n_of_wins, clients.length, content.wins_needed || clients.length)} ${agents} ${text.isolated}`;
+  return `${text.won(n_of_wins, clients.length, round.wins_needed || content.wins_needed || clients.length)} ${round.is_accepted_by_user ? `${text.accepted} ` : ''}${agents} ${text.isolated}`;
 }
 
 // ---- Map: clients, black box, results

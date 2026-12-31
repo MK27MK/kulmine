@@ -91,6 +91,7 @@ STEP_INPUTS = {"WebSearch": "query", "WebFetch": "url", "Read": "file_path", "Wr
                "Glob": "pattern", "Grep": "pattern", "Bash": "command", "Skill": "skill", "Agent": "description"}
 WORK_GROUPS = ("best", "ordinary")
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+NOTE_ID = re.compile(r"^id: .*\n", re.M)
 WIKILINK = re.compile(r"!?\[\[([^\]|#]+)[^\]]*\]\]")
 MARKDOWN_LINK = re.compile(r"\]\(<?([^)>\s]+)>?\)")
 HTML_LINK = re.compile(r"""(?:href|src)=["']([^"'#?]+)|url\(["']?([^"')]+)""")
@@ -604,16 +605,20 @@ def digest_of(folder: Path) -> str:
 
 def install(current: Round) -> list[str]:
     """Put the skill that won into the KB with its notes. Return the files that someone changed in the KB in the meantime,
-    which stay as they are."""
+    which stay as they are. The skill keeps the id its note has in the KB: the version carries the one of `candidate.md`."""
     kb, start, winner = current.training.kb, current.folder / "start", current.black_box(WITH)
     skill = str(Path("skills") / current.training.skill_name / "SKILL.md")
+    note_id = NOTE_ID.search((kb / skill).read_text(encoding="utf-8")) if (kb / skill).is_file() else None
     left = []
     for path in changed_files(start, winner):
-        if path != skill and (kb / path).is_file() and not has_same_content(start / path, kb / path):
+        if path != skill and (kb / path).is_file() and not any(has_same_content(kb / path, folder / path) for folder in (start, winner)):
             left.append(path)
         else:
             copy_to(winner / path, kb / path)
     copy_to(winner / skill, kb / skill)
+    if note_id:
+        text = NOTE_ID.sub("", (kb / skill).read_text(encoding="utf-8"), count=1)
+        (kb / skill).write_text(text.replace("---\n", f"---\n{note_id[0]}", 1), encoding="utf-8")
     return left
 
 
@@ -825,9 +830,12 @@ def verdict_command(arguments: argparse.Namespace) -> None:
         sys.exit(f"The user has not chosen yet in {', '.join(missing)}. Their choices come from the page, once they save them.")
     n_of_wins = sum(site != "equal" and current.record["cases"][case]["sites"][site]["arm"] == WITH for case, site in choices.items())
     n_needed = training.settings["wins_needed"] or len(choices)
-    current.record.update(choices=choices, outcome="won" if n_of_wins >= n_needed else "lost")
+    is_accepted = arguments.accept and n_of_wins < n_needed
+    current.record.update(choices=choices, wins_needed=n_needed, outcome="won" if is_accepted or n_of_wins >= n_needed else "lost",
+                          is_accepted_by_user=is_accepted)
     current.save()
-    print(f"The skill won {n_of_wins} cases of {len(choices)}, and it needed {n_needed}: it {current.record['outcome']}.")
+    print(f"The skill won {n_of_wins} cases of {len(choices)}, and it needed {n_needed}: "
+          + ("the user accepted it as a win." if is_accepted else f"it {current.record['outcome']}."))
     if current.record["outcome"] == "won":
         left = install(current)
         print(f"The skill and its notes are in {training.kb}.")
@@ -963,6 +971,8 @@ def main() -> None:
             parsers[name].add_argument("--jobs", type=int, default=3, help="agents at the same time")
         parsers[name].add_argument("--minutes", type=float, default=minutes, help="cap on the time of one agent")
     parsers["build"].add_argument("--case", action="append", help="build only this case; repeat it for more")
+    parsers["verdict"].add_argument("--accept", action="store_true",
+                                    help="the user takes the skill as a win with fewer wins than it needed; the round records it")
     parsers["page"].add_argument("--language", default="en", choices=("en", "it"), help="language of the page")
     arguments = parser.parse_args()
     try:

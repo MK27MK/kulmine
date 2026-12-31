@@ -181,7 +181,17 @@ class Rounds(unittest.TestCase):
         with mock.patch.object(training, "choices_on_page", return_value={"bakery": with_skill}):
             self.assertIn("it won", self.run_command("verdict"))
         self.assertEqual(self.record()["outcome"], "won")
+        self.assertFalse(self.record()["is_accepted_by_user"])
         self.assertEqual((self.kb / "baking/one.md").read_text(), "Corrected by the user.")
+        self.assertIn("(../../baking/one.md)", (self.kb / "skills/selling-bread/SKILL.md").read_text())
+        self.write("skills/selling-bread/SKILL.md", "---\nid: note-in-the-kb\n---\nThe skill in use.")
+        with mock.patch.object(training, "choices_on_page", return_value={"bakery": "equal"}):
+            self.assertIn("it lost", self.run_command("verdict"))
+            self.assertIn("The skill in use.", (self.kb / "skills/selling-bread/SKILL.md").read_text())
+            self.assertIn("accepted it as a win", self.run_command("verdict", "--accept"))
+        self.assertEqual((self.record()["outcome"], self.record()["wins_needed"]), ("won", 1))
+        self.assertTrue(self.record()["is_accepted_by_user"])
+        self.assertIn("id: note-in-the-kb", (self.kb / "skills/selling-bread/SKILL.md").read_text())
         self.assertIn("(../../baking/one.md)", (self.kb / "skills/selling-bread/SKILL.md").read_text())
         self.run_command("research")
         self.assertIn("last-round.md", self.run_command("write"))

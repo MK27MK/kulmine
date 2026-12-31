@@ -12,7 +12,7 @@ A round has an input (the cases), a black box (the skill on trial with the notes
 | `build` | freezes the black box, then has isolated agents build every case with the skill and without it |
 | `judge` | asks isolated agents which result they prefer, as an opinion for the user |
 | `page` | writes the page with the input, the black box and the output of every round |
-| `verdict` | reads the user's choices from the page, says which side won and puts a skill that won into the KB with its notes |
+| `verdict` | reads the user's choices from the page, says which side won and puts a skill that won into the KB with its notes; `--accept` does it for a skill the user takes as a win with fewer wins than it needed |
 
 ## Training folder
 
@@ -40,6 +40,6 @@ The messages `research.md` and `write.md` ask for facts and leave the form open.
 
 ## Verdict
 
-The user chooses on the page, without knowing which result had the skill, and sees the opinions of the judges after that. Give them the page when the results are ready, and say that their choices close the round. The page belongs to the project you run `page` in, so run `verdict` there too. The number of wins a candidate needs is in `training.json` before the round starts.
+The user chooses on the page, without knowing which result had the skill, and sees the opinions of the judges after that. Give them the page when the results are ready, and say that their choices close the round. The page belongs to the project you run `page` in, so run `verdict` there too. The number of wins a candidate needs is in `training.json` before the round starts. Only the user can accept a skill below it, with `verdict --accept`: the round keeps the count, the number needed and their decision.
 
 Commit the KB after a win. When the skill loses, the KB stays as it was. A skill that loses to no skill twice goes, with the agreement of the user when the words are theirs. Log each round in the training folder: the result and its limits, since the works studied and the files changed are in `preparation.json`.
