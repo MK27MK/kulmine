@@ -175,12 +175,12 @@
           ]
         },
         {
-          "name": "Questions",
-          "summary": "Asks two or more questions on one page, with a recommended answer for each.",
+          "name": "Scoping",
+          "summary": "Aligns the agent with you before the work starts. Questions are optional.",
           "pieces": [
             {
               "file": "skills/scoping/SKILL.md",
-              "says": "Aligns the agent with you before the work: goal, result, limits and decisions. It asks you only the points left open, and none with `no-questions`."
+              "says": "Settles the goal, the result, the limits and the decisions of a piece of work. It asks you only the points your project leaves open, on one page with a recommended answer for each. With `/kulmine:scoping no-questions` the agent decides them and lists its choices for you to correct."
             },
             {
               "file": "hooks/chat/limit_questions.py",
