@@ -3,17 +3,19 @@
 themselves, the passages marked for later.
 
 Each page served by kulmine's web app (`/pages/<address>`) has its own store of collections of JSON documents, which
-the page reads and writes through `/api/page-data` and the agent through this command. The store lives under
-`$KULMINE_APP_HOME/page-data` (by default `${XDG_STATE_HOME:-~/.local/state}/kulmine-app`), outside the project, so
-what the user writes there never reaches git.
+the page reads and writes through `/api/page-data` and the agent through this command. The store is among the user's records
+in their knowledge base (KB), `records.py`, and without a KB under git in `$KULMINE_APP_HOME/page-data` (by default
+`${XDG_STATE_HOME:-~/.local/state}/kulmine-app`): never in the project, whose repository may be public.
 
-A page the user keeps in their knowledge base (KB) becomes a note there. Its store goes by the note's id, so comments
+A page the user keeps in the KB becomes a note there. Its store goes by the note's id, so comments
 and replies follow the note through every rename. The address of a page is `plan/checkout.html` in the project's
 `.kulmine/pages/`, `@local/plan/checkout.html` in its `.kulmine/local/`, either one after `@<project>/` in another project,
 and `@kb/<id>.html` in the KB.
 
 A screen of the app that takes comments has a store too, `@screen/<name>`, shared by every project because the screen
 shows kulmine itself. The store goes by that address, so comments survive an update that moves kulmine's files.
+
+The pages themselves stay on the computer that made them: in a cloud session their stores are there without them.
 
     page_data.py data FILE [COLLECTION]      print the page's documents as JSON: {collection: {id: document}}, or only
                                              COLLECTION's {id: document}
@@ -34,11 +36,15 @@ import json
 import os
 import re
 import sys
-import threading
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple, Optional
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "hooks")]
+import records  # noqa: E402
+import settings  # noqa: E402
 
 try:
     import fcntl
@@ -60,7 +66,10 @@ PROJECT_ADDRESS = re.compile(r"@([0-9a-f]{8})/(.+)")
 SCREEN_BY_ADDRESS = {"@screen/architecture": Path(__file__).resolve().parent / "architecture.html"}
 TITLE = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 OPERATIONS = ("add", "set", "update", "delete", "take_back")
-_lock = threading.Lock()
+# The files of the app's own folder that are records of the user, each with its fields that hold a path, by collection.
+PATH_FIELDS_BY_RECORD = {"corrections.json": {"changes": ("project", "place")}, "session-comments.json": {"comments": ("project",)}}
+# The list of the worktrees with a page's store, by the key of their project and their name.
+WORKTREES = "page-worktrees.json"
 
 
 class Invalid(ValueError):
@@ -95,6 +104,61 @@ def changed_json(name: str, completed: Callable[[dict], dict] = dict) -> Iterato
         store_json(name, content)
 
 
+def with_paths(name: str, content: dict, translate: Callable[[str], str]) -> dict:
+    """The content of a record of the user with each of its paths translated."""
+    fields_by_collection = PATH_FIELDS_BY_RECORD[name]
+    return {collection: {entry_id: {field: translate(entry[field]) if field in fields_by_collection[collection] else entry[field]
+                                    for field in entry} for entry_id, entry in entries.items()}
+            if collection in fields_by_collection else entries for collection, entries in content.items()}
+
+
+def record_file(name: str) -> Optional[Path]:
+    """The file of the KB with this record of the user, with the content the app's own folder had; None without a KB."""
+    folder = records.folder()
+    if folder is None:
+        return None
+    is_moved = move_into(HOME / name, folder / name, lambda content: with_paths(name, content, records.portable))
+    return folder / name if is_moved else None
+
+
+def move_into(file: Path, record: Path, translate: Callable[[dict], dict]) -> bool:
+    """Move a file of the app's own folder into the KB, where another computer may have written the same record. False when a
+    sandbox closes the KB to this program: the file then stays in use, and the next program moves it."""
+    if not file.is_file():
+        return True
+    try:
+        with records.LOCK:
+            if content := records.read(file):
+                joined = records.merged({}, records.read(record), translate(content))
+                records.write(record, records.text_of(joined))
+                if records.read(record) != joined:
+                    return False
+                records.keep_original(HOME, file)
+    except OSError:
+        return False
+    return True
+
+
+def stored_record(name: str) -> dict:
+    """A record of the user, with the paths of this computer; {} before its first writing."""
+    file = record_file(name)
+    return stored_json(name) if file is None else with_paths(name, records.read(file), records.on_this_computer)
+
+
+@contextmanager
+def changed_record(name: str, completed: Callable[[dict], dict]) -> Iterator[dict]:
+    """`changed_json` for a record of the user."""
+    file = record_file(name)
+    if file is None:
+        with changed_json(name, completed) as content:
+            yield content
+        return
+    with records.LOCK:
+        content = completed(with_paths(name, records.read(file), records.on_this_computer))
+        yield content
+        records.write(file, records.text_of(with_paths(name, content, records.portable)))
+
+
 def project_of_page(page: str) -> str:
     """The root of the project that holds the page at this absolute path; "" for a file outside the pages of a project."""
     for folder in FOLDER_BY_PREFIX.values():
@@ -108,14 +172,51 @@ def store_file(identity: str) -> Path:
     return HOME / "page-data" / (hashlib.sha256(identity.encode()).hexdigest()[:24] + ".json")
 
 
-def file_of(page: Path) -> Path:
-    """The file with the store of the page at absolute path `page`: by its path for a page of a project, by its id for
-    one kept in the KB, by its address for a screen of the app."""
+class Place(NamedTuple):
+    """The place of a page's store: its old file in the app's own folder, its file in the KB, None without a KB, and the parts
+    of the store that name the page there."""
+
+    old_file: Path
+    record: Optional[Path]
+    names: dict[str, str]
+
+
+def place_of_store(page: Path) -> Place:
+    """Where the store of the page at absolute path `page` goes: by its project and its address for a page of a project, by its
+    id for one kept in the KB, by its address for a screen of the app."""
+    folder = records.folder()
     for address, screen in SCREEN_BY_ADDRESS.items():
         if page == screen:
-            return store_file(address)
-    note_id = "" if project_of_page(str(page)) else id_in(page)
-    return store_file(f"id:{note_id}" if note_id else str(page))
+            name = address.removeprefix("@screen/")
+            return Place(store_file(address), folder and folder / "screens" / f"{name}.json", {"screen": address})
+    root = project_of_page(str(page))
+    if root:
+        address, project_folder = address_of(Path(root), page), records.project_folder(Path(root))
+        if address is None or project_folder is None:
+            return Place(store_file(str(page)), None, {})
+        names = {"project": records.project_key(Path(root)), "address": address}
+        # A worktree may have another page at the same address.
+        if records.main_folder(Path(root)) != Path(root):
+            names["worktree"] = Path(root).name
+            project_folder = project_folder / "worktrees" / Path(root).name
+        return Place(store_file(str(page)), project_folder / "pages" / f"{address}.json", names)
+    if note_id := id_in(page):
+        return place_of_note_store(note_id)
+    return Place(store_file(str(page)), None, {})
+
+
+def place_of_note_store(note_id: str) -> Place:
+    folder = records.folder()
+    return Place(store_file(f"id:{note_id}"), folder and folder / "notes" / "pages" / f"{note_id}.json", {"note": note_id})
+
+
+def file_of(place: Place) -> Path:
+    """The file with the store at a place. One of before the KB moves there first."""
+    if place.record is None:
+        return place.old_file
+    is_moved = move_into(place.old_file, place.record,
+                         lambda stored: {**place.names, "collections": stored.get("collections") or {}})
+    return place.record if is_moved else place.old_file
 
 
 def id_in(page: Path) -> str:
@@ -128,11 +229,7 @@ def id_in(page: Path) -> str:
 
 
 def read(page: Path) -> dict:
-    try:
-        stored = json.loads(file_of(page).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return stored.get("collections") or {}
+    return records.read(file_of(place_of_store(page))).get("collections") or {}
 
 
 def apply(collections: dict, collection: str, doc_id: str | None, operation: str, doc) -> str:
@@ -162,16 +259,34 @@ def apply(collections: dict, collection: str, doc_id: str | None, operation: str
 
 def write(page: Path, collection: str, doc_id: str | None, operation: str, doc) -> str:
     """Run an operation of `apply` on the store of the page and return the document's id."""
-    with _lock:
-        collections = read(page)
+    place = place_of_store(page)
+    if "worktree" in place.names and place.record:
+        with changed_json(WORKTREES) as root_by_worktree:
+            root_by_worktree[f"{place.names['project']}/{place.names['worktree']}"] = project_of_page(str(page))
+    return write_store(file_of(place), place.names if place.record else {"page": str(page)}, collection, doc_id, operation, doc)
+
+
+def write_store(file: Path, names: dict[str, str], collection: str, doc_id: str | None, operation: str, doc) -> str:
+    """`write` for the store in a file, with the parts that name its page."""
+    with records.LOCK:
+        stored = records.read(file)
+        collections = stored.get("collections") or {}
         doc_id = apply(collections, collection, doc_id, operation, doc)
-        target = file_of(page)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temporary = target.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"page": str(page), "collections": collections}, ensure_ascii=False),
-                             encoding="utf-8")
-        temporary.replace(target)
+        records.write(file, records.text_of({**stored, **names, "collections": collections}))
     return doc_id
+
+
+def mark_deleted(page: Path, is_deleted: bool) -> None:
+    """Note in the store that the user deleted the page, or put it back: another computer never had it, and tells the two apart
+    by this mark."""
+    place = place_of_store(page)
+    if place.record is None:
+        return
+    with records.LOCK:
+        file = file_of(place)
+        if stored := records.read(file):
+            stored.pop("is_page_deleted", None)
+            records.write(file, records.text_of({**stored, **({"is_page_deleted": True} if is_deleted else {})}))
 
 
 def thread(collections: dict, comment_id: str) -> list[dict]:
@@ -195,27 +310,76 @@ def is_answered(collections: dict, collection: str, message_id: str) -> bool:
     return reply in turns and any(turn["role"] == "agent" for turn in turns[turns.index(reply) + 1:])
 
 
-def comment_threads(every_thread: bool = False) -> list[dict]:
-    """The comment threads on every page whose store this machine keeps, oldest first: by default only the ones whose
-    last turn is not the agent's. A page whose file is gone is skipped."""
-    threads = []
-    page_by_store = {file_of(page): page for page in (*kept_pages(), *SCREEN_BY_ADDRESS.values())}
-    for store in sorted((HOME / "page-data").glob("*.json")):
-        try:
-            stored = json.loads(store.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
+class Store(NamedTuple):
+    """The store of a page. `page` is the page's file, which may be missing, or its address on another computer."""
+
+    file: Path
+    page: Path
+    names: dict[str, str]
+    collections: dict[str, dict]
+    is_page_deleted: bool
+
+
+def stores() -> Iterator[Store]:
+    """The store of every page this computer knows, in the KB and in the app's own folder."""
+    page_by_note = {id_in(page): page for page in kept_pages()}
+    folder = records.folder()
+    old_files = {store_file(address): screen for address, screen in SCREEN_BY_ADDRESS.items()}
+    old_files |= {store_file(f"id:{note_id}"): page for note_id, page in page_by_note.items()}
+    for file in sorted((HOME / "page-data").glob("*.json")):
+        stored = records.read(file)
         # A page kept in the KB and a screen of the app may have another path since their last comment.
-        page, collections = page_by_store.get(store, Path(stored.get("page") or "")), stored.get("collections") or {}
-        if not page.is_file():
+        page = old_files.get(file, Path(stored.get("page") or ""))
+        if not (folder and page.is_file() and (place := place_of_store(page)).record and file_of(place) == place.record):
+            yield Store(file, page, {}, stored.get("collections") or {}, False)
+    root_by_worktree = stored_json(WORKTREES)
+    root_by_key: dict[str, Optional[Path]] = {}
+    for part in ("projects", "notes/pages", "screens") if folder else ():
+        for file in sorted((folder / part).rglob("*.json")):
+            stored = records.read(file)
+            if "collections" not in stored:
+                continue
+            # A page moved to the KB keeps in its store the names it had in its project: its folder there says the present one.
+            names = {name: str(stored[name]) for name in ("project", "address", "worktree") if name in stored} \
+                if part == "projects" else {"note": file.stem} if part == "notes/pages" else {"screen": f"@screen/{file.stem}"}
+            if part == "projects":
+                key = names["project"]
+                if key not in root_by_key:
+                    root_by_key[key] = records.root_of(key)
+                worktree = names.get("worktree")
+                root = Path(root_by_worktree.get(f"{key}/{worktree}") or "") if worktree else root_by_key[key]
+                page = root and place_of(root, names["address"]) or Path(f"@project:{key}:{names['address']}")
+            else:
+                page = SCREEN_BY_ADDRESS.get(names.get("screen", "")) or page_by_note.get(names.get("note", "")) or Path(
+                    f"@kb/{names.get('note')}.html")
+            yield Store(file, page, names, stored["collections"], bool(stored.get("is_page_deleted")))
+
+
+def comment_threads(every_thread: bool = False) -> list[dict]:
+    """The comment threads on every page, oldest first: by default only the ones whose last turn is not the agent's. A page
+    whose file is gone is skipped, except in a cloud session, which never has the pages: there the thread says so."""
+    threads = []
+    for store in stores():
+        is_absent = not store.page.is_file()
+        if is_absent and (not settings.is_cloud_session() or store.is_page_deleted or not store.names):
             continue
-        for comment_id, comment in (collections.get("comments") or {}).items():
-            turns = thread(collections, comment_id)
+        for comment_id, comment in (store.collections.get("comments") or {}).items():
+            turns = thread(store.collections, comment_id)
             if every_thread or turns[-1]["role"] != "agent":
-                threads.append({"page": str(page), "comment": comment_id, "quote": comment.get("quote", ""),
+                threads.append({"page": str(store.page), "comment": comment_id, "quote": comment.get("quote", ""),
                                 "occurrence": comment.get("nth", 0) + 1,
-                                "section": comment.get("section") or comment.get("msg") or "", "thread": turns})
+                                "section": comment.get("section") or comment.get("msg") or "", "thread": turns,
+                                **({"is_page_absent": True} if is_absent else {})})
     return sorted(threads, key=lambda found: str(found["thread"][0]["at"]))
+
+
+def answer(comment_id: str, reply: dict) -> bool:
+    """Write the agent's reply in the thread of a comment, and return whether the comment exists."""
+    for store in stores():
+        if comment_id in (store.collections.get("comments") or {}):
+            write_store(store.file, {}, "replies", None, "add", reply)
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -234,17 +398,11 @@ def remember_project(root: Path) -> None:
 
 
 def projects() -> list[Path]:
-    """The projects of this machine with a kulmine page: the ones the web app served, and the ones of the saved
+    """The projects of this computer with a kulmine page: the ones the web app served, and the ones of the saved
     comments and replies."""
-    roots = set(stored_json("projects.json").get("roots") or [])
-    for store in (HOME / "page-data").glob("*.json"):
-        try:
-            page = str(json.loads(store.read_text(encoding="utf-8")).get("page") or "")
-        except (OSError, ValueError):
-            continue
-        if root := project_of_page(page):
-            roots.add(root)
-    return sorted((Path(root) for root in roots if any((Path(root) / folder).is_dir() for folder in FOLDER_BY_PREFIX.values())),
+    roots = {Path(root) for root in stored_json("projects.json").get("roots") or []}
+    roots |= {Path(root) for store in stores() if (root := project_of_page(str(store.page)))}
+    return sorted((root for root in roots if any((root / folder).is_dir() for folder in FOLDER_BY_PREFIX.values())),
                   key=lambda root: root.name.casefold())
 
 
@@ -356,8 +514,8 @@ def main(argv: list[str]) -> int:
     put.add_argument("json")
     options = parser.parse_args(argv)
     page = options.file.resolve()
-    if page.suffix != ".html" or not page.is_file():
-        parser.error(f"{options.file} is not a page file")
+    if page.suffix != ".html" or not page.is_file() and not read(page):
+        parser.error(f"{options.file} is not a page file, and has no comment or reply")
     if options.command == "data":
         collections = read(page)
         print(json.dumps(collections.get(options.collection, {}) if options.collection else collections,

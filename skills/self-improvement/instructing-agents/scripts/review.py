@@ -5,7 +5,7 @@ a table row), each approved, compared with its approved text or commented on by 
 `review.py [open] [FILE] [--root DIR] [--no-open]` opens a file, for the git repository around DIR (the current directory by
 default), on its screen of kulmine's web app (`app/webapp.py`): a harness file on Architecture, any other on Context. Without
 FILE it opens Context and prints the address of Architecture too. It starts the app's server if none is running. Approvals
-and comments are kept in `.kulmine/approvals.json` (`approvals.py`).
+and comments are among the user's records (`approvals.py`).
 
 The person's comments on a section, and the instructions they disable, are corrections of the agent
 (`app/corrections.py`). Standard library only, Python 3.9 or later.
@@ -97,7 +97,7 @@ def version(store: approvals.Store) -> str:
     """Changes when the approvals, the glossary or any file under review change, so the page reloads after the agent edits one."""
     digest = hashlib.sha256(store.version().encode())
     try:
-        stat = (store.root / approvals.disabled.STORE).stat()
+        stat = approvals.disabled.store_file(store.root).stat()
         digest.update(f"disabled:{stat.st_mtime_ns}:{stat.st_size}".encode())
     except OSError:
         pass

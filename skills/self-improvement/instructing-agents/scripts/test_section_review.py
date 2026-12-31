@@ -68,10 +68,10 @@ class Project(unittest.TestCase):
         return {element["name"]: element["status"] for element in self.section(key)["elements"]}
 
     def stored_state(self) -> dict:
-        return json.loads((self.root / approvals.STORE).read_text())
+        return json.loads((self.root / ".kulmine" / approvals.STORE).read_text())
 
     def stored_bytes(self) -> bytes | None:
-        path = self.root / approvals.STORE
+        path = self.root / ".kulmine" / approvals.STORE
         return path.read_bytes() if path.exists() else None
 
 
@@ -272,7 +272,7 @@ class RandomFiles(Project):
             approved_text_by_key = {section.key: section.text for section in approvals.sections(self.guide.read_text())
                                     if generator.random() < 0.5}
             (self.root / ".kulmine").mkdir(exist_ok=True)
-            (self.root / approvals.STORE).write_text(json.dumps({"files": {"GUIDE.md": approved_text_by_key}}))
+            (self.root / ".kulmine" / approvals.STORE).write_text(json.dumps({"files": {"GUIDE.md": approved_text_by_key}}))
             for section in self.store.review_status("GUIDE.md"):
                 with self.subTest(seed=seed, key=section["key"]):
                     self.assertEqual(section["status"], "approved" if section["key"] in approved_text_by_key else "new")

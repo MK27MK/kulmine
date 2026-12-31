@@ -66,7 +66,7 @@ Write to the user in the language `{language}`, one line per check: it works, or
 LINEAR_CHECK = ("Linear: call `GetCurrentUser` of the `mcp__linear-{workspace}__*` tools with its `organization` selected. "
                 "The workspace must be `{workspace}`{author}. Then read one issue of the team {team}.")
 KB_CHECK = ("Knowledge base: attach the repository {repository} as kulmine asks and find one note with `kulmine kb "
-            "search`.")
+            "search`. Then `kulmine records` must print a folder inside that repository's clone.")
 LINEAR_AFTER_KB = " Then call `GetCurrentUser` once more: Linear must still answer."
 
 

@@ -25,6 +25,7 @@ import ai_copy
 import kb as kb_module
 import kb_ids
 import page_data
+import records
 from kb_compare import AI, MINE
 from kb_sides import KBSides
 from kb_version import Version
@@ -128,8 +129,10 @@ def latest_backup(kb: Path) -> dict:
 
 
 def backup_state(kb: Path) -> dict:
-    """What the screen shows of the backup: the latest one, the `minutes` between two and `has_remote`."""
+    """What the screen shows of the backup: the latest one, the `minutes` between two, `has_remote` and the
+    error of the latest sync of the user's records (`records.py`)."""
     return {**latest_backup(kb), "minutes": minutes_between_backups(kb),
+            "records_error": records.sync_state(kb)["error"] if records.folder(kb) else "",
             "has_remote": ai_copy.is_repository(kb) and bool(remote_of(kb))}
 
 
@@ -142,6 +145,8 @@ def back_up_and_record(kb: Path) -> dict:
             ai_copy.sync(kb)
     except (ai_copy.Invalid, OSError) as error:
         error_message = str(error)
+    if records.folder(kb):
+        records.sync_and_record(kb)
     backup = {"at": time.time(), "error": error_message}
     page_data.store_json(BACKUPS, {**page_data.stored_json(BACKUPS), str(kb): backup})
     return backup
@@ -177,6 +182,7 @@ class Upkeep:
         while True:
             time.sleep(TICK_SECONDS)
             try:
+                records.keep_up(time.time())
                 self.tick(time.time())
             except (ai_copy.Invalid, kb_module.Invalid, OSError, ValueError):
                 # The next tick tries again; the screen shows the errors of a sync and of a backup.

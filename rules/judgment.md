@@ -14,7 +14,7 @@ The docs, briefs, decisions, glossary terms, issues and other `*.md` files about
 
 When the code contradicts an unreviewed text, keep the code's behavior, and ask the user in your last message whether the code or the text is right. When the code or a primary source contradicts an approved text, tell them.
 
-Leave the approval to a person: it is their sign-off on the exact words, given in kulmine's web app (`kulmine review`). Leave `.kulmine/approvals.json` to the app too, because writing it is approving. `APPROVAL001`
+Leave the approval to a person: it is their sign-off on the exact words, given in kulmine's web app (`kulmine review`). Leave `approvals.json` to the app too, because writing it is approving. `APPROVAL001`
 
 ## Disagreement
 

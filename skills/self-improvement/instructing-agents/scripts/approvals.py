@@ -13,8 +13,8 @@ section at once (`section_review.py`). The root `GLOSSARY.md` has terms in place
 An approval holds the exact text the person approved, so an element the agent changes afterwards shows as changed, with
 the approved text beside it, until the person approves it again. It follows its text to the new name of a renamed file or
 heading (`renamed_approvals.py`); the state takes the new names at its next write. Approvals and comments live in
-`.kulmine/approvals.json`, committed with the project so every clone and cloud session sees them. The older glossary
-state files, `.glossary.json` and `.kulmine/glossary.json`, are read into it once and removed at the next write.
+`approvals.json`, among the user's records in their knowledge base (KB), or in the project's `.kulmine/` without a KB and in a
+project that keeps its reviews (`app/records.py`). The older glossary state files, `.glossary.json` and `.kulmine/glossary.json`, are read into it once and removed at the next write.
 
 A comment is `{id, path, key, by, text, at, resolved}`, with `quote` and `nth` when it stands on a passage of its section
 (the passage's words, and how many times the section holds them before it) and `answers`, the id of the comment that opened
@@ -32,8 +32,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
-import threading
 import uuid
 from collections import Counter
 from collections.abc import Iterator
@@ -50,10 +48,11 @@ from elements import read_approved
 from file_sections import FENCE, SEPARATOR, TOP, Section, line_numbers, line_ranges, normal, section_lines, sections  # noqa: F401
 from section_review import NO_TEXTS, SectionReview
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "hooks" / "instructions"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[4] / folder) for folder in ("hooks/instructions", "app")]
 import harness_files  # noqa: E402
+import records  # noqa: E402
 
-STORE = Path(".kulmine") / "approvals.json"
+STORE = "approvals.json"
 OLD_GLOSSARY_STATES = (Path(".glossary.json"), Path(".kulmine") / "glossary.json")
 GLOSSARY = "GLOSSARY.md"
 EXCLUDED_DIRS = {"vendor", "node_modules", ".kulmine"}
@@ -131,15 +130,7 @@ def relative(root: Path, file_path: str) -> str | None:
         return None
 
 
-def atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
-    with os.fdopen(handle, "w", encoding="utf-8", newline="") as file:
-        file.write(text)
-    umask = os.umask(0)
-    os.umask(umask)
-    os.chmod(temporary, path.stat().st_mode & 0o777 if path.exists() else 0o666 & ~umask)
-    os.replace(temporary, path)
+atomic = records.write
 
 
 class Invalid(Exception):
@@ -378,15 +369,19 @@ def disabling_errors() -> Iterator[None]:
 
 
 class Store:
-    """`.kulmine/approvals.json`: `files` maps a path to its approved sections (key to text), `partly` maps it to the sections
+    """The review state, `approvals.json`: `files` maps a path to its approved sections (key to text), `partly` maps it to the sections
     in their first review with some elements approved (key to the text of those), `comments` holds the comments on sections,
     `glossary` the glossary's own state (`approved` terms and `comments`)."""
 
-    lock = threading.Lock()
+    lock = records.LOCK
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.path = root / STORE
+
+    @property
+    def path(self) -> Path:
+        """The file of the state now: the user can connect a KB while the app runs."""
+        return records.review_file(self.root, STORE)
 
     def read(self) -> dict:
         try:
@@ -628,7 +623,10 @@ class Store:
         return {"replaced": replaced_texts_by_key}
 
     def prune(self, state: dict) -> None:
-        """Drop the approvals of files that no longer exist and of sections no longer in their file."""
+        """Drop the approvals of files that no longer exist and of sections no longer in their file. In the KB they stay: every
+        branch and computer shares them there, and another one may still have the file."""
+        if not self.path.is_relative_to(self.root):
+            return
         files = set(context_files(self.root))
         for path in {**state["files"], **state.get("partly", {})}:
             source = self.source_of(path) if path in files else ""
@@ -685,7 +683,7 @@ class Store:
         return agents_file
 
     def disable(self, body: dict) -> dict:
-        """Cut a part out of a file under review and keep it in `.kulmine/disabled.json` (`disabled.py`)."""
+        """Cut a part out of a file under review and keep it in `disabled.json` (`disabled.py`)."""
         path = body.get("path") or ""
         if path not in context_files(self.root):
             raise Invalid(f"{path} is no longer in the project. Reload the page.")

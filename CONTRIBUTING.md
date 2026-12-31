@@ -54,6 +54,12 @@ Each entry has a switch, which `hooks/switches.py` reads from the same file. A p
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.
 
+## User's records
+
+`app/records.py` says where the approvals, comments, disabled parts, corrections and replies of the user are: in their KB, or in the project and the app's own folder without one. Read and write such a file only through it, `page_data.stored_record` and `page_data.changed_record`, inside `records.LOCK`: the end of the block commits and sends the change. Its files are JSON, since `records.merged` joins the changes of two computers by key and by `id`.
+
+A test puts the KB, `page_data.HOME` and the project in temporary folders: records never cross between those and the user's own.
+
 ## App interface
 
 [DESIGN.md](DESIGN.md) holds the rules of the app's screens: the form of each action, the states of a screen, the words, and the files with the shared pieces.

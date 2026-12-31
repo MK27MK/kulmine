@@ -1,6 +1,6 @@
 // An open markdown file under review, on the Context screen and on the map of the Architecture screen: one formatted document. The
 // user approves each section beside its heading and each element of a section beside its text, sees the changes since their approval
-// and comments. The user also disables parts of a section: each leaves the file and waits in `.kulmine/disabled.json` until the user
+// and comments. The user also disables parts of a section: each leaves the file and waits in `disabled.json` until the user
 // enables it again.
 import {escapeHtml, toolHTML} from "/actions.js";
 import {Gutter} from "/context_gutter.js";

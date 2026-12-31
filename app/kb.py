@@ -116,9 +116,13 @@ def connect(path: str) -> Path:
     if not kb.is_dir():
         raise Invalid(f"No folder at {kb}. Check the path.")
     (kb / EXCLUDED).parent.mkdir(parents=True, exist_ok=True)
-    config = read_config()
+    config, earlier_kb = read_config(), connected()
     config["kb"] = str(kb)
     save_config(config)
+    if earlier_kb and earlier_kb != kb:
+        import records  # noqa: PLC0415
+
+        records.carry(earlier_kb, kb)
     return kb
 
 

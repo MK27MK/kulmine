@@ -129,7 +129,7 @@ class MovedClaudeText(unittest.TestCase):
     def test_a_move_without_a_state_writes_none(self) -> None:
         self.write("CLAUDE.md", RETURNS)
         self.move()
-        self.assertFalse((self.root / approvals.STORE).exists())
+        self.assertFalse((self.root / ".kulmine" / approvals.STORE).exists())
         self.assertEqual(set(self.status_by_section().values()), {"new"})
 
     def test_an_open_code_block_above_leaves_the_text_to_review(self) -> None:

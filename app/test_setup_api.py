@@ -105,7 +105,7 @@ class State(SetupCase):
 
     def test_the_approvals_wait_for_a_commit_beside_the_files_of_the_forms(self) -> None:
         self.assertEqual(self.state()["uncommitted"]["files"], [])
-        approvals_file = self.root / approvals.STORE
+        approvals_file = self.root / ".kulmine" / approvals.STORE
         approvals_file.parent.mkdir(exist_ok=True)
         approvals_file.write_text('{"files": {}}')
         self.assertEqual(self.state()["uncommitted"]["files"], [".kulmine/approvals.json"])
