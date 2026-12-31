@@ -150,6 +150,12 @@ class Switches:
         """The pieces with a switch in a group, or the piece itself."""
         return [switch for switch in (self.switch_by_key[key], *self.members(key)) if switch.is_piece and not switch.is_fixed]
 
+    def followers_outside(self, key: str) -> list[str]:
+        """The pieces outside a group, or beside a piece, that go off with it: the files of a skill, and the ones of `also`."""
+        after, own_keys = self.disabled(key), {piece.key for piece in self.pieces(key)}
+        return [piece.key for piece in self.pieces(ALL)
+                if piece.key not in own_keys and self.is_on(piece.key) and not after.is_on(piece.key)]
+
     # ---- The changes. Each returns the switches after it.
     def disabled(self, key: str) -> Switches:
         """Turn a switch off. In a group every piece goes off except the protections, also the ones the project had left on by

@@ -11,7 +11,7 @@ import {KINDS, markHTML} from "/architecture_rows.js";
 import {fillRules, layerOfPlace, markRule, revealPlace, rowOfRule} from "/architecture_rules.js";
 import {$, all, drawing, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
 import {SETUP_ADDRESS, SetupView} from "/architecture_setup.js";
-import {SwitchChanges, allSwitchesHTML, controlAt, hideCard, isCardShown, keepCard, leadHTML, pointAtControl, showCard} from "/architecture_switches.js";
+import {SwitchChanges, allSwitchesHTML, controlAt, hideCard, isCardShown, keepCard, leadHTML, pointAtControl, scrollCard, showCard} from "/architecture_switches.js";
 import {explain, explainLater, explained, hideExplanation} from "/architecture_tip.js";
 import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
@@ -224,8 +224,8 @@ document.addEventListener("focusout", ({target}) => {
   if (target === explained.anchor && !explained.isPinned) hideExplanation();
   if (controlAt(target)) hideCard();
 });
-// The card stays in its place in the window, so it goes when the control under it moves.
-document.addEventListener("scroll", () => { if (isCardShown()) hideCard(); }, {passive: true, capture: true});
+// The card has its place in the window, not on the page.
+document.addEventListener("scroll", scrollCard, {passive: true, capture: true});
 
 // ---- Keys and clicks.
 function turnTo(turn) {

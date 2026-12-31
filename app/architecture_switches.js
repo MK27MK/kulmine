@@ -103,11 +103,13 @@ function causeWords({key, switch: {off_with: cause, variable}}) {
 function switchCard(key) {
   const subject = subjectOf(key), {pieces} = subject, isGroup = pieces.length > 1, protections = isGroup ? pieces.filter(piece => piece.switch.is_protection) : [];
   const exceptions = exceptionsOf(subject).filter(piece => !protections.includes(piece) || isOn(subject));
+  const followers = subjectOf(ALL).pieces.filter(piece => subject.switch.followers.includes(piece.file));
   const offSays = isGroup ? `Its ${pieces.length - protections.length} pieces stop.${protections.length ? ` ${listed(protections.map(nameOf))}, a protection, ${protections.length > 1 ? "stay" : "stays"} on.` : ""}`
     : pieces[0].off_says;
-  return `<dl>${optionHTML("On", subject.says, isOn(subject))}${optionHTML("Off", offSays, !isOn(subject))}</dl>
+  const alsoSays = followers.length ? ` ${listed(followers.map(nameOf))} ${followers.length > 1 ? "stop" : "stops"} too.` : "";
+  return `<dl>${optionHTML("On", subject.says, isOn(subject))}${optionHTML("Off", offSays + alsoSays, !isOn(subject))}</dl>
     ${noteHTML(exceptions.length ? `${listed(exceptions.map(nameOf))} ${exceptions.length > 1 ? "are" : "is"} ${isOn(subject) ? "off already" : "still on"}.` : "")}${noteHTML(causeWords(subject))}
-    <p class="when">${rich(whenWords(pieces))}</p>`;
+    <p class="when">${rich(whenWords([...pieces.filter(piece => !protections.includes(piece) || piece.is_off), ...followers]))}</p>`;
 }
 
 function allCard(act) {
@@ -171,6 +173,12 @@ export function hideCard() {
   shownControl.removeAttribute("aria-describedby");
   shownControl = null;
   card.hidden = true;
+}
+
+/** Keeps the card beside the control the keyboard reached, which scrolls into view on its own, and hides any other once the page moves. */
+export function scrollCard() {
+  if (shownControl?.matches(":focus-visible")) placeCard();
+  else hideCard();
 }
 
 /** Follows the pointer: the card opens on a control it rests on, and at once while another card is open. */

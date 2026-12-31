@@ -93,6 +93,13 @@ class States(Project):
         self.assertEqual(self.off, {CONFIG_SKILL, ISSUES, "skills/config/project-files.md", "skills/config/cloud-sessions.md"})
         self.assertEqual(switches.of_project(self.root).cause_of(ISSUES), CONFIG_SKILL)
 
+    def test_a_switch_names_the_pieces_outside_it_that_go_off_with_it(self) -> None:
+        everything_on = switches.Switches({})
+        self.assertEqual(everything_on.followers_outside("skills/self-improvement/SKILL.md"),
+                         ["skills/self-improvement/instructing-agents/harness.md", "skills/self-improvement/instructing-agents/context.md"])
+        self.assertEqual(everything_on.followers_outside("kb_notes"), ["hooks/kb/open_cloud_kb.py", "hooks/kb/require_page_terms.py"])
+        self.assertEqual(everything_on.followers_outside(switches.ALL), [])
+
     def test_the_cause_is_the_switch_that_decided(self) -> None:
         self.choose(kb_notes="off", **{"part:chat": "off", "rules/judgment.md": "off"})
         project_switches = switches.of_project(self.root)

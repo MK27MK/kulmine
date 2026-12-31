@@ -38,7 +38,7 @@ a.quiet:not(.btn)::after { content: ""; position: absolute; inset: -12px -1px; }
 .switch[aria-checked="true"] { border-color: var(--fg); background: var(--fg); }
 .switch[aria-checked="true"]::before { transform: translateX(12px); background: var(--bg); }
 .switch[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
-.switch::after { content: ""; position: absolute; inset: -11px -7px; }
+.switch::after { content: ""; position: absolute; inset: -13px -7px; }
 @media (hover: hover) and (pointer: fine) { .switch:hover:not([aria-disabled="true"]) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--fg) 12%, transparent); } }
 /* The switches of the pieces are lighter than the ones of their part, which stands over them. */
 li > .switch[aria-checked="true"] { border-color: var(--muted); background: var(--muted); }
@@ -190,7 +190,7 @@ li > .switch[aria-checked="true"]::before { background: var(--surface); }
 .room header + p { color: var(--muted); font-size: 13px; line-height: 20px; }
 /* The option of a part, or the words of a piece without a switch. */
 .state { position: relative; flex: none; padding: 0 8px; border: 1px solid var(--field); border-radius: 4px; background: var(--surface); color: var(--fg); font-size: 13px; line-height: 20px; white-space: nowrap; }
-.state::after { content: ""; position: absolute; inset: -11px -4px; }
+.state::after { content: ""; position: absolute; inset: -12px -4px; }
 .state[aria-disabled="true"] { padding: 0; border-color: transparent; background: none; color: var(--muted); cursor: default; }
 @media (hover: hover) and (pointer: fine) { .state:hover:not([aria-disabled="true"]) { border-color: var(--fg); } }
 /* A row is wider than its words, so that its highlight has air: its list reaches into the padding around it. */

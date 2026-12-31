@@ -104,7 +104,8 @@ def switch_state(key: str, project_switches: switches.Switches) -> dict:
     own state, whatever the pieces inside chose for themselves."""
     switch = switches.tree()[key]
     return {"key": key, "is_on": project_switches.is_on(key), "is_protection": project_switches.is_protected(switch),
-            "off_with": project_switches.cause_of(key), "variable": project_switches.variable_of(key)}
+            "off_with": project_switches.cause_of(key), "variable": project_switches.variable_of(key),
+            "followers": switches.Switches({}).followers_outside(key)}
 
 
 def effect_of(kind: str, file: str, tools_by_moment: dict[str, list[str]]) -> str:
