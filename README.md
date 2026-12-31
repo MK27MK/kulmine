@@ -137,13 +137,13 @@ The environment variable `KULMINE_STYLE=off` turns off, in every project, the gu
 
 ### Switches
 
-On the Architecture screen each file of kulmine has a switch, and so do its part and its layer. "Disable all" and "Enable all" change everything. The card beside a switch says what stops when you turn it off and from when, and every change has an undo.
+On the Architecture screen each file of kulmine has a switch, and so do its part and its layer. "Disable all" and "Enable all" change everything. The card beside a switch says what you lose when you turn it off and from when a press counts, and every change has an undo. On a touch screen the first tap opens the card and the next one changes the switch.
 
 | Kind of file | A change counts |
 |---|---|
 | Hook | From the next time it would run. A text it gave at the start of a session stays in the open ones |
 | Guide | From your next message |
-| Skill, subagent, file inside a skill | From the next use. The agent may go on following a text it has already read |
+| Skill, subagent, file inside a skill | Off from the next use, on from your next message. The agent may go on following a text it has already read |
 | Mod | Within 20 seconds |
 | Push check | From the next push |
 

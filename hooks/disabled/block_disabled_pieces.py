@@ -4,6 +4,7 @@ text the agent opens as a file (`hooks/switches.py`).
 
 `PreToolUse` on `Skill`, `Agent`, `Read` and `Bash`: denies the call that starts the skill or the subagent, and the one that reads
 a text of a disabled piece in kulmine's own folder. The same file in another checkout of kulmine is work on kulmine, and passes.
+The session then knows that the piece is disabled, so `guides/inject_guides.py` tells it when the user enables the piece.
 `UserPromptExpansion`: stops the slash command of a disabled piece, and tells the user where to enable it.
 
 It has no switch of its own: without it, a disabled skill would go on working.
@@ -19,6 +20,7 @@ from pathlib import Path
 
 HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
+import session_memory  # noqa: E402
 import settings  # noqa: E402
 import shell  # noqa: E402
 import switches  # noqa: E402
@@ -51,22 +53,23 @@ def read_files(tool_name: str, tool_input: dict, folder: Path) -> Iterator[Path]
                             if name.endswith(".md"))
 
 
-def disabled_name(tool_name: str, tool_input: dict, folder: Path) -> str:
-    """The disabled piece the call would use, named for the agent; "" for a call that uses none."""
+def disabled_piece(tool_name: str, tool_input: dict, folder: Path) -> tuple[str, str]:
+    """The key of the disabled piece the call would use, and its name for the agent; both "" for a call that uses none."""
     if tool_name == "Skill":
         skill = str(tool_input.get("skill") or "").removeprefix("/")
-        return f"the skill `{skill}`" if is_off(owner_of_command(skill), folder) else ""
+        key = owner_of_command(skill)
+        return (key, f"the skill `{skill}`") if is_off(key, folder) else ("", "")
     if tool_name in ("Agent", "Task"):
         subagent = str(tool_input.get("subagent_type") or "")
-        file = f"agents/{subagent.removeprefix(PREFIX)}.md"
-        return f"the subagent `{subagent}`" if subagent.startswith(PREFIX) and is_off(switches.owner_of(file), folder) else ""
+        key = switches.owner_of(f"agents/{subagent.removeprefix(PREFIX)}.md") if subagent.startswith(PREFIX) else ""
+        return (key, f"the subagent `{subagent}`") if is_off(key, folder) else ("", "")
     for file in read_files(tool_name, tool_input, folder):
         path = file.resolve()
         if path.suffix == ".md" and path.is_relative_to(switches.PLUGIN):
             name = path.relative_to(switches.PLUGIN).as_posix()
             if is_off(switches.owner_of(name), folder):
-                return f"`{name}`"
-    return ""
+                return switches.owner_of(name), f"`{name}`"
+    return "", ""
 
 
 def main() -> None:
@@ -80,8 +83,12 @@ def main() -> None:
         if is_off(owner_of_command(command), folder):
             print(json.dumps({"decision": "block", "reason": STOP.format(command=f"/{command}", project=settings.project_name(folder))}))
         return
-    name = disabled_name(str(event.get("tool_name") or ""), event.get("tool_input") or {}, folder)
-    if name:
+    key, name = disabled_piece(str(event.get("tool_name") or ""), event.get("tool_input") or {}, folder)
+    if key:
+        session = str(event.get("session_id") or "")
+        # A call of a subagent carries the id of the main session, which hears nothing of the refusal.
+        if session and not event.get("agent_id"):
+            session_memory.remember_disabled_pieces(session, (session_memory.known_disabled_pieces(session) or set()) | {key})
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": DENY.format(name=name)}}))
 

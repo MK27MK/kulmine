@@ -9,9 +9,9 @@ import {setPose, traceAll} from "/architecture_plates.js";
 import {labelMarkup, roomMarkup} from "/architecture_rooms.js";
 import {KINDS, markHTML} from "/architecture_rows.js";
 import {fillRules, layerOfPlace, markRule, revealPlace, rowOfRule} from "/architecture_rules.js";
-import {$, all, drawing, index, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
+import {$, all, drawing, index, isByKeyboard, isWide, momentOrder, page, plans, session, stage, state, styled, takeMap, tip} from "/architecture_state.js";
 import {SETUP_ADDRESS, SetupView} from "/architecture_setup.js";
-import {SwitchChanges, allSwitchesHTML, controlAt, hideCard, isCardShown, keepCard, leadHTML, pointAtControl, scrollCard, showCard} from "/architecture_switches.js";
+import {SwitchChanges, allSwitchesHTML, controlAt, hideCard, isCardShown, keepCard, leadHTML, leaveCard, pointAtControl, scrollCard, showCard} from "/architecture_switches.js";
 import {explain, explainLater, explained, hideExplanation} from "/architecture_tip.js";
 import {escapeHtml, toolHTML} from "/actions.js";
 import {partOfId} from "/context_part.js";
@@ -19,9 +19,6 @@ import {createStore} from "/page_store.js";
 import {hasForm} from "/setup_forms.js";
 import {isInTextField, read, toast} from "/shared.js";
 import {BACK, failureHTML} from "/tree.js";
-
-let lastInput = "pointer";
-const isByKeyboard = () => lastInput === "keyboard";
 
 // ---- One view at a time, named by the address.
 function viewAt(hash) {
@@ -215,7 +212,8 @@ function aim(target) {
   else explainLater(hideExplanation, 80);
 }
 document.addEventListener("pointermove", event => { if (state.view && event.pointerType === "mouse" && performance.now() > settledAt) aim(event.target); });
-document.documentElement.addEventListener("pointerleave", () => { if (state.view) aim(); });
+// A finger leaves the page at the end of every tap.
+document.documentElement.addEventListener("pointerleave", ({pointerType}) => { if (state.view && pointerType === "mouse") aim(); });
 document.addEventListener("focusin", ({target}) => {
   if (target.matches(".piece:focus-visible")) explain(target, {isByKeyboard: true});
   if (controlAt(target) && target.matches(":focus-visible")) showCard(target);
@@ -233,9 +231,12 @@ function turnTo(turn) {
   if (hash) visit(hash);
 }
 
-document.addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+document.addEventListener("pointerdown", ({target, pointerType}) => {
+  state.lastInput = pointerType || "mouse";
+  leaveCard(target);
+}, true);
 document.addEventListener("keydown", event => {
-  lastInput = "keyboard";
+  state.lastInput = "keyboard";
   if (!state.view || event.metaKey || event.ctrlKey || event.altKey) return;
   // The keys typed in a field or in the comments are theirs, and so is the Esc that closes the surface opened last.
   if (isInTextField(event) || event.target.closest?.(".k-ui") || event.key === "Escape" && $(".k-ui-panel, .k-toolbar, .k-reason, .placing")) return;
@@ -292,7 +293,7 @@ document.addEventListener("click", event => {
     hideExplanation();
     return switchChanges.press(control);
   }
-  hideCard();
+  if (target.closest("#card")) return;
   const linkOverFile = target.closest('.about-file a[href^="#"]');
   if (linkOverFile) {
     event.preventDefault();

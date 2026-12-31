@@ -167,8 +167,8 @@ export function takenAt(edge) {
   // The sidebar of the projects moves the page, and the middle of the page, to the right.
   const pageStart = parseFloat(getComputedStyle(document.documentElement).paddingLeft);
   const taken = {left: 0, right: 0, depth: 0};
-  // The box with the page's news, `.k-news`, rises above kulmine's strip by itself.
-  for (const pageBar of document.body.querySelectorAll(":not(.k-news)")) {
+  // The box with the page's news, `.k-news`, rises above kulmine's strip by itself, and a tooltip moves out of the way of the toast.
+  for (const pageBar of document.body.querySelectorAll(":not(.k-news, [role=tooltip])")) {
     // A row of buttons can stick to the bottom of a scrolled text, as the decisions on a note do. A heading that sticks to the top
     // only passes there.
     const {position, bottom: bottomOffset} = getComputedStyle(pageBar), isAtBottom = position === "sticky" && bottomOffset !== "auto";

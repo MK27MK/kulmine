@@ -33,7 +33,11 @@ export const state = {
   view: null,
   /** The order of the layer under the pointer. */
   pointedLayer: -1,
+  /** What the user last used: "keyboard", or the kind of the pointer, "mouse", "touch" or "pen". */
+  lastInput: "mouse",
 };
+export const isByKeyboard = () => state.lastInput === "keyboard";
+export const isByTouch = () => ["touch", "pen"].includes(state.lastInput);
 
 export const isWide = () => stage.clientWidth >= 736;
 /** The part of the window left to the map, for the cards over it: between the tree, or the projects in a narrow window, and the open

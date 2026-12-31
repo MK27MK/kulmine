@@ -7,11 +7,12 @@ on solutions (`SOLUTIONS`) long-term work or a minimum viable product. The Scale
 place of both. It comes from here even where `CLAUDE.md` imports the file, because Claude Code starts some subagents, such as
 Plan, without `CLAUDE.md`.
 
-- `SessionStart` injects the guides into the main session, at start and again after a compaction. In a cloud session it also
+- `SessionStart` injects the guides into the main session, at start and again after a compaction or when the user resumes it. The
+  conversation then still holds the earlier texts, so the session also hears the changes since. In a cloud session the hook also
   puts the `kulmine` command, which the guides name, on the PATH of the shell.
 - `SubagentStart` injects the guides into every subagent, which has a system prompt of its own.
-- `UserPromptSubmit` tells an open session about each guide the user turned on or off, and about another choice on manual steps.
-  The state of a guide a session last heard is in `<guide>/<session>` in the plugin's data folder.
+- `UserPromptSubmit` tells an open session about each guide, skill, subagent or file inside a skill the user turned on or off, and
+  about another choice on manual steps. `hooks/session_memory.py` holds the state the session last heard.
 
 The arguments name the groups of guides to bring (`GUIDES_BY_GROUP`), by default `rules` and, with a message, `steps` too. Several
 hooks share the text because Claude Code shows the agent only the beginning of a text past 10,000 characters. The guides fit an
@@ -31,6 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "hooks"))
 sys.path.insert(0, str(ROOT / "skills" / "self-improvement" / "instructing-agents" / "scripts"))
+import session_memory  # noqa: E402
 import settings  # noqa: E402
 import switches  # noqa: E402
 from hook_rules import COMMITS, NAMING, REPLIES, WRITING, source_text, without_ids  # noqa: E402
@@ -52,7 +54,7 @@ MANUAL_STEPS = "rules/manual-steps.md"
 MERGES = "Merges you make"
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 GUIDES_BY_GROUP = {"rules": (JUDGMENT, SOLUTIONS, KB, COMMITS), "steps": (MANUAL_STEPS,), "chat": (REPLIES,), "writing": (WRITING, NAMING)}
-# The folder with the state of a guide each session last heard, where it differs from the name of the guide.
+# The name of the memory with the state of a guide each session last heard, where it differs from the name of the guide.
 MEMORY_BY_GUIDE = {COMMITS: "commits", KB: "kb_notes", MANUAL_STEPS: "manual_steps"}
 TURNED_ON = "The user enabled these rules of kulmine for this project. Follow them from this message on.\n\n{guides}"
 TURNED_OFF = ("The user disabled these guides of kulmine for this project: {titles}. From this message on, work as if you had never "
@@ -60,8 +62,11 @@ TURNED_OFF = ("The user disabled these guides of kulmine for this project: {titl
 COMMITS_OFF = " Commit only when the user asks."
 MANUAL_STEPS_CHANGED = ("The user changed who takes the manual steps of this project. From this message on, the rules below "
                         "replace the earlier ones.\n\n{guide}")
-DISABLED_NAMES = ("The user disabled these pieces of kulmine for this project: {names}. Where a guide names one, do the work without "
-                  "it.")
+PIECES_OFF = ("The user disabled these pieces of kulmine for this project: {names}. Where a guide names one, do the work without "
+              "it.")
+PIECES_ON = ("The user enabled these pieces of kulmine for this project: {names}. From this message on they work again, whatever you "
+             "read before: start each skill for the tasks in its description, as if it had never been disabled.")
+OTHER_PIECES_ON = "Every{other} piece of kulmine is enabled, also one this conversation calls disabled."
 IS_CLOUD_SESSION = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
@@ -136,21 +141,26 @@ def guide_texts(guide: str, folder: Path, is_main_session: bool) -> list[str]:
     return [text(guide)]
 
 
-def disabled_names(folder: Path) -> str:
-    """The disabled skills, subagents and files a guide may send the agent to, as a sentence; "" without any."""
+def disabled_pieces(folder: Path) -> set[str]:
+    """The keys of the disabled skills, subagents and files inside a skill: the pieces a guide or Claude Code's own list may send the
+    agent to."""
     project_switches = switches.of_project(folder)
-    names = [f"`kulmine:{Path(key).parent.name}`" if key.endswith("/SKILL.md") else f"`kulmine:{Path(key).stem}`" if key.startswith("agents/")
-             else f"`{key}`" for key in switches.tree() if key.startswith(("skills/", "agents/")) and not project_switches.is_on(key)]
-    return DISABLED_NAMES.format(names=", ".join(names)) if names else ""
+    return {key for key in switches.tree() if key.startswith(("skills/", "agents/")) and not project_switches.is_on(key)}
 
 
-def rules(folder: Path, is_main_session: bool = False, groups: Collection[str] = ("rules",)) -> str:
-    """The guides of the groups an agent gets in the project around `folder`."""
+def told_pieces(sentence: str, keys: Collection[str]) -> list[str]:
+    """The sentence with the names of the pieces, as the agent knows them; nothing without any."""
+    names = [f"`kulmine:{Path(key).parent.name}`" if key.endswith("/SKILL.md") else f"`kulmine:{Path(key).stem}`"
+             if key.startswith("agents/") else f"`{key}`" for key in switches.tree() if key in keys]
+    return [sentence.format(names=", ".join(names))] if names else []
+
+
+def rules(folder: Path, is_main_session: bool = False, groups: Collection[str] = ("rules",), told_guides: Collection[str] = ()) -> str:
+    """The guides of the groups an agent gets in the project around `folder`, without the ones `told_guides` names."""
     project_switches = switches.of_project(folder)
-    texts = [part for group in groups for guide in GUIDES_BY_GROUP[group] if project_switches.is_on(guide)
+    texts = [part for group in groups for guide in GUIDES_BY_GROUP[group] if guide not in told_guides and project_switches.is_on(guide)
              for part in guide_texts(guide, folder, is_main_session)]
-    names = disabled_names(folder) if texts and "rules" in groups else ""
-    return "\n\n".join(filter(None, (*texts, names)))
+    return "\n\n".join([*texts, *(told_pieces(PIECES_OFF, disabled_pieces(folder)) if texts and "rules" in groups else [])])
 
 
 def states(folder: Path, groups: Collection[str]) -> dict[str, str]:
@@ -160,47 +170,60 @@ def states(folder: Path, groups: Collection[str]) -> dict[str, str]:
             else switches.ON for group in groups for guide in GUIDES_BY_GROUP[group]}
 
 
-def news(folder: Path, session: str, groups: Collection[str]) -> str:
-    """The words that bring to an open session the guides the user turned on or off since it last heard, "" without any."""
-    state_by_guide = {guide: state for guide, state in states(folder, groups).items()
-                      if state != heard(session, guide) and remember(session, guide, state)}
-    if not checkout(str(folder)):
-        state_by_guide.pop(COMMITS, None)
+def memory_of(guide: str) -> str:
+    return MEMORY_BY_GUIDE.get(guide, Path(guide).stem)
+
+
+def heard(session: str, guide: str) -> str:
+    """The state of the guide the session last heard, by default the one every project starts with."""
+    default = settings.SETTING_BY_KEY["manual_steps"].default if guide == MANUAL_STEPS else switches.ON
+    return session_memory.recall(session, memory_of(guide)) or default
+
+
+def guide_news(folder: Path, state_by_guide: dict[str, str]) -> list[str]:
+    """The words that bring to a session the guides that changed, with their new states."""
+    changed_state_by_guide = {guide: state for guide, state in state_by_guide.items() if guide != COMMITS or checkout(str(folder))}
     texts = []
-    if state_by_guide.get(MANUAL_STEPS, switches.OFF) != switches.OFF:
-        texts.append(MANUAL_STEPS_CHANGED.format(guide=steps_rules(state_by_guide[MANUAL_STEPS])))
-        del state_by_guide[MANUAL_STEPS]
-    guides_off = [guide for guide, state in state_by_guide.items() if state == switches.OFF]
-    guides_on = [part for guide in state_by_guide if guide not in guides_off for part in guide_texts(guide, folder, is_main_session=True)]
+    if changed_state_by_guide.get(MANUAL_STEPS, switches.OFF) != switches.OFF:
+        texts.append(MANUAL_STEPS_CHANGED.format(guide=steps_rules(changed_state_by_guide.pop(MANUAL_STEPS))))
+    guides_off = [guide for guide, state in changed_state_by_guide.items() if state == switches.OFF]
+    guides_on = [part for guide in changed_state_by_guide if guide not in guides_off for part in guide_texts(guide, folder, is_main_session=True)]
     if guides_off:
         titles = ", ".join(f'"{text(guide).partition(chr(10))[0].removeprefix("# ")}"' for guide in guides_off)
         texts.append(TURNED_OFF.format(titles=titles, advice=COMMITS_OFF if COMMITS in guides_off else ""))
     if guides_on:
         texts.append(TURNED_ON.format(guides="\n\n".join(guides_on)))
-    return "\n\n".join(texts)
+    return texts
 
 
-def heard_file(session: str, guide: str) -> Path:
-    """The file with the state of the guide the session last heard."""
-    data_folder = Path(os.environ.get("CLAUDE_PLUGIN_DATA") or Path.home() / ".kulmine")
-    return data_folder / MEMORY_BY_GUIDE.get(guide, Path(guide).stem) / re.sub(r"[^\w-]", "_", session)
+def message_texts(folder: Path, session: str, groups: Collection[str]) -> list[str]:
+    """The guides and the pieces the user turned on or off since an open session last heard."""
+    texts = guide_news(folder, {guide: state for guide, state in states(folder, groups).items()
+                                if state != heard(session, guide) and session_memory.remember(session, memory_of(guide), state)})
+    off_keys, known_keys = disabled_pieces(folder), session_memory.known_disabled_pieces(session) or set()
+    if "rules" in groups and off_keys != known_keys and session_memory.remember_disabled_pieces(session, off_keys):
+        texts += told_pieces(PIECES_OFF, off_keys - known_keys) + told_pieces(PIECES_ON, known_keys - off_keys)
+    return texts
 
 
-def heard(session: str, guide: str) -> str:
-    try:
-        return heard_file(session, guide).read_text(encoding="utf-8")
-    except OSError:
-        return settings.SETTING_BY_KEY["manual_steps"].default if guide == MANUAL_STEPS else switches.ON
-
-
-def remember(session: str, guide: str, state: str) -> bool:
-    """Whether the state the session heard was saved: one that can't be saved would be injected on every message."""
-    try:
-        heard_file(session, guide).parent.mkdir(parents=True, exist_ok=True)
-        heard_file(session, guide).write_text(state, encoding="utf-8")
-    except OSError:
-        return False
-    return True
+def start_texts(folder: Path, session: str, groups: Collection[str], source: str) -> list[str]:
+    """The guides for a session that starts. One that goes on from an earlier conversation also hears the changes since: a resumed or
+    compacted session has a memory, and a copy of another session (`fork`) none, so it hears the whole state."""
+    state_by_guide, off_keys = states(folder, groups), disabled_pieces(folder)
+    is_copy, goes_on = source == "fork", source in ("resume", "compact")
+    known_keys = session_memory.known_disabled_pieces(session) if goes_on else None
+    changed_state_by_guide = {guide: state for guide, state in state_by_guide.items() if (
+        is_copy and state == switches.OFF or goes_on and session_memory.recall(session, memory_of(guide)) not in (None, state))}
+    guides = rules(folder, is_main_session=True, groups=groups, told_guides=changed_state_by_guide)
+    texts = [guides, *guide_news(folder, changed_state_by_guide)]
+    if "rules" in groups:
+        if not guides and (is_copy or known_keys is not None):
+            texts += told_pieces(PIECES_OFF, off_keys - (known_keys or set()))
+        texts += [OTHER_PIECES_ON.format(other=" other" if off_keys else "")] if is_copy else told_pieces(PIECES_ON, (known_keys or set()) - off_keys)
+        session_memory.remember_disabled_pieces(session, off_keys)
+    for guide, state in state_by_guide.items():
+        session_memory.remember(session, memory_of(guide), state)
+    return texts
 
 
 def put_command_on_path() -> None:
@@ -220,17 +243,16 @@ def main() -> None:
         return
     groups = sys.argv[1:] or (["rules", "steps"] if event == "UserPromptSubmit" else ["rules"])
     if event == "SubagentStart":
-        guides = rules(folder, groups=groups)
+        texts = [rules(folder, groups=groups)]
     elif event == "SessionStart":
-        guides = rules(folder, is_main_session=True, groups=groups)
+        texts = start_texts(folder, session, groups, str(payload.get("source") or ""))
         if IS_CLOUD_SESSION and "rules" in groups:
             put_command_on_path()
-        for guide, state in states(folder, groups).items():
-            remember(session, guide, state)
     elif event == "UserPromptSubmit":
-        guides = news(folder, session, groups)
+        texts = message_texts(folder, session, groups)
     else:
         return
+    guides = "\n\n".join(filter(None, texts))
     if not guides:
         return
     print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": guides}}, ensure_ascii=False))

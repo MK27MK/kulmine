@@ -34,7 +34,8 @@ class DisabledPieces(unittest.TestCase):
         printed_json = subprocess.run(
             [sys.executable, str(HERE.parent / "run_hook.py"), "disabled/block_disabled_pieces.py"], cwd=self.root,
             input=json.dumps({"hook_event_name": event, "cwd": str(self.root), **fields}), capture_output=True, text=True, check=True,
-            env={name: text for name, text in os.environ.items() if name not in switches.KEYS_BY_VARIABLE}).stdout
+            env={**{name: text for name, text in os.environ.items() if name not in switches.KEYS_BY_VARIABLE},
+                 "CLAUDE_PLUGIN_DATA": str(self.root.parent / "plugin-data")}).stdout
         return json.loads(printed_json or "{}")
 
     def denial(self, tool_name: str, **tool_input: object) -> str:

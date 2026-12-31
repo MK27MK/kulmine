@@ -135,16 +135,45 @@ class Switches(Screen):
             await rest("h2");
             report.away = card();""", "#human-agent-interaction")
         for name, phrases in {
-                "piece": ["Now: On Writes a very short brief", "Off Neither the agent nor you can start it, though Claude Code still lists it.", "From the next use, in open sessions too."],
+                "piece": ["Now: On Writes a very short brief", "Off Neither the agent nor you can start it, though Claude Code still lists it.", "Press for Off: from the next use, in open sessions too."],
                 "setting": ["Never The agent takes every step it can", "Now: Adaptive The agent merges small, tested changes",
-                            "Always You take each merge", "Press for Always, from your next message, in open sessions too."],
-                "part": ["Its 2 pieces stop. Protect your approvals, a protection, stays on.", "1 piece from the next use and 1 from your next message, in open sessions too."],
+                            "Always You take each merge", "Press for Always: from your next message, in open sessions too."],
+                "part": ["Its 2 pieces stop. Protect your approvals, a protection, stays on.", "Press for Off: 1 piece from the next use and 1 from your next message, in open sessions too."],
                 "skill": ["Project files, Issues and Cloud sessions stop too."],
                 "fixed": ["it carries the guides"],
-                "all": ["Protect My KB, Protect your approvals and Personal data in pushes are protections and stay on"]}.items():
+                "all": ["Press to disable them:", "Protect My KB, Protect your approvals and Personal data in pushes are protections and stay on"]}.items():
             for phrase in phrases:
                 self.assertIn(phrase, report[name], name)
         self.assertEqual(report["away"], "")
+
+    def test_a_skill_that_comes_back_counts_from_the_next_message(self) -> None:
+        # An open session was told to do without it, and hears of the change with the user's message.
+        switches.turn(self.root, "skills/pages/SKILL.md", is_on=False)
+        report = self.report("""
+            await rest('[data-switch="skills/pages/SKILL.md"]');
+            report.card = card();
+            await press('[data-switch="skills/pages/SKILL.md"]');
+            report.toast = toast();""", "#human-agent-interaction")
+        self.assertIn("Press for On: from your next message, in open sessions too.", report["card"])
+        self.assertEqual(report["toast"], "Enabled Pages, from your next message.")
+
+    def test_the_first_tap_of_a_finger_opens_the_card_and_the_next_changes_the_choice(self) -> None:
+        report = self.report("""
+            const touch = async selector => {
+              seen(selector).dispatchEvent(new frame.contentWindow.PointerEvent("pointerdown", {bubbles: true, pointerType: "touch"}));
+              await press(selector);
+              return {card: card(), toast: toast()};
+            };
+            const option = '[data-setting="manual_steps"]';
+            report.steps = [await touch(option), await touch(option), await touch('[data-switch="part:chat"]'), await touch("h2")];""", "#human-agent-interaction")
+        first, second, other_control, elsewhere = report["steps"]
+        self.assertIn("Tap again for Always: from your next message", first["card"])
+        self.assertEqual(first["toast"], "")
+        self.assertIn("Now: Always", second["card"])
+        self.assertEqual(second["toast"], "Set Manual steps to Always, from your next message.")
+        self.assertIn("Gives you the result and your next step", other_control["card"])
+        self.assertEqual(elsewhere["card"], "")
+        self.assertEqual(self.config, {"settings": {"manual_steps": "always"}})
 
     def test_a_layer_goes_off_from_the_stack_and_undo_brings_it_back(self) -> None:
         report = self.report("""

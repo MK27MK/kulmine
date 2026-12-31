@@ -125,7 +125,9 @@ class Architecture(unittest.TestCase):
         for piece in self.pieces:
             with self.subTest(piece["file"]):
                 self.assertNotEqual(bool(piece["switch"]), bool(piece["always_on"]))
-                self.assertTrue(piece["off_says"])
+                # The words for a kind say the loss of a guide or a skill, next to the words on its job, and of no other file.
+                self.assertTrue(piece["always_on"] or piece["off_says"])
+                self.assertFalse(piece["kind"] == "guide" and not piece["file"].startswith("rules/") and piece["off_says"] == self.words["off"]["guide"])
         self.assertEqual({piece["file"] for piece in self.pieces if piece["always_on"]},
                          {"hooks/guides/inject_guides.py", "hooks/disabled/block_disabled_pieces.py"})
 

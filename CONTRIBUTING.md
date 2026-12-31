@@ -36,7 +36,7 @@ Claude Code shows the agent only the beginning of a hook's text past 10,000 char
 
 `hooks/git/check_push.py` is a git hook, not a Claude Code hook: git runs it before each push, through the lines `hooks/git/install_push_check.py` writes into the repository's `pre-push` hook at `SessionStart`. It checks kulmine's own pushes too, so put the invented addresses and secrets of a test together at run time (`"@".join(...)`), or use `example.com`.
 
-A project can disable every file of [the map](#map-of-kulmine), so the code that uses one asks `hooks/switches.py` whether it is on: `run_hook.py` skips a disabled script, `hooks/guides/inject_guides.py` leaves out a guide and tells it to an open session, `hooks/disabled/block_disabled_pieces.py` holds back a skill, a subagent or a file inside a skill, and `hooks/row/row_state.py` tells the mods. A new kind of file needs its own way to stop. An option with more than on and off, such as `manual_steps`, is an entry of `SETTINGS` in `hooks/settings.py`.
+A project can disable every file of [the map](#map-of-kulmine), so the code that uses one asks `hooks/switches.py` whether it is on: `run_hook.py` skips a disabled script, `hooks/guides/inject_guides.py` leaves out a guide, `hooks/disabled/block_disabled_pieces.py` holds back a skill, a subagent or a file inside a skill, and `hooks/row/row_state.py` tells the mods. A new kind of file needs its own way to stop. An agent told to do without a file goes on without it, so `inject_guides.py` also tells an open or a resumed session each guide, skill, subagent or file that goes off or comes back, once. An option with more than on and off, such as `manual_steps`, is an entry of `SETTINGS` in `hooks/settings.py`.
 
 ## Map of kulmine
 
@@ -49,7 +49,7 @@ Each entry has a switch, which `hooks/switches.py` reads from the same file. A p
 | `protects` | A guard of the user's data or approvals, which stays on when a group goes off |
 | `also` | The files of other parts that serve this part, and go off with it |
 | `always_on` | The reason why a file has no switch |
-| `off` | The effect of Off, where the words for its kind in the `off` block fall short |
+| `off` | The loss to the user while the file is off. A guide, a skill or a subagent without it takes the words for its kind from the `off` block |
 | `effect` | The time from which a change counts, where it differs from the one of its kind: an id of the `effects` block |
 
 The layer "Your project" holds the harness files of the open project. `hooks/instructions/harness_files.py` finds them and gives the mechanism of each, and the `project` block of `architecture.json` holds the words for each mechanism and for the way it loads. Where the open project is kulmine, its harness files stay at their place in kulmine's layers.

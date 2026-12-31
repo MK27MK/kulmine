@@ -173,14 +173,14 @@ class HookTexts(Project):
         (self.root / "transcript.jsonl").write_text(json.dumps({"type": "user", "origin": {"kind": "human"}, "message": {
             "role": "user", "content": "Add a coupon field to the checkout. " * 1000}}))
 
-    def hook_texts(self, event: str, is_cloud: bool = False, script: str = "") -> list[str]:
-        """The texts of every hook of an event, or of the ones that run `script`."""
+    def hook_texts(self, event: str, is_cloud: bool = False, script: str = "", **fields: object) -> list[str]:
+        """The texts of every hook of an event, or of the ones that run `script`. `fields` go into the payload of the event."""
         env = {name: setting for name, setting in os.environ.items() if not name.startswith(("KULMINE_", "CLAUDE"))}
         env.update(CLAUDE_PLUGIN_ROOT=str(inject_guides.ROOT), CLAUDE_PLUGIN_DATA=str(self.root / "data"),
                    HOME=str(self.root), KULMINE_CONFIG_HOME=str(self.root), CLAUDE_CODE_REMOTE=str(is_cloud).lower(),
                    CLAUDE_ENV_FILE=str(self.root / "session-env"))
         payload = json.dumps({"hook_event_name": event, "cwd": str(self.shop), "session_id": "s1", "agent_id": "a1",
-                              "agent_type": "general-purpose", "transcript_path": str(self.root / "transcript.jsonl")})
+                              "agent_type": "general-purpose", "transcript_path": str(self.root / "transcript.jsonl"), **fields})
         texts = []
         for command in (hook["command"] for entry in HOOKS_BY_EVENT[event] for hook in entry["hooks"] if script in hook["command"]):
             printed_json = subprocess.run(command, shell=True, input=payload, env=env, cwd=self.shop, capture_output=True,
@@ -280,6 +280,96 @@ class DisabledGuidesTest(HookTexts):
         for event in ("SessionStart", "SubagentStart"):
             sentence = next(text for text in self.hook_texts(event) if "Where a guide names one" in text)
             self.assertEqual(set(names.split(", ")), {name for name in names.split(", ") if name in sentence})
+
+
+class OpenSessionTest(HookTexts):
+    """The pieces the user turns on or off while a session is open, for each kind: a skill, a subagent and a file inside a skill."""
+
+    KEYS = ("skills/pages/SKILL.md", "agents/verifier.md", "skills/config/issues.md")
+    NAMES = ("`kulmine:pages`", "`kulmine:verifier`", "`skills/config/issues.md`")
+
+    def news(self, event: str = "UserPromptSubmit", **fields: object) -> str:
+        """The words on disabled and enabled pieces an event brings."""
+        texts = self.hook_texts(event, script="inject_guides.py", **fields)
+        return "\n".join(line for text in texts for line in text.splitlines() if "of kulmine" in line)
+
+    def turn_all(self, is_on: bool) -> None:
+        for key in self.KEYS:
+            turn(self.shop, key, is_on)
+
+    def assert_told_once(self, words: str, news: str) -> None:
+        for name in self.NAMES:
+            self.assertIn(name, next(line for line in news.splitlines() if words in line))
+        self.assertEqual(self.news(), "")
+
+    def test_a_session_that_started_without_a_piece_hears_that_it_came_back(self) -> None:
+        self.turn_all(is_on=False)
+        self.assertIn("disabled these pieces", self.news("SessionStart", source="startup"))
+        self.assertEqual(self.news(), "")
+        self.turn_all(is_on=True)
+        news = self.news()
+        self.assertNotIn("disabled these pieces", news)
+        self.assert_told_once("enabled these pieces", news)
+
+    def test_an_open_session_hears_of_a_piece_that_goes_off_and_comes_back(self) -> None:
+        self.assertEqual(self.news("SessionStart", source="startup"), "")
+        for _ in range(2):
+            self.turn_all(is_on=False)
+            self.assert_told_once("disabled these pieces", self.news())
+            self.turn_all(is_on=True)
+            self.assert_told_once("enabled these pieces", self.news())
+
+    def test_a_session_the_user_resumes_hears_the_changes_made_while_it_was_closed(self) -> None:
+        self.turn_all(is_on=False)
+        self.news("SessionStart", source="startup")
+        self.turn_all(is_on=True)
+        turn(self.shop, "rules/judgment.md", is_on=False)
+        news = self.news("SessionStart", source="resume")
+        self.assertIn('disabled these guides of kulmine for this project: "Judgment"', news)
+        self.assert_told_once("enabled these pieces", news)
+        self.assertEqual(self.news("SessionStart", source="resume"), "")
+        turn(self.shop, "rules/judgment.md", is_on=True)
+        self.turn_all(is_on=False)
+        news = self.news("SessionStart", source="resume")
+        self.assertIn("enabled these rules", news)
+        self.assert_told_once("disabled these pieces", news)
+
+    def test_a_copy_of_a_session_hears_the_whole_state(self) -> None:
+        turn(self.shop, "rules/judgment.md", is_on=False)
+        turn(self.shop, "skills/pages/SKILL.md", is_on=False)
+        news = self.news("SessionStart", source="fork")
+        for words in ('disabled these guides of kulmine for this project: "Judgment"', "`kulmine:pages`", "Every other piece of kulmine is enabled"):
+            self.assertIn(words, news)
+        self.assertEqual(self.news(), "")
+
+    def test_a_refusal_alone_makes_the_session_hear_of_the_return(self) -> None:
+        self.news("SessionStart", source="startup")
+        calls = (("Skill", {"skill": "kulmine:pages"}), ("Agent", {"subagent_type": "kulmine:verifier"}),
+                 ("Read", {"file_path": str(inject_guides.ROOT / "skills/config/issues.md")}))
+        for agent_id, is_told in (("a1", False), (None, True)):
+            self.turn_all(is_on=False)
+            for tool_name, tool_input in calls:
+                self.hook_texts("PreToolUse", script="block_disabled_pieces.py", tool_name=tool_name, tool_input=tool_input, agent_id=agent_id)
+            self.turn_all(is_on=True)
+            with self.subTest(is_told=is_told):
+                if is_told:
+                    self.assert_told_once("enabled these pieces", self.news())
+                else:
+                    self.assertEqual(self.news(), "")
+
+    def test_a_new_session_with_everything_off_hears_nothing(self) -> None:
+        turn(self.shop, "all", is_on=False)
+        self.assertEqual("".join(self.hook_texts("SessionStart", script="inject_guides.py", source="startup")), "")
+        self.assertEqual("".join(self.hook_texts("UserPromptSubmit", script="inject_guides.py")), "")
+
+    def test_the_news_leaves_the_guides_whole(self) -> None:
+        (self.shop / "PRODUCT.md").write_text("# Product\n\n## Scale\n\n" + "Build for one shop, with room for ten.\n" * 500)
+        turn(self.shop, "all", is_on=False)
+        self.hook_texts("SessionStart", source="startup")
+        turn(self.shop, "all", is_on=True)
+        texts = self.hook_texts("SessionStart", source="resume")
+        self.assertIn("enabled these pieces", "".join(texts))
+        self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
 
 
 class SolutionsTest(Project):

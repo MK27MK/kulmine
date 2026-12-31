@@ -140,11 +140,10 @@ def described_piece(words: dict, off_words: dict, tools_by_moment_by_file: dict[
         kind = "module"
     else:
         kind = "hook"
-    is_skill_file = kind == "guide" and not file.startswith("rules/")
     return {"file": file, "name": name or Path(file).name, "kind": kind,
             "says": words["says"], "files": files, "is_off": not project_switches.is_on(file),
             "switch": None if "always_on" in words else switch_state(file, project_switches), "always_on": words.get("always_on", ""),
-            "off_says": words.get("off") or off_words["file" if is_skill_file else kind],
+            "off_says": words.get("off") or off_words.get(kind, ""),
             "effect": words.get("effect") or effect_of(kind, file, tools_by_moment),
             "moments": [{"moment": moment, "tools": tools, "says": words.get("at", {}).get(moment, words["says"])}
                         for moment, tools in tools_by_moment.items()]}

@@ -391,6 +391,8 @@ li > :is(.switch, .state) { margin-right: 8px; }
 /* ---- The states of a switch or of an option, the current one marked, and the time from which a change counts. */
 #card { position: fixed; z-index: 33; width: max-content; max-width: min(360px, calc(100vw - 16px)); padding: 12px 16px; border: 1px solid var(--fg); border-radius: 8px;
   background: var(--surface); font-size: 13px; line-height: 20px; pointer-events: none; }
+/* A finger lands on the card itself, never on a control under it. */
+@media (pointer: coarse) { #card { pointer-events: auto; } }
 #card dl { display: grid; gap: 8px; margin: 0; }
 #card dl > div { padding-left: 24px; } #card dt { position: relative; color: var(--muted); font-weight: 500; } #card dd { margin: 0; color: var(--muted); text-wrap: pretty; }
 #card .is-current :is(dt, dd) { color: var(--fg); } #card dt .icon { position: absolute; left: -24px; top: 2px; stroke-width: 2.25px; }
