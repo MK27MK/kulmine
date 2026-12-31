@@ -2,11 +2,15 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { MessageIds, Replies } from '../../types'
+import { isModuleDisabled } from '../row/disabled_modules'
 
 // The chat shows one reply per turn: the final one, which a Stop hook let through or which came last when the turn was
 // interrupted or failed. Every other text of the turn (a reply a Stop hook sent back, text written between tool calls)
 // stays hidden, while the turn runs and after it. The final reply is the last one the model streamed, not the last one
-// drawn: the app may draw a message only after the turn has ended.
+// drawn: the app may draw a message only after the turn has ended. While the project has the module disabled, every text shows and
+// the user's command stays still, and the module goes on recording, so the choice reaches the earlier turns both ways.
+
+const THIS_MODULE = 'hooks/chat/hide_text_between_tools.tsx'
 
 // True while the main session's turn runs, until its final reply.
 const isTurnRunning = atom({ plugin: 'kulmine', key: 'isTurnRunning' } as const, false)
@@ -66,8 +70,9 @@ export async function markIdle($: EngineInterface) {
 export async function readShownReplies($: EngineInterface): Promise<string[]> {
   const messages = await $.session.messages({ last: MAX_MESSAGES })
   if (!Array.isArray(messages)) return []
-  const hiddenBlocks = await read($, hiddenReplies)
-  const runningBlocks = (await read($, isTurnRunning)) ? (await read($, turnReplies)).flat().map(fingerprint) : []
+  const isDisabled = await isModuleDisabled($, THIS_MODULE)
+  const hiddenBlocks = isDisabled ? [] : await read($, hiddenReplies)
+  const runningBlocks = !isDisabled && (await read($, isTurnRunning)) ? (await read($, turnReplies)).flat().map(fingerprint) : []
   const shownReplies = messages
     .filter(({ role, text }) => role === 'assistant' && normalize(text))
     .map(({ text }) => text.trim())
@@ -77,7 +82,7 @@ export async function readShownReplies($: EngineInterface): Promise<string[]> {
 
 // The turn's last streamed reply is its final one: hide the others, and start the next turn empty.
 const endTurn = async ($: EngineInterface, finalReplyCommand: string, drawn: DrawnReply[]) => {
-  if (finalReplyCommand.trim()) $.process.run(['bash', '-c', finalReplyCommand]).catch(() => undefined)
+  if (finalReplyCommand.trim() && !(await isModuleDisabled($, THIS_MODULE))) $.process.run(['bash', '-c', finalReplyCommand]).catch(() => undefined)
   const replies = (await read($, turnReplies)).map(blocks => blocks.map(fingerprint))
   const finalBlocks = replies.at(-1) ?? []
   const earlierBlocks = replies.slice(0, -1).flat().filter(block => !finalBlocks.includes(block))
@@ -153,7 +158,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     const messageText = normalize(e.props.text)
-    if (!messageText) return next(e)
+    if (!messageText || (await isModuleDisabled($, THIS_MODULE))) return next(e)
     const { Box } = $.ui.resolve(e)
     if ((await read($, hiddenMessages)).includes(e.requestId)) return <Box />
     const block = fingerprint(messageText)

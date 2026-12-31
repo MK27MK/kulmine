@@ -190,9 +190,9 @@ class StatusTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(linear, "stored_keys", return_value={}):
             root = project(d, {"kind": "linear", "team": "ENG", "workspace": "acme"},
                            mcp={"mcpServers": {"linear-acme": {}}})
-            self.assertIn("`kulmine open 'settings#linear_sign_in' --open`", linear.status(root))
+            self.assertIn("`kulmine open 'architecture#setup/linear_sign_in' --open`", linear.status(root))
             (root / ".kulmine/config.json").write_text(json.dumps({"tracker": {"kind": "linear", "team": "ENG"}}))
-            self.assertIn("`kulmine open 'settings#linear' --open`", linear.status(root))
+            self.assertIn("`kulmine open 'architecture#setup/linear' --open`", linear.status(root))
             self.assertIn("Load the `kulmine:config` skill", linear.status(root))
 
     def test_a_cloud_session_gets_the_workspace_and_no_command_to_run(self):

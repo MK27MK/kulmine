@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop a push that would publish personal data (`push_check` in `hooks/settings.py`).
+"""Stop a push that would publish personal data (`push_check` in `hooks/switches.py`).
 
 Git runs it before every push, through the lines `install_push_check.py` adds to the repository's `pre-push` hook. A push
 typed in a terminal passes there too, while Claude Code's hooks see only the agent's. Git passes the remote's name and URL as
@@ -32,6 +32,7 @@ from typing import Iterable, Iterator, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import settings  # noqa: E402
+import switches  # noqa: E402
 from personal_data import EMAIL, LOCAL_REF, Match, PersonalData, private_words  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -349,7 +350,7 @@ def main() -> int:
     remote, url = sys.argv[1:3]
     refs = [PushedRef(*line.split()) for line in sys.stdin.read().splitlines() if len(line.split()) == 4]
     refs = [ref for ref in refs if not ref.is_deletion]
-    if not refs or not settings.is_on("push_check"):
+    if not refs or not switches.is_on("hooks/git/install_push_check.py"):
         return 0
     return check(remote, url, refs)
 

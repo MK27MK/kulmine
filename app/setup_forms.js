@@ -1,5 +1,5 @@
-// The forms of the Settings screen, each open at its own address: `#linear`, `#linear_sign_in`, `#languages`, `#private_words` and
-// `#desktop`. A form asks one thing at a time, and keeps the typed text until the server accepts it.
+// The forms of the setup, a view of the Architecture screen, each open at its own address: `#setup/linear`, `#setup/linear_sign_in`,
+// `#setup/languages`, `#setup/private_words` and `#setup/desktop`. A form asks one thing at a time, and keeps the typed text until the server accepts it.
 import {escapeHtml, iconHTML} from "/actions.js";
 import {fieldHTML, formHTML, hintHTML, onSubmit, picksHTML, quietHTML, submitHTML} from "/forms.js";
 import {post, read} from "/shared.js";
@@ -129,7 +129,7 @@ function drawDesktop(element, {setup, onDone, isOpen}) {
   const text = "kulmine gets its own window and its place in the Dock. This computer builds the app and puts it in Applications.";
   const isInstalled = ({parts}) => parts.find(({key}) => key === "desktop").status === "ready";
   if (isInstalled(setup)) {
-    return drawStep(element, {title: "The desktop app is installed", text: "Open kulmine from Applications. The app updates itself.", buttons: submitHTML("Back to Settings")},
+    return drawStep(element, {title: "The desktop app is installed", text: "Open kulmine from Applications. The app updates itself.", buttons: submitHTML("Back to the setup")},
       {send: () => onDone(setup, "")});
   }
   const form = drawStep(element, {title: "Install the desktop app", text, body: hintHTML("later", "The first build takes about a minute."), buttons: submitHTML("Install the app")},
@@ -156,8 +156,7 @@ function drawDesktop(element, {setup, onDone, isOpen}) {
 
 const DRAW_BY_NAME = {linear: drawLinear, linear_sign_in: drawLinearSignIn, languages: drawLanguages, private_words: drawPrivateWords, desktop: drawDesktop};
 
-/** The name of the form at an address of the Settings screen, or an empty string for the list. */
-export const formIn = hash => Object.hasOwn(DRAW_BY_NAME, hash.slice(1)) ? hash.slice(1) : "";
+export const hasForm = name => Object.hasOwn(DRAW_BY_NAME, name);
 
 /** Draws a form. `setup` is the state of the parts, `onDone(setup, label)` takes the state after the change and the name of the
  * change, and `isOpen()` says whether the user is still on the form. */

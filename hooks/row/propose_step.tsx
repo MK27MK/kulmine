@@ -49,7 +49,7 @@ export async function drawStep(
   if (skipped) {
     return (
       <Box flexShrink={0} alignItems="center" columnGap={1}>
-        <Text color="inactive">{`Skipped: ${skipped.words}${isNarrow ? '' : '. It stays in Settings'}`}</Text>
+        <Text color="inactive">{`Skipped: ${skipped.words}${isNarrow ? '' : '. It stays in Setup'}`}</Text>
         <Button key="undo-skip" hotkey="u" label="Undo" onPress={() => restoreStep($, skipped, refreshRow)} />
       </Box>
     )

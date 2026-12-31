@@ -23,8 +23,8 @@ export const markPath = (kind, isOff) => KINDS[kind].shape(1) + (isOff ? KINDS[k
 /** The mark before a name. */
 export const markHTML = (kind, isOff = false) => `<span class="kind-mark" data-kind="${kind}"><svg viewBox="-6 -6 12 12" aria-hidden="true"><path d="${markPath(kind, isOff)}"/></svg></span>`;
 
-const WORDS_BY_TOOL = {Edit: "edits", Write: "edits", NotebookEdit: "edits", Bash: "commands", Read: "reads", WebFetch: "web pages", Agent: "subagents",
-  AskUserQuestion: "questions"};
+const WORDS_BY_TOOL = {Edit: "edits", Write: "edits", NotebookEdit: "edits", Bash: "commands", Read: "reads", WebFetch: "web pages", Agent: "subagents", Task: "subagents",
+  Skill: "skills", AskUserQuestion: "questions"};
 export const toolWords = tools => [...new Set(tools.map(tool => WORDS_BY_TOOL[tool] ?? tool))].join(", ");
 
 // ---- The plain name of a piece and its file.
@@ -45,19 +45,4 @@ export const commaSeparated = names => names.map((name, order) => `<span class="
 /** The row of a piece, with a room that `drawMarks` fills beside the files the user manages. */
 export const pieceMarkup = (piece, wordsMarkup) => `<button type="button" class="piece${piece.is_off ? " is-off" : ""}" data-piece="${escapeHtml(piece.id)}"
   aria-expanded="false">${markHTML(piece.kind, piece.is_off)}${wordsMarkup}${piece.managed.length ? '<span class="to-review"></span>' : ""}</button>`;
-export const namedPiece = piece => pieceMarkup(piece, `<span class="title">${escapeHtml(nameWithState(piece))}</span><span class="path">${breakable(pathOf(piece))}</span>`);
-
-// ---- The layers and their rooms.
-export const labelMarkup = layer => `<section class="layer" id="layer-${layer.slug}" data-k-section><h2 id="name-${layer.slug}"><a class="layer-name" href="#${layer.slug}">${escapeHtml(layer.name)}</a><span class="to-review"></span></h2>
-  <div class="about"><p>${escapeHtml(layer.summary)}</p><p class="parts">${commaSeparated(layer.parts.map(part => escapeHtml(`${part.name}${part.is_off ? " (off)" : ""}`)))}</p></div></section>`;
-
-// A part with no switch of its own loses a file when another part's switch turns it off.
-export function stateMarkup({name, choice, pieces}) {
-  const nOfOff = pieces.filter(piece => piece.is_off).length;
-  const switchState = choice ?? (nOfOff ? `${nOfOff} ${nOfOff === 1 ? "file" : "files"} off` : "");
-  return switchState ? `<a class="state" href="/settings" aria-label="${escapeHtml(`${name}: ${switchState}. Change in Settings`)}">${escapeHtml(switchState)}</a>` : '<span class="state">Always on</span>';
-}
-/** The room of a part. The parts of the project have no switch in kulmine. */
-export const roomMarkup = (part, isOfProject) => `<section class="room${part.is_off ? " is-off" : ""}">
-  <header><h3>${escapeHtml(part.name)}</h3>${isOfProject ? "" : stateMarkup(part)}</header><p>${escapeHtml(part.summary)}</p>
-  <ul>${part.pieces.map(piece => `<li>${namedPiece(piece)}</li>`).join("")}</ul>${part.rules.length ? `<a class="quiet to-rules" href="#rules/${part.slug}">${plural(part.rules.length, "rule")}</a>` : ""}</section>`;
+export const namedPiece = piece => pieceMarkup(piece, `<span class="title">${escapeHtml(plainName(piece))}${piece.is_off ? '<span class="unseen">, off</span>' : ""}</span><span class="path">${breakable(pathOf(piece))}</span>`);

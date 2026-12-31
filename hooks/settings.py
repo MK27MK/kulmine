@@ -1,14 +1,9 @@
-"""The parts of kulmine a project turns on, off or tunes, and what the project chose for each.
+"""The project's configuration file, `.kulmine/config.json`, and the options that tune a part of kulmine.
 
-`SETTINGS` lists the parts, each with the hooks and the guides that only serve it: while the part is off, `run_hook.py`
-skips those scripts and `guides/inject_guides.py` leaves those guides out. A hook that serves a part among others asks
-`chosen(key, folder)` or `is_on(key, folder)`. The web app's Settings screen shows the list and writes a choice with
-`choose`; its Architecture screen shows the same names, and the files that are off.
-
-The choices live under `settings` in the project's `.kulmine/config.json`, as `{"settings": {"commits": "off"}}`: the
-one in the repository's main checkout (`folder_of_choices`), so that a choice reaches the worktrees too. A part the file
-leaves out takes its default, and so does every part when the file can't be read. An environment switch (`Setting.switch`)
-set to `off` turns the part off in every project, with the files `FILES_BY_SWITCH` adds to it.
+`SETTINGS` lists the parts with more to choose than on and off, each with its options. The project's choices are under
+`settings` in the file, as `{"settings": {"manual_steps": "never"}}`, beside the ones that turn kulmine on and off
+(`switches.py`). The file is the one in the repository's main checkout (`folder_of_choices`), so that a choice reaches the
+worktrees too. A choice the file leaves out takes its default, and so does every choice when the file can't be read.
 """
 
 from __future__ import annotations
@@ -20,75 +15,33 @@ from typing import NamedTuple
 
 from repository import git, main_checkout
 
-ON, OFF = "on", "off"
 CONFIG = Path(".kulmine") / "config.json"
-# The layers of kulmine, in the order the Settings and Architecture screens show them.
-SELF_IMPROVEMENT, INTERACTION, VERIFICATION, GIT = LAYERS = (
-    "Self-improvement", "Human-agent interaction", "Verification", "Issue tracking and Git")
+
+
+class Option(NamedTuple):
+    label: str
+    description: str
 
 
 class Setting(NamedTuple):
     key: str
-    layer: str
-    label: str
-    description: str
-    default: str = ON
-    # The options in the order the screen shows them, each with its label.
-    options: dict[str, str] = {ON: "On", OFF: "Off"}
-    # The environment variable that turns the part off in every project while it is `off`.
-    switch: str | None = None
-    # The hook scripts and the interface modules that only serve this part, relative to `hooks/`, and its guides, relative
-    # to `rules/`.
-    hooks: tuple[str, ...] = ()
-    guides: tuple[str, ...] = ()
-
-    @property
-    def files(self) -> tuple[str, ...]:
-        """The hooks and the guides that only serve this part, as paths in the plugin."""
-        return (*(f"hooks/{script}" for script in self.hooks), *(f"rules/{guide}" for guide in self.guides))
+    default: str
+    # The options in the order a press on the web app's button goes through them.
+    options: dict[str, Option]
 
 
 SETTINGS = (
-    Setting("manual_steps", INTERACTION, "Manual steps",
-            "Decides who merges, pushes and deploys the finished work. \"Never\": the agent takes every step it can. "
-            "\"Adaptive\": the agent merges small, tested changes on your computer and leaves you the other merges, the "
-            "pushes and the deploys. \"Always\": you take each of them.",
-            default="adaptive", options={"never": "Never", "adaptive": "Adaptive", "always": "Always"},
-            switch="KULMINE_STYLE", guides=("manual-steps.md",)),
-    # The key stays the one in the configuration files of the projects, so a choice made before keeps its effect.
-    Setting("writing_checks", INTERACTION, "Writing rules",
-            "Gives the agent the rules for its texts and the names in its code, and the guide on harness files before it "
-            "edits one.",
-            switch="KULMINE_STYLE", hooks=("instructions/show_harness_rules.py",),
-            guides=("harness-files.md", "naming.md", "writing.md")),
-    Setting("kb_notes", SELF_IMPROVEMENT, "KB notes",
-            "Gives the agent the notes about each message and the KB skills for your tasks, from My KB and AI KB.",
-            switch="KULMINE_STYLE",
-            hooks=("kb/search_kb.py", "kb/show_kb_skills.py", "kb/open_cloud_kb.py", "kb/require_page_terms.py"),
-            guides=("kb.md",)),
-    Setting("commits", GIT, "Commits",
-            "Gives the agent the rules on commits: commit each change before the reply, on a new branch when you are on the "
-            "default one. To stop the commits for a session, tell the agent not to commit.",
-            switch="KULMINE_STYLE", guides=("git.md",)),
-    Setting("commit_notes", GIT, "Note on each commit",
-            "Adds a git note with the session and the agent to each commit an agent makes on this computer. Ask Claude why a line "
-            "of code exists, and it traces the line to your request.",
-            switch="KULMINE_STYLE", hooks=("git/note_commits.py",)),
-    Setting("push_check", GIT, "Personal data in pushes",
-            "A push to a public repository stops when it would publish a private email address, a secret, a path of your home "
-            "folder or a word of your own list. It holds in your terminal too. Fill the list in \"Private names\", under "
-            "\"Personal\" in Settings.",
-            switch="KULMINE_STYLE", hooks=("git/install_push_check.py", "git/check_push.py")),
+    Setting("manual_steps", "adaptive", {
+        "never": Option("Never", "The agent takes every step it can: it merges, pushes and deploys the finished work."),
+        "adaptive": Option("Adaptive", "The agent merges small, tested changes on your computer and leaves you the other merges, "
+                                       "the pushes and the deploys."),
+        "always": Option("Always", "You take each merge, push and deploy.")}),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
-# What an environment switch turns off beside the parts that name it: the guides no project turns off by itself.
-FILES_BY_SWITCH = {"KULMINE_STYLE": ("hooks/chat/limit_questions.py", "hooks/guides/inject_guides.py",
-                                     "hooks/guides/inject_languages.py", "hooks/guides/inject_tracker.py", "rules/judgment.md",
-                                     "rules/replies.md", "rules/solutions.md")}
 
 
 class Invalid(ValueError):
-    """A choice no setting offers, or a configuration file that can't take it."""
+    """A choice kulmine doesn't offer, or a configuration file that can't take it."""
 
 
 def is_cloud_session() -> bool:
@@ -127,54 +80,43 @@ def read_config(folder: Path) -> dict:
     return config
 
 
-def is_switched_off(setting: Setting) -> bool:
-    """Whether the environment turns the part off, whatever the project chose."""
-    return setting.switch is not None and os.environ.get(setting.switch) == OFF
-
-
-def choice(setting: Setting, config: dict) -> str:
-    """The option the project's configuration names, or the default when it names none the setting has."""
-    choice_by_key = config.get("settings")
-    option = choice_by_key.get(setting.key) if isinstance(choice_by_key, dict) else None
-    return option if isinstance(option, str) and option in setting.options else setting.default
+def choices(folder: Path) -> dict:
+    """The project's choices as its file holds them, by their key."""
+    choice_by_key = read_config(folder).get("settings")
+    return choice_by_key if isinstance(choice_by_key, dict) else {}
 
 
 def chosen(key: str, folder: Path | str | None = None) -> str:
-    """The option in force for the part `key` in the project around `folder`, by default the current directory."""
+    """The option in force for the setting `key` in the project around `folder`, by default the current directory."""
     setting = SETTING_BY_KEY[key]
-    if is_switched_off(setting):
-        return OFF
     try:
-        return choice(setting, read_config(Path(folder or os.getcwd())))
+        option = choices(Path(folder or os.getcwd())).get(key)
     except (ValueError, OSError):
         return setting.default
+    return option if isinstance(option, str) and option in setting.options else setting.default
 
 
-def is_on(key: str, folder: Path | str | None = None) -> bool:
-    return chosen(key, folder) != OFF
-
-
-def is_file_off(file: str, folder: Path | str | None = None) -> bool:
-    """Whether the hook or the guide `file`, a path in the plugin, is off in the project around `folder`, by default the
-    current directory: it only serves a part that is off, or the environment turns it off."""
-    return any(file in setting.files and not is_on(setting.key, folder) for setting in SETTINGS) or any(
-        file in files and os.environ.get(switch) == OFF for switch, files in FILES_BY_SWITCH.items())
-
-
-def choose(folder: Path, key: str, option: str) -> None:
-    """Write the project's choice for the part `key` and keep the rest of its configuration file. A choice equal to the
-    default leaves the file, so the project follows a later change of the default."""
-    setting = SETTING_BY_KEY.get(key)
-    if setting is None or option not in setting.options:
-        raise Invalid(f"No setting {key!r} has the option {option!r}. Reload the page.")
+def save(folder: Path, new_choice_by_key: dict[str, str | None]) -> dict[str, str | None]:
+    """Write the project's choices and keep the rest of its configuration file: None takes a choice out of it. Returns the
+    earlier choices, for an undo."""
     config = read_config(folder)
-    choice_by_key = config.pop("settings", None)
-    choice_by_key = {**(choice_by_key if isinstance(choice_by_key, dict) else {}), key: option}
-    if option == setting.default:
-        del choice_by_key[key]
+    earlier_choice_by_key = choices(folder)
+    choice_by_key = {**earlier_choice_by_key, **new_choice_by_key}
+    choice_by_key = {key: choice for key, choice in choice_by_key.items() if choice is not None}
+    config.pop("settings", None)
     if choice_by_key:
         config["settings"] = choice_by_key
     write_config(folder, config)
+    return {key: earlier_choice_by_key.get(key) for key in new_choice_by_key}
+
+
+def choose(folder: Path, key: str, option: str) -> dict[str, str | None]:
+    """Write the project's option for the setting `key`, and return the earlier choice. An option equal to the default leaves
+    the file, so the project follows a later change of the default."""
+    setting = SETTING_BY_KEY.get(key)
+    if setting is None or option not in setting.options:
+        raise Invalid(f"No setting {key!r} has the option {option!r}. Reload the page.")
+    return save(folder, {key: None if option == setting.default else option})
 
 
 def write_config(folder: Path, config: dict) -> None:
@@ -198,15 +140,3 @@ def write_config(folder: Path, config: dict) -> None:
 def project_name(folder: Path) -> str:
     """The name of the project the choices belong to: in a worktree, the one of the main checkout."""
     return folder_of_choices(folder).resolve().name
-
-
-def snapshot(folder: Path) -> dict:
-    """The parts by layer with the project's choice for each, the project's name and the file that holds the choices."""
-    config = read_config(folder)
-    return {"project": project_name(folder), "file": str(folder_of_choices(folder) / CONFIG), "layers": [
-        {"name": layer, "settings": [
-            {"key": setting.key, "label": setting.label, "description": setting.description,
-             "options": [{"option": option, "label": label} for option, label in setting.options.items()],
-             "choice": choice(setting, config), "switch": setting.switch if is_switched_off(setting) else None}
-            for setting in SETTINGS if setting.layer == layer]}
-        for layer in LAYERS if any(setting.layer == layer for setting in SETTINGS)]}

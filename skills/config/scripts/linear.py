@@ -41,6 +41,7 @@ import json_layout  # noqa: E402
 import linear_headers  # noqa: E402
 import pages  # noqa: E402
 import settings  # noqa: E402
+import switches  # noqa: E402
 
 MCP_URL = "https://mcp.linear.app/mcp"
 API_URL = "https://api.linear.app/graphql"
@@ -226,6 +227,7 @@ def connect(root: Path, workspace: str, team: str = "") -> list[str]:
     return replaced
 
 
+ISSUE_RULES = "skills/config/issues.md"
 # An agent told the tools' names calls them straight away, without the skill's rules on issues.
 SKILL_FIRST = (" Load the `kulmine:config` skill and read its `issues.md` before the first Linear call, and before you advise "
                "the user on their next task.")
@@ -240,7 +242,13 @@ CLOUD_STATUS = ("The issues of this project are in the Linear workspace `{worksp
 
 
 def status(root: Path) -> str | None:
-    """One line for the agent about the project's Linear connection, or None without a Linear tracker."""
+    """The agent's words on the project's Linear connection and, unless the project disabled them, on the rules on issues. None
+    without a Linear tracker."""
+    connection = connection_status(root)
+    return connection and connection + (SKILL_FIRST if switches.is_on(ISSUE_RULES, root) else "")
+
+
+def connection_status(root: Path) -> str | None:
     try:
         tracker = pages.config(root)["tracker"]
         keys = stored_keys()
@@ -251,19 +259,19 @@ def status(root: Path) -> str | None:
     workspace = tracker.get("workspace")
     if workspace and settings.is_cloud_session():
         return CLOUD_STATUS.format(workspace=workspace, team=tracker["team"],
-                                   server=server_name(workspace)) + SKILL_FIRST
+                                   server=server_name(workspace))
     servers = read_json(root / ".mcp.json").get("mcpServers", {}) if (root / ".mcp.json").is_file() else {}
     if not workspace or server_name(workspace) not in servers or workspace not in keys:
         form = "linear_sign_in" if workspace else "linear"
-        return (f"Linear is not connected for this project: open its form for the user with `kulmine open 'settings#{form}' "
+        return (f"Linear is not connected for this project: open its form for the user with `kulmine open 'architecture#setup/{form}' "
                 f"--open`, and ask them to fill it in and then restart the session. Until then the session's Linear tools may "
                 f"reach another workspace: use them for team {tracker['team']} only after `GetCurrentUser` "
-                f"with its `organization` selected shows the team's workspace.{SKILL_FIRST}")
+                f"with its `organization` selected shows the team's workspace.")
     identity = (" There you act as your own Linear user, so Linear tells the issues you write from the user's."
                 if isinstance(keys[workspace], dict) else "")
     return (f"This project's Linear workspace is `{workspace}`: for its tracker use only the "
             f"`mcp__{server_name(workspace)}__*` tools. The claude.ai Linear connector and every other `linear-*` "
-            f"server reach other workspaces.{identity}{SKILL_FIRST}")
+            f"server reach other workspaces.{identity}")
 
 
 def ask_personal_key(tracker: dict) -> str:

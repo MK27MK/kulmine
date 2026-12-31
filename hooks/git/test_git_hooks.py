@@ -22,7 +22,7 @@ HOOKS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOOKS))
 sys.path.insert(0, str(HOOKS / "git"))
 from note_commits import START_DELAY_SECONDS  # noqa: E402
-from settings import choose  # noqa: E402
+from switches import turn  # noqa: E402
 
 IDENTITY = {f"GIT_{role}_{part}": "dev@example.com" for role in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}
 SHELL = shutil.which("zsh") or "bash"  # The Bash tool runs the user's shell: zsh on a Mac.
@@ -305,7 +305,7 @@ class NotedCommits(Repository):
             self.env[variable] = switch
             self.bash(command)
             del self.env[variable]
-        choose(self.root, "commit_notes", "off")
+        turn(self.root, "commit_notes", is_on=False)
         self.bash(command)
         self.assertEqual(self.git("for-each-ref", "refs/notes"), "")
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Serve kulmine's web app for a project: the Pages screen, the review of the project context, its
 glossary and markdown files, at `/context`, the user's knowledge base (KB) at `/kb` beside the agent's version of it, the
-layers of kulmine and the moments of a session in which each part acts, with the project's harness files to manage each at
-its place, at `/architecture` and the parts the project turns on and off at `/settings`. A dock at the bottom of each
+layers of kulmine and the moments of a session in which each part acts at `/architecture`, with the switch of each part, the parts
+to set up, and the project's harness files to manage each at its place. A dock at the bottom of each
 screen (`nav.js`) leads to the other screens, and a sidebar (`projects.js`) to the user's other projects. Each project has
 its own server.
 
@@ -55,6 +55,7 @@ import page_data  # noqa: E402
 import projects  # noqa: E402
 import review  # noqa: E402
 import settings  # noqa: E402
+import switches  # noqa: E402
 import kb  # noqa: E402
 import kb_api  # noqa: E402
 import kb_backup  # noqa: E402
@@ -68,14 +69,16 @@ CODE_FOLDERS = ("app", "hooks", "skills")
 # The first port a project's server tries, derived from its root so a page's address survives a restart.
 PORTS = range(41000, 49000)
 SCREENS = {"/": HERE / "pages.html", "/context": HERE / "context.html", "/kb": HERE / "kb.html",
-           "/architecture": HERE / "architecture.html", "/settings": HERE / "settings.html"}
-# Screens that joined another one or changed name.
+           "/architecture": HERE / "architecture.html"}
+# Screens that joined another one or changed name. A browser adds to the new address the `#` of the old one, such as the form in
+# `/settings#linear`, only where the new address has none: `architecture_screen.js` reads `?setup`.
 NEW_PATH_BY_OLD_PATH = {"/review": "/context", "/glossary": "/context#GLOSSARY.md", "/vault": "/kb",
-                        "/flow": "/architecture#flow"}
+                        "/flow": "/architecture#flow", "/settings": "/architecture?setup"}
 SCRIPTS = ("/nav.js", "/projects.js", "/updates.js", "/workspace.js", "/tree.js", "/context_screen.js", "/context_file.js", "/context_glossary.js", "/context_part.js",
            "/context_pane.js", "/context_tree.js", "/file_tree.js", "/context_gutter.js", "/changes.js", "/context_search.js", "/context_comments.js",
            "/architecture_screen.js", "/architecture_state.js", "/architecture_rows.js", "/architecture_rules.js", "/architecture_plates.js",
-           "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js",
+           "/architecture_drawings.js", "/architecture_motion.js", "/architecture_tip.js", "/architecture_files.js", "/architecture_rooms.js", "/architecture_switches.js",
+           "/architecture_setup.js",
            "/terms.js", "/note_preview.js", "/note_editor.js", "/folder_picker.js", "/kb_screen.js",
            "/kb_tree.js", "/kb_tiles.js", "/vendor/dragon.js", "/kb_note.js", "/kb_steps.js", "/kb_text_search.js", "/kb_comments.js", "/kb_settings.js", "/latex_snippets.js",
            "/page_tools.js", "/shared.js", "/passages.js", "/formula_text.js", "/reason_menu.js", "/page_markdown.js", "/comments.js", "/later.js",
@@ -100,8 +103,7 @@ def loaded_version() -> str:
     """What a running server must have in common with the command that finds it: kulmine's code and the switches of the
     environment, which a server reads once."""
     code = sorted((str(file), file.stat().st_mtime_ns) for folder in CODE_FOLDERS for file in (PLUGIN / folder).rglob("*.py"))
-    switches = [(setting.key, settings.is_switched_off(setting)) for setting in settings.SETTINGS]
-    return hashlib.sha256(json.dumps([code, switches]).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps([code, switches.switched_off_keys()]).encode()).hexdigest()[:16]
 
 
 VERSION = loaded_version()
@@ -289,11 +291,8 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
             if page is None:
                 return self.json(404, {"error": "This page no longer exists."})
             return self.json(200, {"collections": page_data.read(page), "file": page.as_uri()})
-        if path == "/api/settings":
-            return self.send_settings()
         if path == "/api/architecture":
-            root = self.store.root
-            return self.json(200, {"project": settings.project_name(root), **architecture.snapshot(root)})
+            return self.json(200, self.architecture_map())
         if path == "/api/context/image":
             image_file = project_image(self.store.root, urllib.parse.parse_qs(query).get("path", [""])[0])
             if image_file is None:
@@ -322,8 +321,8 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
             return self.change_projects()
         if self.path == "/api/corrections/explain":
             return self.explain_correction()
-        if self.path == "/api/settings":
-            return self.change_setting()
+        if self.path == "/api/switches":
+            return self.change_switches()
         if self.path.startswith(f"{setup_api.PREFIX}/"):
             form = self.posted(HEADER)
             return None if form is None else self.post_setup(self.path, form)
@@ -423,24 +422,35 @@ class Handler(setup_api.SetupRoutes, kb_api.KBRoutes, review.Handler):
         self.json(200, {"project": root.name, "version": review.version(self.store), "files": self.store.summary(),
                         "correction": correction_id})
 
-    def send_settings(self) -> None:
-        """Sends the parts of kulmine with the project's choice for each."""
+    def architecture_map(self) -> dict:
+        """The map of kulmine for the project. `problem` is the reason its configuration file can't be read, while the hooks take
+        every default."""
+        root, problem = self.store.root, ""
         try:
-            self.json(200, settings.snapshot(self.store.root))
-        except (settings.Invalid, OSError) as error:
-            self.json(400, {"error": str(error)})
+            settings.read_config(root)
+        except settings.Invalid as error:
+            problem = str(error)
+        return {"project": settings.project_name(root), "problem": problem, **architecture.snapshot(root)}
 
-    def change_setting(self) -> None:
-        """Writes one choice of the project: `{key, option}`, answered with every setting."""
+    def change_switches(self) -> None:
+        """Changes the project's choices: `{key, is_on}` turns a switch of kulmine on or off, `{setting, option}` picks the option of
+        a part, and `{choices}` puts back the ones an undo restores. Answers with the new map, and with the replaced choices as
+        `earlier`."""
         body = self.posted(HEADER)
         if body is None:
             return
+        root = self.store.root
         try:
             with self.setup_lock:
-                settings.choose(self.store.root, str(body.get("key") or ""), str(body.get("option") or ""))
+                if isinstance(body.get("choices"), dict):
+                    earlier = switches.put_back(root, body["choices"])
+                elif "setting" in body:
+                    earlier = settings.choose(root, str(body["setting"]), str(body.get("option") or ""))
+                else:
+                    earlier = switches.turn(root, str(body.get("key") or ""), bool(body.get("is_on")))
         except (ValueError, OSError) as error:
             return self.json(400, {"error": str(error)})
-        self.send_settings()
+        self.json(200, {"earlier": earlier, "map": self.architecture_map()})
 
     def change_projects(self) -> None:
         """Adds the project around `{path}`, or removes or opens the project `{root}`. Answers with the projects, plus the
@@ -574,9 +584,16 @@ def failed(reason: str, is_for_person: bool) -> int:
     return 1 if is_for_person or sys.stdout.isatty() else 0
 
 
-SCREEN_NAMES = {"": "Pages", "context": "Context", "kb": "KB", "architecture": "Architecture", "settings": "Settings"}
+SCREEN_NAMES = {"": "Pages", "context": "Context", "kb": "KB", "architecture": "Architecture"}
 # The screens that joined another one, by the name they had.
-SCREEN_BY_OLD_NAME = {"review": "context", "glossary": "context#GLOSSARY.md", "vault": "kb", "flow": "architecture#flow"}
+SCREEN_BY_OLD_NAME = {"review": "context", "glossary": "context#GLOSSARY.md", "vault": "kb", "flow": "architecture#flow",
+                      "settings": "architecture#setup"}
+
+
+def current_screen(screen: str) -> str:
+    """The screen of an address, which may name one by its old name: `settings#linear` is a form of the setup."""
+    name, _, place = screen.partition("#")
+    return f"{SCREEN_BY_OLD_NAME[name]}/{place}" if name == "settings" and place else SCREEN_BY_OLD_NAME.get(screen, screen)
 
 
 class NotStarted(Exception):
@@ -630,7 +647,7 @@ def show(url: str) -> bool:
 def start(root: Path, screen: str = "", open_browser: bool = False, other_screens: tuple[str, ...] = ()) -> int:
     """Start or find the server of `root` and print the address of `screen`: a name in `SCREEN_NAMES`, with the open file
     after it, an old name, or a page's path. The addresses of the `other_screens` follow."""
-    screen = SCREEN_BY_OLD_NAME.get(screen, screen)
+    screen = current_screen(screen)
     try:
         url = address(root)
     except NotStarted as error:
@@ -653,9 +670,10 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="kulmine open", description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("screen", nargs="?", default="",
                         help="the screen to open: context (the review of the project's docs), glossary (its first "
-                             "entry), kb, architecture (kulmine's layers and the project's harness files), settings, or "
-                             "the file of a page in .kulmine/pages or .kulmine/local (default: the Pages screen). A name after "
-                             "`#` opens a form of the settings, as in 'settings#linear'")
+                             "entry), kb, architecture (kulmine's layers with their switches, and the project's harness "
+                             "files), or the file of a page in .kulmine/pages or .kulmine/local (default: the Pages screen). A "
+                             "name after `#` opens a view, as in 'architecture#setup' for the parts to set up, or a form, as in "
+                             "'architecture#setup/linear'")
     parser.add_argument("--root", type=Path, default=Path.cwd(), metavar="DIR",
                         help="a folder of the repository (default: the current directory)")
     parser.add_argument("--open", action=argparse.BooleanOptionalAction, default=sys.stdout.isatty(),
@@ -664,7 +682,7 @@ def main(argv: list[str]) -> int:
     options = parser.parse_args(argv)
     root = approvals.git_root(options.root)
     screen = options.screen
-    if screen.partition("#")[0] not in SCREEN_NAMES and screen not in SCREEN_BY_OLD_NAME:
+    if current_screen(screen).partition("#")[0] not in SCREEN_NAMES:
         page = Path(screen).resolve()
         page_address = page_data.address_of(root, page)
         if page.suffix != ".html" or not page.is_file() or page_address is None:

@@ -2,7 +2,8 @@
 // session from the side, with the panel under it and the story of one message. A narrow window has the list of the layers, with
 // their files by name, in place of the stack and the plans.
 import {FROM_THE_SIDE, SKEW, corners, endOfName, fromAnAngle, placeOn, planWidth, rectangle} from "/architecture_plates.js";
-import {markHTML, markPath, nameAndFile, pieceMarkup, toolWords} from "/architecture_rows.js";
+import {rowMarkup} from "/architecture_rooms.js";
+import {markHTML, markPath, nameAndFile, toolWords} from "/architecture_rows.js";
 import {$, all, clamp, drawing, index, isWide, momentOrder, session, stage, state, sum} from "/architecture_state.js";
 import {escapeHtml, rich} from "/actions.js";
 
@@ -86,6 +87,7 @@ function layOutRules() {
   if (isWide()) stage.style.height = "";
   else layOutList();
 }
+const layOutSetup = layOutRules;
 
 // ---- The flow: floors from the side, a column for each moment, and the ways back above them.
 const LANE = 18, STEP = 13, FLOOR = 44;
@@ -185,7 +187,7 @@ function placeBubble({left, top}) {
 export function layOut() {
   index.style.width = "";
   for (const {label, nameLink} of state.layers) label.style.height = nameLink.style.maxWidth = "";
-  ({stack: layOutStack, plan: layOutPlan, list: layOutList, flow: layOutFlow, rules: layOutRules})[state.view.name]();
+  ({stack: layOutStack, plan: layOutPlan, list: layOutList, flow: layOutFlow, rules: layOutRules, setup: layOutSetup})[state.view.name]();
 }
 
 // ---- The panel under the flow: the files of a moment, or the moments of a layer.
@@ -202,9 +204,9 @@ function markEnds(box) {
 }
 
 export const markCurrent =(link, isCurrent) => isCurrent ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current");
-const actingPiece = ({piece, acting}) => pieceMarkup(piece, `<span class="title">${rich(acting.says)}</span>
+const actingPiece = ({piece, acting}) => rowMarkup(piece, `<span class="title">${rich(acting.says)}</span>
   <span class="path">${nameAndFile(piece)}</span><span class="tools">${escapeHtml(toolWords(acting.tools))}</span>`);
-const groupMarkup = (name, actingPieces) => actingPieces.length ? `<section><h3>${escapeHtml(name)}</h3><ul>${actingPieces.map(entry => `<li>${actingPiece(entry)}</li>`).join("")}</ul></section>` : "";
+const groupMarkup = (name, actingPieces) => actingPieces.length ? `<section><h3>${escapeHtml(name)}</h3><ul>${actingPieces.map(actingPiece).join("")}</ul></section>` : "";
 
 export function fillPanel() {
   const {layers, moments, view} = state, panel = $(".panel", session), heads = all(".moment", session), layer = layers[view.layer], moment = moments[view.moment];

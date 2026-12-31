@@ -13,12 +13,17 @@ export type RowState = {
   nOfComments: Record<CommentPlace, number>; answers: SessionAnswer[]
   nextStep: SetupStep | null
 }
+// The modules that change the interface, each with a switch of its own on the web app's Architecture screen.
+export type ModuleFile = 'hooks/chat/hide_text_between_tools.tsx' | 'hooks/row/comment_on_reply.tsx' | 'hooks/row/show_row.tsx'
+// What `hooks/row/row_state.py` prints. `row` is null where there is no row: outside a repository, or with both of its modules
+// disabled.
+export type InterfaceState = { disabledModules: ModuleFile[]; row: RowState | null }
 
 declare module 'claude-code' {
   interface PluginState {
     'kulmine': {
       isTurnRunning: boolean; turnReplies: Replies; hiddenReplies: string[]; hiddenMessages: MessageIds
-      wasSentBack: boolean; rowState: RowState | null; skippedStep: SetupStep | null
+      wasSentBack: boolean; disabledModules: ModuleFile[]; rowState: RowState | null; skippedStep: SetupStep | null
       commentDraft: CommentDraft | null; isReadingAnswers: boolean
     }
   }

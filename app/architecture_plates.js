@@ -87,10 +87,10 @@ export function setPose({plate, plan, traced}, pose) {
   setVariables(plan, poseVariables(pose, {width: plan.offsetWidth, height: plan.offsetHeight}));
 }
 
-/** The end of a layer's name with its marks, from the left edge of the labels. The box of a name on two lines is wider than its
+/** The end of a layer's name with its marks and its switch, from the left edge of the labels. The box of a name on two lines is wider than its
  * words: a leader starts from the words of the first. */
 export function endOfName({label, nameLink}) {
-  const words = document.createRange(), marks = $("h2 .marks", label)?.getBoundingClientRect();
+  const words = document.createRange(), marks = ($(".controls-of-layer", label) ?? $("h2 .marks", label))?.getBoundingClientRect();
   words.selectNodeContents(nameLink);
   return Math.max(words.getClientRects()[0].right, marks?.width ? marks.right : 0) - index.getBoundingClientRect().left;
 }

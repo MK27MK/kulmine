@@ -105,8 +105,8 @@ export class HarnessFiles {
     page.classList.toggle("is-only-waiting", this.isOnlyWaiting && this.files.length > 0);
     $("#only-waiting").setAttribute("aria-pressed", this.isOnlyWaiting);
     $("#all-files").setAttribute("aria-pressed", !this.isOnlyWaiting);
-    // The filter is about files, and the list of the rules has none.
-    for (const button of all("#show button")) button.disabled = !this.version || state.view.name === "rules";
+    // The filter is about files, and the lists of the rules and of the parts to set up have none.
+    for (const button of all("#show button")) button.disabled = !this.version || ["rules", "setup"].includes(state.view.name);
     for (const mark of all("[data-piece]", page)) {
       const {managed} = state.placeById.get(mark.dataset.piece).piece, counts = this.countsOf(managed);
       mark.classList.toggle("is-waiting", Boolean(counts) && isWaitingFile(counts));

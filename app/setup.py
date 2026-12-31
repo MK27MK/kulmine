@@ -5,8 +5,8 @@
     kulmine setup skip NAME [--root DIR]           stop proposing a part, or the parts of a step
     kulmine setup restore NAME [--root DIR]        propose it again
 
-`PARTS` is the one list: the terminal prints it, and every other place that guides the user (the Settings screen, the row above
-the prompt, the `config` skill) reads it with `snapshot` or `next_step`. The state of a part comes from the files and the
+`PARTS` is the one list: the terminal prints it, and every other place that guides the user (the setup on the Architecture screen, the
+row above the prompt, the `config` skill) reads it with `snapshot` or `next_step`. The state of a part comes from the files and the
 credentials themselves, so it is right also after a change made by hand or in another program. The list never asks a service: a
 credential that Linear revoked still counts as there.
 
@@ -40,6 +40,7 @@ sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "hooks/git",
 import kb  # noqa: E402
 import repository  # noqa: E402
 import settings  # noqa: E402
+import switches  # noqa: E402
 
 # The owners of a part.
 PROJECT, USER = "project", "user"
@@ -264,7 +265,7 @@ def kb_backup_state(project: Project) -> State:
 def private_words_state(project: Project) -> State:
     import personal_data  # noqa: PLC0415
 
-    if not settings.is_on("push_check", project.root):
+    if not switches.is_on("push_check", project.root):
         return State(NOT_NEEDED, "The check for personal data in pushes is off in this project")
     n_of_words = len(personal_data.private_words())
     if not n_of_words:
@@ -338,10 +339,10 @@ PARTS = (
          "Create the verify skill", "Update", verify_state),
     Part("linear", PROJECT, "Linear",
          "Gives each piece of work an issue with its state, its page and its result.",
-         "Connect Linear", "Change", linear_state, screen="/settings#linear"),
+         "Connect Linear", "Change", linear_state, screen="/architecture#setup/linear"),
     Part("languages", PROJECT, "Languages",
          "Sets the language of the issues, of the committed text and of the chat.",
-         "Choose the languages", "Change", languages_state, screen="/settings#languages"),
+         "Choose the languages", "Change", languages_state, screen="/architecture#setup/languages"),
     Part("security", PROJECT, "Threat model",
          "Tells the agent which attacks to protect against and which risks you accept.",
          "Write SECURITY.md", "Update", security_state, find_reason=reason_for_security),
@@ -362,13 +363,13 @@ PARTS = (
          "Turn on the backup", "Change", kb_backup_state, screen="/kb#settings", find_reason=reason_for_backup),
     Part("linear_sign_in", USER, "Linear sign-in",
          "Lets the agent read and write the issues of this project.",
-         "Sign in to Linear", "Change", linear_sign_in_state, screen="/settings#linear_sign_in", is_per_project=True),
+         "Sign in to Linear", "Change", linear_sign_in_state, screen="/architecture#setup/linear_sign_in", is_per_project=True),
     Part("private_words", USER, "Private names",
          "Stops a push to a public repository that would publish the name of a customer or of a private project.",
-         "Choose the private names", "Change", private_words_state, screen="/settings#private_words"),
+         "Choose the private names", "Change", private_words_state, screen="/architecture#setup/private_words"),
     Part("desktop", USER, "Desktop app",
          "Gives kulmine its own window and its place in the Dock.",
-         "Install the app", "", desktop_state, screen="/settings#desktop"),
+         "Install the app", "", desktop_state, screen="/architecture#setup/desktop"),
     Part("maintenance", USER, "Scheduled maintenance",
          "Keeps docs, instructions and issues true to the code, every two days.",
          "Schedule maintenance", "Change", maintenance_state, is_per_project=True),

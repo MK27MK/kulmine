@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Note on each commit the session and agent that made it (`commit_notes` in `hooks/settings.py`).
+"""Note on each commit the session and agent that made it (`commit_notes` in `hooks/switches.py`).
 
 The note is a git note under kulmine's own ref, so the commit message stays as written. `git log --notes=kulmine` shows
 it, and `kulmine blame` follows it to the transcripts, which stay on this computer like the note:

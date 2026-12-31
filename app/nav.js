@@ -7,9 +7,8 @@
     // KB is the user's knowledge base: books on a shelf.
     KB: '<path d="M4 4.5h4v15H4zM8 4.5h4v15H8z"/><path d="m13.2 6 3.8-1 3.8 14-3.8 1z"/>',
     Architecture: '<path d="m12 3.5 9 4.5-9 4.5L3 8z"/><path d="m3 12.25 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/>',
-    Settings: '<path d="m10.2 5.3.2-2.5h3.2l.2 2.5 1.6.7 2-1.6 2.2 2.2-1.6 2 .7 1.6 2.5.2v3.2l-2.5.2-.7 1.6 1.6 2-2.2 2.2-2-1.6-1.6.7-.2 2.5h-3.2l-.2-2.5-1.6-.7-2 1.6-2.2-2.2 1.6-2-.7-1.6-2.5-.2v-3.2l2.5-.2.7-1.6-1.6-2 2.2-2.2 2 1.6z"/><circle cx="12" cy="12" r="3"/>',
   };
-  const addressBySection = {Pages: "/", Context: "/context", KB: "/kb", Architecture: "/architecture", Settings: "/settings"};
+  const addressBySection = {Pages: "/", Context: "/context", KB: "/kb", Architecture: "/architecture"};
 
   const dockStyle = document.createElement("style");
   // A screen that scrolls as a whole ends above the dock; in a workspace each side keeps that room itself.
@@ -44,8 +43,7 @@ body:not(.workspace) { padding-bottom: var(--dock-room); }
   const sectionLinks = Object.entries(addressBySection).map(([section, address]) =>
     `<a href="${address}" aria-label="${section}" data-tip="${section}"${location.pathname === address ? ' aria-current="page"' : ""}>` +
     `<svg viewBox="0 0 24 24" aria-hidden="true">${drawingBySection[section]}</svg></a>`);
-  // Settings stands apart, as the tools of a system do in its dock.
-  dock.innerHTML = `${sectionLinks.slice(0, -1).join("")}<hr aria-hidden="true">${sectionLinks.at(-1)}`;
+  dock.innerHTML = sectionLinks.join("");
   document.body.append(dock);
   import("/shared.js");
   import("/updates.js");

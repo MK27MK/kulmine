@@ -33,9 +33,14 @@ class RowState(unittest.TestCase):
         return subprocess.run([sys.executable, str(PLUGIN / script), *arguments], cwd=folder or self.repository,
                               env=self.environment, capture_output=True, text=True, check=True).stdout.strip()
 
+    def interface_state(self, folder: Path | None = None) -> dict:
+        return json.loads(self.run_python("hooks/run_hook.py", "row/row_state.py", folder=folder))
+
     def row_state(self, folder: Path | None = None) -> dict | None:
-        row_state_json = self.run_python("hooks/run_hook.py", "row/row_state.py", folder=folder)
-        return json.loads(row_state_json) if row_state_json else None
+        return self.interface_state(folder)["row"]
+
+    def disable(self, *keys: str) -> None:
+        (self.repository / ".kulmine" / "config.json").write_text(json.dumps({"settings": dict.fromkeys(keys, "off")}))
 
     def comment_on(self, page: Path) -> str:
         """The user's comment on a page; returns its id."""
@@ -124,7 +129,19 @@ class RowState(unittest.TestCase):
         self.assertIsNone(self.row_state()["nextStep"])
 
     def test_a_folder_outside_a_repository_has_no_row(self) -> None:
-        self.assertIsNone(self.row_state(self.home))
+        self.assertEqual(self.interface_state(self.home), {"disabledModules": [], "row": None})
+
+    def test_the_interface_learns_the_modules_the_project_disabled(self) -> None:
+        self.comment_on(self.page)
+        hide, comment, show = "hooks/chat/hide_text_between_tools.tsx", "hooks/row/comment_on_reply.tsx", "hooks/row/show_row.tsx"
+        self.disable(hide, "part:corrections")
+        state = self.interface_state()
+        self.assertEqual((state["disabledModules"], state["row"]["nOfComments"]["pages"]), ([comment, hide], 1))
+        self.disable(show)
+        state = self.interface_state()
+        self.assertEqual((state["disabledModules"], state["row"]["nOfComments"]["pages"], state["row"]["nextStep"]), ([show], 0, None))
+        self.disable("all")
+        self.assertEqual(self.interface_state(), {"disabledModules": [comment, hide, show], "row": None})
 
 
 if __name__ == "__main__":

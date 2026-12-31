@@ -48,7 +48,7 @@ const privatePicksHTML = ({folders}) => folders.length ? picksHTML({name: "priva
 export async function drawConnection(element, {connected_name: connectedName = ""}, onLeave) {
   element.innerHTML = LOADING;
   const proposals = await read("/api/kb/known");
-  const backLink = connectedName ? "" : `<a class="btn quiet back" href="/settings">${iconHTML("back")}Settings</a>`;
+  const backLink = connectedName ? "" : `<a class="btn quiet back" href="/architecture#setup">${iconHTML("back")}Setup</a>`;
   element.innerHTML = `<div class="paper"><div>${backLink}${connectionHTML(proposals, connectedName)}</div></div>`;
   const form = element.querySelector("form"), otherFolder = form.querySelector("[data-other]"), privateFolders = form.querySelector("[data-private-folders]");
   const forgetEscape = connectedName ? closeOnEscape(() => leave(false)) : () => {};
@@ -160,7 +160,7 @@ export async function drawSettings(element, kbState, actions) {
   try { snippets = await actions.read("/api/kb/snippets"); }
   catch (error) { toast(error.message); snippets = null; }
   keepFocus(element, () => {
-    element.innerHTML = paneHeadHTML({title: "KB settings", tools: '<a class="btn quiet" href="/settings">All settings</a>'}) + `<div class="paper settings">` +
+    element.innerHTML = paneHeadHTML({title: "KB settings", tools: '<a class="btn quiet" href="/architecture#setup">All parts to set up</a>'}) + `<div class="paper settings">` +
       `<section><h3>${escapeHtml(kbState.name)}</h3><p class="lead">${escapeHtml(kbState.path)}</p>` +
       `<button type="button" class="btn" data-change-kb>Change KB</button></section>` +
       `${idsHTML(kbState)}${backupHTML(kbState)}${privateHTML(kbState)}${snippets ? snippetsHTML(snippets) : ""}</div>`;

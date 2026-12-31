@@ -2,7 +2,7 @@
 // open.
 import {isStill} from "/architecture_motion.js";
 import {KINDS, breakable, commaSeparated, markHTML, plainName, toolWords} from "/architecture_rows.js";
-import {$, clamp, isManagedRule, momentOrder, pane, state, tip} from "/architecture_state.js";
+import {$, clamp, freeArea, isManagedRule, momentOrder, state, tip} from "/architecture_state.js";
 import {escapeHtml, rich, toolHTML} from "/actions.js";
 import {shortPath} from "/tree.js";
 
@@ -41,7 +41,7 @@ function explanation({dataset}) {
     return `<strong>${escapeHtml(way.name)}</strong><p>${escapeHtml(way.says)}</p>`;
   }
   const {piece, part} = state.placeById.get(dataset.piece), pointedMoment = piece.moments.find(({moment}) => moment === dataset.moment);
-  const stateNote = piece.is_off ? ", off in this project" : part.is_off ? ", still on" : "", momentNames = momentWords(piece, pointedMoment?.moment);
+  const stateNote = piece.is_off ? ", off in this project" : part.switch && !part.switch.is_on ? ", still on" : "", momentNames = momentWords(piece, pointedMoment?.moment);
   const [mainFile, ...otherFiles] = piece.files, paths = [`<b>${breakable(mainFile)}</b>`, ...otherFiles.map(file => breakable(shortPath(file)))];
   const kind = piece.kind, name = plainName(piece);
   return `<div class="tip-head"><strong>${escapeHtml(name)}</strong>${toolHTML("comment", {label: `Comment on ${name}`})}</div><p class="kind">${markHTML(kind, piece.is_off)}<span>${KINDS[kind].name}${stateNote}</span></p>
@@ -66,17 +66,17 @@ export function explain(anchor, {isPinned = false, isByKeyboard = false} = {}) {
   if (isFirst && !isByKeyboard && !isStill.matches) tip.animate([{opacity: 0}, {opacity: 1}], {duration: 120});
 }
 
-// Beside a row where a side has room, and under it on a phone. Under a mark, over the name of a way back: the floors and the ends of the way stay in sight.
+// Beside a row where a side of the map has room, and under it elsewhere. Under a mark, over the name of a way back: the floors and the
+// ends of the way stay in sight.
 function placeTip(anchor) {
   const {left, right, top, bottom} = ($("text", anchor) ?? anchor).getBoundingClientRect(), {offsetWidth: width, offsetHeight: height} = tip;
-  // The open file covers the right of the window, and the dock its bottom.
-  const pageWidth = Math.min(document.documentElement.clientWidth, pane.hidden ? Infinity : pane.getBoundingClientRect().left || Infinity);
-  const pageHeight = innerHeight - parseFloat(getComputedStyle(document.body).paddingBottom);
-  const isPiece = anchor.matches(EXPLAINED_ROW), gapPx = isPiece ? 4 : 16;
-  const side = anchor.matches(".room .piece, .panel .piece") && [right + 16, left - 16 - width].find(start => start >= 8 && start + width <= pageWidth - 8);
-  const isAbove = top - gapPx - height > 8 && (anchor.matches(".way") || bottom + gapPx + height > pageHeight);
-  tip.style.left = `${scrollX + (side || clamp(16, isPiece ? left : (left + right) / 2 - 20, pageWidth - width - 16))}px`;
-  tip.style.top = `${scrollY + (side ? clamp(8, top - 12, Math.max(8, pageHeight - height)) : isAbove ? top - gapPx - height : bottom + gapPx)}px`;
+  const area = freeArea(), isPiece = anchor.matches(EXPLAINED_ROW), gapPx = isPiece ? 4 : 16;
+  // The switch of a row stands between the row and its explanation.
+  const rowEnd = anchor.parentElement.matches("li") ? anchor.parentElement.getBoundingClientRect().right : right;
+  const side = anchor.matches(".room .piece, .panel .piece") && [rowEnd + 16, left - 16 - width].find(start => start >= area.left && start + width <= area.right);
+  const isAbove = top - gapPx - height > area.top && (anchor.matches(".way") || bottom + gapPx + height > area.bottom);
+  tip.style.left = `${scrollX + (side || clamp(area.left, isPiece ? left : (left + right) / 2 - 20, area.right - width))}px`;
+  tip.style.top = `${scrollY + (side ? clamp(area.top, top - 12, Math.max(area.top, area.bottom - height)) : isAbove ? top - gapPx - height : bottom + gapPx)}px`;
 }
 
 export function hideExplanation() {

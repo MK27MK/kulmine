@@ -36,7 +36,7 @@ SHELL = re.compile(r"#!\s*\S*?(?:/env\s+(?:-S\s+)?)?(?:/|\b)(?:ba|da|z|k)?sh\b")
 START, END = "# >>> kulmine: check for personal data >>>", "# <<< kulmine: check for personal data <<<"
 BLOCK = f"""\
 {START}
-# Stops a push that would publish personal data. Turn it off on kulmine's Settings screen.
+# Stops a push that would publish personal data. Disable it on kulmine's Architecture screen.
 kulmine_refs=$(cat)
 kulmine_path=$(cat "${{KULMINE_CONFIG_HOME:-${{XDG_CONFIG_HOME:-$HOME/.config}}/kulmine}}/plugin-path" 2>/dev/null || :)
 if [ -f "$kulmine_path/hooks/git/check_push.py" ]; then
@@ -59,7 +59,8 @@ BLOCK_IN_HOOK = re.compile(re.escape(START) + ".*?" + re.escape(END) + "\n", re.
 INSTALLED = ("kulmine now checks each push from this repository: one that would publish personal data on a public repository "
              "stops.")
 # For a user with an empty list.
-ASK_FOR_NAMES = " \"Private names\", in the Settings of the web app, takes the names of your clients and private projects."
+ASK_FOR_NAMES = (" \"Private names\", in the setup of the web app (`kulmine open 'architecture#setup/private_words'`), takes the names of "
+                 "your clients and private projects.")
 
 
 class Obstacle(Exception):
@@ -183,7 +184,7 @@ def main() -> None:
     except Obstacle as obstacle:
         reason = str(obstacle)
         message = (f"kulmine: your pushes from this repository go without a check for personal data. {reason[0].upper()}"
-                   f"{reason[1:]}. To do without the check, turn it off on the Settings screen (`kulmine open settings`).")
+                   f"{reason[1:]}. To do without the check, disable it on the Architecture screen (`kulmine open 'architecture#issue-tracking-and-git'`).")
     if message:
         print(json.dumps({"systemMessage": message}))
 
