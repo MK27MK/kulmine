@@ -44,8 +44,8 @@ AGENT_CONTEXT = ("Your own notes on this message, from your branch of the user's
                  "path`): an earlier session wrote them and the user approved none. Follow the ones that fit this "
                  "task, below the user's notes, and check a claim against its source before you build on it.\n"
                  "{paths}")
-RESOURCES_CONTEXT = ("The resources of this field's professionals (tools, guides, finished works, communities, people), by "
-                     "phase of the work. Read them before you pick one for the work:\n- {note}")
+RESOURCES_CONTEXT = ("The resources of this field's professionals (tools, guides, finished works, communities, people). "
+                     "Read them before you pick one for the work:\n- {note}")
 # A question mark, outside an address.
 QUESTION_MARK = re.compile(r"\?(?=\s|$|[)\"'*])")
 # Words that open the sentence and ask for an explanation, in Italian and English. Later in a sentence the same words give a

@@ -113,10 +113,10 @@ class KbHooks(unittest.TestCase):
         agent_kb = self.base / "Notes-ai"
         for note in (self.kb / "Svelte/0-resources.md", agent_kb / "Svelte/0-resources.md", self.kb / "Svelte/state/0-resources.md"):
             note.parent.mkdir(parents=True, exist_ok=True)
-            note.write_text("| Resource | Use | Phase |")
+            note.write_text("Start from the [tutorial](https://svelte.dev/tutorial), then read the source of a finished app.")
             context = json.loads(self.run_hook("search_kb.py", prompt))["hookSpecificOutput"]["additionalContext"]
             self.assertTrue(context.endswith(f"- {note}"), context)
-        note.write_text("| state.raw | the difference from state in svelte | state |")
+        note.write_text("## state.raw\n\nThe difference from state in svelte, with a trial of both.")
         context = json.loads(self.run_hook("search_kb.py", prompt))["hookSpecificOutput"]["additionalContext"]
         self.assertEqual(context.count(str(note)), 1, context)
         unrelated = {"hook_event_name": "UserPromptSubmit", "prompt": "fix the failing test"}
@@ -294,7 +294,7 @@ class KbHooks(unittest.TestCase):
 
     def test_a_task_whose_kb_skill_links_its_resources_gets_no_others(self):
         self.write_logo_notes()
-        (self.kb / "Design" / "0-resources.md").write_text("| Resource | Use | Phase |")
+        (self.kb / "Design" / "0-resources.md").write_text("Draw ten marks on paper before you open a tool.")
         prompt = "fammi un logo che segua la psicologia dei colori"
         self.assertEqual(self.listed_notes(prompt)[-1], "0-resources")
         with (self.kb / "skills" / "creare-un-logo" / "SKILL.md").open("a") as note:
