@@ -1,7 +1,7 @@
 """The user's comments on the notes of their knowledge base (KB), in My KB and in AI KB, and the agent's answers.
 
-They are in `kb-comments.json`, in the app's own folder (`$KULMINE_APP_HOME`) outside every repository: git may publish the
-KB or the project, and a comment quotes a note. Each KB has the two collections of a page's store (`page_data.py`),
+They are in `notes/comments.json`, among the user's records (`records.py`) in that KB, and without git there in
+`kb-comments.json`, in the app's own folder (`$KULMINE_APP_HOME`), by the path of the KB. Each KB has the two collections of a page's store (`page_data.py`),
 `comments` and `replies`. A comment on a note holds, beside its `text` and its time `at`:
 
 - `side`: `mine` for My KB, `ai` for AI KB;
@@ -25,6 +25,7 @@ import kb as kb_module
 import kb_version
 import note_text
 import page_data
+import records
 from kb_compare import AI, MINE, SIDES
 from kb_history import Move, Step
 
@@ -77,12 +78,37 @@ def with_every_collection(collections: dict) -> dict[str, dict]:
     return {collection: dict(collections.get(collection) or {}) for collection in COLLECTIONS}
 
 
+def record_file(kb: Path) -> Path | None:
+    """The file with the comments in the KB's records, with the ones the app's own folder had; None without git there."""
+    folder = records.folder(kb)
+    if folder is None:
+        return None
+    file = folder / "notes" / "comments.json"
+    if str(kb) in page_data.stored_json(STORE):
+        with records.LOCK, page_data.changed_json(STORE) as state:
+            joined = records.merged({}, records.read(file), with_every_collection(state.get(str(kb)) or {}))
+            records.write(file, records.text_of(joined))
+            if records.read(file) == joined:
+                state.pop(str(kb), None)
+    return file
+
+
 def stored_collections(kb: Path) -> dict[str, dict]:
+    file = record_file(kb)
+    if file:
+        return with_every_collection(records.read(file))
     return with_every_collection(page_data.stored_json(STORE).get(str(kb)) or {})
 
 
 def change_collections(kb: Path, change: Callable[[dict[str, dict]], object]) -> None:
     """Run `change` on the collections of the KB and save them."""
+    file = record_file(kb)
+    if file:
+        with records.LOCK:
+            collections = with_every_collection(records.read(file))
+            change(collections)
+            records.write(file, records.text_of(collections))
+        return
     with page_data.changed_json(STORE) as state:
         state[str(kb)] = with_every_collection(state.get(str(kb)) or {})
         change(state[str(kb)])

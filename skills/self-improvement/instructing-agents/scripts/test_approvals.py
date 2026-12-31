@@ -118,17 +118,17 @@ class Store(unittest.TestCase):
         self.assertEqual(set(self.status().values()), {"approved"})
         (self.root / "README.md").write_text("# Shop\n\nHow the shop works.\n")
         approve(self.store, "README.md")
-        self.assertEqual(list(json.loads((self.root / approvals.STORE).read_text())["files"]["README.md"]), ["Shop"])
+        self.assertEqual(list(json.loads((self.root / ".kulmine" / approvals.STORE).read_text())["files"]["README.md"]), ["Shop"])
 
     def test_one_request_undoes_the_approval_of_a_whole_file(self) -> None:
         approve(self.store, "README.md", "Shop")
         (self.root / "README.md").write_text(GUIDE.replace("How the shop works.", "How the shop sells."))
-        sections_before, stored_bytes = self.store.file_status("README.md"), (self.root / approvals.STORE).read_bytes()
+        sections_before, stored_bytes = self.store.file_status("README.md"), (self.root / ".kulmine" / approvals.STORE).read_bytes()
         answer = approve(self.store, "README.md")
         self.assertEqual(set(self.status().values()), {"approved"})
         self.store.restore_approvals({"path": "README.md", "approvals": answer["replaced"]})
         self.assertEqual(self.store.file_status("README.md"), sections_before)
-        self.assertEqual((self.root / approvals.STORE).read_bytes(), stored_bytes)
+        self.assertEqual((self.root / ".kulmine" / approvals.STORE).read_bytes(), stored_bytes)
 
     def test_old_glossary_state_moves_into_the_store(self) -> None:
         (self.root / ".glossary.json").write_text(json.dumps({"approved": {"Till": {
@@ -136,7 +136,7 @@ class Store(unittest.TestCase):
         self.assertEqual(next(f for f in self.store.summary() if f["path"] == "GLOSSARY.md")["approved"], 1)
         self.store.write(self.store.read())
         self.assertFalse((self.root / ".glossary.json").exists())
-        self.assertIn("Till", json.loads((self.root / approvals.STORE).read_text())["glossary"]["approved"])
+        self.assertIn("Till", json.loads((self.root / ".kulmine" / approvals.STORE).read_text())["glossary"]["approved"])
 
     def test_unreviewed_terms_of_the_glossary(self) -> None:
         self.assertEqual([term["key"] for term in self.store.review_status("GLOSSARY.md") if term["status"] != "approved"], ["Till"])

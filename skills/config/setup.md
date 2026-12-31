@@ -39,4 +39,4 @@ Do the work without a piece the user disabled, leave its file unread, and enable
 
 ## App changes
 
-The web app leaves its changes uncommitted in `.kulmine/config.json`, `.mcp.json`, `.claude/settings.json` and `.kulmine/approvals.json`: commit each changed one by path, in the main checkout.
+The web app leaves its changes uncommitted in `.kulmine/config.json`, `.mcp.json` and `.claude/settings.json`: commit each changed one by path, in the main checkout. Commit `.kulmine/approvals.json` and `.kulmine/disabled.json` too in a project that keeps its reviews, and once without them, after kulmine moved them to the user's KB (`kulmine records`).

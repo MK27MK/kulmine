@@ -16,6 +16,7 @@ import kb  # noqa: E402
 import kb_api  # noqa: E402
 import kb_comments  # noqa: E402
 import page_data  # noqa: E402
+import records  # noqa: E402
 from kb_compare import AI, MINE  # noqa: E402
 from test_kb_sides import KELLY, SHARPE, TwoSides  # noqa: E402
 from test_note_html import browser, report_of  # noqa: E402
@@ -63,13 +64,13 @@ class Comments(TwoSides):
         self.assertEqual((reply["comment"], reply["role"], reply["text"]), (comment_id, "agent", "The risk."))
         self.assertEqual(self.send("take_back", id=comment_id)[0], 400)
 
-    def test_no_repository_gets_a_comment(self) -> None:
+    def test_no_note_and_no_project_gets_a_comment(self) -> None:
         self.comment()
-        self.assertIn(QUOTE, (page_data.HOME / kb_comments.STORE).read_text())
+        self.assertIn(QUOTE, (records.folder(self.kb) / "notes" / "comments.json").read_text())
         for folder in (self.kb, self.agent_kb, self.root):
             status = subprocess.run(["git", "-C", str(folder), "status", "--porcelain"], capture_output=True, text=True, check=True).stdout
             self.assertNotIn("comment", status)
-            self.assertFalse([file for file in folder.rglob("*") if file.is_file() and "Why?" in file.read_text(errors="replace")])
+            self.assertFalse([file for file in folder.rglob("*") if file.is_file() and ".git" not in file.parts and "Why?" in file.read_text(errors="replace")])
 
     def test_a_comment_follows_its_note_in_the_app_and_outside(self) -> None:
         comment_id = self.comment()

@@ -120,7 +120,7 @@ class Carrying(test_section_review.Project):
                 if not is_section_approved:
                     state = self.stored_state()
                     state["files"]["GUIDE.md"]["Rules"] = RULES.split("\n\n## Style")[0]
-                    (self.root / approvals.STORE).write_text(json.dumps(state))
+                    (self.root / ".kulmine" / approvals.STORE).write_text(json.dumps(state))
                     self.guide.write_text(self.guide.read_text().replace("Run the tests", "Run every test"))
                     self.assertNotIn("Never push", self.section("Rules")["compared"])
                 self.enable(part_id)

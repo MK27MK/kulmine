@@ -10,7 +10,7 @@ its start asks the agent to attach the KB (the session's `add_repo` tool), and t
 The clone goes beside the project, where the session itself puts an attached repository, and leaves out the attachments
 and the folders the user excluded from kulmine, so it takes a few seconds. From there everything works as on the user's
 computer: `kb.connect` records it and the agent's branch is checked out beside it (`ai_copy`), with its commits sent
-back to GitHub (`ai_copy.sync`), since the computer of a cloud session is discarded with it.
+back to GitHub (`ai_copy.sync`), and the user's approvals, comments and corrections come along (`records.py`), since the computer of a cloud session is discarded with it.
 """
 
 from __future__ import annotations

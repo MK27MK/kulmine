@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +31,7 @@ N_OF_TESTS_PER_PROCESS = 8
 TIMEOUT_SECONDS = 300
 MAX_REMEMBERED_CONTENTS = 50
 # The user approves texts while the agents work, and no test reads the approvals of kulmine itself.
-UNTESTED_FILES = {".kulmine/approvals.json"}
+UNTESTED_FILES = {".kulmine/approvals.json", ".kulmine/disabled.json"}
 
 
 def git(*arguments: str) -> str:
@@ -93,7 +94,10 @@ def start_share(file: str, share: int, n_of_shares: int) -> tuple[str, int, int,
     itself is in that folder, as it is when the tests of a clone start there. The git program itself comes first in its
     `PATH`: on a Mac `/usr/bin/git` only looks for it, which takes twice as long as its answer, thousands of times in a
     run."""
-    environment = {**os.environ, "PATH": f"{git('--exec-path').strip()}{os.pathsep}{os.environ['PATH']}"}
+    # A test that forgets its own settings finds no KB and no record of the user.
+    empty_home = Path(tempfile.gettempdir()) / "kulmine-tests"
+    environment = {**os.environ, "KULMINE_CONFIG_HOME": str(empty_home / "config"), "KULMINE_APP_HOME": str(empty_home / "state"),
+                   "PATH": f"{git('--exec-path').strip()}{os.pathsep}{os.environ['PATH']}"}
     command = [sys.executable, "-I", str(ROOT / "run_tests.py"), "--share", str(share), str(n_of_shares), file]
     try:
         completed = subprocess.run(command, cwd="/", env=environment, capture_output=True, text=True, errors="replace",

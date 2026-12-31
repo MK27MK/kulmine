@@ -218,6 +218,7 @@ def delete_page(root: Path, page: Path) -> None:
     """Move the page to the trash, where `restore_page` finds it again."""
     trashed_page = trash_folder(root) / (page_data.address_of(root, page) or page.name)
     trashed_page.parent.mkdir(parents=True, exist_ok=True)
+    page_data.mark_deleted(page, True)
     shutil.move(page, trashed_page)
 
 
@@ -257,6 +258,7 @@ def restore_page(root: Path, address: str) -> Path:
         raise ValueError(f"{page.name} already exists. Rename or move the file, then undo again.")
     page.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(trashed_page, page)
+    page_data.mark_deleted(page, False)
     return page
 
 

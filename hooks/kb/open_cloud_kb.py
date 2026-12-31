@@ -18,6 +18,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import ai_copy  # noqa: E402
 import cloud_kb  # noqa: E402
 import kb  # noqa: E402
+import records  # noqa: E402
 import search_kb  # noqa: E402
 import show_kb_skills  # noqa: E402
 from settings import is_cloud_session  # noqa: E402
@@ -62,6 +63,9 @@ def open_cloud_kb(project: Path, is_attached: bool) -> tuple[str, str]:
     if folder is None:
         return "", ""
     opened = OPENED.format(folder=folder, copy=ai_copy.copy_path(folder)) if is_attached else ""
+    # The user's approvals, comments and corrections, to have them ready before the session asks for them.
+    if records.folder(folder):
+        records.sync_and_record(folder)
     try:
         ai_copy.sync(folder)
     except ai_copy.Invalid as error:

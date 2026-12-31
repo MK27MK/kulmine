@@ -18,6 +18,7 @@ from pathlib import Path
 import ai_copy
 import kb as kb_module
 import kb_backup
+import records
 
 # A folder with one of these words in its name starts as private in the form.
 PRIVATE_WORDS = frozenset("""
@@ -152,7 +153,8 @@ def connect_remote(kb: Path, address: str) -> None:
     try:
         ai_copy.network_git(kb, "fetch", "-q", "origin")
         for branch in ai_copy.git(kb, "for-each-ref", "--format=%(refname)", "refs/remotes/origin").split():
-            if ai_copy.git(kb, "merge-base", branch, "HEAD", check=False) is None:
+            # The user's records share no commit with their notes.
+            if branch != records.REMOTE_BRANCH and ai_copy.git(kb, "merge-base", branch, "HEAD", check=False) is None:
                 raise kb_module.Invalid("That repository holds files of its own. Create an empty one for the notes.")
         kb_backup.back_up(kb)
     except (kb_module.Invalid, ai_copy.Invalid, OSError):

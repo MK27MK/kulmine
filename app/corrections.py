@@ -8,7 +8,7 @@ fixes their causes and marks them as treated, so that later runs skip them.
 Each place is an entry of `SOURCES`: a `read` function that finds its corrections where they already are, and for comments
 an `answer` function. A new place takes a new entry. A place without a history of its own, such as the title of a page,
 calls `record` when the user changes the agent's text. The records, the reasons and the treated corrections are in
-`$KULMINE_APP_HOME/corrections.json`, outside every repository.
+`corrections.json`, among the user's records (`records.py`).
 
     corrections.py [list] [--waiting | --all] [--everywhere] [--root DIR]
                                     print the open corrections of the project around DIR, of the KB and of the app's
@@ -38,6 +38,7 @@ PLUGIN = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(PLUGIN / folder) for folder in ("app", "hooks", "skills/self-improvement/instructing-agents/scripts",
                                                     "skills/domain-modeling/scripts")]
 import page_data  # noqa: E402
+import records  # noqa: E402
 import repository  # noqa: E402
 
 STORE = "corrections.json"
@@ -63,7 +64,9 @@ class Scope:
         return list(dict.fromkeys(main_folder(checkout) for checkout in self.checkouts))
 
     def holds(self, project: str) -> bool:
-        return self.is_everywhere or not project or Path(project) in (*self.checkouts, *self.projects)
+        # Another clone of the same project has the same records.
+        return (self.is_everywhere or not project or Path(project) in (*self.checkouts, *self.projects)
+                or records.portable(project) in map(records.portable, map(str, self.projects)))
 
 
 @dataclass(frozen=True)
@@ -97,20 +100,18 @@ def scope_of(folder: Path, is_everywhere: bool = False) -> Scope:
 
 def page_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     for thread in page_data.comment_threads(is_every_one):
-        project = page_data.project_of_page(thread["page"])
+        page = thread["page"]
+        # The address of a page in a project this computer doesn't have.
+        project = f"{page.rpartition(':')[0]}:." if page.startswith("@project:") else page_data.project_of_page(page)
         if scope.holds(project):
             yield {"id": thread["comment"], "at": thread["thread"][0]["at"], "project": project,
                    "place": thread["page"], "section": thread["section"], "quote": thread["quote"],
-                   "occurrence": thread["occurrence"], "thread": thread["thread"]}
+                   "occurrence": thread["occurrence"], "thread": thread["thread"],
+                   **({"is_page_absent": True} if thread.get("is_page_absent") else {})}
 
 
 def answer_page_comment(scope: Scope, comment_id: str, text: str) -> bool:
-    for thread in page_data.comment_threads(every_thread=True):
-        if thread["comment"] == comment_id:
-            page_data.write(Path(thread["page"]), "replies", None, "add",
-                            {"comment": comment_id, "role": "agent", "text": text, "at": now()})
-            return True
-    return False
+    return page_data.answer(comment_id, {"comment": comment_id, "role": "agent", "text": text, "at": now()})
 
 
 def note_comments(scope: Scope, is_every_one: bool) -> Iterator[dict]:
@@ -218,7 +219,7 @@ def disabled_instructions(scope: Scope, is_every_one: bool) -> Iterator[dict]:
             # The user may turn off a few words: the whole line gives their context.
             line_start, line_end = part["before"].rpartition("\n")[2], part["after"].partition("\n")[0]
             change = shortened(changed_lines(line_start + part["text"] + line_end, line_start + line_end),
-                               f"{part['id']} in {checkout / disabled.STORE}")
+                               f"{part['id']} in {disabled.store_file(checkout)}")
             yield {"id": part["id"], "at": part.get("at", ""), "project": str(main_folder(checkout)),
                    "place": str(checkout / part["path"]), "change": change}
 
@@ -227,7 +228,7 @@ def recorded_changes(scope: Scope, is_every_one: bool) -> Iterator[dict]:
     for change_id, change in read_state()["changes"].items():
         if scope.holds(change["project"]):
             lines_of_change = shortened(changed_lines(change["before"], change["after"]),
-                                        f"{change_id} in {page_data.HOME / STORE}")
+                                        f"{change_id} in {page_data.record_file(STORE) or page_data.HOME / STORE}")
             yield {"id": source_of(change_id)[1], "at": change["at"], "project": change["project"], "place": change["place"],
                    "section": change["section"], "change": lines_of_change}
 
@@ -345,23 +346,25 @@ def record(checkout: Path | None, place: Path, section: str, before: str, after:
     record. A change to a text the user already explained, or that was treated, corrects the user alone: it has no
     record, and the id is "". A deletion is always a record of its own, which goes away when the text comes back."""
     project = str(main_folder(checkout)) if checkout else ""
+    # The path as the records give it back, so the next change to the same section finds this one.
+    place = Path(records.on_this_computer(records.portable(str(place))))
     with changed_state() as state:
-        records = state["changes"]
-        last_id = next((change_id for change_id, change in reversed(list(records.items()))
+        change_by_id = state["changes"]
+        last_id = next((change_id for change_id, change in reversed(list(change_by_id.items()))
                         if (change["place"], change["section"]) == (str(place), section)), "")
-        if last_id and after and records[last_id]["after"] == before:
-            if after == records[last_id]["before"]:
+        if last_id and after and change_by_id[last_id]["after"] == before:
+            if after == change_by_id[last_id]["before"]:
                 for part in ("changes", "reasons", "treated"):
                     state[part].pop(last_id, None)
                 return ""
             if last_id in state["reasons"] or last_id in state["treated"]:
                 return ""
-            records[last_id].update(after=after, section=new_section or section, at=now())
+            change_by_id[last_id].update(after=after, section=new_section or section, at=now())
             return last_id
         if not before or before == after:
             return ""
         change_id = full_id("app", uuid.uuid4().hex[:12])
-        records[change_id] = {"project": project, "place": str(place), "section": new_section or section, "before": before,
+        change_by_id[change_id] = {"project": project, "place": str(place), "section": new_section or section, "before": before,
                               "after": after, "at": now()}
         return change_id
 
@@ -395,12 +398,12 @@ def now() -> str:
 
 
 def read_state() -> dict[str, dict]:
-    return with_every_part(page_data.stored_json(STORE))
+    return with_every_part(page_data.stored_record(STORE))
 
 
 def changed_state():
     """The state, to change in a `with` block that saves it at its end."""
-    return page_data.changed_json(STORE, with_every_part)
+    return page_data.changed_record(STORE, with_every_part)
 
 
 def with_every_part(state: dict) -> dict[str, dict]:
@@ -430,6 +433,10 @@ def main(argv: list[str]) -> int:
     closing = commands.add_parser("done", help="mark changes and messages as treated")
     closing.add_argument("ids", nargs="*", metavar="ID", help="without one, the lines of `list` on the standard input")
     options = parser.parse_args(argv)
+    connected_kb = records.kb_module.connected()
+    if options.command == "list" and connected_kb and records.folder(connected_kb):
+        # The cloud sessions and the user's other computers write there too. Without a network the ones here still show.
+        records.sync_and_record(connected_kb)
     try:
         if options.command == "list":
             for correction in corrections(scope_of(options.root, options.everywhere), options.all, options.waiting):

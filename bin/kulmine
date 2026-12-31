@@ -40,6 +40,9 @@
   kulmine corrections done [ID...]      marks changes and chat messages as treated, those named or those listed on
                                         the standard input
 
+  kulmine records [path | sync]         prints the folder of your KB with your approvals, comments and disabled parts
+                                        for this project, or brings your records level with the KB's GitHub repository
+
   kulmine review [open] [FILE] [--no-open]
                                         opens the markdown file FILE in the web app, where you approve, compare and
                                         comment on each section: on the architecture screen for a harness file, on
@@ -125,6 +128,7 @@ COMMANDS = {"open": PLUGIN / "app" / "webapp.py",
             "page": PLUGIN / "app" / "page_data.py",
             "corrections": PLUGIN / "app" / "corrections.py",
             "kb": PLUGIN / "app" / "kb.py",
+            "records": PLUGIN / "app" / "records.py",
             "review": PLUGIN / "skills" / "self-improvement" / "instructing-agents" / "scripts" / "review.py",
             "glossary": PLUGIN / "skills" / "domain-modeling" / "scripts" / "glossary.py",
             "linear": PLUGIN / "skills" / "config" / "scripts" / "linear.py",

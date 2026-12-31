@@ -124,6 +124,7 @@ The project's choices are in `.kulmine/config.json` at the root of the repositor
   "language": {"tracker": "en", "work": "en", "chat": "adaptive"},
   "tracker": {"kind": "linear", "team": "ENG", "workspace": "acme"},
   "settings": {"manual_steps": "never", "commits": "off"},
+  "reviews": "project",
   "setup": {"skipped": ["glossary"]}
 }
 ```
@@ -131,6 +132,7 @@ The project's choices are in `.kulmine/config.json` at the root of the repositor
 - `language` takes a language code for the issues (`tracker`), for code, docs, commits and pull requests (`work`), and for the chat and the pages (`chat`). `adaptive` follows your last message.
 - `tracker` names your Linear team and its workspace. After you write the team, `kulmine linear` signs in from a terminal and fills in the workspace, for [a Linear user of the agent's own or for yours](skills/config/linear-configuration.md).
 - `settings` holds who takes the [manual steps](rules/manual-steps.md) (`manual_steps`: `never`, `adaptive` or `always`) and your choice on each [switch](#switches), `on` or `off`.
+- `reviews` set to `project` keeps the approvals, the comments on files and the disabled parts in `.kulmine/`, for a team to share in git. Without it they are [in your KB](#your-reviews-and-comments).
 - `setup.skipped` holds the project's parts kulmine no longer proposes. The skipped parts of your own, such as the KB, are in `~/.config/kulmine/config.json`.
 
 The environment variable `KULMINE_STYLE=off` turns off, in every project, the guides and the behaviors on the style of the work.
@@ -156,6 +158,18 @@ By hand, the key of a switch under `settings` is `all`, the `key` of a layer or 
 ```json
 {"settings": {"all": "off", "part:pages": "on", "skills/critique/SKILL.md": "on"}}
 ```
+
+### Your reviews and comments
+
+With a KB under git, kulmine keeps your approvals, comments, disabled parts, corrections and replies on pages there, for every project, so a public repository shows none of them. They are on a branch of their own, `kulmine`, apart from your notes, and go to the KB's GitHub repository at each change, if it is private. Your other computers and your cloud sessions read them there, and changes made in two places are joined. The pages themselves stay in the project.
+
+What a project already had moves by itself the first time kulmine reads it: commit the removal of `.kulmine/approvals.json` and `.kulmine/disabled.json`. Without a KB they stay in the project, and the rest in `~/.local/state/kulmine-app`.
+
+```bash
+kulmine records sync
+```
+
+prints the folder with this project's records, or the reason why GitHub doesn't get them.
 
 ### Project files
 
@@ -196,5 +210,7 @@ kulmine kb ai sync
 Claude then prepares the cloud environment, and you approve it with a button. For the Linear credential, `kulmine cloud secret` walks you through the form and puts each field's text on your clipboard, with the secret hidden. The credential stays outside the sessions: the agent can only use it. A test session then checks that kulmine, Linear and your KB answer.
 
 Start each session on the project alone: a session opened on several repositories loads no project hooks, and kulmine stays off. At its start the agent attaches the KB's repository, and kulmine clones the notes beside the project, without the attachments and the folders you excluded, and connects them. If the agent doesn't attach it, ask it to clone the repository into the session.
+
+Your approvals, comments and corrections come with the KB, so the agent can work on them in the cloud too. The pages stay on your computer, and their comments say so.
 
 Every commit the agent makes on `ai` goes to GitHub at once, from the cloud and from your computer, so the two never drift apart. Your own branch is only read.

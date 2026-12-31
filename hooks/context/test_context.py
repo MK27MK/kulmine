@@ -67,6 +67,21 @@ class Hook(unittest.TestCase):
             decision = self.pre("Bash", command=command)
             self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny", command)
 
+    def test_writing_the_approvals_in_the_knowledge_base_is_denied(self) -> None:
+        place = "/notes/.git/kulmine/records/projects/github.com/ada/shop"
+        self.assertEqual(self.pre("Write", file_path=f"{place}/approvals.json", content="{}")["hookSpecificOutput"]["permissionDecision"], "deny")
+        for command in (f"echo {{}} > {place}/approvals.json", f"cp new.json {place}/approvals.json", f"cp -r mine/ {place}",
+                        f"cd {place} && jq . new.json | sponge approvals.json", "git -C /notes update-ref refs/heads/kulmine 1a2b3c",
+                        "git -C /notes push origin HEAD:kulmine", "git push . main:refs/heads/kulmine", "git -C /notes branch -f kulmine main"):
+            decision = self.pre("Bash", command=command)
+            assert decision is not None, command
+            self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny", command)
+
+    def test_reading_the_records_and_naming_a_branch_after_kulmine_pass(self) -> None:
+        for command in ("cat /notes/.git/kulmine/records/projects/github.com/ada/shop/approvals.json", "git -C /notes log kulmine",
+                        "git push origin main:kulmine-docs", "git branch -d kulmine-docs", "kulmine records sync"):
+            self.assertIsNone(self.pre("Bash", command=command), command)
+
     def test_a_text_heredoc_that_names_the_file_passes(self) -> None:
         command = "cat > /tmp/probe.py <<'EOF'\nopen('.kulmine/' + 'approvals.json')\nEOF"
         self.assertIsNone(self.pre("Bash", command=command))

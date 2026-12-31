@@ -842,7 +842,7 @@ class KBSides:
             note_id = note_text.id_of(path, page_text) or note_text.new_id()
             steps: list[Step] = [Write(self.kb / path, None, note_text.with_id(path, page_text, note_id)),
                                  Write(page, page_text, None)]
-            store, store_of_note = page_data.file_of(page), page_data.store_file(f"id:{note_id}")
+            store, store_of_note = (page_data.file_of(place) for place in (page_data.place_of_store(page), page_data.place_of_note_store(note_id)))
             if store.is_file():
                 steps.append(Move(store, store_of_note))
             page_data.keep(root, relative, note_id)

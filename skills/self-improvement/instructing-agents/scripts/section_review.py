@@ -1,7 +1,7 @@
 """The review of one section of a markdown file: the status of its elements (`elements.py`) against the text a person
 approved, and the approved text after the person approves some of them or takes an approval back.
 
-The approved texts of a section are `{"approved": …, "partly": …}`, as `.kulmine/approvals.json` keeps them under `files` and
+The approved texts of a section are `{"approved": …, "partly": …}`, as `approvals.json` keeps them under `files` and
 `partly`: at most one of the two is a text. `partly` holds the approved elements of a section in its first review, until the
 person has approved them all. Standard library only, Python 3.9 or later.
 """

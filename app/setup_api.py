@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 import setup  # the folders of the modules below join the path when it loads
-import approvals
 import desktop
 import kb
 import linear
@@ -31,6 +30,7 @@ import linear_headers
 import pages
 import personal_data
 import privacy
+import records
 import repository
 import settings
 
@@ -85,7 +85,7 @@ def claude_link(request: str, folder: Path) -> str:
 def uncommitted_files(root: Path) -> list[str]:
     """The project files the forms and the reviews change that wait for a commit, except the ones git ignores."""
     status = repository.git(settings.folder_of_choices(root), "status", "--porcelain", "--untracked-files=all", "--",
-                            *PROJECT_FILES, approvals.STORE)
+                            *PROJECT_FILES, *(str(settings.CONFIG.parent / name) for name in records.REVIEWS))
     return [line[3:] for line in (status or "").splitlines()]
 
 

@@ -1,7 +1,7 @@
 """Parts of a project's markdown files that the person disabled in kulmine's web app: each is cut out of its file, so
 agents and hooks no longer read it, and kept here to put back where it was when the person enables it again.
 
-The store is `.kulmine/disabled.json`, `{"parts": [...]}`, in the order the parts were disabled. A part holds its file,
+The store is `disabled.json`, beside the approvals (`app/records.py`), `{"parts": [...]}`, in the order the parts were disabled. A part holds its file,
 the exact text cut out, and the text around it (`before`, `after`, up to CONTEXT (200) characters each) that finds its place
 again after the file changed. A place is found when the text around it occurs exactly once in the file, trying shorter
 contexts down to 20 characters (the smallest of CONTEXT_STEPS); parts disabled later are put back first, in memory, so neighbouring parts
@@ -15,11 +15,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-STORE = Path(".kulmine") / "disabled.json"
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "app"))
+import records  # noqa: E402
+
+STORE = "disabled.json"
 CONTEXT = 200
 CONTEXT_STEPS = (200, 120, 80, 40, 20)
 
@@ -36,9 +40,13 @@ class Lost(Exception):
     pass
 
 
+def store_file(root: Path) -> Path:
+    return records.review_file(root, STORE)
+
+
 def read(root: Path) -> dict:
     try:
-        state = json.loads((root / STORE).read_text(encoding="utf-8"))
+        state = json.loads(store_file(root).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
     state.setdefault("parts", [])
@@ -46,7 +54,7 @@ def read(root: Path) -> dict:
 
 
 def write(root: Path, state: dict, atomic) -> None:
-    atomic(root / STORE, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    atomic(store_file(root), json.dumps(state, indent=2, ensure_ascii=False) + "\n")
 
 
 def source_of(root: Path, path: str) -> str:
@@ -183,6 +191,12 @@ def refresh_contexts(source: str, parts: list[dict], offsets: dict[str, tuple[in
         put_back.append((real_offset, rank, len(part["text"])))
 
 
+def is_in_text(source: str, part: dict) -> bool:
+    """Whether the file still has the part at its place: every branch and computer shares the disabled parts, and another one may
+    have the file as it was before."""
+    return part["before"][-CONTEXT_STEPS[-1]:] + part["text"] + part["after"][:CONTEXT_STEPS[-1]] in source
+
+
 def file_parts(state: dict, path: str) -> list[dict]:
     return [part for part in state["parts"] if part["path"] == path]
 
@@ -296,7 +310,7 @@ def keep_approvals(root: Path, part_id: str, approvals: dict, atomic) -> None:
 def layout(root: Path, path: str, source: str) -> tuple[list[dict], list[dict]]:
     """The file's disabled parts as the page draws them: those with a place, at it and in the file's order (a whole-line part
     after line `after_line`, one inside a line at `line` and `column`), and those that lost it."""
-    parts = file_parts(read(root), path)
+    parts = [part for part in file_parts(read(root), path) if not is_in_text(source, part)]
     offsets = placed(source, parts)
     found, lost = [], []
     for part in sorted(parts, key=lambda part: offsets[part["id"]] or (0, 0)):

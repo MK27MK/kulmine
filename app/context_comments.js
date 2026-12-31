@@ -1,6 +1,6 @@
 // The comments on the files under review, in the panel and with the toolbar the user comments with everywhere else in the app
 // (`comments.js`, `selection_toolbar.js`). The panel reads one store. The one of this file joins the comments on sections and
-// terms, kept with the approvals in `.kulmine/approvals.json`, with those on the rest of the screen, kept in the screen's own store.
+// terms, kept with the approvals in `approvals.json`, with those on the rest of the screen, kept in the screen's own store.
 import {startComments} from "/comments.js";
 import {toolHTML} from "/actions.js";
 import {GLOSSARY, idOfPart, partOfId} from "/context_part.js";

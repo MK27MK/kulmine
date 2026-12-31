@@ -2,8 +2,8 @@
 """The user's comments on the agent's replies in a Claude Code session, written from kulmine's row above the prompt
 (`hooks/row/comment_on_reply.tsx`), and the agent's answers, which the user reads there.
 
-They are in `session-comments.json`, in the app's own folder (`$KULMINE_APP_HOME`) outside every repository, since a session may be private, in the
-two collections of a page's store: `comments` and `replies`. `corrections.py` lists the comments and writes the answers.
+They are in `session-comments.json`, among the user's records (`records.py`) since a session may be private, in the two
+collections of a page's store: `comments` and `replies`. `corrections.py` lists the comments and writes the answers.
 
     session_comments.py add             save the comment on the standard input, {"quote": ..., "text": ...}, for the
                                         session with the id in $CLAUDE_CODE_SESSION_ID and the project around the
@@ -35,12 +35,12 @@ def with_every_collection(state: dict) -> dict[str, dict]:
 
 def changed_state():
     """The two collections, to change in a `with` block that saves them at its end."""
-    return page_data.changed_json(STORE, with_every_collection)
+    return page_data.changed_record(STORE, with_every_collection)
 
 
 def comments() -> list[dict]:
     """Every comment, oldest first, each with its `id` and its `thread`."""
-    state = with_every_collection(page_data.stored_json(STORE))
+    state = with_every_collection(page_data.stored_record(STORE))
     return [{**comment, "id": comment_id,
              "thread": [{part: turn[part] for part in ("role", "text", "at")} for turn in page_data.thread(state, comment_id)]}
             for comment_id, comment in state["comments"].items()]

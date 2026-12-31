@@ -120,6 +120,10 @@ const remoteHTML = name => `<form class="setup-form" data-remote><p>Keep a copy 
   `<div class="fields">${fieldHTML({name: "address", label: "Address of the repository", placeholder: "https://github.com/you/notes.git"})}</div><p role="alert"></p>` +
   `<div class="buttons"><button type="submit" class="btn">Connect GitHub</button></div></form>`;
 
+// The user's records (`records.py`) are on a branch of their own in the same repository.
+const recordsStatus = ({records_error: error, has_remote: hasRemote}) => error ? `Sync of your reviews and comments failed. ${error}`
+  : `Your approvals, comments and corrections are in the same repository, on the branch "kulmine". They ${hasRemote ? "sync with GitHub at each change" : "stay on this computer until you connect GitHub"}.`;
+
 function backupHTML({name, is_repository: isRepository, backup}) {
   if (!isRepository) {
     return `<section><h3>Backup</h3><p>kulmine puts the folder under git, commits your notes at regular intervals and keeps every version. The agent can then write its own version, ${NAME.ai}, too.</p>` +
@@ -131,7 +135,7 @@ function backupHTML({name, is_repository: isRepository, backup}) {
     : "While the app is open, kulmine commits your notes at this interval.";
   return `<section><h3>Backup</h3><p>${explanation}</p><div class="row-form"><select aria-label="Backup interval" data-backup-minutes>${options}</select>` +
     `<button type="button" class="btn" data-backup-now>Back up now</button></div><p class="lead" data-backup-status role="status">${escapeHtml(backupStatus(backup))}</p>` +
-    `${backup.has_remote ? "" : remoteHTML(name)}</section>`;
+    `<p class="lead">${escapeHtml(recordsStatus(backup))}</p>${backup.has_remote ? "" : remoteHTML(name)}</section>`;
 }
 
 const idsHTML = ({has_agent: hasAgent, has_ids: hasIds}) => !hasAgent || hasIds ? "" : `<section><h3>Note ids</h3>` +
