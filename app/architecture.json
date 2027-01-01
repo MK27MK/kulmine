@@ -334,9 +334,9 @@
             {
               "file": "hooks/row/show_row.tsx",
               "name": "Show kulmine's row",
-              "says": "Adds a row above the prompt: a button that opens the app, the next step of the setup, and a button that asks the agent to answer your comments.",
+              "says": "Adds a row above the prompt: a button that opens the app, the next step of the setup, a button that asks the agent to answer your comments, and two menus: who takes the manual steps, and whether the agent works on a branch, in a worktree or on main.",
               "off": "The row above the prompt goes, except for the button to comment on a reply, which has its own switch.",
-              "files": ["hooks/modules.tsx", "hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
+              "files": ["hooks/modules.tsx", "hooks/row/row_state.py", "hooks/row/add_to_prompt.ts", "hooks/row/choose_setting.tsx", "hooks/row/propose_step.tsx", "hooks/row/run_kulmine.ts"],
               "at": { "Render": "Draws the row above the prompt." }
             },
             {
@@ -421,13 +421,14 @@
         },
         {
           "key": "commits",
+          "setting": "work_place",
           "name": "Commits",
-          "summary": "Gives the agent the rules on commits: commit each change before the reply, on a new branch when you are on the default one. To stop the commits for a session, tell the agent not to commit.",
+          "summary": "Gives the agent the rules on commits: commit each change before the reply, on a branch, in a worktree or on main, as you choose. To stop the commits for a session, tell the agent not to commit.",
           "pieces": [
             {
               "file": "rules/git.md",
               "name": "Commit guide",
-              "says": "Tells the agent to commit its changes, one commit per change."
+              "says": "Tells the agent to commit its changes, one commit per change, and where."
             }
           ]
         },

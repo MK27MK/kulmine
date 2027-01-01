@@ -1,5 +1,8 @@
 """The project's configuration file, `.kulmine/config.json`, and the options that tune a part of kulmine.
 
+    kulmine settings                  print each setting with its options, the project's choice marked with *
+    kulmine settings KEY OPTION       choose an option for the project
+
 `SETTINGS` lists the parts with more to choose than on and off, each with its options. The project's choices are under
 `settings` in the file, as `{"settings": {"manual_steps": "never"}}`, beside the ones that turn kulmine on and off
 (`switches.py`). The file is the one in the repository's main checkout (`folder_of_choices`), so that a choice reaches the
@@ -10,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import NamedTuple
 
@@ -25,17 +29,27 @@ class Option(NamedTuple):
 
 class Setting(NamedTuple):
     key: str
+    # The words before the option in the row above the prompt.
+    name: str
+    # The guide with a section for each option, under its label. The setting counts while the guide is on.
+    guide: str
     default: str
     # The options in the order a press on the web app's button goes through them.
     options: dict[str, Option]
 
 
 SETTINGS = (
-    Setting("manual_steps", "adaptive", {
+    Setting("manual_steps", "Steps", "rules/manual-steps.md", "adaptive", {
         "never": Option("Never", "The agent takes every step it can: it merges, pushes and deploys the finished work."),
         "adaptive": Option("Adaptive", "The agent merges small, tested changes on your computer and leaves you the other merges, "
                                        "the pushes and the deploys."),
         "always": Option("Always", "You take each merge, push and deploy.")}),
+    Setting("work_place", "Work on", "rules/git.md", "branch", {
+        "branch": Option("Branch", "The agent commits each piece of work on a branch of its own, in a worktree when your checkout has "
+                                   "uncommitted edits."),
+        "worktree": Option("Worktree", "The agent commits each piece of work on a branch of its own, always in a worktree: your files "
+                                       "change only with the merge."),
+        "main": Option("Main", "The agent commits on your local default branch, without a branch to merge.")}),
 )
 SETTING_BY_KEY = {setting.key: setting for setting in SETTINGS}
 
@@ -140,3 +154,24 @@ def write_config(folder: Path, config: dict) -> None:
 def project_name(folder: Path) -> str:
     """The name of the project the choices belong to: in a worktree, the one of the main checkout."""
     return folder_of_choices(folder).resolve().name
+
+
+def main(arguments: list[str]) -> int:
+    folder = Path.cwd()
+    if len(arguments) == 2:
+        try:
+            choose(folder, *arguments)
+        except (Invalid, OSError) as error:
+            print(f"kulmine settings: {error}", file=sys.stderr)
+            return 1
+    elif arguments:
+        print("usage: kulmine settings [KEY OPTION]", file=sys.stderr)
+        return 2
+    for setting in SETTINGS:
+        option_in_force = chosen(setting.key, folder)
+        print(setting.key, *(f"*{option}" if option == option_in_force else option for option in setting.options))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

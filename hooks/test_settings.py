@@ -35,6 +35,23 @@ class Choices(Project):
             self.assertEqual(settings.chosen(setting.key, self.root), setting.default)
             self.assertIn(setting.default, setting.options)
 
+    def test_the_guide_of_a_setting_has_a_section_for_each_option(self) -> None:
+        for setting in settings.SETTINGS:
+            headings = (HOOKS.parent / setting.guide).read_text(encoding="utf-8").splitlines()
+            for option in setting.options.values():
+                self.assertIn(f"## {option.label}", headings)
+
+    def test_the_command_changes_a_choice_and_refuses_an_unknown_one(self) -> None:
+        def run(*arguments: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(HOOKS.parent / "bin" / "kulmine"), "settings", *arguments], cwd=self.root,
+                                  capture_output=True, text=True)
+
+        self.assertIn("work_place branch worktree *main", run("work_place", "main").stdout)
+        self.assertEqual(settings.chosen("work_place", self.root), "main")
+        refused = run("work_place", "moon")
+        self.assertEqual((refused.returncode, settings.chosen("work_place", self.root)), (1, "main"))
+        self.assertIn("moon", refused.stderr)
+
     def test_a_choice_reaches_the_subfolders_and_keeps_the_rest_of_the_file(self) -> None:
         self.write_config('{"language": "it", "tracker": {"kind": "linear", "team": "SHOP"}}')
         settings.choose(self.root / "src", "manual_steps", "never")

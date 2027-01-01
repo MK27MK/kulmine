@@ -128,6 +128,18 @@ class RowState(unittest.TestCase):
         (self.repository / ".kulmine" / "config.json").write_text("{")
         self.assertIsNone(self.row_state()["nextStep"])
 
+    def test_the_row_offers_the_settings_whose_guide_is_on(self) -> None:
+        options = {setting["key"]: setting["option"] for setting in self.row_state()["settings"]}
+        self.assertEqual(options, {"manual_steps": "adaptive", "work_place": "branch"})
+        self.run_python("bin/kulmine", "settings", "work_place", "main")
+        work_place = self.row_state()["settings"][1]
+        self.assertEqual((work_place["name"], work_place["option"]), ("Work on", "main"))
+        self.assertEqual([option["label"] for option in work_place["options"]], ["Branch", "Worktree", "Main"])
+        self.disable("commits")
+        self.assertEqual([setting["key"] for setting in self.row_state()["settings"]], ["manual_steps"])
+        self.disable("hooks/row/show_row.tsx")
+        self.assertEqual(self.row_state()["settings"], [])
+
     def test_a_folder_outside_a_repository_has_no_row(self) -> None:
         self.assertEqual(self.interface_state(self.home), {"disabledModules": [], "row": None})
 

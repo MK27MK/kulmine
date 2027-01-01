@@ -4,14 +4,15 @@ import type { EngineInterface, Register, RenderInput, Timer } from 'claude-code'
 import type { CommentPlace, InterfaceState, RowState } from '../../types'
 import { addToPrompt } from './add_to_prompt'
 import { COMMENT_PANE, closeField, drawCommentButton, drawCommentField } from './comment_on_reply'
+import { drawSettings } from './choose_setting'
 import { isModuleDisabled, takeDisabledModules } from './disabled_modules'
 import { drawStep, endUndo } from './propose_step'
 import { drawAnswer, drawAnswersButton } from './read_answers'
 import { openApp } from './run_kulmine'
 
 // kulmine's row above the prompt, in every project under git: a button that opens the web app, the next step of the setup, a
-// button that comments on a reply of the agent, one that asks the agent to answer the user's comments and one that shows the
-// answers. The field for a comment and an answer open under the row. It has the look of
+// button that comments on a reply of the agent, one that asks the agent to answer the user's comments, one that shows the
+// answers, and a menu for each choice of the project on the agent's work. The field for a comment and an answer open under the row. It has the look of
 // the web app: black, white and grey, one main button, the secondary text muted. The project may disable this module and keep the
 // comments of `comment_on_reply.tsx`, or the other way round: the row then has the controls of the one that is on.
 
@@ -104,7 +105,7 @@ export const register: Register = on => {
     const shownState = await read($, rowState)
     if (renderEvent.props.hasSurvey || !shownState) return next(renderEvent)
 
-    const { nOfComments: nOfCommentsByPlace, answers = [], nextStep } = shownState
+    const { nOfComments: nOfCommentsByPlace, answers = [], nextStep, settings = [] } = shownState
     const { Box, Button } = $.ui.resolve(renderEvent)
     const isNarrow = renderEvent.props.bodyColumns < NARROW_COLUMNS
     const refresh = () => refreshRow($)
@@ -129,6 +130,7 @@ export const register: Register = on => {
           />
         )}
         {drawAnswersButton($, renderEvent, answers)}
+        {isRowOn && drawSettings($, renderEvent, settings, refresh)}
       </Box>
     )
     const commentField = isCommentOn && (await drawCommentField($, renderEvent, refresh))

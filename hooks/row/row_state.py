@@ -6,12 +6,15 @@ content of the row above the prompt (`show_row.tsx`), null outside a repository 
      "row": {"nOfComments": {"pages": 2, "context": 0, "glossary": 1, "sessions": 0},
              "answers": [{"id": "3f9a1c0b7d2e", "quote": "The tests pass.", "comment": "Which ones?", "answer": "The cart's."}],
              "nextStep": {"key": "kb", "words": "Choose your notes folder", "screen": "/kb#settings", "request": "", "reason": "",
-                          "nOfStepsLeft": 3}}}
+                          "nOfStepsLeft": 3},
+             "settings": [{"key": "work_place", "name": "Work on", "option": "branch",
+                           "options": [{"value": "branch", "label": "Branch"}, {"value": "main", "label": "Main"}]}]}}
 
 `nOfComments` counts, for each place, the comments of the user on
 this project that wait for the agent. `answers` holds the unread answers to the comments on the project's
 sessions: the web app shows the answers to the other comments. `nextStep` is the step `kulmine setup` proposes. Once none
-is left it is the part the project shows a `reason` for, or null.
+is left it is the part the project shows a `reason` for, or null. `settings` holds the project's choices of `hooks/settings.py`,
+without the ones whose guide is off.
 """
 
 from __future__ import annotations
@@ -70,15 +73,24 @@ def suggested_step(root: Path) -> dict | None:
                                "nOfStepsLeft": 0}
 
 
+def shown_settings(root: Path) -> list[dict]:
+    """The settings the user can change from the row, each with its options and the project's choice."""
+    project_switches = switches.of_project(root)
+    return [{"key": setting.key, "name": setting.name, "option": settings.chosen(setting.key, root),
+             "options": [{"value": name, "label": option.label} for name, option in setting.options.items()]}
+            for setting in settings.SETTINGS if project_switches.is_on(setting.guide)]
+
+
 def row(root: Path, disabled_modules: list[str]) -> dict | None:
-    """The content of the row in the project whose checkout is `root`: the counts and the next step belong to the row, and the
-    answers to the comments on replies."""
+    """The content of the row in the project whose checkout is `root`: the answers belong to the comments on replies, and the rest to
+    the row."""
     if {ROW, COMMENTS} <= set(disabled_modules):
         return None
     is_row_on = ROW not in disabled_modules
     return {"nOfComments": n_of_comments_by_place(root) if is_row_on else dict.fromkeys(SOURCE_BY_PLACE, 0),
             "answers": session_comments.unread_answers(root) if COMMENTS not in disabled_modules else [],
-            "nextStep": (next_step(root) or suggested_step(root)) if is_row_on else None}
+            "nextStep": (next_step(root) or suggested_step(root)) if is_row_on else None,
+            "settings": shown_settings(root) if is_row_on else []}
 
 
 def main() -> None:
