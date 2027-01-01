@@ -172,6 +172,10 @@
             {
               "file": "skills/orchestrate/SKILL.md",
               "says": "Splits a large task among parallel sessions and stays free to answer you."
+            },
+            {
+              "file": "skills/generalize-to-kulmine/SKILL.md",
+              "says": "Builds a feature you need now into kulmine, in the background, while your task goes on."
             }
           ]
         },
