@@ -43,6 +43,6 @@ Write the result before you move the issue to review or to done, or open the pul
 
 Advise on the next task from the open issues of the team: Todo before Backlog, then by priority (1 urgent, 4 low, 0 none), then the oldest.
 
-Move the issue to In Progress when you start, and work on the branch in its `gitBranchName`, which `RetrieveEntities` returns only when selected. Give the pull request the issue title, `Fixes <ID>`, the changes and the verification steps.
+Move the issue to In Progress when you start, and work on the branch in its `gitBranchName`, which `RetrieveEntities` returns only when selected, unless the project chose to work on main. Give the pull request the issue title, `Fixes <ID>`, the changes and the verification steps.
 
 Move the issue to In Review when the work is ready, if the team has that state, and to Done once it is on the default branch. When its attachments show the pull request, leave that last move to Linear.

@@ -120,6 +120,8 @@ class Architecture(unittest.TestCase):
         self.assertEqual((setting["key"], setting["option"]), ("manual_steps", "always"))
         self.assertEqual([option["option"] for option in setting["options"]], ["never", "adaptive", "always"])
         self.assertTrue(all(option["label"] and option["description"] for option in setting["options"]))
+        commits_setting = self.part("commits")["setting"]
+        self.assertEqual([option["option"] for option in commits_setting["options"]], ["branch", "worktree", "main"])
 
     def test_every_piece_has_a_switch_or_the_reason_why_it_has_none(self) -> None:
         for piece in self.pieces:

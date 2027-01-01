@@ -80,7 +80,7 @@ class LanguagesTest(Project):
 
 class GuidesTest(Project):
     def test_the_rules_on_commits_reach_the_main_session_of_a_repository(self) -> None:
-        commit_rules = inject_guides.text(inject_guides.COMMITS)
+        commit_rules = inject_guides.chosen_rules(inject_guides.COMMITS, "branch")
         self.assertNotIn(commit_rules, context("inject_guides.py", "SessionStart", self.root))
         (self.root / ".git").mkdir()
         self.assertIn(commit_rules, context("inject_guides.py", "SessionStart", self.root))
@@ -91,7 +91,7 @@ class GuidesTest(Project):
     def test_turning_commits_off_or_on_reaches_an_open_session_once(self) -> None:
         (self.root / ".git").mkdir()
         context("inject_guides.py", "SessionStart", self.root)
-        for is_on, words in ((False, "Commit only when the user asks"), (True, inject_guides.text(inject_guides.COMMITS))):
+        for is_on, words in ((False, "Commit only when the user asks"), (True, inject_guides.chosen_rules(inject_guides.COMMITS, "branch"))):
             turn(self.root, "commits", is_on)
             self.assertIn(words, context("inject_guides.py", "UserPromptSubmit", self.root))
             self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
@@ -158,6 +158,34 @@ class ManualStepsTest(Project):
             self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
 
 
+class WorkPlaceTest(Project):
+    def setUp(self) -> None:
+        super().setUp()
+        (self.root / ".git").mkdir()
+
+    def places_in(self, guides: str) -> set[str]:
+        return {line for line in guides.splitlines() if line in ("## Branch", "## Worktree", "## Main")}
+
+    def test_the_session_gets_the_section_of_the_projects_choice_and_hears_another_once(self) -> None:
+        self.assertEqual(self.places_in(context("inject_guides.py", "SessionStart", self.root)), {"## Branch"})
+        for option, section in (("main", "## Main"), ("worktree", "## Worktree"), ("branch", "## Branch")):
+            choose(self.root, "work_place", option)
+            self.assertEqual(self.places_in(context("inject_guides.py", "SessionStart", self.root)), {section})
+            choose(self.root, "work_place", "main" if option != "main" else "branch")
+            guide = context("inject_guides.py", "UserPromptSubmit", self.root)
+            self.assertIn("replace the earlier ones", guide)
+            self.assertEqual(self.places_in(guide), {"## Main" if option != "main" else "## Branch"})
+            self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+
+    def test_a_session_older_than_the_setting_hears_only_a_choice(self) -> None:
+        memory = self.root / "plugin-data" / "commits" / "s1"
+        memory.parent.mkdir(parents=True)
+        memory.write_text("on")
+        self.assertEqual(run_hook("inject_guides.py", "UserPromptSubmit", self.root), "")
+        choose(self.root, "work_place", "main")
+        self.assertEqual(self.places_in(context("inject_guides.py", "UserPromptSubmit", self.root)), {"## Main"})
+
+
 class HookTexts(Project):
     """A project under git, with a tracker and a KB, and the texts the hooks add there for the agent."""
 
@@ -204,10 +232,11 @@ class StartTextsTest(HookTexts):
                                             ("SubagentStart", True, [*guides, REPLIES])):
             with self.subTest(event=event, is_cloud=is_cloud):
                 texts = self.hook_texts(event, is_cloud)
-                arrived_files = {rule_file for rule_file in (*guides, commits, REPLIES)
-                                 if any(inject_guides.text(rule_file) in text for text in texts)}
+                text_by_file = {rule_file: inject_guides.text(rule_file) for rule_file in (*guides, REPLIES)}
+                text_by_file[commits] = inject_guides.chosen_rules(commits, "branch")
+                arrived_files = {rule_file for rule_file, rules in text_by_file.items() if any(rules in text for text in texts)}
                 self.assertEqual(arrived_files, set(rule_files))
-                self.assertEqual(inject_guides.steps_rules("adaptive") in texts, event == "SessionStart")
+                self.assertEqual(inject_guides.chosen_rules(inject_guides.MANUAL_STEPS, "adaptive") in texts, event == "SessionStart")
                 self.assertTrue(any("Linear is not connected" in text for text in texts))
                 self.assertLessEqual(max(map(len, texts)), TEXT_LIMIT_CHARACTERS)
 

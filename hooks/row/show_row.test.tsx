@@ -1,10 +1,10 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import type { ModuleFile, RowState, SessionAnswer, SetupStep } from '../../types'
+import type { ModuleFile, ProjectSetting, RowState, SessionAnswer, SetupStep } from '../../types'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const NO_COMMENTS = { pages: 0, context: 0, glossary: 0, sessions: 0 }
-const ROW: RowState = { nOfComments: NO_COMMENTS, answers: [], nextStep: null }
+const ROW: RowState = { nOfComments: NO_COMMENTS, answers: [], nextStep: null, settings: [] }
 const PROJECT_STEP: SetupStep = {
   key: 'project', words: 'Prepare the project', screen: '', request: '/kulmine:config project', reason: '', nOfStepsLeft: 2,
 }
@@ -15,6 +15,11 @@ const SECURITY_PART: SetupStep = {
   key: 'security', words: 'Write SECURITY.md', screen: '', request: '/kulmine:config security',
   reason: 'login.py deals with sign-ins, passwords or payments.', nOfStepsLeft: 0,
 }
+
+const SETTINGS: ProjectSetting[] = [
+  { key: 'manual_steps', name: 'Steps', option: 'adaptive', options: [{ value: 'never', label: 'Never' }, { value: 'adaptive', label: 'Adaptive' }] },
+  { key: 'work_place', name: 'Work on', option: 'branch', options: [{ value: 'branch', label: 'Branch' }, { value: 'main', label: 'Main' }] },
+]
 
 const ANSWERS: SessionAnswer[] = [
   { id: 'c1', quote: 'The tests pass.', comment: 'Which ones?', answer: 'The ones of the cart.' },
@@ -42,7 +47,10 @@ const engine = async ($: any, on: any, row: Project, { draft = '' as string | nu
     const [, script, ...commandWords] = command.argv
     if (script.endsWith('/bin/kulmine')) {
       seen.commands.push(commandWords.join(' '))
-      const [, change, stepKey] = commandWords
+      const [commandName, change, stepKey] = commandWords
+      if (commandEnd.exitCode === 0 && commandName === 'settings' && project.row) {
+        project.row = { ...project.row, settings: project.row.settings.map(setting => setting.key === change ? { ...setting, option: stepKey } : setting) }
+      }
       if (commandEnd.exitCode === 0 && change === 'skip') skippedKeys.add(stepKey)
       if (commandEnd.exitCode === 0 && change === 'restore') skippedKeys.delete(stepKey)
       return { value: { stderr: '', ...commandEnd } }
@@ -195,6 +203,30 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'skip-step' })
     expect(seen.toasts).toEqual([reason])
     expect(await labelOf(ui, 'next-step')).toBe('Connect Linear')
+    await ui.unmount()
+  })
+
+  test(`a pick in a menu changes the project's choice (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, { ...ROW, settings: SETTINGS })
+    const ui = await mount($, surface)
+    const choices = async () => Promise.all(SETTINGS.map(async ({ key }) => {
+      const { label, value } = (await ui.find({ key })).props
+      return [label, value]
+    }))
+    expect(await choices()).toEqual([['Steps', 'adaptive'], ['Work on', 'branch']])
+    await ui.select({ key: 'work_place', value: 'main' })
+    expect(await choices()).toEqual([['Steps', 'adaptive'], ['Work on', 'main']])
+    expect(seen.commands).toEqual(['settings work_place main'])
+    expect(seen.toasts).toEqual(['Work on: Main, from your next message'])
+    await ui.unmount()
+  })
+
+  test(`a pick that can't be saved goes back and says why (${surface})`, async ($: any, on: any) => {
+    const { seen } = await engine($, on, { ...ROW, settings: SETTINGS }, { commandEnd: { exitCode: 1, stdout: '', stderr: 'kulmine settings: no\n' } })
+    const ui = await mount($, surface)
+    await ui.select({ key: 'work_place', value: 'main' })
+    expect((await ui.find({ key: 'work_place' })).props.value).toBe('branch')
+    expect(seen.toasts).toEqual(['kulmine settings: no'])
     await ui.unmount()
   })
 
